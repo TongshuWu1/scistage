@@ -28,6 +28,8 @@ import type { ImportedAsset, MenuAction, UpdateStatus } from './env'
 import { Stage, type Drawn, type StageEditing, type Tool } from './components/Stage'
 import { DeckPanel, Inspector, MultiPanel, type MediaActions } from './components/Inspector'
 import { measureMedia } from './components/Media'
+import { activeEditor, commitActiveEditor } from './components/RichEditor'
+import { clearMark } from '@core/richtext'
 import { FormatBar } from './components/FormatBar'
 import { ContextMenu, type MenuItem } from './components/ContextMenu'
 import { UpdateBanner } from './components/UpdateBanner'
@@ -300,7 +302,8 @@ export function App(): React.JSX.Element {
     const texts = selectedItems.filter((c) => c.type === 'text' || c.type === 'shape')
     if (texts.length === 0) return
     const on = !texts.every((c) => c.props[key])
-    changeItems(texts.map((c) => ({ ...c, props: { ...c.props, [key]: on } }) as Component))
+    // Whole-box bold or italic replaces any word-level setting, as in PowerPoint.
+    changeItems(texts.map((c) => ({ ...c, props: { ...c.props, [key]: on, content: clearMark(c.props.content, key) } }) as Component))
   }
 
   // ---- arrange: align, distribute, group, select all ----
@@ -400,7 +403,12 @@ export function App(): React.JSX.Element {
 
   /** Clipboard and undo commands go to the focused text box when there is one, like any desktop app. */
   const textOr = (command: string, fn: () => void) => (): void => {
-    if (isTextField(document.activeElement)) document.execCommand(command)
+    const ed = activeEditor()
+    // The in-box text editor keeps its own undo history while it is open.
+    if (ed && command === 'undo') ed.chain().focus().undo().run()
+    else if (ed && command === 'redo') ed.chain().focus().redo().run()
+    else if (ed && command === 'selectAll') ed.chain().focus().selectAll().run()
+    else if (ed || isTextField(document.activeElement)) document.execCommand(command)
     else fn()
   }
 
@@ -456,6 +464,18 @@ export function App(): React.JSX.Element {
   }
 
   // Refs let the long-lived listeners below always call the latest handlers.
+  // Anything that is not a text command first closes an open text editor, so its text is
+  // saved, and then runs after the app has taken in that text.
+  const TEXT_COMMANDS: MenuAction[] = ['undo', 'redo', 'cut', 'copy', 'paste', 'delete', 'selectAll']
+  for (const k of Object.keys(actions) as MenuAction[]) {
+    if (TEXT_COMMANDS.includes(k)) continue
+    const run = actions[k]
+    actions[k] = () => {
+      if (!activeEditor()) return run()
+      commitActiveEditor()
+      setTimeout(() => actionsRef.current[k](), 0)
+    }
+  }
   const actionsRef = useRef(actions)
   actionsRef.current = actions
   const escape = (): void => {
@@ -565,7 +585,19 @@ export function App(): React.JSX.Element {
     return (
       <div
         className="presenter"
-        onClick={() => setPresenting(next(deck, presenting))}
+        onClick={(e) => {
+          // A click on a link follows it: "#slide-id" jumps to that slide, web links open in the browser.
+          const link = e.target instanceof Element ? e.target.closest('a[data-href]') : null
+          const href = link?.getAttribute('data-href')
+          if (href?.startsWith('#')) {
+            e.preventDefault()
+            const to = deck.slides.findIndex((x) => x.id === href.slice(1))
+            if (to >= 0) setPresenting({ slide: to, step: 0 })
+            return
+          }
+          if (href) return
+          setPresenting(next(deck, presenting))
+        }}
         onContextMenu={(e) => {
           e.preventDefault()
           setPresenting(prev(deck, presenting))
@@ -671,11 +703,15 @@ export function App(): React.JSX.Element {
     onChange: (changed) => changeItems(changed),
     onDraw: draw,
     onStartEdit: (id) => startEdit(id),
-    onCommitText: (id, text) => {
+    onCommitText: (id, r) => {
       setEditingId(null)
       setEditingSeed('')
       const c = items.find((x) => x.id === id)
-      if ((c?.type === 'text' || c?.type === 'shape') && c.props.text !== text) changeItems([{ ...c, props: { ...c.props, text } } as Component])
+      if (c?.type !== 'text' && c?.type !== 'shape') return
+      let next = { ...c, props: { ...c.props, content: r.content, bold: r.bold, italic: r.italic } } as Component
+      // "Resize box to fit text": the box becomes as tall as its text.
+      if (c.type === 'text' && c.props.autofit === 'grow' && r.height > 0) next = setBounds(next, { ...boundsOf(c), h: Math.max(20, Math.ceil(r.height)) })
+      if (JSON.stringify(next) !== JSON.stringify(c)) changeItems([next])
     },
     onContextMenu: (e, onObject) => {
       e.preventDefault()
@@ -762,7 +798,7 @@ export function App(): React.JSX.Element {
             <IconArrow />
           </button>
         </div>
-        <FormatBar comps={selectedItems} onChange={(changed, key) => changeItems(changed, key)} />
+        <FormatBar comps={selectedItems} slides={deck.slides.map((x) => x.id)} onChange={(changed, key) => changeItems(changed, key)} />
         <button
           title="Align, distribute and group"
           disabled={selectedItems.length === 0}

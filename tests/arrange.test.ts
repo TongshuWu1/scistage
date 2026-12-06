@@ -219,7 +219,7 @@ describe('file format for shapes, lines and groups', () => {
     if (!r.ok) return
     const s = r.deck.slides[0]!.components[0]!
     const l = r.deck.slides[0]!.components[1]!
-    expect(s.type === 'shape' && s.props).toMatchObject({ shape: 'rect', stroke: { color: '#1b1f24', width: 2, dash: 'solid' }, opacity: 1, text: '', align: 'center' })
+    expect(s.type === 'shape' && s.props).toMatchObject({ shape: 'rect', stroke: { color: '#1b1f24', width: 2, dash: 'solid' }, opacity: 1, content: [], valign: 'middle', align: 'center' })
     expect(l.type === 'line' && l.props).toMatchObject({ stroke: { width: 4, dash: 'solid' }, startCap: 'none', endCap: 'none' })
     expect(l).not.toHaveProperty('layout')
   })

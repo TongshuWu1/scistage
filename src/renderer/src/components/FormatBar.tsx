@@ -1,10 +1,14 @@
+import { useState } from 'react'
 import type { Component } from '@core/schema'
-import { IconAlignCenter, IconAlignLeft, IconAlignRight } from './Icons'
+import { clearMark, isMath, setParagraphs, toggleListAll, toggleMarkAll, type MarkKey, type RichText } from '@core/richtext'
+import { activeEditorState, toggleList, useActiveEditor } from './RichEditor'
+import { IconAlignCenter, IconAlignLeft, IconAlignRight, IconBullets, IconLink, IconNumbers } from './Icons'
 
 const SIZES = [18, 20, 24, 28, 32, 36, 40, 48, 60, 72, 84, 96, 120]
 
 type TextLike = Extract<Component, { type: 'text' | 'shape' }>
 type Sized = Extract<Component, { type: 'text' | 'shape' | 'latex' }>
+type Simple = 'underline' | 'strike' | 'superscript' | 'subscript'
 
 /** The value all objects share, or null when they differ (or there are none). */
 function shared<T, V>(list: T[], get: (c: T) => V): V | null {
@@ -13,38 +17,104 @@ function shared<T, V>(list: T[], get: (c: T) => V): V | null {
   return list.every((c) => get(c) === first) ? first : null
 }
 
+const everyRun = (content: RichText, key: Simple): boolean => {
+  const runs = content.flatMap((p) => p.runs).filter((r) => !isMath(r) && r.text !== '')
+  return runs.length > 0 && runs.every((r) => !isMath(r) && r[key] === true)
+}
+
+/** Box-wide props and the run mark each one overrides. */
+const MARK_OF: Record<string, MarkKey> = { fontSize: 'size', font: 'font', color: 'color', bold: 'bold', italic: 'italic' }
+
 /**
- * Formatting controls for the selected objects, in the toolbar where PowerPoint
- * and Google Slides users look for them. A control is disabled when nothing selected
- * can use it; with several objects selected, a change applies to all that can.
+ * Formatting controls, in the toolbar where PowerPoint and Google Slides users look for them.
+ * While a text box is being edited they act on the selected text. Otherwise they act on the
+ * whole of every selected box: the box setting changes and word-level settings of that kind go.
  */
-export function FormatBar(props: { comps: Component[]; onChange: (changed: Component[], key: string) => void }): React.JSX.Element {
-  const { comps, onChange } = props
-  // Font, bold, italic and alignment apply to text boxes and text in shapes; size and colour also to equations.
+export function FormatBar(props: { comps: Component[]; slides: string[]; onChange: (changed: Component[], key: string) => void }): React.JSX.Element {
+  const { comps, slides, onChange } = props
+  const ed = useActiveEditor()
+  const [linkAt, setLinkAt] = useState<{ x: number; y: number; href: string } | null>(null)
   const texts = comps.filter((c): c is TextLike => c.type === 'text' || c.type === 'shape')
   const sized = comps.filter((c): c is Sized => c.type === 'text' || c.type === 'shape' || c.type === 'latex')
-  const noText = texts.length === 0
-  const off = sized.length === 0
-  const size = shared(sized, (c) => c.props.fontSize)
-  const sizes = size !== null && !SIZES.includes(size) ? [...SIZES, size].sort((a, b) => a - b) : SIZES
-  const bold = shared(texts, (c) => c.props.bold) ?? false
-  const italic = shared(texts, (c) => c.props.italic) ?? false
-  const alignNow = shared(texts, (c) => c.props.align)
-  const color = shared(sized, (c) => c.props.color)
+  const e = ed ? activeEditorState(ed) : null
+  const box = texts[0]?.props
+  const noText = !ed && texts.length === 0
+  const off = !ed && sized.length === 0
 
-  const set = (list: Sized[], patch: Record<string, unknown>, key: string): void => {
-    if (list.length > 0) onChange(list.map((c) => ({ ...c, props: { ...c.props, ...patch } }) as Component), `${list.map((c) => c.id).join(',')}:${key}`)
+  // What the controls show: the text selection while editing, else what the selected boxes share.
+  const size = e ? (e.size ?? box?.fontSize ?? null) : shared(sized, (c) => c.props.fontSize)
+  const font = e ? (e.font ?? box?.font ?? null) : shared(texts, (c) => c.props.font)
+  const color = e ? (e.color ?? box?.color ?? null) : shared(sized, (c) => c.props.color)
+  const bold = e ? e.bold : (shared(texts, (c) => c.props.bold) ?? false)
+  const italic = e ? e.italic : (shared(texts, (c) => c.props.italic) ?? false)
+  const alignNow = e ? (e.align ?? box?.align ?? null) : shared(texts, (c) => c.props.align)
+  const simple = (k: Simple): boolean => (e ? e[k] : texts.length > 0 && texts.every((c) => everyRun(c.props.content, k)))
+  const list = e ? e.list : (shared(texts, (c) => shared(c.props.content, (p) => p.list)) ?? null)
+  const sizes = size !== null && !SIZES.includes(size) ? [...SIZES, size].sort((a, b) => a - b) : SIZES
+
+  const ids = comps.map((c) => c.id).join(',')
+  /** Change a box-wide setting on the selected boxes, removing the word-level marks it replaces. */
+  const setBox = (list: Sized[], patch: Record<string, unknown>, key: string): void => {
+    if (list.length === 0) return
+    onChange(
+      list.map((c) => {
+        let next = { ...c, props: { ...c.props, ...patch } } as Component
+        if (next.type === 'text' || next.type === 'shape') {
+          let content = next.props.content
+          for (const k of Object.keys(patch)) {
+            if (MARK_OF[k]) content = clearMark(content, MARK_OF[k]!)
+            if (k === 'align') content = setParagraphs(content, { align: undefined })
+          }
+          next = { ...next, props: { ...next.props, content } } as Component
+        }
+        return next
+      }),
+      `${ids}:${key}`
+    )
   }
+  const setContent = (fn: (c: RichText) => RichText, key: string): void =>
+    onChange(texts.map((c) => ({ ...c, props: { ...c.props, content: fn(c.props.content) } }) as Component), `${ids}:${key}`)
+
+  const style = (attrs: Record<string, unknown>): void => void ed?.chain().focus().setMark('rtStyle', attrs).run()
+  const toggle = (k: 'bold' | 'italic'): void => {
+    if (ed) ed.chain().focus().toggleMark(k).run()
+    else setBox(texts, { [k]: !(k === 'bold' ? bold : italic) }, k)
+  }
+  const toggleSimple = (k: Simple): void => {
+    if (ed) ed.chain().focus().toggleMark(k).run()
+    else setContent((c) => toggleMarkAll(c, k), k)
+  }
+  const setList = (kind: 'bullet' | 'number'): void => {
+    if (ed) toggleList(ed, kind)
+    else setContent((c) => toggleListAll(c, kind), 'list')
+  }
+  // Buttons must not take the keyboard focus away from the text being edited.
+  const keep = { onMouseDown: (ev: React.MouseEvent) => ev.preventDefault() }
+  const btn = (on: boolean): string => 'icon-btn toggle' + (on ? ' on' : '')
 
   return (
     <div className="group format-bar" aria-label="Formatting">
-      <select className="font-select" title="Font" aria-label="Font" disabled={noText} value={shared(texts, (c) => c.props.font) ?? ''} onChange={(e) => set(texts, { font: e.target.value }, 'font')}>
+      <select
+        className="font-select"
+        title="Font"
+        aria-label="Font"
+        disabled={noText}
+        value={font ?? ''}
+        onChange={(ev) => (ed ? style({ font: ev.target.value }) : setBox(texts, { font: ev.target.value }, 'font'))}
+      >
         <option value="" hidden />
         <option value="sans">Sans serif</option>
         <option value="serif">Serif</option>
         <option value="mono">Monospace</option>
       </select>
-      <select className="size-select" title="Font size" aria-label="Font size" disabled={off} value={size ?? ''} onChange={(e) => set(sized, { fontSize: Number(e.target.value) }, 'size')}>
+      <select
+        className="size-select"
+        title="Font size"
+        aria-label="Font size"
+        disabled={off}
+        value={size ?? ''}
+        onChange={(ev) => (ed ? style({ size: Number(ev.target.value) }) : setBox(sized, { fontSize: Number(ev.target.value) }, 'size'))}
+      >
         <option value="" hidden />
         {sizes.map((s) => (
           <option key={s} value={s}>
@@ -52,18 +122,46 @@ export function FormatBar(props: { comps: Component[]; onChange: (changed: Compo
           </option>
         ))}
       </select>
-      <button className={'icon-btn toggle' + (bold ? ' on' : '')} title="Bold (Ctrl+B)" aria-pressed={bold} disabled={noText} onClick={() => set(texts, { bold: !bold }, 'bold')}>
+      <button className={btn(bold)} title="Bold (Ctrl+B)" aria-pressed={bold} disabled={noText} {...keep} onClick={() => toggle('bold')}>
         <b>B</b>
       </button>
-      <button className={'icon-btn toggle' + (italic ? ' on' : '')} title="Italic (Ctrl+I)" aria-pressed={italic} disabled={noText} onClick={() => set(texts, { italic: !italic }, 'italic')}>
+      <button className={btn(italic)} title="Italic (Ctrl+I)" aria-pressed={italic} disabled={noText} {...keep} onClick={() => toggle('italic')}>
         <i>I</i>
+      </button>
+      <button className={btn(simple('underline'))} title="Underline (Ctrl+U)" aria-pressed={simple('underline')} disabled={noText} {...keep} onClick={() => toggleSimple('underline')}>
+        <u>U</u>
+      </button>
+      <button className={btn(simple('strike'))} title="Strikethrough" aria-pressed={simple('strike')} disabled={noText} {...keep} onClick={() => toggleSimple('strike')}>
+        <s>S</s>
+      </button>
+      <button className={btn(simple('superscript'))} title="Superscript" aria-pressed={simple('superscript')} disabled={noText} {...keep} onClick={() => toggleSimple('superscript')}>
+        <span>
+          x<sup>2</sup>
+        </span>
+      </button>
+      <button className={btn(simple('subscript'))} title="Subscript" aria-pressed={simple('subscript')} disabled={noText} {...keep} onClick={() => toggleSimple('subscript')}>
+        <span>
+          x<sub>2</sub>
+        </span>
       </button>
       <label className={'color-btn' + (off ? ' disabled' : '')} title="Text color">
         <span className="color-a">A</span>
         <span className="color-swatch" style={{ background: color ?? '#1b1f24' }} />
-        <input type="color" disabled={off} value={color ?? '#1b1f24'} onChange={(e) => set(sized, { color: e.target.value }, 'color')} />
+        <input type="color" disabled={off} value={color ?? '#1b1f24'} onChange={(ev) => (ed ? style({ color: ev.target.value }) : setBox(sized, { color: ev.target.value }, 'color'))} />
+      </label>
+      <label className={'color-btn' + (!ed ? ' disabled' : '')} title={ed ? 'Highlight color. Right-click to remove.' : 'Highlight: select some text while editing first'} onContextMenu={(ev) => (ev.preventDefault(), style({ highlight: null }))}>
+        <span className="color-a" style={{ background: e?.highlight ?? '#fff3a3', padding: '0 3px', borderRadius: 2 }}>
+          ab
+        </span>
+        <input type="color" disabled={!ed} value={e?.highlight ?? '#fff3a3'} onChange={(ev) => style({ highlight: ev.target.value })} />
       </label>
       <span className="mini-sep" />
+      <button className={btn(list === 'bullet')} title="Bulleted list (Ctrl+Shift+8)" aria-label="Bulleted list" aria-pressed={list === 'bullet'} disabled={noText} {...keep} onClick={() => setList('bullet')}>
+        <IconBullets />
+      </button>
+      <button className={btn(list === 'number')} title="Numbered list (Ctrl+Shift+7)" aria-label="Numbered list" aria-pressed={list === 'number'} disabled={noText} {...keep} onClick={() => setList('number')}>
+        <IconNumbers />
+      </button>
       {(
         [
           ['left', IconAlignLeft, 'Align text left'],
@@ -73,16 +171,71 @@ export function FormatBar(props: { comps: Component[]; onChange: (changed: Compo
       ).map(([value, Icon, label]) => (
         <button
           key={value}
-          className={'icon-btn toggle' + (alignNow === value ? ' on' : '')}
+          className={btn(alignNow === value)}
           title={label}
           aria-label={label}
           aria-pressed={alignNow === value}
           disabled={noText}
-          onClick={() => set(texts, { align: value }, 'align')}
+          {...keep}
+          onClick={() => (ed ? void ed.chain().focus().updateAttributes('paragraph', { align: value }).run() : setBox(texts, { align: value }, 'align'))}
         >
           <Icon />
         </button>
       ))}
+      <button
+        className={btn(Boolean(e?.link))}
+        title={ed ? 'Link: select some text first' : 'Link: select some text while editing first'}
+        aria-label="Link"
+        disabled={!ed}
+        {...keep}
+        onClick={(ev) => {
+          const r = ev.currentTarget.getBoundingClientRect()
+          setLinkAt({ x: Math.min(r.left, window.innerWidth - 470), y: r.bottom + 4, href: e?.link ?? '' })
+        }}
+      >
+        <IconLink />
+      </button>
+      {linkAt && ed && (
+        <div className="link-popover" style={{ left: linkAt.x, top: linkAt.y }}>
+          <input
+            type="text"
+            autoFocus
+            placeholder="https://… or pick a slide"
+            aria-label="Link address"
+            value={linkAt.href}
+            onChange={(ev) => setLinkAt({ ...linkAt, href: ev.target.value })}
+            onKeyDown={(ev) => {
+              ev.stopPropagation()
+              if (ev.key === 'Escape') setLinkAt(null)
+              if (ev.key === 'Enter') {
+                applyLink(linkAt.href)
+                setLinkAt(null)
+              }
+            }}
+          />
+          <select aria-label="Link to a slide" value="" onChange={(ev) => setLinkAt({ ...linkAt, href: `#${ev.target.value}` })}>
+            <option value="" hidden>
+              Slide…
+            </option>
+            {slides.map((id, i) => (
+              <option key={id} value={id}>
+                Slide {i + 1}
+              </option>
+            ))}
+          </select>
+          <button onClick={() => (applyLink(linkAt.href), setLinkAt(null))}>Apply</button>
+          <button onClick={() => (applyLink(''), setLinkAt(null))}>Remove</button>
+        </div>
+      )}
     </div>
   )
+
+  function applyLink(href: string): void {
+    const h = href.trim()
+    // Only web, mail and in-deck links; anything else is not a link we can follow safely.
+    const ok = /^(https?:\/\/|mailto:|#)/i.test(h)
+    const fixed = ok ? h : /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(h) ? `https://${h}` : ''
+    if (fixed) ed?.chain().focus().extendMarkRange('link').setMark('link', { href: fixed }).run()
+    else ed?.chain().focus().extendMarkRange('link').unsetMark('link').run()
+  }
 }

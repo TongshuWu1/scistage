@@ -1,4 +1,5 @@
-import { FONT_STACKS, type LineComponent, type ShapeComponent, type Stroke } from '@core/schema'
+import type { LineComponent, ShapeComponent, Stroke } from '@core/schema'
+import { RichTextView } from './RichText'
 import { boundsOf } from '@core/geometry'
 
 /** SVG dash pattern for a stroke of the given width. */
@@ -40,18 +41,6 @@ export function shapePath(shape: ShapeComponent['props']['shape'], w: number, h:
   }
 }
 
-export function shapeTextStyle(c: ShapeComponent): React.CSSProperties {
-  const p = c.props
-  return {
-    fontSize: p.fontSize,
-    fontWeight: p.bold ? 700 : 400,
-    fontStyle: p.italic ? 'italic' : 'normal',
-    fontFamily: FONT_STACKS[p.font],
-    color: p.color,
-    textAlign: p.align
-  }
-}
-
 /** A shape with optional centred text. While its text is being edited, editor replaces the text. */
 export function ShapeView({ c, editor }: { c: ShapeComponent; editor?: React.ReactNode }): React.JSX.Element {
   const p = c.props
@@ -70,9 +59,7 @@ export function ShapeView({ c, editor }: { c: ShapeComponent; editor?: React.Rea
           strokeLinejoin="round"
         />
       </svg>
-      <div className="shape-text" style={shapeTextStyle(c)}>
-        {editor ?? <div className="shape-text-inner">{p.text}</div>}
-      </div>
+      <div className="shape-text">{editor ?? <RichTextView content={p.content} box={p} />}</div>
     </div>
   )
 }

@@ -20,7 +20,7 @@ The editor follows the habits of PowerPoint, Google Slides and Canva, so there i
 
 - **Layout:** slides on the left, the slide in the middle, a Format panel on the right, formatting in the toolbar
 - **Direct editing:** click to select, drag to move, drag a handle to resize, double-click text to type. Objects snap to the slide centre and to each other, with guide lines (hold **Alt** to move freely).
-- **Text and equations:** font, size, bold, italic, colour and alignment; LaTeX equations rendered with KaTeX
+- **Text and equations:** format single words or whole boxes (font, size, bold, italic, underline, strikethrough, superscript, subscript, colour, highlight); bulleted and numbered lists with Tab to indent; alignment, line spacing and vertical position; inline math by typing `$...$`; links to web pages or to another slide; text that shrinks to fit or boxes that grow with the text; pasted text keeps paragraphs, lists, bold and italic and drops other styling. Standalone LaTeX equations are rendered with KaTeX
 - **Images and video:** insert from the Insert menu or toolbar, drag files in from Explorer, or paste a screenshot with Ctrl+V. Double-click a picture to crop it; drag a corner to resize in proportion (hold **Shift** to change the shape). Video (mp4, webm) can autoplay, loop, be trimmed to a start and stop time, and is played or paused with a click while presenting.
 - **Shapes and lines:** rectangles, rounded rectangles, ellipses, triangles, diamonds and chevrons with fill, outline and text inside (select a shape and type); lines and arrows with draggable ends. Pick one from Insert or the toolbar, then drag on the slide. **Shift** draws a square or circle, or keeps a line at 45° steps.
 - **Several objects at once:** Shift- or Ctrl-click, drag a box around objects, or Ctrl+A. Move, nudge, copy, delete and format them together; align them, space them evenly, group them (Ctrl+G) and change their stacking order from the Arrange menu. Double-click a group to edit inside it, Esc to leave.
@@ -45,7 +45,9 @@ Not yet: plots, export to HTML/PDF, zoom.
 | Delete | Delete the selected object |
 | Arrow keys | Nudge the selected object by 10 px (Shift: 1 px) |
 | Enter or F2 | Edit the selected text or equation |
-| Ctrl+B / Ctrl+I | Bold / italic |
+| Ctrl+B / Ctrl+I / Ctrl+U | Bold / italic / underline |
+| Ctrl+Shift+8 / Ctrl+Shift+7 | Bulleted / numbered list (while typing) |
+| Tab / Shift+Tab | Indent / outdent a list item (while typing) |
 | Page Up / Page Down | Previous / next slide |
 | F5 / Shift+F5 | Present from the beginning / from the current slide |
 | Esc | Deselect, or leave the presentation |

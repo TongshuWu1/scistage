@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { SHAPES, type Component, type Deck, type Slide, type Stroke } from '@core/schema'
 import { maxStep } from '@core/steps'
 import { boundsOf, setBounds } from '@core/geometry'
+import { setParagraphs } from '@core/richtext'
 
 const num = (v: string, fallback: number): number => {
   const n = Number(v)
@@ -111,11 +112,8 @@ export function Inspector(props: {
               />
             </label>
           )}
-          <label>
-            Text
-            <textarea rows={3} value={comp.props.text} onChange={(e) => onChange({ ...comp, props: { ...comp.props, text: e.target.value } }, `${comp.id}:text`)} />
-          </label>
-          <p className="hint">Select the shape and start typing to add text. Use the toolbar for font, size and color.</p>
+          <TextFields comp={comp} onChange={onChange} />
+          <p className="hint">Select the shape and start typing, or double-click it, to edit its text. Use the toolbar for font, size, color and lists.</p>
         </section>
       ) : comp.type === 'line' ? (
         <section>
@@ -297,7 +295,8 @@ export function Inspector(props: {
       ) : (
         <section>
           <h3>Text</h3>
-          <p className="hint">Double-click the text on the slide to edit it. Use the toolbar for font, size and alignment.</p>
+          <p className="hint">Double-click the box to edit text. Use the toolbar for font, size, color, lists and links. Type $…$ for inline math.</p>
+          {comp.type === 'text' && <TextFields comp={comp} onChange={onChange} />}
         </section>
       )}
 
@@ -339,6 +338,66 @@ export function Inspector(props: {
         <p className="hint">{inGroup ? 'In slide pixels, measured from the corner of the group.' : 'In slide pixels. The slide is 1920 × 1080.'}</p>
       </section>
     </div>
+  )
+}
+
+type TextLike = Extract<Component, { type: 'text' | 'shape' }>
+
+/** Box-wide text settings that have no place in the toolbar. */
+function TextFields({ comp, onChange }: { comp: TextLike; onChange: (c: Component, key: string) => void }): React.JSX.Element {
+  const spacings = comp.props.content.map((p) => p.lineSpacing ?? 1.3)
+  const spacing = spacings.length > 0 && spacings.every((v) => v === spacings[0]) ? spacings[0]! : spacings.length === 0 ? 1.3 : null
+  const after = comp.props.content.map((p) => p.spaceAfter ?? 0)
+  const spaceAfter = after.length > 0 && after.every((v) => v === after[0]) ? after[0]! : after.length === 0 ? 0 : null
+  const set = (patch: Record<string, unknown>, key: string): void => onChange({ ...comp, props: { ...comp.props, ...patch } } as Component, `${comp.id}:${key}`)
+  return (
+    <>
+      <div className="grid2">
+        <label>
+          Vertical position
+          <select value={comp.props.valign} onChange={(e) => set({ valign: e.target.value }, 'valign')}>
+            <option value="top">Top</option>
+            <option value="middle">Middle</option>
+            <option value="bottom">Bottom</option>
+          </select>
+        </label>
+        <label>
+          Line spacing
+          <input
+            type="number"
+            min={0.8}
+            max={3}
+            step={0.1}
+            value={spacing ?? ''}
+            disabled={comp.props.content.length === 0}
+            onChange={(e) => {
+              const v = num(e.target.value, 0)
+              if (v >= 0.5 && v <= 5) set({ content: setParagraphs(comp.props.content, { lineSpacing: v === 1.3 ? undefined : v }) }, 'line-spacing')
+            }}
+          />
+        </label>
+        <label>
+          Space after paragraphs
+          <input
+            type="number"
+            min={0}
+            value={spaceAfter ?? ''}
+            disabled={comp.props.content.length === 0}
+            onChange={(e) => e.target.value.trim() !== '' && set({ content: setParagraphs(comp.props.content, { spaceAfter: Math.max(0, num(e.target.value, 0)) || undefined }) }, 'space-after')}
+          />
+        </label>
+      </div>
+      {comp.type === 'text' && (
+        <label>
+          When the text does not fit
+          <select value={comp.props.autofit} onChange={(e) => set({ autofit: e.target.value }, 'autofit')}>
+            <option value="none">Do nothing</option>
+            <option value="shrink">Shrink the text</option>
+            <option value="grow">Resize the box to fit the text</option>
+          </select>
+        </label>
+      )}
+    </>
   )
 }
 

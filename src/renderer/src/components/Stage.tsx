@@ -1,10 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import katex from 'katex'
-import { FONT_STACKS, SHAPES, type Component, type Deck, type Layout, type Slide } from '@core/schema'
+import { SHAPES, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 import { isVisible } from '@core/steps'
 import { boundsOf, contains, HANDLES, hasMedia, intersects, moveBy, resize, setBounds, snapAngle, snapMove, unionBox, type Handle } from '@core/geometry'
 import { CropOverlay, ImageView, VideoView, type VideoMode } from './Media'
-import { LineView, ShapeView, shapeTextStyle } from './Shapes'
+import { LineView, ShapeView } from './Shapes'
+import { RichTextView } from './RichText'
+import { RichEditor, type Committed } from './RichEditor'
 
 /** A drawing tool picked from Insert > Shape or Line: the next drag on the slide draws it. */
 export type Tool = { kind: 'shape'; shape: (typeof SHAPES)[number] } | { kind: 'line'; arrow: boolean }
@@ -26,7 +28,8 @@ export interface StageEditing {
   onDraw: (drawn: Drawn) => void
   /** Double-click on anything that is not a group. */
   onStartEdit: (id: string) => void
-  onCommitText: (id: string, text: string) => void
+  /** The in-box text editor closed. */
+  onCommitText: (id: string, result: Committed) => void
   onContextMenu: (e: React.MouseEvent, onObject: boolean) => void
   /** Image being cropped, if any. */
   croppingId: string | null
@@ -175,7 +178,7 @@ export function Stage(props: {
     const c = live(orig)
     const l = boundsOf(c)
     const isEditingText = editing.editingId === c.id && (c.type === 'text' || c.type === 'shape')
-    const commit = (t: string): void => editing.onCommitText(c.id, t)
+    const commit = (r: Committed): void => editing.onCommitText(c.id, r)
     return (
       <div
         key={c.id}
@@ -202,9 +205,9 @@ export function Stage(props: {
         }}
       >
         {isEditingText && c.type === 'text' ? (
-          <InlineTextEditor className="text inline-editor" style={textStyle(c)} value={c.props.text} seed="" onCommit={commit} />
+          <RichEditor content={c.props.content} box={c.props} seed={editing.editingSeed} shrink={c.props.autofit === 'shrink'} onCommit={commit} />
         ) : isEditingText && c.type === 'shape' ? (
-          <ShapeView c={c} editor={<InlineTextEditor className="inline-editor shape-editor" style={shapeTextStyle(c)} value={c.props.text} seed={editing.editingSeed} onCommit={commit} />} />
+          <ShapeView c={c} editor={<RichEditor content={c.props.content} box={c.props} seed={editing.editingSeed} shrink={false} onCommit={commit} />} />
         ) : (
           <Node c={c} showPlaceholder videoMode={videoMode(c)} onPreviewEnd={editing.onPreviewEnd} />
         )}
@@ -383,52 +386,11 @@ export function Stage(props: {
   )
 }
 
-function textStyle(c: Extract<Component, { type: 'text' }>): React.CSSProperties {
-  return {
-    fontSize: c.props.fontSize,
-    fontWeight: c.props.bold ? 700 : 400,
-    fontStyle: c.props.italic ? 'italic' : 'normal',
-    fontFamily: FONT_STACKS[c.props.font],
-    color: c.props.color,
-    textAlign: c.props.align
-  }
-}
-
-function InlineTextEditor(props: { className: string; style: React.CSSProperties; value: string; seed: string; onCommit: (text: string) => void }): React.JSX.Element {
-  return (
-    <textarea
-      className={props.className}
-      style={props.style}
-      defaultValue={props.value + props.seed}
-      autoFocus
-      spellCheck={false}
-      onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
-      onPointerDown={(e) => e.stopPropagation()}
-      onBlur={(e) => props.onCommit(e.currentTarget.value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') e.currentTarget.blur()
-        e.stopPropagation()
-      }}
-    />
-  )
-}
-
 /** Draws one object. Groups draw their children, so this is also what thumbnails and the slide show use. */
 function Node({ c, showPlaceholder, videoMode, onPreviewEnd }: { c: Component; showPlaceholder: boolean; videoMode: VideoMode; onPreviewEnd?: () => void }): React.JSX.Element {
   switch (c.type) {
     case 'text':
-      if (c.props.text === '' && showPlaceholder) {
-        return (
-          <div className="text placeholder" style={{ ...textStyle(c), color: undefined }}>
-            Double-click to add text
-          </div>
-        )
-      }
-      return (
-        <div className="text" style={textStyle(c)}>
-          {c.props.text}
-        </div>
-      )
+      return <RichTextView content={c.props.content} box={c.props} shrink={c.props.autofit === 'shrink'} placeholder={showPlaceholder ? 'Double-click to add text' : undefined} />
     case 'latex': {
       // trust:false blocks \href and similar; throwOnError:false shows errors inline in red.
       const html = katex.renderToString(c.props.latex, {

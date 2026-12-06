@@ -20,3 +20,6 @@ export const IconShape: I = () => (<svg {...base}><rect x="1.500" y="5.500" widt
 export const IconLine: I = () => (<svg {...base}><path d="M2.500 13.500 13.500 2.500" /></svg>)
 export const IconArrow: I = () => (<svg {...base}><path d="M2.500 13.500 13 3M8 2.500h5.500V8" /></svg>)
 export const IconArrange: I = () => (<svg {...base}><path d="M2 2v12" /><rect x="4.500" y="3.500" width="9" height="3" rx=".5" /><rect x="4.500" y="9.500" width="5.500" height="3" rx=".5" /></svg>)
+export const IconBullets: I = () => (<svg {...base}><circle cx="3" cy="4" r=".8" fill="currentColor" /><circle cx="3" cy="8" r=".8" fill="currentColor" /><circle cx="3" cy="12" r=".8" fill="currentColor" /><path d="M6.500 4h7M6.500 8h7M6.500 12h7" /></svg>)
+export const IconNumbers: I = () => (<svg {...base}><path d="M6.500 4h7M6.500 8h7M6.500 12h7M2.500 3 3.300 2.500v3M2.300 10.300c.9-.8 1.700-.2 1.200.6L2.300 12.500h1.500" strokeWidth="1.100" /></svg>)
+export const IconLink: I = () => (<svg {...base}><path d="M6.800 9.200a2.700 2.700 0 0 0 3.800 0l2.300-2.300a2.700 2.700 0 0 0-3.800-3.800l-.8.800" /><path d="M9.200 6.800a2.700 2.700 0 0 0-3.800 0L3.100 9.100a2.700 2.700 0 0 0 3.800 3.800l.8-.8" /></svg>)

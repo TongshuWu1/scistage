@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { migrateTextProps, RichText } from './richtext'
 
 /** Current on-disk format version. Bump it and add a migration when the format changes. */
 export const SCHEMA_VERSION = 1
@@ -16,20 +17,29 @@ export const Layout = z.object({
 /** Click step at which a component appears. 0 = visible as soon as the slide opens. */
 const step = z.number().int().min(0).default(0)
 
+const valign = z.enum(['top', 'middle', 'bottom'])
+
 export const TextComponent = z.object({
   id,
   type: z.literal('text'),
   layout: Layout,
   step,
-  props: z.object({
-    text: z.string(),
-    fontSize: z.number().positive().default(40),
-    bold: z.boolean().default(false),
-    italic: z.boolean().default(false),
-    font: z.enum(['sans', 'serif', 'mono']).default('sans'),
-    color: z.string().default('#1f2328'),
-    align: z.enum(['left', 'center', 'right']).default('left')
-  })
+  // fontSize, bold, italic, font, color and align are the box's defaults; runs in content can override them.
+  props: z.preprocess(
+    migrateTextProps,
+    z.object({
+      content: RichText.default([]),
+      fontSize: z.number().positive().default(40),
+      bold: z.boolean().default(false),
+      italic: z.boolean().default(false),
+      font: z.enum(['sans', 'serif', 'mono']).default('sans'),
+      color: z.string().default('#1f2328'),
+      align: z.enum(['left', 'center', 'right']).default('left'),
+      valign: valign.default('top'),
+      /** shrink = make the text smaller when it does not fit; grow = make the box as tall as the text. */
+      autofit: z.enum(['none', 'shrink', 'grow']).default('none')
+    })
+  )
 })
 
 export const LatexComponent = z.object({
@@ -107,22 +117,23 @@ export const ShapeComponent = z.object({
   type: z.literal('shape'),
   layout: Layout,
   step,
-  props: z.object({
+  props: z.preprocess(migrateTextProps, z.object({
     shape: z.enum(SHAPES).default('rect'),
     fill: z.string().default('#dbe7fb'),
     stroke: strokeOf(2),
     /** Corner radius, used by roundRect. */
     radius: z.number().min(0).default(24),
     opacity: z.number().min(0).max(1).default(1),
-    /** Text inside the shape, centred. Plain text for now. */
-    text: z.string().default(''),
+    /** Text inside the shape. */
+    content: RichText.default([]),
+    valign: valign.default('middle'),
     fontSize: z.number().positive().default(32),
     bold: z.boolean().default(false),
     italic: z.boolean().default(false),
     font: z.enum(['sans', 'serif', 'mono']).default('sans'),
     color: z.string().default('#1b1f24'),
     align: z.enum(['left', 'center', 'right']).default('center')
-  })
+  }))
 })
 
 const point = z.tuple([z.number(), z.number()])

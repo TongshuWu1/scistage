@@ -1,0 +1,141 @@
+import { useLayoutEffect, useRef } from 'react'
+import katex from 'katex'
+import { FONT_STACKS } from '@core/schema'
+import { isEmpty, isMath, listNumbers, type Paragraph, type RichText, type Run } from '@core/richtext'
+
+/** The box-wide text settings that runs inherit. Text boxes and shapes both have them. */
+export interface TextBox {
+  fontSize: number
+  bold: boolean
+  italic: boolean
+  font: keyof typeof FONT_STACKS
+  color: string
+  align: 'left' | 'center' | 'right'
+  valign: 'top' | 'middle' | 'bottom'
+}
+
+const JUSTIFY = { top: 'flex-start', middle: 'center', bottom: 'flex-end' } as const
+
+/** Font sizes go through --rt-scale, so "shrink text on overflow" can scale all of them at once. */
+export const scaled = (px: number): string => `calc(${px}px * var(--rt-scale, 1))`
+
+/** Inline style of the text root. The display and the editor use the same one, so text does not jump between them. */
+export function rootStyle(box: TextBox): Record<string, string> {
+  return {
+    'font-size': scaled(box.fontSize),
+    'font-weight': box.bold ? '700' : '400',
+    'font-style': box.italic ? 'italic' : 'normal',
+    'font-family': FONT_STACKS[box.font],
+    color: box.color,
+    'text-align': box.align
+  }
+}
+export const styleString = (style: Record<string, string>): string => Object.entries(style).map(([k, v]) => `${k}: ${v}`).join('; ')
+
+/** Attributes of a paragraph element. Shared with the editor's paragraph node. */
+export function paragraphAttrs(p: Pick<Paragraph, 'list' | 'level' | 'align' | 'lineSpacing' | 'spaceBefore' | 'spaceAfter'>): Record<string, string> {
+  const style: string[] = [`--lvl: ${p.level}`]
+  if (p.align) style.push(`text-align: ${p.align}`)
+  if (p.lineSpacing) style.push(`line-height: ${p.lineSpacing}`)
+  if (p.spaceBefore) style.push(`margin-top: ${scaled(p.spaceBefore)}`)
+  if (p.spaceAfter) style.push(`margin-bottom: ${scaled(p.spaceAfter)}`)
+  const attrs: Record<string, string> = { style: style.join('; ') }
+  if (p.list) attrs['data-list'] = p.list
+  return attrs
+}
+
+/** Inline style for a run's colour, size, font and highlight. Shared with the editor's style mark. */
+export function runStyle(r: { color?: unknown; size?: unknown; font?: unknown; highlight?: unknown }): string {
+  const s: string[] = []
+  if (typeof r.color === 'string') s.push(`color: ${r.color}`)
+  if (typeof r.size === 'number') s.push(`font-size: ${scaled(r.size)}`)
+  if (r.font === 'sans' || r.font === 'serif' || r.font === 'mono') s.push(`font-family: ${FONT_STACKS[r.font]}`)
+  if (typeof r.highlight === 'string') s.push(`background-color: ${r.highlight}`)
+  return s.join('; ')
+}
+
+export const mathHtml = (latex: string): string => katex.renderToString(latex, { throwOnError: false, trust: false, output: 'html' })
+
+const cssToReact = (css: string): React.CSSProperties =>
+  Object.fromEntries(
+    css
+      .split('; ')
+      .filter(Boolean)
+      .map((d) => {
+        const i = d.indexOf(': ')
+        const k = d.slice(0, i)
+        return [k.startsWith('--') ? k : k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()), d.slice(i + 2)]
+      })
+  ) as React.CSSProperties
+
+function RunView({ r }: { r: Run }): React.JSX.Element {
+  const style = runStyle(r)
+  if (isMath(r)) return <span className="rt-math" style={style ? cssToReact(style) : undefined} dangerouslySetInnerHTML={{ __html: mathHtml(r.math) }} />
+  // Nesting order matches what the editor produces, innermost first.
+  let el: React.ReactNode = r.text
+  if (style) el = <span style={cssToReact(style)}>{el}</span>
+  if (r.link) {
+    el = (
+      <a href={r.link} data-href={r.link} target="_blank" rel="noreferrer">
+        {el}
+      </a>
+    )
+  }
+  if (r.subscript) el = <sub>{el}</sub>
+  if (r.superscript) el = <sup>{el}</sup>
+  if (r.code) el = <code>{el}</code>
+  if (r.strike) el = <s>{el}</s>
+  if (r.underline) el = <u>{el}</u>
+  if (r.italic) el = <em>{el}</em>
+  if (r.bold) el = <strong>{el}</strong>
+  return <>{el}</>
+}
+
+/**
+ * Make the text smaller, in small steps, until it fits its box. Nothing is stored: the
+ * scale is measured from the real layout each time, so every view of a slide agrees.
+ */
+export function fitText(box: HTMLElement | null, enabled: boolean): void {
+  const rt = box?.querySelector<HTMLElement>('.rt')
+  if (!box || !rt) return
+  // The scale is set on the box, not on the text element: the editor watches its own element for changes.
+  const set = (v: string): void => {
+    if (box.style.getPropertyValue('--rt-scale') !== v) box.style.setProperty('--rt-scale', v)
+  }
+  if (!enabled) return set('1')
+  let scale = 1
+  set('1')
+  while (rt.scrollHeight > box.clientHeight + 1 && scale > 0.25) {
+    scale *= 0.94
+    set(scale.toFixed(3))
+  }
+}
+
+/** Shows rich text. Plain React and KaTeX only, so it can also be used by an exported player. */
+export function RichTextView(props: { content: RichText; box: TextBox; shrink?: boolean; placeholder?: string }): React.JSX.Element {
+  const { content, box, shrink = false, placeholder } = props
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => fitText(ref.current, shrink))
+  const numbers = listNumbers(content)
+  const showPlaceholder = placeholder !== undefined && isEmpty(content)
+  return (
+    <div className="rt-box" ref={ref} style={{ justifyContent: JUSTIFY[box.valign] }}>
+      <div className={'rt' + (showPlaceholder ? ' rt-placeholder' : '')} style={cssToReact(styleString(rootStyle(box)))}>
+        {showPlaceholder ? (
+          <p>{placeholder}</p>
+        ) : (
+          content.map((p, i) => {
+            const { style, ...attrs } = paragraphAttrs(p)
+            return (
+              <p key={i} {...attrs} data-n={numbers[i] ?? undefined} style={cssToReact(style ?? '')}>
+                {p.runs.length === 0 ? <br /> : p.runs.map((r, j) => <RunView key={j} r={r} />)}
+              </p>
+            )
+          })
+        )}
+      </div>
+    </div>
+  )
+}
+
+export const justifyOf = (valign: TextBox['valign']): string => JUSTIFY[valign]

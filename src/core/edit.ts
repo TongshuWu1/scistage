@@ -72,7 +72,7 @@ export function addComponent(deck: Deck, slideId: string, type: 'text' | 'latex'
           type: 'text',
           layout: { ...cascade(existing, 460, 480), w: 1000, h: 120 },
           step: 0,
-          props: { text: '', fontSize: 40, bold: false, italic: false, font: 'sans', color: '#1b1f24', align: 'left' }
+          props: { content: [], fontSize: 40, bold: false, italic: false, font: 'sans', color: '#1b1f24', align: 'left', valign: 'top', autofit: 'none' }
         }
   return { deck: mapSlide(deck, slideId, (s) => ({ ...s, components: [...s.components, comp] })), id }
 }

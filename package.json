@@ -1,6 +1,6 @@
 {
   "name": "scistage",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Desktop studio for interactive scientific presentations",
   "license": "Apache-2.0",
   "private": true,
@@ -69,6 +69,11 @@
     ]
   },
   "devDependencies": {
+    "@tiptap/core": "^3.35.1",
+    "@tiptap/extension-subscript": "^3.35.1",
+    "@tiptap/extension-superscript": "^3.35.1",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
     "@types/katex": "^0.16.8",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",

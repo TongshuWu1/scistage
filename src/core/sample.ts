@@ -1,9 +1,23 @@
 import { SCHEMA_VERSION, type Component, type Deck, type Slide } from './schema'
+import type { RichText } from './richtext'
 
 const INK = '#1b1f24'
 const MUTED = '#5b6470'
 
 type TextOpts = { fontSize?: number; bold?: boolean; italic?: boolean; color?: string; align?: 'left' | 'center' | 'right'; step?: number }
+
+/** One paragraph per line. A line starting with "- " is a bullet; **word** is bold. */
+function rich(value: string): RichText {
+  if (value === '') return []
+  return value.split('\n').map((line) => {
+    const bullet = line.startsWith('- ')
+    const runs = (bullet ? line.slice(2) : line)
+      .split('**')
+      .map((text, i) => (i % 2 === 1 ? { text, bold: true } : { text }))
+      .filter((r) => r.text !== '')
+    return { type: 'p' as const, list: bullet ? ('bullet' as const) : null, level: 0, runs }
+  })
+}
 
 function text(id: string, value: string, x: number, y: number, w: number, h: number, o: TextOpts = {}): Component {
   return {
@@ -12,7 +26,10 @@ function text(id: string, value: string, x: number, y: number, w: number, h: num
     layout: { x, y, w, h },
     step: o.step ?? 0,
     props: {
-      text: value,
+      content: rich(value),
+      valign: 'top',
+      // Placeholders of a slide layout shrink their text rather than let it run out of the box.
+      autofit: value === '' ? 'shrink' : 'none',
       fontSize: o.fontSize ?? 40,
       bold: o.bold ?? false,
       italic: o.italic ?? false,
@@ -70,7 +87,7 @@ export const sampleDeck: Deck = {
           step: 1,
           props: { latex: 'M\\ddot{q} + C\\dot{q} + Kq = f', fontSize: 80, color: INK }
         },
-        text('text-6', '•  M, C, K: mass, damping and stiffness matrices\n•  q: generalised coordinates\n•  f: applied force', 120, 640, 1680, 260, { step: 2 })
+        text('text-6', '- **M, C, K**: mass, damping and stiffness matrices\n- **q**: generalised coordinates\n- **f**: applied force', 120, 640, 1680, 260, { step: 2 })
       ]
     },
     {
@@ -79,7 +96,7 @@ export const sampleDeck: Deck = {
         text('text-7', 'How to use this deck', 120, 80, 1680, 110, { fontSize: 60, bold: true }),
         text(
           'text-8',
-          '•  Drag objects to move them; drag a corner to resize\n•  Double-click text to edit it\n•  Select an equation and edit its LaTeX in the Format panel\n•  Set "Appear" to reveal an object on a click\n•  Press F5 to present',
+          '- Drag objects to move them; drag a corner to resize\n- Double-click text to edit it. Use the toolbar for **bold**, bullets and more\n- Type $…$ in a text box for inline math\n- Set "Appear" to reveal an object on a click\n- Press **F5** to present',
           120,
           240,
           1680,
