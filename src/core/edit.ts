@@ -22,19 +22,27 @@ export function updateComponent(deck: Deck, slideId: string, comp: Component): D
 
 export function addComponent(deck: Deck, slideId: string, type: Component['type']): { deck: Deck; id: string } {
   const id = newId(type === 'latex' ? 'eq' : 'text', deck)
+  // Cascade new objects so they never land exactly on top of an existing one.
+  const existing = deck.slides.find((s) => s.id === slideId)?.components ?? []
+  let x = 160
+  let y = 420
+  while (existing.some((c) => c.layout.x === x && c.layout.y === y)) {
+    x += 40
+    y += 60
+  }
   const comp: Component =
     type === 'latex'
       ? {
           id,
           type: 'latex',
-          layout: { x: 160, y: 420, w: 1600, h: 160 },
+          layout: { x, y, w: 1600, h: 160 },
           step: 0,
           props: { latex: 'E = mc^2', fontSize: 64, color: '#1f2328' }
         }
       : {
           id,
           type: 'text',
-          layout: { x: 160, y: 420, w: 1600, h: 120 },
+          layout: { x, y, w: 1600, h: 120 },
           step: 0,
           props: { text: 'New text', fontSize: 40, bold: false, color: '#1f2328', align: 'left' }
         }

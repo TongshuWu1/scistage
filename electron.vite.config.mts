@@ -4,9 +4,9 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   main: {
-    resolve: { alias: { '@core': resolve('src/core') } },
-    // Bundle everything into main so the installer needs no node_modules at runtime.
-    build: { externalizeDeps: false }
+    resolve: { alias: { '@core': resolve('src/core') } }
+    // devDependencies (zod) are bundled; only "dependencies" (electron-updater) stay external
+    // and are shipped in the installer's node_modules.
   },
   preload: {},
   renderer: {

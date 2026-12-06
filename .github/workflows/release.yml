@@ -1,5 +1,8 @@
 name: Release Windows installer
-# Runs only when you push a version tag, e.g. `git tag v0.1.0 && git push --tags`.
+# Runs when you push a version tag, e.g. `git tag v0.1.1 && git push origin v0.1.1`.
+# The tag must match "version" in package.json. The job builds the setup wizard
+# (.exe), a portable .zip and latest.yml (which installed apps read to find
+# updates), and attaches them to a GitHub Release.
 on:
   push:
     tags: ['v*']
@@ -16,11 +19,17 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Check tag matches package.json version
+        shell: bash
+        run: |
+          v="v$(node -p "require('./package.json').version")"
+          if [ "$v" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $v" >&2
+            exit 1
+          fi
       - run: npm ci
+      - run: npm run typecheck
       - run: npm test
-      - run: npm run dist:win
-      - name: Attach installer to a GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*.exe
-          generate_release_notes: true
+      - run: npm run release:win
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

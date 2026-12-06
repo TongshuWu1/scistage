@@ -22,6 +22,13 @@ describe('edit helpers', () => {
     expect(parseDeck(serializeDeck(d)).ok).toBe(true)
   })
 
+  it('does not stack new objects exactly on top of each other', () => {
+    const a = addComponent(sampleDeck, 'slide-1', 'text')
+    const b = addComponent(a.deck, 'slide-1', 'text')
+    const find = (id: string) => b.deck.slides[0]!.components.find((c) => c.id === id)!.layout
+    expect(find(a.id)).not.toEqual(find(b.id))
+  })
+
   it('updates one component by id', () => {
     const eq = sampleDeck.slides[0]!.components.find((c) => c.id === 'eq-1')!
     const d = updateComponent(sampleDeck, 'slide-1', { ...eq, step: 5 })

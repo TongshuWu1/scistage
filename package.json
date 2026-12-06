@@ -1,6 +1,6 @@
 {
   "name": "scistage",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Desktop studio for interactive scientific presentations",
   "license": "UNLICENSED",
   "private": true,
@@ -11,27 +11,62 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "dist:win": "electron-vite build && electron-builder --win nsis --x64"
+    "dist:win": "electron-vite build && electron-builder --win --x64 --publish never",
+    "release:win": "electron-vite build && electron-builder --win --x64 --publish always"
   },
   "build": {
-    "appId": "io.github.scistage",
+    "appId": "io.github.tongshuwu1.scistage",
     "productName": "SciStage",
+    "copyright": "Copyright © 2026 Tongshu Wu",
     "files": [
       "out/**/*",
       "package.json"
     ],
     "directories": {
-      "output": "dist"
+      "output": "dist",
+      "buildResources": "build"
     },
+    "artifactName": "SciStage-${version}-win-${arch}.${ext}",
     "win": {
+      "icon": "build/icon.ico",
       "target": [
-        "nsis"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
-    }
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "SciStage",
+      "artifactName": "SciStage-Setup-${version}.${ext}",
+      "uninstallDisplayName": "SciStage"
+    },
+    "linux": {
+      "target": [
+        "dir"
+      ],
+      "icon": "build/icon.png"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "TongshuWu1",
+        "repo": "scistage",
+        "releaseType": "release"
+      }
+    ]
   },
   "devDependencies": {
     "@types/katex": "^0.16.8",
@@ -49,5 +84,10 @@
     "vite": "^8.4.1",
     "vitest": "^5.1.2",
     "zod": "^4.6.7"
-  }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "author": "Tongshu Wu",
+  "homepage": "https://github.com/TongshuWu1/scistage"
 }
