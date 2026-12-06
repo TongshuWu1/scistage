@@ -45,3 +45,28 @@ describe('snapMove', () => {
     expect(r.guidesY).toEqual([])
   })
 })
+
+describe('resize with aspect lock (pictures and video)', () => {
+  const orig = { x: 100, y: 100, w: 400, h: 200 }
+
+  it('corner handles keep the 2:1 shape and the opposite corner fixed', () => {
+    expect(resize(orig, 'se', 200, 0, true)).toEqual({ x: 100, y: 100, w: 600, h: 300 })
+    expect(resize(orig, 'se', 0, 100, true)).toEqual({ x: 100, y: 100, w: 600, h: 300 })
+    expect(resize(orig, 'nw', -200, -10, true)).toEqual({ x: -100, y: 0, w: 600, h: 300 })
+    expect(resize(orig, 'ne', -200, 0, true)).toEqual({ x: 100, y: 200, w: 200, h: 100 })
+  })
+
+  it('edge handles still change one side only', () => {
+    expect(resize(orig, 'e', 200, 0, true)).toEqual({ x: 100, y: 100, w: 600, h: 200 })
+  })
+
+  it('never shrinks below the minimum size or flips', () => {
+    const r = resize(orig, 'se', -5000, -5000, true)
+    expect(r.w).toBe(40)
+    expect(r.h).toBe(20)
+  })
+
+  it('without the lock, a corner moves freely as before', () => {
+    expect(resize(orig, 'se', 200, 0)).toEqual({ x: 100, y: 100, w: 600, h: 200 })
+  })
+})

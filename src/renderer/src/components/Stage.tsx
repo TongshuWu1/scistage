@@ -3,6 +3,7 @@ import katex from 'katex'
 import { FONT_STACKS, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 import { isVisible } from '@core/steps'
 import { HANDLES, resize, snapMove, type Handle } from '@core/geometry'
+import { CropOverlay, ImageView, VideoView, type VideoMode } from './Media'
 
 /** Editing callbacks. When absent, the stage is display-only (thumbnails, presenting). */
 export interface StageEditing {
@@ -14,6 +15,14 @@ export interface StageEditing {
   onStartTextEdit: (id: string) => void
   onCommitText: (id: string, text: string) => void
   onContextMenu: (e: React.MouseEvent, id: string | null) => void
+  /** Image being cropped, if any. */
+  croppingId: string | null
+  /** Crop finished: box is the part to keep, frame is where the whole picture sits. */
+  onCropApply: (id: string, box: Layout, frame: Layout) => void
+  onCropCancel: () => void
+  /** Video playing as a preview in the editor, if any. */
+  previewId: string | null
+  onPreviewEnd: () => void
 }
 
 interface Drag {
@@ -23,6 +32,8 @@ interface Drag {
   startY: number
   orig: Layout
   cur: Layout
+  /** Pictures and video keep their shape when resized by a corner, unless Shift is held. */
+  media: boolean
   guidesX: number[]
   guidesY: number[]
 }
@@ -61,7 +72,7 @@ export function Stage(props: {
     e.stopPropagation()
     editing.onSelect(c.id)
     e.currentTarget.setPointerCapture(e.pointerId)
-    setDrag({ id: c.id, mode, startX: e.clientX, startY: e.clientY, orig: c.layout, cur: c.layout, guidesX: [], guidesY: [] })
+    setDrag({ id: c.id, mode, startX: e.clientX, startY: e.clientY, orig: c.layout, cur: c.layout, media: c.type === 'image' || c.type === 'video', guidesX: [], guidesY: [] })
   }
 
   const move = (e: React.PointerEvent): void => {
@@ -77,7 +88,7 @@ export function Stage(props: {
       const snapped = e.altKey ? { layout: raw, guidesX: [], guidesY: [] } : snapMove(raw, others, deck.canvas, 8 / scale)
       setDrag({ ...drag, cur: snapped.layout, guidesX: snapped.guidesX, guidesY: snapped.guidesY })
     } else {
-      setDrag({ ...drag, cur: resize(drag.orig, drag.mode, dx, dy), guidesX: [], guidesY: [] })
+      setDrag({ ...drag, cur: resize(drag.orig, drag.mode, dx, dy, drag.media && !e.shiftKey), guidesX: [], guidesY: [] })
     }
   }
 
@@ -90,6 +101,8 @@ export function Stage(props: {
   const layoutOf = (c: Component): Layout => (drag?.id === c.id ? drag.cur : c.layout)
   const selected = editing ? slide.components.find((c) => c.id === editing.selectedId) : undefined
   const inv = 1 / scale
+  const cropping = editing ? slide.components.find((c) => c.id === editing.croppingId && c.type === 'image') : undefined
+  const videoMode = (c: Component): VideoMode => (!editing && step !== null ? 'present' : editing?.previewId === c.id ? 'preview' : 'still')
 
   return (
     <div
@@ -101,6 +114,7 @@ export function Stage(props: {
       <div className="stage" style={{ width, height, transform: `scale(${scale})`, ['--inv' as string]: inv }}>
         {slide.components.map((c) => {
           if (step !== null && !isVisible(c, step)) return null
+          if (cropping?.id === c.id) return null
           const l = layoutOf(c)
           const isEditingText = editing?.editingId === c.id && c.type === 'text'
           return (
@@ -127,7 +141,7 @@ export function Stage(props: {
               {isEditingText ? (
                 <InlineTextEditor c={c} onCommit={(t) => editing!.onCommitText(c.id, t)} />
               ) : (
-                <ComponentView c={c} showPlaceholder={!!editing} />
+                <ComponentView c={c} showPlaceholder={!!editing} videoMode={videoMode(c)} onPreviewEnd={editing?.onPreviewEnd} />
               )}
               {editing && c.step > 0 && <span className="step-badge" title={`Appears on click ${c.step}`}>{c.step}</span>}
             </div>
@@ -136,7 +150,17 @@ export function Stage(props: {
 
         {deck.slideNumbers && <div className="slide-number">{number}</div>}
 
-        {editing && selected && (
+        {editing && cropping?.type === 'image' && (
+          <CropOverlay
+            key={cropping.id}
+            c={cropping}
+            scale={scale}
+            onApply={(box, frame) => editing.onCropApply(cropping.id, box, frame)}
+            onCancel={editing.onCropCancel}
+          />
+        )}
+
+        {editing && selected && selected.id !== cropping?.id && (
           <div
             className="selection"
             style={{ left: layoutOf(selected).x, top: layoutOf(selected).y, width: layoutOf(selected).w, height: layoutOf(selected).h }}
@@ -193,7 +217,7 @@ function InlineTextEditor(props: { c: Extract<Component, { type: 'text' }>; onCo
   )
 }
 
-function ComponentView({ c, showPlaceholder }: { c: Component; showPlaceholder: boolean }): React.JSX.Element {
+function ComponentView({ c, showPlaceholder, videoMode, onPreviewEnd }: { c: Component; showPlaceholder: boolean; videoMode: VideoMode; onPreviewEnd?: () => void }): React.JSX.Element {
   switch (c.type) {
     case 'text':
       if (c.props.text === '' && showPlaceholder) {
@@ -224,5 +248,9 @@ function ComponentView({ c, showPlaceholder }: { c: Component; showPlaceholder: 
         />
       )
     }
+    case 'image':
+      return <ImageView c={c} />
+    case 'video':
+      return <VideoView c={c} mode={videoMode} onPreviewEnd={onPreviewEnd} />
   }
 }

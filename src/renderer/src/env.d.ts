@@ -1,5 +1,11 @@
 import type { Deck } from '@core/schema'
 
+export interface ImportedAsset {
+  src: string
+  kind: 'image' | 'video'
+}
+type AssetResult = { ok: true; assets: ImportedAsset[] } | Fail
+
 type Fail = { ok: false; error: string } | { ok: false; canceled: true }
 
 export type UpdateStatus =
@@ -14,7 +20,7 @@ export type UpdateStatus =
 export type MenuAction =
   | 'new' | 'open' | 'save' | 'saveAs'
   | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete' | 'bringFront' | 'sendBack'
-  | 'addText' | 'addEquation'
+  | 'addText' | 'addEquation' | 'addImage' | 'addVideo'
   | 'addSlide' | 'duplicateSlide' | 'deleteSlide' | 'slideUp' | 'slideDown'
   | 'present' | 'presentCurrent'
 
@@ -25,6 +31,10 @@ declare global {
       saveProject(deckJson: string): Promise<{ ok: true; folder: string } | Fail>
       saveProjectAs(deckJson: string): Promise<{ ok: true; folder: string } | Fail>
       newProject(): Promise<void>
+      pickMedia(kind: 'image' | 'video', multiple: boolean): Promise<AssetResult>
+      importDropped(files: File[]): Promise<AssetResult>
+      pasteMedia(): Promise<AssetResult>
+      clearClipboard(): void
       setState(state: { dirty: boolean; title: string }): void
       getVersion(): Promise<string>
       checkForUpdates(): void

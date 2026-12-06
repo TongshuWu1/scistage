@@ -1,7 +1,19 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
 import { promises as fs, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseDeck, serializeDeck, type Deck } from '../core/schema'
+import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, extensionForMime, kindOf } from '../core/assets'
+import {
+  cleanupTempAssets,
+  handleAssetProtocol,
+  importBytes,
+  importFile,
+  moveAssetsTo,
+  registerAssetScheme,
+  resetAssets,
+  useProjectAssets,
+  type ImportedAsset
+} from './assets'
 import { setupUpdater } from './updater'
 
 const PROJECT_FILE = 'project.json'
@@ -17,6 +29,10 @@ let mainWindow: BrowserWindow | null = null
 let dirty = false
 
 const updater = setupUpdater(() => mainWindow)
+
+registerAssetScheme()
+// Videos set to autoplay must start when their slide appears, without a click on the video itself.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 
 // ---- window ---------------------------------------------------------------
 
@@ -150,7 +166,10 @@ function buildMenu(): void {
       label: '&Insert',
       submenu: [
         { label: 'Text Box', click: act('addText') },
-        { label: 'Equation', click: act('addEquation') }
+        { label: 'Equation', click: act('addEquation') },
+        { type: 'separator' },
+        { label: 'Image…', click: act('addImage') },
+        { label: 'Video…', click: act('addVideo') }
       ]
     },
     {
@@ -232,6 +251,7 @@ ipcMain.handle('project:open', async (e): Promise<OpenResult> => {
   const parsed = parseDeck(text)
   if (!parsed.ok) return { ok: false, error: parsed.error }
   projectDir = dir
+  useProjectAssets(dir)
   return { ok: true, deck: parsed.deck, folder: dir }
 })
 
@@ -240,7 +260,8 @@ async function saveTo(dir: string, deckJson: string): Promise<SaveResult> {
   const parsed = parseDeck(deckJson)
   if (!parsed.ok) return { ok: false, error: parsed.error }
   try {
-    await fs.mkdir(join(dir, 'assets'), { recursive: true })
+    // Pictures and video go first, so the saved project never points at files that are not there.
+    await moveAssetsTo(dir)
     await atomicWrite(join(dir, PROJECT_FILE), serializeDeck(parsed.deck))
   } catch (err) {
     return { ok: false, error: `Could not save: ${(err as Error).message}` }
@@ -267,7 +288,66 @@ ipcMain.handle('project:saveAs', async (e, deckJson: unknown): Promise<SaveResul
 /** The renderer started a blank project: forget the old folder so Save asks where to put it. */
 ipcMain.handle('project:new', () => {
   projectDir = null
+  resetAssets()
 })
+
+// ---- pictures and video ---------------------------------------------------
+
+type AssetResult = { ok: true; assets: ImportedAsset[] } | { ok: false; error: string } | { ok: false; canceled: true }
+
+async function importAll(paths: string[]): Promise<AssetResult> {
+  try {
+    const assets: ImportedAsset[] = []
+    for (const p of paths) assets.push(await importFile(p))
+    return { ok: true, assets }
+  } catch (err) {
+    return { ok: false, error: (err as Error).message }
+  }
+}
+
+/** Insert > Image… / Video…: the user picks files in a native dialog. */
+ipcMain.handle('asset:pick', async (e, kind: unknown, multiple: unknown): Promise<AssetResult> => {
+  const win = BrowserWindow.fromWebContents(e.sender)!
+  const video = kind === 'video'
+  const r = await dialog.showOpenDialog(win, {
+    title: video ? 'Insert video' : 'Insert image',
+    properties: multiple === true ? ['openFile', 'multiSelections'] : ['openFile'],
+    filters: [video ? { name: 'Video', extensions: [...VIDEO_EXTENSIONS] } : { name: 'Images', extensions: [...IMAGE_EXTENSIONS] }]
+  })
+  if (r.canceled || r.filePaths.length === 0) return { ok: false, canceled: true }
+  return importAll(r.filePaths)
+})
+
+/**
+ * Files dragged in from Explorer. The preload script turns each dropped File into its
+ * path (the page itself cannot make one up), and only images and video are accepted.
+ */
+ipcMain.handle('asset:importPaths', async (_e, paths: unknown): Promise<AssetResult> => {
+  if (!Array.isArray(paths) || paths.some((p) => typeof p !== 'string' || p === '')) return { ok: false, error: 'Bad import request.' }
+  const usable = (paths as string[]).filter((p) => kindOf(p) !== null)
+  if (usable.length === 0) return { ok: false, error: 'Only images (png, jpg, gif, svg, webp) and video (mp4, webm) can be dropped onto a slide.' }
+  return importAll(usable)
+})
+
+/** Paste: a picture on the clipboard, such as a screenshot or "Copy image" from a browser. */
+ipcMain.handle('asset:paste', async (): Promise<AssetResult> => {
+  try {
+    for (const item of await clipboard.read()) {
+      const type = item.types.find((t) => t === 'image/png') ?? item.types.find((t) => extensionForMime(t) !== null && t.startsWith('image/'))
+      if (!type) continue
+      const blob = await item.getType(type)
+      if (!(blob instanceof Blob) || blob.size === 0) continue
+      const data = new Uint8Array(await blob.arrayBuffer())
+      return { ok: true, assets: [await importBytes(`pasted-image.${extensionForMime(type)}`, data)] }
+    }
+  } catch (err) {
+    return { ok: false, error: `Could not paste: ${(err as Error).message}` }
+  }
+  return { ok: false, canceled: true }
+})
+
+/** An object was copied inside SciStage: clear the system clipboard so an older screenshot is not pasted instead. */
+ipcMain.on('clipboard:clear', () => clipboard.clear())
 
 ipcMain.on('app:state', (_e, state: unknown) => {
   if (typeof state !== 'object' || state === null) return
@@ -298,6 +378,7 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     app.setAppUserModelId('io.github.tongshuwu1.scistage')
+    handleAssetProtocol()
     buildMenu()
     mainWindow = createWindow()
     // Quiet background check a few seconds after launch.
@@ -305,4 +386,5 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('window-all-closed', () => app.quit())
+  app.on('will-quit', () => void cleanupTempAssets())
 }

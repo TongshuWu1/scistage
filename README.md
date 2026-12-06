@@ -21,6 +21,7 @@ The editor follows the habits of PowerPoint, Google Slides and Canva, so there i
 - **Layout:** slides on the left, the slide in the middle, a Format panel on the right, formatting in the toolbar
 - **Direct editing:** click to select, drag to move, drag a handle to resize, double-click text to type. Objects snap to the slide centre and to each other, with guide lines (hold **Alt** to move freely).
 - **Text and equations:** font, size, bold, italic, colour and alignment; LaTeX equations rendered with KaTeX
+- **Images and video:** insert from the Insert menu or toolbar, drag files in from Explorer, or paste a screenshot with Ctrl+V. Double-click a picture to crop it; drag a corner to resize in proportion (hold **Shift** to change the shape). Video (mp4, webm) can autoplay, loop, be trimmed to a start and stop time, and is played or paused with a click while presenting.
 - **Slides:** Title, Title and content, and Blank layouts; duplicate, reorder and delete from the right-click menu; optional slide numbers
 - **Animation:** set any object to appear with the slide or on click 1, 2, 3…
 - **Undo and redo** for everything, plus cut, copy, paste and duplicate
@@ -28,7 +29,7 @@ The editor follows the habits of PowerPoint, Google Slides and Canva, so there i
 - **Projects:** new, open and save a project folder (`project.json` plus `assets/`). Files are validated on open, saves are atomic, and closing with unsaved changes asks first.
 - **Update reminders** from GitHub Releases
 
-Not yet: images, video, plots, export to HTML/PDF, zoom, multi-select.
+Not yet: shapes, plots, export to HTML/PDF, zoom, multi-select.
 
 ### Keyboard shortcuts
 
@@ -79,8 +80,10 @@ A project is a folder:
 ```
 my-talk/
   project.json   slides and objects (schemaVersion 1)
-  assets/        images and media (used from a later version)
+  assets/        images and video, copied in when you insert them
 ```
+
+Media files are copied into `assets/` and named by a short content hash plus the original name (for example `assets/3f9a1c2e-robot.png`), so the same file is stored once and a project folder can be moved or zipped as a whole. The app only ever shows files from that folder. Saving never deletes files from `assets/`.
 
 `project.json` is plain JSON, so you can write or edit it by hand or with a coding agent; the app checks it against the schema in `src/core/schema.ts` when it opens.
 

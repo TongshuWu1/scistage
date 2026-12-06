@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   addComponent,
+  addMedia,
   addSlide,
   duplicateSlide,
   moveSlide,
@@ -94,5 +95,26 @@ describe('edit helpers', () => {
     let d = sampleDeck
     for (const layout of ['title', 'content', 'blank'] as const) d = addSlide(d, 0, layout).deck
     expect(parseDeck(serializeDeck(d)).ok).toBe(true)
+  })
+})
+
+describe('addMedia', () => {
+  it('adds an image with default properties and its own id prefix', () => {
+    const r = addMedia(sampleDeck, 'slide-1', 'image', 'assets/3f9a1c2e-robot.png', { x: 10, y: 20, w: 300, h: 200 })
+    const c = r.deck.slides[0]!.components.at(-1)!
+    expect(r.id).toBe('image-1')
+    expect(c.type).toBe('image')
+    expect(c.layout).toEqual({ x: 10, y: 20, w: 300, h: 200 })
+    expect(c.type === 'image' && c.props.fit).toBe('cover')
+    expect(sampleDeck.slides[0]!.components).toHaveLength(3)
+  })
+
+  it('offsets a second copy placed at the same spot, and copies keep the media prefix', () => {
+    const a = addMedia(sampleDeck, 'slide-1', 'video', 'assets/aaaaaaaa-run.mp4', { x: 10, y: 20, w: 300, h: 200 })
+    const b = addMedia(a.deck, 'slide-1', 'video', 'assets/aaaaaaaa-run.mp4', { x: 10, y: 20, w: 300, h: 200 })
+    expect(b.id).toBe('video-2')
+    expect(b.deck.slides[0]!.components.at(-1)!.layout).toMatchObject({ x: 50, y: 60 })
+    const pasted = pasteComponent(b.deck, 'slide-1', b.deck.slides[0]!.components.at(-1)!)
+    expect(pasted.id).toBe('video-3')
   })
 })

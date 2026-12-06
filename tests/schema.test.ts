@@ -77,3 +77,60 @@ describe('deck format', () => {
     if (!r.ok) expect(r.error).toMatch(/Duplicate id/)
   })
 })
+
+describe('images and video', () => {
+  const deckWith = (component: unknown): string =>
+    JSON.stringify({ schemaVersion: 1, slides: [{ id: 's1', components: [component] }] })
+  const layout = { x: 0, y: 0, w: 400, h: 300 }
+
+  it('fills in defaults for an image', () => {
+    const r = parseDeck(deckWith({ id: 'image-1', type: 'image', layout, props: { src: 'assets/3f9a1c2e-robot.png' } }))
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    const c = r.deck.slides[0]!.components[0]!
+    expect(c.type === 'image' && c.props).toEqual({
+      src: 'assets/3f9a1c2e-robot.png',
+      alt: '',
+      fit: 'cover',
+      crop: { l: 0, t: 0, r: 0, b: 0 },
+      radius: 0,
+      opacity: 1,
+      border: { color: '#1b1f24', width: 0 }
+    })
+  })
+
+  it('fills in defaults for a video', () => {
+    const r = parseDeck(deckWith({ id: 'video-1', type: 'video', layout, props: { src: 'assets/aaaaaaaa-run.mp4' } }))
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    const c = r.deck.slides[0]!.components[0]!
+    expect(c.type === 'video' && c.props).toEqual({
+      src: 'assets/aaaaaaaa-run.mp4',
+      autoplay: true,
+      loop: false,
+      muted: false,
+      start: 0,
+      end: null,
+      controls: 'hover',
+      fit: 'contain',
+      radius: 0
+    })
+  })
+
+  it('rejects a src that points outside the assets folder', () => {
+    for (const src of ['../secret.png', 'assets/../project.json', 'C:\\Users\\me\\a.png', '/etc/passwd', 'https://example.com/a.png', 'assets/sub/a.png', 'assets/']) {
+      const r = parseDeck(deckWith({ id: 'image-1', type: 'image', layout, props: { src } }))
+      expect(r.ok, src).toBe(false)
+    }
+  })
+
+  it('rejects a crop that removes the whole picture', () => {
+    const r = parseDeck(deckWith({ id: 'image-1', type: 'image', layout, props: { src: 'assets/a.png', crop: { l: 0.6, t: 0, r: 0.4, b: 0 } } }))
+    expect(r.ok).toBe(false)
+  })
+
+  it('still opens a version 0.2 project with only text and equations', () => {
+    const r = parseDeck(deckWith({ id: 't1', type: 'text', layout, props: { text: 'hello' } }))
+    expect(r.ok).toBe(true)
+  })
+})

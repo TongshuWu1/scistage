@@ -1,4 +1,4 @@
-import type { Component, Deck, Layout, Slide } from './schema'
+import { Component as ComponentSchema, type Component, type Deck, type Layout, type Slide } from './schema'
 import { layoutComponents, type SlideLayout } from './sample'
 
 /** Pure editing helpers: each returns a new deck and never mutates the input. */
@@ -27,7 +27,8 @@ function mapSlide(deck: Deck, slideId: string, fn: (s: Slide) => Slide): Deck {
   return { ...deck, slides: deck.slides.map((s) => (s.id === slideId ? fn(s) : s)) }
 }
 
-const prefixOf = (c: Component): string => (c.type === 'latex' ? 'eq' : 'text')
+const PREFIX: Record<Component['type'], string> = { text: 'text', latex: 'eq', image: 'image', video: 'video' }
+const prefixOf = (c: Component): string => PREFIX[c.type]
 
 /** Move a position diagonally until it is not exactly on top of an existing object. */
 function cascade(existing: Component[], x: number, y: number): { x: number; y: number } {
@@ -52,7 +53,7 @@ export function setLayout(deck: Deck, slideId: string, compId: string, layout: L
   }))
 }
 
-export function addComponent(deck: Deck, slideId: string, type: Component['type']): { deck: Deck; id: string } {
+export function addComponent(deck: Deck, slideId: string, type: 'text' | 'latex'): { deck: Deck; id: string } {
   const id = newId(type === 'latex' ? 'eq' : 'text', deck)
   const existing = deck.slides.find((s) => s.id === slideId)?.components ?? []
   const comp: Component =
@@ -71,6 +72,14 @@ export function addComponent(deck: Deck, slideId: string, type: Component['type'
           step: 0,
           props: { text: '', fontSize: 40, bold: false, italic: false, font: 'sans', color: '#1b1f24', align: 'left' }
         }
+  return { deck: mapSlide(deck, slideId, (s) => ({ ...s, components: [...s.components, comp] })), id }
+}
+
+/** Add an image or video that is already in the asset store. Other properties get the format's defaults. */
+export function addMedia(deck: Deck, slideId: string, kind: 'image' | 'video', src: string, layout: Layout): { deck: Deck; id: string } {
+  const id = newId(kind, deck)
+  const existing = deck.slides.find((s) => s.id === slideId)?.components ?? []
+  const comp = ComponentSchema.parse({ id, type: kind, layout: { ...layout, ...cascade(existing, layout.x, layout.y) }, props: { src } })
   return { deck: mapSlide(deck, slideId, (s) => ({ ...s, components: [...s.components, comp] })), id }
 }
 

@@ -3,8 +3,10 @@ import { serializeDeck, type Component, type Deck } from '@core/schema'
 import { blankDeck, sampleDeck, type SlideLayout } from '@core/sample'
 import { next, prev, maxStep, type Position } from '@core/steps'
 import { commit, initHistory, redo, undo, type History } from '@core/history'
+import { cropFromBox, fitInsideSlide, uncroppedFrame } from '@core/assets'
 import {
   addComponent,
+  addMedia,
   addSlide,
   duplicateSlide,
   moveSlide,
@@ -15,13 +17,14 @@ import {
   setLayout,
   updateComponent
 } from '@core/edit'
-import type { MenuAction, UpdateStatus } from './env'
+import type { ImportedAsset, MenuAction, UpdateStatus } from './env'
 import { Stage, type StageEditing } from './components/Stage'
-import { DeckPanel, Inspector } from './components/Inspector'
+import { DeckPanel, Inspector, type MediaActions } from './components/Inspector'
+import { measureMedia } from './components/Media'
 import { FormatBar } from './components/FormatBar'
 import { ContextMenu, type MenuItem } from './components/ContextMenu'
 import { UpdateBanner } from './components/UpdateBanner'
-import { IconChevron, IconEquation, IconOpen, IconPlay, IconRedo, IconSave, IconSlide, IconText, IconUndo } from './components/Icons'
+import { IconChevron, IconEquation, IconImage, IconOpen, IconPlay, IconRedo, IconSave, IconSlide, IconText, IconUndo, IconVideo } from './components/Icons'
 
 type Status = { kind: 'info' | 'error'; text: string } | null
 
@@ -37,6 +40,9 @@ export function App(): React.JSX.Element {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [focusToken, setFocusToken] = useState(0)
+  const [croppingId, setCroppingId] = useState<string | null>(null)
+  const [previewId, setPreviewId] = useState<string | null>(null)
+  const [dropping, setDropping] = useState(false)
   const [presenting, setPresenting] = useState<Position | null>(null)
   const [folder, setFolder] = useState<string | null>(null)
   const [status, setStatus] = useState<Status>(null)
@@ -91,6 +97,8 @@ export function App(): React.JSX.Element {
     setSlideIndex(0)
     setSelectedId(null)
     setEditingId(null)
+    setCroppingId(null)
+    setPreviewId(null)
     setStatus({ kind: 'info', text: message })
   }
 
@@ -115,6 +123,8 @@ export function App(): React.JSX.Element {
     setSlideIndex(Math.max(0, i))
     setSelectedId(null)
     setEditingId(null)
+    setCroppingId(null)
+    setPreviewId(null)
   }
 
   const insert = (type: 'text' | 'latex'): void => {
@@ -123,6 +133,101 @@ export function App(): React.JSX.Element {
     setSelectedId(r.id)
     if (type === 'text') setEditingId(r.id)
     else setFocusToken((t) => t + 1)
+  }
+
+  // ---- pictures and video ----
+
+  type AssetResult = Awaited<ReturnType<typeof window.scistage.pickMedia>>
+
+  /** Put imported files on the current slide: natural shape, at most 80% of the slide, centred. One undo step. */
+  const placeMedia = async (assets: ImportedAsset[]): Promise<void> => {
+    const slideId = slide.id
+    const sizes = await Promise.all(assets.map((a) => measureMedia(a.kind, a.src)))
+    // The deck may have changed while the files were being read.
+    let d = live.current.deck
+    if (!d.slides.some((s) => s.id === slideId)) return
+    let lastId: string | null = null
+    assets.forEach((a, i) => {
+      const r = addMedia(d, slideId, a.kind, a.src, fitInsideSlide(sizes[i]!, d.canvas))
+      d = r.deck
+      lastId = r.id
+    })
+    edit(d)
+    setSelectedId(lastId)
+  }
+
+  /** Returns true if something was inserted. Errors go to the status bar; a cancelled dialog is silent. */
+  const insertFrom = async (result: Promise<AssetResult>): Promise<boolean> => {
+    const r = await result
+    if (r.ok) {
+      await placeMedia(r.assets)
+      return true
+    }
+    if ('error' in r) setStatus({ kind: 'error', text: r.error })
+    return false
+  }
+
+  const replaceMedia = async (): Promise<void> => {
+    if (selected?.type !== 'image' && selected?.type !== 'video') return
+    const target = selected
+    const slideId = slide.id
+    const r = await window.scistage.pickMedia(target.type, false)
+    if (!r.ok) {
+      if ('error' in r) setStatus({ kind: 'error', text: r.error })
+      return
+    }
+    const src = r.assets[0]!.src
+    // Same box on the slide; a crop made for the old picture no longer applies.
+    const next: Component =
+      target.type === 'image'
+        ? { ...target, props: { ...target.props, src, crop: { l: 0, t: 0, r: 0, b: 0 } } }
+        : { ...target, props: { ...target.props, src, poster: undefined } }
+    edit(updateComponent(live.current.deck, slideId, next))
+  }
+
+  const resetCrop = (): void => {
+    if (selected?.type !== 'image') return
+    const f = uncroppedFrame(selected.layout, selected.props.crop)
+    const layout = { x: Math.round(f.x), y: Math.round(f.y), w: Math.round(f.w), h: Math.round(f.h) }
+    edit(updateComponent(deck, slide.id, { ...selected, layout, props: { ...selected.props, crop: { l: 0, t: 0, r: 0, b: 0 } } }))
+  }
+
+  /** Back to the picture's own shape and insert size, around the same centre. */
+  const resetSize = async (): Promise<void> => {
+    if (selected?.type !== 'image') return
+    const target = selected
+    const slideId = slide.id
+    const natural = await measureMedia('image', target.props.src)
+    const { l, t, r, b } = target.props.crop
+    const fitted = fitInsideSlide({ width: natural.width * (1 - l - r), height: natural.height * (1 - t - b) }, deck.canvas)
+    const layout = {
+      x: Math.round(target.layout.x + target.layout.w / 2 - fitted.w / 2),
+      y: Math.round(target.layout.y + target.layout.h / 2 - fitted.h / 2),
+      w: fitted.w,
+      h: fitted.h
+    }
+    edit(setLayout(live.current.deck, slideId, target.id, layout))
+  }
+
+  const applyCrop = (id: string, box: { x: number; y: number; w: number; h: number }, frame: { x: number; y: number; w: number; h: number }): void => {
+    setCroppingId(null)
+    const c = slide.components.find((x) => x.id === id)
+    if (c?.type !== 'image') return
+    const crop = cropFromBox(frame, box)
+    if (crop.l + crop.r >= 1 || crop.t + crop.b >= 1) return
+    const layout = { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: Math.round(box.h) }
+    const same = layout.x === c.layout.x && layout.y === c.layout.y && layout.w === c.layout.w && layout.h === c.layout.h
+    if (!same) edit(updateComponent(deck, slide.id, { ...c, layout, props: { ...c.props, crop } }))
+  }
+
+  const mediaActions: MediaActions = {
+    cropping: croppingId !== null && croppingId === selected?.id,
+    startCrop: () => selected?.type === 'image' && setCroppingId(selected.id),
+    replace: () => void replaceMedia(),
+    resetCrop,
+    resetSize: () => void resetSize(),
+    previewing: previewId !== null && previewId === selected?.id,
+    togglePreview: () => setPreviewId((p) => (selected && p !== selected.id ? selected.id : null))
   }
 
   const insertSlide = (layout: SlideLayout = 'content'): void => {
@@ -137,7 +242,14 @@ export function App(): React.JSX.Element {
     setSelectedId(null)
   }
   const copySelected = (): void => {
-    if (selected) clipboard.current = selected
+    if (!selected) return
+    clipboard.current = selected
+    // Otherwise an older screenshot still on the Windows clipboard would win at the next paste.
+    window.scistage.clearClipboard()
+  }
+  /** A picture or media file on the system clipboard comes first; otherwise the object copied inside SciStage. */
+  const pasteAny = async (): Promise<void> => {
+    if (!(await insertFrom(window.scistage.pasteMedia()))) paste(clipboard.current)
   }
   const paste = (source: Component | null = clipboard.current): void => {
     if (!source) return
@@ -161,10 +273,12 @@ export function App(): React.JSX.Element {
   const doUndo = (): void => {
     setHist(undo)
     setEditingId(null)
+    setCroppingId(null)
   }
   const doRedo = (): void => {
     setHist(redo)
     setEditingId(null)
+    setCroppingId(null)
   }
 
   const slideDuplicate = (i: number): void => {
@@ -185,6 +299,8 @@ export function App(): React.JSX.Element {
 
   const present = (from: number): void => {
     setEditingId(null)
+    setCroppingId(null)
+    setPreviewId(null)
     setPresenting({ slide: from, step: 0 })
     void document.documentElement.requestFullscreen?.().catch(() => undefined)
   }
@@ -214,13 +330,15 @@ export function App(): React.JSX.Element {
       deleteSelected()
     }),
     copy: textOr('copy', copySelected),
-    paste: textOr('paste', () => paste()),
+    paste: textOr('paste', () => void pasteAny()),
     duplicate: () => paste(selected),
     delete: textOr('delete', deleteSelected),
     bringFront: () => reorder('front'),
     sendBack: () => reorder('back'),
     addText: () => insert('text'),
     addEquation: () => insert('latex'),
+    addImage: () => void insertFrom(window.scistage.pickMedia('image', true)),
+    addVideo: () => void insertFrom(window.scistage.pickMedia('video', false)),
     addSlide: () => insertSlide(),
     duplicateSlide: () => slideDuplicate(index),
     deleteSlide: () => slideDelete(index),
@@ -344,8 +462,21 @@ export function App(): React.JSX.Element {
   const objectMenu = (hasObject: boolean): MenuItem[] => [
     { label: 'Cut', shortcut: 'Ctrl+X', disabled: !hasObject, onClick: actions.cut },
     { label: 'Copy', shortcut: 'Ctrl+C', disabled: !hasObject, onClick: actions.copy },
-    { label: 'Paste', shortcut: 'Ctrl+V', disabled: !clipboard.current, onClick: () => paste() },
+    { label: 'Paste', shortcut: 'Ctrl+V', onClick: () => void pasteAny() },
     { label: 'Duplicate', shortcut: 'Ctrl+D', disabled: !hasObject, onClick: actions.duplicate },
+    ...(selected?.type === 'image' && hasObject
+      ? [
+          { label: 'Crop', separatorBefore: true, onClick: mediaActions.startCrop },
+          { label: 'Replace image…', onClick: mediaActions.replace },
+          { label: 'Reset crop', onClick: mediaActions.resetCrop },
+          { label: 'Reset size', onClick: mediaActions.resetSize }
+        ]
+      : selected?.type === 'video' && hasObject
+        ? [
+            { label: mediaActions.previewing ? 'Stop preview' : 'Play preview', separatorBefore: true, onClick: mediaActions.togglePreview },
+            { label: 'Replace video…', onClick: mediaActions.replace }
+          ]
+        : []),
     ...(hasObject
       ? [
           { label: 'Bring to front', separatorBefore: true, onClick: () => reorder('front') },
@@ -354,7 +485,9 @@ export function App(): React.JSX.Element {
         ]
       : [
           { label: 'Add text box', separatorBefore: true, onClick: () => insert('text') },
-          { label: 'Add equation', onClick: () => insert('latex') }
+          { label: 'Add equation', onClick: () => insert('latex') },
+          { label: 'Add image…', onClick: actions.addImage },
+          { label: 'Add video…', onClick: actions.addVideo }
         ])
   ]
 
@@ -382,6 +515,8 @@ export function App(): React.JSX.Element {
       const c = slide.components.find((x) => x.id === id)
       setSelectedId(id)
       if (c?.type === 'text') setEditingId(id)
+      else if (c?.type === 'image') setCroppingId(id)
+      else if (c?.type === 'video') setPreviewId((p) => (p === id ? null : id))
       else setFocusToken((t) => t + 1)
     },
     onCommitText: (id, text) => {
@@ -392,7 +527,12 @@ export function App(): React.JSX.Element {
     onContextMenu: (e, id) => {
       e.preventDefault()
       setMenu({ x: e.clientX, y: e.clientY, kind: id !== null ? 'object' : 'canvas' })
-    }
+    },
+    croppingId,
+    onCropApply: applyCrop,
+    onCropCancel: () => setCroppingId(null),
+    previewId,
+    onPreviewEnd: () => setPreviewId(null)
   }
 
   return (
@@ -441,6 +581,14 @@ export function App(): React.JSX.Element {
             <IconEquation />
             Equation
           </button>
+          <button title="Add an image from your computer" onClick={actions.addImage}>
+            <IconImage />
+            Image
+          </button>
+          <button title="Add a video (mp4 or webm)" onClick={actions.addVideo}>
+            <IconVideo />
+            Video
+          </button>
         </div>
         <FormatBar comp={selected} onChange={(c, key) => edit(updateComponent(deck, slide.id, c), key)} />
         <span className="spacer" />
@@ -473,14 +621,30 @@ export function App(): React.JSX.Element {
           ))}
         </aside>
 
-        <main className="canvas">
+        <main
+          className={'canvas' + (dropping ? ' drop-target' : '')}
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes('Files')) return
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'copy'
+            setDropping(true)
+          }}
+          onDragLeave={() => setDropping(false)}
+          onDrop={(e) => {
+            setDropping(false)
+            const files = [...e.dataTransfer.files]
+            if (files.length === 0) return
+            e.preventDefault()
+            void insertFrom(window.scistage.importDropped(files))
+          }}
+        >
           <Stage deck={deck} slide={slide} number={index + 1} step={null} editing={editing} />
         </main>
 
         <aside className="panel" aria-label="Format">
           <div className="pane-title">Format</div>
           {selected ? (
-            <Inspector comp={selected} slide={slide} focusToken={focusToken} onChange={(c, key) => edit(updateComponent(deck, slide.id, c), key)} />
+            <Inspector comp={selected} slide={slide} focusToken={focusToken} media={mediaActions} onChange={(c, key) => edit(updateComponent(deck, slide.id, c), key)} />
           ) : (
             <DeckPanel deck={deck} onChange={(d, key) => edit(d, key)} />
           )}

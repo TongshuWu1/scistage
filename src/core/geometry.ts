@@ -6,8 +6,26 @@ export const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 
 const MIN = 20
 
-/** New layout after dragging a resize handle by (dx, dy) slide pixels. */
-export function resize(orig: Layout, handle: Handle, dx: number, dy: number): Layout {
+/**
+ * New layout after dragging a resize handle by (dx, dy) slide pixels.
+ * With keepAspect, corner handles keep the width-to-height ratio (used for pictures and video);
+ * edge handles always change one side only.
+ */
+export function resize(orig: Layout, handle: Handle, dx: number, dy: number, keepAspect = false): Layout {
+  if (keepAspect && handle.length === 2) {
+    const fx = (orig.w + (handle.includes('e') ? dx : -dx)) / orig.w
+    const fy = (orig.h + (handle.includes('s') ? dy : -dy)) / orig.h
+    // Follow whichever direction the pointer moved further, and never go below the minimum size.
+    const f = Math.max(Math.abs(fx - 1) >= Math.abs(fy - 1) ? fx : fy, MIN / orig.w, MIN / orig.h)
+    const w = Math.round(orig.w * f)
+    const h = Math.round(orig.h * f)
+    return {
+      x: handle.includes('w') ? orig.x + orig.w - w : orig.x,
+      y: handle.includes('n') ? orig.y + orig.h - h : orig.y,
+      w,
+      h
+    }
+  }
   let { x, y, w, h } = orig
   if (handle.includes('e')) w = Math.max(MIN, orig.w + dx)
   if (handle.includes('s')) h = Math.max(MIN, orig.h + dy)

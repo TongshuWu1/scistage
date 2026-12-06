@@ -14,3 +14,5 @@ export const IconAlignLeft: I = () => (<svg {...base}><path d="M2.500 4h11M2.500
 export const IconAlignCenter: I = () => (<svg {...base}><path d="M2.500 4h11M4.500 7h7M2.500 10h11M4.500 13h7" /></svg>)
 export const IconAlignRight: I = () => (<svg {...base}><path d="M2.500 4h11M6.500 7h7M2.500 10h11M6.500 13h7" /></svg>)
 export const IconChevron: I = () => (<svg {...base} width={10} height={10}><path d="m4 6.500 4 4 4-4" /></svg>)
+export const IconImage: I = () => (<svg {...base}><rect x="1.500" y="2.500" width="13" height="11" rx="1" /><circle cx="5.500" cy="6" r="1.200" /><path d="m2 12 3.500-3.500 2.500 2.500 2.500-3 3.500 4" /></svg>)
+export const IconVideo: I = () => (<svg {...base}><rect x="1.500" y="3" width="13" height="10" rx="1" /><path d="M6.500 6v4l3.500-2z" /></svg>)

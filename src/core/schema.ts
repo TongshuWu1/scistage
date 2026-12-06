@@ -44,7 +44,53 @@ export const LatexComponent = z.object({
   })
 })
 
-export const Component = z.discriminatedUnion('type', [TextComponent, LatexComponent])
+/** A file in the project's assets folder, e.g. "assets/3f9a1c2e-robot.png". Never a path outside it. */
+export const AssetRef = z.string().regex(/^assets\/[A-Za-z0-9._-]+$/, 'must be a file directly inside assets/')
+
+/** How media fills its box: cover = fill and trim, contain = fit inside, stretch = distort to fit. */
+const fit = z.enum(['cover', 'contain', 'stretch'])
+
+export const ImageComponent = z.object({
+  id,
+  type: z.literal('image'),
+  layout: Layout,
+  step,
+  props: z.object({
+    src: AssetRef,
+    alt: z.string().default(''),
+    fit: fit.default('cover'),
+    /** Fraction of the image trimmed from each side, 0 to 1. */
+    crop: z
+      .object({ l: z.number().min(0).max(1), t: z.number().min(0).max(1), r: z.number().min(0).max(1), b: z.number().min(0).max(1) })
+      .refine((c) => c.l + c.r < 1 && c.t + c.b < 1, 'crop removes the whole image')
+      .default({ l: 0, t: 0, r: 0, b: 0 }),
+    radius: z.number().min(0).default(0),
+    opacity: z.number().min(0).max(1).default(1),
+    border: z.object({ color: z.string(), width: z.number().min(0) }).default({ color: '#1b1f24', width: 0 })
+  })
+})
+
+export const VideoComponent = z.object({
+  id,
+  type: z.literal('video'),
+  layout: Layout,
+  step,
+  props: z.object({
+    src: AssetRef,
+    poster: AssetRef.optional(),
+    autoplay: z.boolean().default(true),
+    loop: z.boolean().default(false),
+    muted: z.boolean().default(false),
+    /** Trim, in seconds. end = null plays to the end of the file. */
+    start: z.number().min(0).default(0),
+    end: z.number().min(0).nullable().default(null),
+    controls: z.enum(['hover', 'always', 'none']).default('hover'),
+    fit: fit.default('contain'),
+    radius: z.number().min(0).default(0)
+  })
+})
+
+export const Component = z.discriminatedUnion('type', [TextComponent, LatexComponent, ImageComponent, VideoComponent])
 
 export const Slide = z.object({
   id,
@@ -66,6 +112,9 @@ export type Layout = z.infer<typeof Layout>
 export type Component = z.infer<typeof Component>
 export type TextComponent = z.infer<typeof TextComponent>
 export type LatexComponent = z.infer<typeof LatexComponent>
+export type ImageComponent = z.infer<typeof ImageComponent>
+export type VideoComponent = z.infer<typeof VideoComponent>
+export type Crop = ImageComponent['props']['crop']
 export type Slide = z.infer<typeof Slide>
 export type Deck = z.infer<typeof Deck>
 

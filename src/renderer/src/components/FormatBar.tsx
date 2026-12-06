@@ -10,8 +10,10 @@ const SIZES = [18, 20, 24, 28, 32, 36, 40, 48, 60, 72, 84, 96, 120]
 export function FormatBar(props: { comp: Component | null; onChange: (c: Component, key: string) => void }): React.JSX.Element {
   const { comp, onChange } = props
   const text = comp?.type === 'text' ? comp : null
-  const off = comp === null
-  const sizes = comp && !SIZES.includes(comp.props.fontSize) ? [...SIZES, comp.props.fontSize].sort((a, b) => a - b) : SIZES
+  // Font size and colour apply to text and equations; pictures and video are formatted in the Format panel.
+  const sized = comp?.type === 'text' || comp?.type === 'latex' ? comp : null
+  const off = sized === null
+  const sizes = sized && !SIZES.includes(sized.props.fontSize) ? [...SIZES, sized.props.fontSize].sort((a, b) => a - b) : SIZES
 
   const setProps = (patch: Record<string, unknown>, key: string): void => {
     if (comp) onChange({ ...comp, props: { ...comp.props, ...patch } } as Component, `${comp.id}:${key}`)
@@ -36,7 +38,7 @@ export function FormatBar(props: { comp: Component | null; onChange: (c: Compone
         title="Font size"
         aria-label="Font size"
         disabled={off}
-        value={comp?.props.fontSize ?? 40}
+        value={sized?.props.fontSize ?? 40}
         onChange={(e) => setProps({ fontSize: Number(e.target.value) }, 'size')}
       >
         {sizes.map((s) => (
@@ -65,8 +67,8 @@ export function FormatBar(props: { comp: Component | null; onChange: (c: Compone
       </button>
       <label className={'color-btn' + (off ? ' disabled' : '')} title="Text color">
         <span className="color-a">A</span>
-        <span className="color-swatch" style={{ background: comp?.props.color ?? '#1b1f24' }} />
-        <input type="color" disabled={off} value={comp?.props.color ?? '#1b1f24'} onChange={(e) => setProps({ color: e.target.value }, 'color')} />
+        <span className="color-swatch" style={{ background: sized?.props.color ?? '#1b1f24' }} />
+        <input type="color" disabled={off} value={sized?.props.color ?? '#1b1f24'} onChange={(e) => setProps({ color: e.target.value }, 'color')} />
       </label>
       <span className="mini-sep" />
       {(

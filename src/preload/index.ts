@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 /** The only capabilities the page gets. No Node, no file paths. */
 const api = {
@@ -6,6 +6,15 @@ const api = {
   saveProject: (deckJson: string) => ipcRenderer.invoke('project:save', deckJson),
   saveProjectAs: (deckJson: string) => ipcRenderer.invoke('project:saveAs', deckJson),
   newProject: () => ipcRenderer.invoke('project:new'),
+  pickMedia: (kind: 'image' | 'video', multiple: boolean) => ipcRenderer.invoke('asset:pick', kind, multiple),
+  /** Files dropped onto the window. Their paths are looked up here, so the page never handles paths. */
+  importDropped: (files: File[]) =>
+    ipcRenderer.invoke(
+      'asset:importPaths',
+      files.map((f) => webUtils.getPathForFile(f)).filter((p) => p !== '')
+    ),
+  pasteMedia: () => ipcRenderer.invoke('asset:paste'),
+  clearClipboard: () => ipcRenderer.send('clipboard:clear'),
   setState: (state: { dirty: boolean; title: string }) => ipcRenderer.send('app:state', state),
   getVersion: () => ipcRenderer.invoke('app:version'),
   checkForUpdates: () => ipcRenderer.send('update:check'),

@@ -7,6 +7,25 @@ const num = (v: string, fallback: number): number => {
   return v.trim() !== '' && Number.isFinite(n) ? n : fallback
 }
 
+/** Actions for pictures and video that need the rest of the app (file dialogs, crop mode, preview). */
+export interface MediaActions {
+  cropping: boolean
+  startCrop: () => void
+  replace: () => void
+  resetCrop: () => void
+  resetSize: () => void
+  previewing: boolean
+  togglePreview: () => void
+}
+
+const FIT_OPTIONS = (
+  <>
+    <option value="cover">Fill the box (trim the edges)</option>
+    <option value="contain">Fit inside the box</option>
+    <option value="stretch">Stretch to the box</option>
+  </>
+)
+
 /** "Format" side panel for the selected object: content, animation, position and size. */
 export function Inspector(props: {
   comp: Component
@@ -14,8 +33,9 @@ export function Inspector(props: {
   /** Changes when the user double-clicks an equation, to move focus to the LaTeX box. */
   focusToken: number
   onChange: (c: Component, key: string) => void
+  media: MediaActions
 }): React.JSX.Element {
-  const { comp, slide, focusToken, onChange } = props
+  const { comp, slide, focusToken, onChange, media } = props
   const latexRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
@@ -50,6 +70,142 @@ export function Inspector(props: {
             />
           </label>
           <p className="hint">Updates as you type. Uses KaTeX, which covers standard math but not TikZ or LaTeX packages.</p>
+        </section>
+      ) : comp.type === 'image' ? (
+        <section>
+          <h3>Image</h3>
+          <div className="btn-row">
+            <button disabled={media.cropping} onClick={media.startCrop}>
+              Crop
+            </button>
+            <button onClick={media.replace}>Replace…</button>
+            <button onClick={media.resetCrop}>Reset crop</button>
+            <button onClick={media.resetSize}>Reset size</button>
+          </div>
+          {media.cropping && <p className="hint">Drag the box or its handles to choose what to keep. Press Enter or click elsewhere to apply, Esc to cancel.</p>}
+          <label>
+            Fill
+            <select value={comp.props.fit} onChange={(e) => onChange({ ...comp, props: { ...comp.props, fit: e.target.value as typeof comp.props.fit } }, `${comp.id}:fit`)}>
+              {FIT_OPTIONS}
+            </select>
+          </label>
+          <div className="grid2">
+            <label>
+              Rounded corners
+              <input
+                type="number"
+                min={0}
+                value={comp.props.radius}
+                onChange={(e) => onChange({ ...comp, props: { ...comp.props, radius: Math.max(0, num(e.target.value, 0)) } }, `${comp.id}:radius`)}
+              />
+            </label>
+            <label>
+              Opacity (%)
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={Math.round(comp.props.opacity * 100)}
+                onChange={(e) => onChange({ ...comp, props: { ...comp.props, opacity: Math.min(100, Math.max(0, num(e.target.value, 100))) / 100 } }, `${comp.id}:opacity`)}
+              />
+            </label>
+            <label>
+              Border width
+              <input
+                type="number"
+                min={0}
+                value={comp.props.border.width}
+                onChange={(e) =>
+                  onChange({ ...comp, props: { ...comp.props, border: { ...comp.props.border, width: Math.max(0, num(e.target.value, 0)) } } }, `${comp.id}:border-width`)
+                }
+              />
+            </label>
+            <label>
+              Border color
+              <input
+                type="color"
+                value={comp.props.border.color}
+                onChange={(e) => onChange({ ...comp, props: { ...comp.props, border: { ...comp.props.border, color: e.target.value } } }, `${comp.id}:border-color`)}
+              />
+            </label>
+          </div>
+          <label>
+            Description (alt text)
+            <input type="text" value={comp.props.alt} onChange={(e) => onChange({ ...comp, props: { ...comp.props, alt: e.target.value } }, `${comp.id}:alt`)} />
+          </label>
+          <p className="hint">Double-click the picture to crop it. Drag a corner to resize; hold Shift to change its shape.</p>
+        </section>
+      ) : comp.type === 'video' ? (
+        <section>
+          <h3>Video</h3>
+          <div className="btn-row">
+            <button onClick={media.togglePreview}>{media.previewing ? '■ Stop' : '▶ Play'}</button>
+            <button onClick={media.replace}>Replace…</button>
+          </div>
+          <label className="row">
+            <input type="checkbox" checked={comp.props.autoplay} onChange={(e) => onChange({ ...comp, props: { ...comp.props, autoplay: e.target.checked } }, `${comp.id}:autoplay`)} />
+            Start playing when it appears
+          </label>
+          <label className="row">
+            <input type="checkbox" checked={comp.props.loop} onChange={(e) => onChange({ ...comp, props: { ...comp.props, loop: e.target.checked } }, `${comp.id}:loop`)} />
+            Loop
+          </label>
+          <label className="row">
+            <input type="checkbox" checked={comp.props.muted} onChange={(e) => onChange({ ...comp, props: { ...comp.props, muted: e.target.checked } }, `${comp.id}:muted`)} />
+            Mute sound
+          </label>
+          <div className="grid2">
+            <label>
+              Start at (seconds)
+              <input
+                type="number"
+                min={0}
+                step={0.1}
+                value={comp.props.start}
+                onChange={(e) => onChange({ ...comp, props: { ...comp.props, start: Math.max(0, num(e.target.value, 0)) } }, `${comp.id}:start`)}
+              />
+            </label>
+            <label>
+              Stop at (seconds)
+              <input
+                type="number"
+                min={0}
+                step={0.1}
+                placeholder="end"
+                value={comp.props.end ?? ''}
+                onChange={(e) =>
+                  onChange({ ...comp, props: { ...comp.props, end: e.target.value.trim() === '' ? null : Math.max(0, num(e.target.value, 0)) } }, `${comp.id}:end`)
+                }
+              />
+            </label>
+          </div>
+          <label>
+            Playback controls when presenting
+            <select
+              value={comp.props.controls}
+              onChange={(e) => onChange({ ...comp, props: { ...comp.props, controls: e.target.value as typeof comp.props.controls } }, `${comp.id}:controls`)}
+            >
+              <option value="hover">Show when the mouse is over the video</option>
+              <option value="always">Always show</option>
+              <option value="none">Hide</option>
+            </select>
+          </label>
+          <label>
+            Fill
+            <select value={comp.props.fit} onChange={(e) => onChange({ ...comp, props: { ...comp.props, fit: e.target.value as typeof comp.props.fit } }, `${comp.id}:fit`)}>
+              {FIT_OPTIONS}
+            </select>
+          </label>
+          <label>
+            Rounded corners
+            <input
+              type="number"
+              min={0}
+              value={comp.props.radius}
+              onChange={(e) => onChange({ ...comp, props: { ...comp.props, radius: Math.max(0, num(e.target.value, 0)) } }, `${comp.id}:radius`)}
+            />
+          </label>
+          <p className="hint">When presenting, click the video to play or pause it. Leave "Stop at" empty to play to the end.</p>
         </section>
       ) : (
         <section>
@@ -120,6 +276,7 @@ export function DeckPanel(props: { deck: Deck; onChange: (d: Deck, key: string) 
         <ul className="tips">
           <li>Click an object to select it, drag to move, drag a handle to resize.</li>
           <li>Double-click text to edit it.</li>
+          <li>Drag pictures and videos in from a folder, or paste a screenshot with Ctrl+V.</li>
           <li>Right-click a slide or an object for more actions.</li>
           <li>
             <kbd>F5</kbd> presents from the first slide, <kbd>Shift</kbd>+<kbd>F5</kbd> from the current one.

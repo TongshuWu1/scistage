@@ -1,0 +1,136 @@
+import { app, protocol } from 'electron'
+import { createHash } from 'node:crypto'
+import { createReadStream, promises as fs } from 'node:fs'
+import { basename, join } from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { assetFileName, assetNameFromUrlPath, extensionOf, kindOf, MIME, parseRange, type MediaKind } from '../core/assets'
+
+export interface ImportedAsset {
+  /** Value to store in a component, e.g. "assets/3f9a1c2e-robot.png". */
+  src: string
+  kind: MediaKind
+}
+
+/**
+ * Where the current project's media lives. A saved project uses <project>/assets.
+ * A project that has never been saved uses a temp folder, copied over on first save.
+ */
+let assetDir: string | null = null
+const tempDirs: string[] = []
+
+async function ensureDir(): Promise<string> {
+  if (assetDir) return assetDir
+  assetDir = await fs.mkdtemp(join(app.getPath('temp'), 'scistage-assets-'))
+  tempDirs.push(assetDir)
+  return assetDir
+}
+
+/** A project folder was opened: serve its assets. */
+export function useProjectAssets(projectDir: string): void {
+  assetDir = join(projectDir, 'assets')
+}
+
+/** New unsaved project: start with an empty temp store on first import. */
+export function resetAssets(): void {
+  assetDir = null
+}
+
+/** The project is being saved into projectDir: bring every asset along. Nothing is deleted. */
+export async function moveAssetsTo(projectDir: string): Promise<void> {
+  const target = join(projectDir, 'assets')
+  await fs.mkdir(target, { recursive: true })
+  if (assetDir && assetDir !== target) {
+    for (const name of await fs.readdir(assetDir).catch(() => [] as string[])) {
+      const dest = join(target, name)
+      // Names start with the content hash, so an existing file with that name is the same file.
+      await fs.copyFile(join(assetDir, name), dest, fs.constants.COPYFILE_EXCL).catch((e: NodeJS.ErrnoException) => {
+        if (e.code !== 'EEXIST') throw e
+      })
+    }
+  }
+  assetDir = target
+}
+
+export async function cleanupTempAssets(): Promise<void> {
+  for (const dir of tempDirs) await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined)
+}
+
+async function hashFile(path: string): Promise<string> {
+  const hash = createHash('sha256')
+  await pipeline(createReadStream(path), hash)
+  return hash.digest('hex')
+}
+
+async function store(hashHex: string, originalName: string, write: (dest: string) => Promise<void>): Promise<ImportedAsset> {
+  const kind = kindOf(originalName)
+  if (!kind) throw new Error(`"${originalName}" is not a supported image or video (png, jpg, gif, svg, webp, mp4, webm).`)
+  const dir = await ensureDir()
+  await fs.mkdir(dir, { recursive: true })
+  // The same content inserted twice is stored once, whatever it was called the second time.
+  const prefix = hashHex.slice(0, 8) + '-'
+  const ext = extensionOf(originalName)
+  const existing = (await fs.readdir(dir)).find((n) => n.startsWith(prefix) && extensionOf(n) === ext)
+  const name = existing ?? assetFileName(hashHex, originalName)
+  if (!existing) await write(join(dir, name))
+  return { src: `assets/${name}`, kind }
+}
+
+/** Copy a file the user chose (dialog or drag-in) into the asset store. */
+export async function importFile(path: string): Promise<ImportedAsset> {
+  return store(await hashFile(path), basename(path), (dest) => fs.copyFile(path, dest))
+}
+
+/** Store pasted bytes (e.g. a screenshot from the clipboard). */
+export async function importBytes(name: string, data: Uint8Array): Promise<ImportedAsset> {
+  const hashHex = createHash('sha256').update(data).digest('hex')
+  return store(hashHex, name, (dest) => fs.writeFile(dest, data))
+}
+
+/** Must run before app 'ready'. */
+export function registerAssetScheme(): void {
+  protocol.registerSchemesAsPrivileged([
+    { scheme: 'asset', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
+  ])
+}
+
+/**
+ * asset://local/assets/<name> serves one file from the current project's assets folder
+ * and nothing else. Range requests are supported so that video can seek.
+ */
+export function handleAssetProtocol(): void {
+  protocol.handle('asset', async (request) => {
+    const name = assetNameFromUrlPath(new URL(request.url).pathname)
+    if (!name || !assetDir) return new Response('Not found', { status: 404 })
+    const file = join(assetDir, name)
+    let size: number
+    try {
+      const st = await fs.stat(file)
+      if (!st.isFile()) return new Response('Not found', { status: 404 })
+      size = st.size
+    } catch {
+      return new Response('Not found', { status: 404 })
+    }
+    const headers = new Headers({
+      'Content-Type': MIME[extensionOf(name)] ?? 'application/octet-stream',
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-cache',
+      // SVG files are only ever shown through <img>, which never runs their scripts; this is a second lock.
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+      'X-Content-Type-Options': 'nosniff'
+    })
+    const rangeHeader = request.headers.get('Range')
+    const range = parseRange(rangeHeader, size)
+    if (rangeHeader && !range) {
+      headers.set('Content-Range', `bytes */${size}`)
+      return new Response(null, { status: 416, headers })
+    }
+    const start = range?.start ?? 0
+    const end = range?.end ?? size - 1
+    headers.set('Content-Length', String(size === 0 ? 0 : end - start + 1))
+    if (range) headers.set('Content-Range', `bytes ${start}-${end}/${size}`)
+    if (size === 0) return new Response(null, { status: 200, headers })
+    const body = Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream
+    return new Response(body, { status: range ? 206 : 200, headers })
+  })
+}
