@@ -1,9 +1,12 @@
 name: Release Windows installer
-# Runs when you push a version tag, e.g. `git tag v0.1.1 && git push origin v0.1.1`.
-# The tag must match "version" in package.json. The job builds the setup wizard
-# (.exe), a portable .zip and latest.yml (which installed apps read to find
-# updates), and attaches them to a GitHub Release.
+# Two ways to start it:
+#   1. GitHub > Actions > "Release Windows installer" > Run workflow (on main), or
+#   2. push a version tag: `git tag v0.1.1 && git push origin v0.1.1`
+# It builds the setup wizard (.exe), a portable .zip and latest.yml (which
+# installed apps read to find updates) and publishes them as the GitHub Release
+# for the "version" in package.json. Bump that version before each release.
 on:
+  workflow_dispatch:
   push:
     tags: ['v*']
 
@@ -20,6 +23,7 @@ jobs:
           node-version: 22
           cache: npm
       - name: Check tag matches package.json version
+        if: github.ref_type == 'tag'
         shell: bash
         run: |
           v="v$(node -p "require('./package.json').version")"

@@ -46,8 +46,8 @@ npm run dev
 
 ## Releasing a new version
 
-1. Change `"version"` in `package.json` (for example to `0.1.1`) and commit.
-2. Tag and push: `git tag v0.1.1 && git push origin main v0.1.1`.
+1. Change `"version"` in `package.json` (for example to `0.1.1`), commit and push to `main`.
+2. On GitHub, open **Actions → Release Windows installer → Run workflow**. (Pushing a tag such as `v0.1.1` starts it too.)
 
 The **Release Windows installer** workflow then builds the setup wizard, the zip and `latest.yml`, and publishes them as a GitHub Release. Installed copies see the new version the next time they start.
 

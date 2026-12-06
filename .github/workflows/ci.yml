@@ -19,3 +19,27 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  # Proves the Windows installer still builds. The .exe and .zip are kept as a
+  # downloadable artifact on the workflow run for 7 days; nothing is published.
+  windows-installer:
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SciStage-windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/latest.yml
+          retention-days: 7
+          if-no-files-found: error
