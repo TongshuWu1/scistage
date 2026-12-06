@@ -1,20 +1,48 @@
 name: Release Windows installer
-# Two ways to start it:
-#   1. GitHub > Actions > "Release Windows installer" > Run workflow (on main), or
-#   2. push a version tag: `git tag v0.1.1 && git push origin v0.1.1`
-# It builds the setup wizard (.exe), a portable .zip and latest.yml (which
-# installed apps read to find updates) and publishes them as the GitHub Release
-# for the "version" in package.json. Bump that version before each release.
+# Publishes automatically: every push to main is checked, and if the "version"
+# in package.json has no GitHub Release yet, this builds the setup wizard (.exe),
+# a portable .zip and latest.yml (which installed apps read to find updates) and
+# publishes them as release v<version>.
+#
+# So to ship an update: bump "version" in package.json and push to main.
+# It can also be started by hand from the Actions tab (Run workflow).
 on:
-  workflow_dispatch:
   push:
-    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      needed: ${{ steps.v.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release v$version already exists; nothing to publish."
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Release v$version does not exist yet; publishing."
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+
   windows:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,15 +50,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Check tag matches package.json version
-        if: github.ref_type == 'tag'
-        shell: bash
-        run: |
-          v="v$(node -p "require('./package.json').version")"
-          if [ "$v" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match package.json version $v" >&2
-            exit 1
-          fi
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
