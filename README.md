@@ -14,8 +14,6 @@ When a newer version is released, the installed app shows a reminder bar with a 
 
 A portable **.zip** is attached to each release too. It runs without installing, but does not update itself.
 
-> Updates and downloads need the releases to be publicly readable. While this repository is private, only people with access can download, and the in-app update check finds nothing.
-
 ## What works today
 
 The editor follows the habits of PowerPoint, Google Slides and Canva, so there is little to learn:
@@ -102,4 +100,4 @@ Security defaults: context isolation and the renderer sandbox are on, Node integ
 
 ## License
 
-Not chosen yet (planned: Apache 2.0 before the repository goes public).
+[Apache License 2.0](LICENSE). Copyright 2026 Tongshu Wu.
