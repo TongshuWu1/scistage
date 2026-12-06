@@ -13,16 +13,22 @@ export interface MenuItem {
 export function ContextMenu(props: { x: number; y: number; items: MenuItem[]; onClose: () => void }): React.JSX.Element {
   const { x, y, items, onClose } = props
   useEffect(() => {
-    const close = (): void => onClose()
+    // Listen before anything else can swallow the press: objects and the slide stop presses
+    // from travelling further, which used to leave the menu open after a click on the slide.
+    const close = (e: Event): void => {
+      if (e.target instanceof Element && e.target.closest('.context-menu')) return
+      onClose()
+    }
+    const blur = (): void => onClose()
     const key = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') onClose()
     }
-    window.addEventListener('pointerdown', close)
-    window.addEventListener('blur', close)
+    window.addEventListener('pointerdown', close, true)
+    window.addEventListener('blur', blur)
     window.addEventListener('keydown', key)
     return () => {
-      window.removeEventListener('pointerdown', close)
-      window.removeEventListener('blur', close)
+      window.removeEventListener('pointerdown', close, true)
+      window.removeEventListener('blur', blur)
       window.removeEventListener('keydown', key)
     }
   }, [onClose])
