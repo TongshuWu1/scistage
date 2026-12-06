@@ -63,7 +63,9 @@ export function setupUpdater(getWindow: () => BrowserWindow | null): {
       void autoUpdater.downloadUpdate().catch(() => undefined)
     },
     install() {
-      autoUpdater.quitAndInstall()
+      // Silent install (no setup wizard: it reuses the existing install folder),
+      // then start the new version straight away.
+      autoUpdater.quitAndInstall(true, true)
     }
   }
 }
