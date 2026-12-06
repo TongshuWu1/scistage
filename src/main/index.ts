@@ -158,8 +158,7 @@ function buildMenu(): void {
         shown('Duplicate', 'CmdOrCtrl+D', 'duplicate'),
         shown('Delete', 'Delete', 'delete'),
         { type: 'separator' },
-        { label: 'Bring to Front', click: act('bringFront') },
-        { label: 'Send to Back', click: act('sendBack') }
+        shown('Select All', 'CmdOrCtrl+A', 'selectAll')
       ]
     },
     {
@@ -169,7 +168,48 @@ function buildMenu(): void {
         { label: 'Equation', click: act('addEquation') },
         { type: 'separator' },
         { label: 'Image…', click: act('addImage') },
-        { label: 'Video…', click: act('addVideo') }
+        { label: 'Video…', click: act('addVideo') },
+        { type: 'separator' },
+        {
+          label: 'Shape',
+          submenu: [
+            { label: 'Rectangle', click: act('addRect') },
+            { label: 'Rounded Rectangle', click: act('addRoundRect') },
+            { label: 'Ellipse', click: act('addEllipse') },
+            { label: 'Triangle', click: act('addTriangle') },
+            { label: 'Diamond', click: act('addDiamond') },
+            { label: 'Chevron', click: act('addChevron') }
+          ]
+        },
+        { label: 'Line', click: act('addLine') },
+        { label: 'Arrow', click: act('addArrow') }
+      ]
+    },
+    {
+      label: '&Arrange',
+      submenu: [
+        {
+          label: 'Align',
+          submenu: [
+            { label: 'Left', click: act('alignLeft') },
+            { label: 'Center', click: act('alignCenter') },
+            { label: 'Right', click: act('alignRight') },
+            { type: 'separator' },
+            { label: 'Top', click: act('alignTop') },
+            { label: 'Middle', click: act('alignMiddle') },
+            { label: 'Bottom', click: act('alignBottom') }
+          ]
+        },
+        { label: 'Distribute Horizontally', click: act('distributeH') },
+        { label: 'Distribute Vertically', click: act('distributeV') },
+        { type: 'separator' },
+        shown('Group', 'CmdOrCtrl+G', 'group'),
+        shown('Ungroup', 'CmdOrCtrl+Shift+G', 'ungroup'),
+        { type: 'separator' },
+        shown('Bring to Front', 'CmdOrCtrl+Shift+]', 'bringFront'),
+        shown('Bring Forward', 'CmdOrCtrl+]', 'bringForward'),
+        shown('Send Backward', 'CmdOrCtrl+[', 'sendBackward'),
+        shown('Send to Back', 'CmdOrCtrl+Shift+[', 'sendBack')
       ]
     },
     {

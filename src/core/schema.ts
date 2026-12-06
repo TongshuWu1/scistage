@@ -90,7 +90,80 @@ export const VideoComponent = z.object({
   })
 })
 
-export const Component = z.discriminatedUnion('type', [TextComponent, LatexComponent, ImageComponent, VideoComponent])
+/** Outline of a shape, or the line itself for lines and arrows. */
+const strokeOf = (width: number) =>
+  z
+    .object({
+      color: z.string().default('#1b1f24'),
+      width: z.number().min(0).default(width),
+      dash: z.enum(['solid', 'dash', 'dot']).default('solid')
+    })
+    .default({ color: '#1b1f24', width, dash: 'solid' })
+
+export const SHAPES = ['rect', 'roundRect', 'ellipse', 'triangle', 'diamond', 'chevron'] as const
+
+export const ShapeComponent = z.object({
+  id,
+  type: z.literal('shape'),
+  layout: Layout,
+  step,
+  props: z.object({
+    shape: z.enum(SHAPES).default('rect'),
+    fill: z.string().default('#dbe7fb'),
+    stroke: strokeOf(2),
+    /** Corner radius, used by roundRect. */
+    radius: z.number().min(0).default(24),
+    opacity: z.number().min(0).max(1).default(1),
+    /** Text inside the shape, centred. Plain text for now. */
+    text: z.string().default(''),
+    fontSize: z.number().positive().default(32),
+    bold: z.boolean().default(false),
+    italic: z.boolean().default(false),
+    font: z.enum(['sans', 'serif', 'mono']).default('sans'),
+    color: z.string().default('#1b1f24'),
+    align: z.enum(['left', 'center', 'right']).default('center')
+  })
+})
+
+const point = z.tuple([z.number(), z.number()])
+const cap = z.enum(['none', 'arrow', 'dot'])
+
+/** A line or arrow. It has two end points instead of a box, so it can be perfectly flat. */
+export const LineComponent = z.object({
+  id,
+  type: z.literal('line'),
+  step,
+  props: z.object({
+    points: z.tuple([point, point]),
+    stroke: strokeOf(4),
+    startCap: cap.default('none'),
+    endCap: cap.default('none')
+  })
+})
+
+/**
+ * Objects that move, resize and appear as one. Children are positioned relative to the
+ * group's top-left corner, and a group may contain other groups.
+ */
+export const GroupComponent = z.object({
+  id,
+  type: z.literal('group'),
+  layout: Layout,
+  step,
+  get children() {
+    return z.array(Component).min(1)
+  }
+})
+
+export const Component = z.discriminatedUnion('type', [
+  TextComponent,
+  LatexComponent,
+  ImageComponent,
+  VideoComponent,
+  ShapeComponent,
+  LineComponent,
+  GroupComponent
+])
 
 export const Slide = z.object({
   id,
@@ -114,9 +187,18 @@ export type TextComponent = z.infer<typeof TextComponent>
 export type LatexComponent = z.infer<typeof LatexComponent>
 export type ImageComponent = z.infer<typeof ImageComponent>
 export type VideoComponent = z.infer<typeof VideoComponent>
+export type ShapeComponent = z.infer<typeof ShapeComponent>
+export type LineComponent = z.infer<typeof LineComponent>
+export type GroupComponent = z.infer<typeof GroupComponent>
+export type Stroke = ShapeComponent['props']['stroke']
 export type Crop = ImageComponent['props']['crop']
 export type Slide = z.infer<typeof Slide>
 export type Deck = z.infer<typeof Deck>
+
+/** Ids of these objects and of everything inside their groups. */
+export function allIds(components: Component[]): string[] {
+  return components.flatMap((c) => (c.type === 'group' ? [c.id, ...allIds(c.children)] : [c.id]))
+}
 
 export type ParseResult = { ok: true; deck: Deck } | { ok: false; error: string }
 
@@ -138,7 +220,7 @@ export function parseDeck(text: string): ParseResult {
   }
   const ids = new Set<string>()
   for (const s of result.data.slides) {
-    for (const key of [s.id, ...s.components.map((c) => c.id)]) {
+    for (const key of [s.id, ...allIds(s.components)]) {
       if (ids.has(key)) return { ok: false, error: `Duplicate id "${key}"` }
       ids.add(key)
     }

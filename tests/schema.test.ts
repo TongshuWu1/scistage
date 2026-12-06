@@ -62,7 +62,7 @@ describe('deck format', () => {
 
   it('rejects negative sizes and fractional steps', () => {
     const neg = structuredClone(sampleDeck)
-    neg.slides[0]!.components[0]!.layout.w = -5
+    ;(neg.slides[0]!.components[0] as { layout: { w: number } }).layout.w = -5
     expect(parseDeck(JSON.stringify(neg)).ok).toBe(false)
     const frac = structuredClone(sampleDeck)
     frac.slides[0]!.components[0]!.step = 1.5

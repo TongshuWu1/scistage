@@ -1,20 +1,33 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import katex from 'katex'
-import { FONT_STACKS, type Component, type Deck, type Layout, type Slide } from '@core/schema'
+import { FONT_STACKS, SHAPES, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 import { isVisible } from '@core/steps'
-import { boundsOf, HANDLES, resize, snapMove, type Handle } from '@core/geometry'
+import { boundsOf, contains, HANDLES, hasMedia, intersects, moveBy, resize, setBounds, snapAngle, snapMove, unionBox, type Handle } from '@core/geometry'
 import { CropOverlay, ImageView, VideoView, type VideoMode } from './Media'
+import { LineView, ShapeView, shapeTextStyle } from './Shapes'
+
+/** A drawing tool picked from Insert > Shape or Line: the next drag on the slide draws it. */
+export type Tool = { kind: 'shape'; shape: (typeof SHAPES)[number] } | { kind: 'line'; arrow: boolean }
+export type Drawn = { kind: 'shape'; shape: (typeof SHAPES)[number]; box: Layout } | { kind: 'line'; arrow: boolean; points: [[number, number], [number, number]] }
 
 /** Editing callbacks. When absent, the stage is display-only (thumbnails, presenting). */
 export interface StageEditing {
-  selectedId: string | null
+  selectedIds: string[]
+  /** The group the user double-clicked into, if any. Its children are then the objects being edited. */
+  enteredGroupId: string | null
   editingId: string | null
-  onSelect: (id: string | null) => void
+  /** Characters typed on a selected shape that started text editing; added to its text. */
+  editingSeed: string
+  tool: Tool | null
+  onSelect: (ids: string[]) => void
+  onEnterGroup: (groupId: string | null, selectIds: string[]) => void
   /** Called once when a drag or resize ends, so it is one undo step. */
-  onLayout: (id: string, layout: Layout) => void
-  onStartTextEdit: (id: string) => void
+  onChange: (changed: Component[]) => void
+  onDraw: (drawn: Drawn) => void
+  /** Double-click on anything that is not a group. */
+  onStartEdit: (id: string) => void
   onCommitText: (id: string, text: string) => void
-  onContextMenu: (e: React.MouseEvent, id: string | null) => void
+  onContextMenu: (e: React.MouseEvent, onObject: boolean) => void
   /** Image being cropped, if any. */
   croppingId: string | null
   /** Crop finished: box is the part to keep, frame is where the whole picture sits. */
@@ -26,17 +39,26 @@ export interface StageEditing {
 }
 
 interface Drag {
-  id: string
-  mode: 'move' | Handle
+  /** move = the whole selection; a handle = resize one object; p0/p1 = one end of a line. */
+  mode: 'move' | Handle | 'p0' | 'p1'
   startX: number
   startY: number
-  orig: Layout
-  cur: Layout
-  /** Pictures and video keep their shape when resized by a corner, unless Shift is held. */
-  media: boolean
+  origs: Component[]
+  cur: Component[]
+  moved: boolean
   guidesX: number[]
   guidesY: number[]
 }
+
+interface Rubber {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+  shift: boolean
+}
+
+const boxOf = (r: Rubber): Layout => ({ x: Math.min(r.x0, r.x1), y: Math.min(r.y0, r.y1), w: Math.abs(r.x1 - r.x0), h: Math.abs(r.y1 - r.y0) })
 
 /**
  * Renders one slide on a fixed logical canvas (e.g. 1920x1080), scaled to fit
@@ -54,8 +76,11 @@ export function Stage(props: {
   const { deck, slide, step, editing, number } = props
   const { width, height } = deck.canvas
   const outer = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(0.5)
   const [drag, setDrag] = useState<Drag | null>(null)
+  const [marquee, setMarquee] = useState<Rubber | null>(null)
+  const [drawing, setDrawing] = useState<Rubber | null>(null)
 
   useLayoutEffect(() => {
     const el = outer.current
@@ -67,12 +92,34 @@ export function Stage(props: {
     return () => ro.disconnect()
   }, [width, height])
 
+  // Inside a group, positions are relative to the group's corner: "origin" converts to slide positions.
+  const found = editing?.enteredGroupId ? slide.components.find((c) => c.id === editing.enteredGroupId) : undefined
+  const scope = found?.type === 'group' ? found : null
+  const origin = scope ? { x: scope.layout.x, y: scope.layout.y } : { x: 0, y: 0 }
+  const items = scope ? scope.children : slide.components
+  const selectedIds = editing?.selectedIds ?? []
+
+  /** Pointer position in slide pixels. */
+  const slidePoint = (e: { clientX: number; clientY: number }): { x: number; y: number } => {
+    const r = stageRef.current!.getBoundingClientRect()
+    return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale }
+  }
+
   const begin = (e: React.PointerEvent, c: Component, mode: Drag['mode']): void => {
     if (!editing || e.button !== 0) return
     e.stopPropagation()
-    editing.onSelect(c.id)
+    let origs = [c]
+    if (mode === 'move') {
+      if (e.shiftKey || e.ctrlKey || e.metaKey) {
+        // Shift- or Ctrl-click adds to the selection, or takes it out again.
+        editing.onSelect(selectedIds.includes(c.id) ? selectedIds.filter((id) => id !== c.id) : [...selectedIds, c.id])
+        return
+      }
+      if (selectedIds.includes(c.id)) origs = items.filter((i) => selectedIds.includes(i.id))
+      else editing.onSelect([c.id])
+    }
     e.currentTarget.setPointerCapture(e.pointerId)
-    setDrag({ id: c.id, mode, startX: e.clientX, startY: e.clientY, orig: boundsOf(c), cur: boundsOf(c), media: c.type === 'image' || c.type === 'video', guidesX: [], guidesY: [] })
+    setDrag({ mode, startX: e.clientX, startY: e.clientY, origs, cur: origs, moved: false, guidesX: [], guidesY: [] })
   }
 
   const move = (e: React.PointerEvent): void => {
@@ -80,100 +127,227 @@ export function Stage(props: {
     const dx = (e.clientX - drag.startX) / scale
     const dy = (e.clientY - drag.startY) / scale
     // Ignore tiny movements so a plain click does not shift the object.
-    if (drag.cur === drag.orig && Math.hypot(dx, dy) * scale < 3) return
+    if (!drag.moved && Math.hypot(dx, dy) * scale < 3) return
+    const first = drag.origs[0]!
     if (drag.mode === 'move') {
-      const raw = { ...drag.orig, x: Math.round(drag.orig.x + dx), y: Math.round(drag.orig.y + dy) }
-      const others = slide.components.filter((c) => c.id !== drag.id).map(boundsOf)
+      // The selection moves as one box, which snaps to the slide and to the objects that are not moving.
+      const u = unionBox(drag.origs.map(boundsOf))
+      const raw = { x: Math.round(u.x + origin.x + dx), y: Math.round(u.y + origin.y + dy), w: u.w, h: u.h }
+      const ids = drag.origs.map((o) => o.id)
+      const others = items.filter((c) => !ids.includes(c.id)).map((c) => ({ ...boundsOf(c), x: boundsOf(c).x + origin.x, y: boundsOf(c).y + origin.y }))
       // Hold Alt to move freely without snapping.
       const snapped = e.altKey ? { layout: raw, guidesX: [], guidesY: [] } : snapMove(raw, others, deck.canvas, 8 / scale)
-      setDrag({ ...drag, cur: snapped.layout, guidesX: snapped.guidesX, guidesY: snapped.guidesY })
+      const mx = snapped.layout.x - (u.x + origin.x)
+      const my = snapped.layout.y - (u.y + origin.y)
+      setDrag({ ...drag, moved: true, cur: drag.origs.map((o) => moveBy(o, mx, my)), guidesX: snapped.guidesX, guidesY: snapped.guidesY })
+    } else if (drag.mode === 'p0' || drag.mode === 'p1') {
+      if (first.type !== 'line') return
+      const i = drag.mode === 'p0' ? 0 : 1
+      const fixed = first.props.points[1 - i]!
+      let p: [number, number] = [Math.round(first.props.points[i]![0] + dx), Math.round(first.props.points[i]![1] + dy)]
+      // Shift keeps the line at a multiple of 45 degrees.
+      if (e.shiftKey) p = snapAngle(fixed, p)
+      const points: [[number, number], [number, number]] = i === 0 ? [p, fixed] : [fixed, p]
+      setDrag({ ...drag, moved: true, cur: [{ ...first, props: { ...first.props, points } }] })
     } else {
-      setDrag({ ...drag, cur: resize(drag.orig, drag.mode, dx, dy, drag.media && !e.shiftKey), guidesX: [], guidesY: [] })
+      // Pictures and video keep their shape unless Shift is held; for everything else Shift keeps it.
+      const keep = hasMedia(first) ? !e.shiftKey : e.shiftKey
+      setDrag({ ...drag, moved: true, cur: [setBounds(first, resize(boundsOf(first), drag.mode, dx, dy, keep))], guidesX: [], guidesY: [] })
     }
   }
 
   const end = (): void => {
     if (!drag) return
-    if (drag.cur !== drag.orig) editing?.onLayout(drag.id, drag.cur)
+    if (drag.moved) editing?.onChange(drag.cur)
     setDrag(null)
   }
 
-  const layoutOf = (c: Component): Layout => (drag?.id === c.id ? drag.cur : boundsOf(c))
-  const selected = editing ? slide.components.find((c) => c.id === editing.selectedId) : undefined
+  /** The object as it should be drawn right now: mid-drag if it is being dragged. */
+  const live = (c: Component): Component => drag?.cur.find((d) => d.id === c.id) ?? c
   const inv = 1 / scale
-  const cropping = editing ? slide.components.find((c) => c.id === editing.croppingId && c.type === 'image') : undefined
+  const cropping = editing ? items.find((c) => c.id === editing.croppingId && c.type === 'image') : undefined
   const videoMode = (c: Component): VideoMode => (!editing && step !== null ? 'present' : editing?.previewId === c.id ? 'preview' : 'still')
+
+  /** An object the user can click, drag and edit. */
+  const interactive = (orig: Component): React.JSX.Element | null => {
+    if (!editing) return null
+    if (cropping?.id === orig.id) return null
+    const c = live(orig)
+    const l = boundsOf(c)
+    const isEditingText = editing.editingId === c.id && (c.type === 'text' || c.type === 'shape')
+    const commit = (t: string): void => editing.onCommitText(c.id, t)
+    return (
+      <div
+        key={c.id}
+        data-id={c.id}
+        className={`comp editable type-${c.type}` + (drag?.mode === 'move' && drag.moved && drag.cur.some((d) => d.id === c.id) ? ' dragging' : '')}
+        style={{ left: l.x, top: l.y, width: l.w, height: l.h }}
+        onPointerDown={(e) => !isEditingText && begin(e, orig, 'move')}
+        onPointerMove={move}
+        onPointerUp={end}
+        onPointerCancel={end}
+        onDoubleClick={(e) => {
+          e.stopPropagation()
+          if (c.type === 'group' && !scope) {
+            // Double-click goes into the group and picks the child under the pointer.
+            const p = slidePoint(e)
+            const hit = [...c.children].reverse().find((k) => contains(boundsOf(k), p.x - c.layout.x, p.y - c.layout.y))
+            editing.onEnterGroup(c.id, hit ? [hit.id] : [])
+          } else if (c.type !== 'group') editing.onStartEdit(c.id)
+        }}
+        onContextMenu={(e) => {
+          e.stopPropagation()
+          if (!selectedIds.includes(c.id)) editing.onSelect([c.id])
+          editing.onContextMenu(e, true)
+        }}
+      >
+        {isEditingText && c.type === 'text' ? (
+          <InlineTextEditor className="text inline-editor" style={textStyle(c)} value={c.props.text} seed="" onCommit={commit} />
+        ) : isEditingText && c.type === 'shape' ? (
+          <ShapeView c={c} editor={<InlineTextEditor className="inline-editor shape-editor" style={shapeTextStyle(c)} value={c.props.text} seed={editing.editingSeed} onCommit={commit} />} />
+        ) : (
+          <Node c={c} showPlaceholder videoMode={videoMode(c)} onPreviewEnd={editing.onPreviewEnd} />
+        )}
+        {c.step > 0 && !scope && <span className="step-badge" title={`Appears on click ${c.step}`}>{c.step}</span>}
+      </div>
+    )
+  }
+
+  /** An object that is only shown. */
+  const still = (c: Component, extra = ''): React.JSX.Element => {
+    const l = boundsOf(c)
+    return (
+      <div key={c.id} className={`comp type-${c.type}${extra}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h }}>
+        <Node c={c} showPlaceholder={false} videoMode={videoMode(c)} />
+      </div>
+    )
+  }
+
+  const selected = items.filter((c) => selectedIds.includes(c.id)).map(live)
+  const single = selected.length === 1 && editing?.editingId !== selected[0]!.id && cropping?.id !== selected[0]!.id ? selected[0]! : null
+  const orig = (id: string): Component => items.find((c) => c.id === id)!
+  const dragHandlers = { onPointerMove: move, onPointerUp: end, onPointerCancel: end }
+
+  // ---- dragging on empty space: select with a box, or draw a new shape or line ----
+
+  const rubberStart = (e: React.PointerEvent, set: (r: Rubber) => void): void => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const p = slidePoint(e)
+    set({ x0: p.x, y0: p.y, x1: p.x, y1: p.y, shift: e.shiftKey })
+  }
+  const rubberMove = (e: React.PointerEvent, r: Rubber | null, set: (r: Rubber) => void): void => {
+    if (!r) return
+    const p = slidePoint(e)
+    set({ ...r, x1: p.x, y1: p.y, shift: e.shiftKey })
+  }
+
+  const finishMarquee = (): void => {
+    if (!marquee || !editing) return
+    setMarquee(null)
+    const box = boxOf(marquee)
+    if (Math.hypot(box.w, box.h) * scale < 4) {
+      // A plain click on empty space: leave the group if inside one, otherwise clear the selection.
+      if (scope) editing.onEnterGroup(null, [scope.id])
+      else editing.onSelect([])
+      return
+    }
+    const local = { ...box, x: box.x - origin.x, y: box.y - origin.y }
+    const hit = items.filter((c) => intersects(boundsOf(c), local)).map((c) => c.id)
+    editing.onSelect(marquee.shift ? [...new Set([...selectedIds, ...hit])] : hit)
+  }
+
+  /** What the current drawing drag would create. */
+  const drawnFrom = (r: Rubber, tool: Tool): Drawn => {
+    const round = (v: number): number => Math.round(v)
+    const click = Math.hypot(r.x1 - r.x0, r.y1 - r.y0) * scale < 5
+    if (tool.kind === 'line') {
+      const from: [number, number] = [round(r.x0), round(r.y0)]
+      let to: [number, number] = click ? [round(r.x0) + 300, round(r.y0)] : [round(r.x1), round(r.y1)]
+      if (r.shift && !click) to = snapAngle(from, to)
+      return { kind: 'line', arrow: tool.arrow, points: [from, to] }
+    }
+    // A plain click places a default-sized shape centred on the click.
+    if (click) return { kind: 'shape', shape: tool.shape, box: { x: round(r.x0 - 160), y: round(r.y0 - 100), w: 320, h: 200 } }
+    let w = Math.abs(r.x1 - r.x0)
+    let h = Math.abs(r.y1 - r.y0)
+    // Shift draws a square or circle.
+    if (r.shift) w = h = Math.max(w, h)
+    return {
+      kind: 'shape',
+      shape: tool.shape,
+      box: { x: round(r.x1 < r.x0 ? r.x0 - w : r.x0), y: round(r.y1 < r.y0 ? r.y0 - h : r.y0), w: Math.max(20, round(w)), h: Math.max(20, round(h)) }
+    }
+  }
+  const preview = drawing && editing?.tool ? drawnFrom(drawing, editing.tool) : null
 
   return (
     <div
       className="stage-outer"
       ref={outer}
-      onPointerDown={() => editing?.onSelect(null)}
-      onContextMenu={(e) => editing?.onContextMenu(e, null)}
+      onPointerDown={(e) => editing && rubberStart(e, setMarquee)}
+      onPointerMove={(e) => rubberMove(e, marquee, setMarquee)}
+      onPointerUp={finishMarquee}
+      onPointerCancel={() => setMarquee(null)}
+      onContextMenu={(e) => editing?.onContextMenu(e, false)}
     >
-      <div className="stage" style={{ width, height, transform: `scale(${scale})`, ['--inv' as string]: inv }}>
+      <div ref={stageRef} className="stage" style={{ width, height, transform: `scale(${scale})`, ['--inv' as string]: inv }}>
         {slide.components.map((c) => {
           if (step !== null && !isVisible(c, step)) return null
-          if (cropping?.id === c.id) return null
-          const l = layoutOf(c)
-          const isEditingText = editing?.editingId === c.id && c.type === 'text'
-          return (
-            <div
-              key={c.id}
-              className={'comp' + (editing ? ' editable' : '') + (drag?.id === c.id && drag.mode === 'move' ? ' dragging' : '')}
-              style={{ left: l.x, top: l.y, width: l.w, height: l.h }}
-              onPointerDown={(e) => !isEditingText && begin(e, c, 'move')}
-              onPointerMove={move}
-              onPointerUp={end}
-              onPointerCancel={end}
-              onDoubleClick={(e) => {
-                if (!editing) return
-                e.stopPropagation()
-                editing.onStartTextEdit(c.id)
-              }}
-              onContextMenu={(e) => {
-                if (!editing) return
-                e.stopPropagation()
-                editing.onSelect(c.id)
-                editing.onContextMenu(e, c.id)
-              }}
-            >
-              {isEditingText ? (
-                <InlineTextEditor c={c} onCommit={(t) => editing!.onCommitText(c.id, t)} />
-              ) : (
-                <ComponentView c={c} showPlaceholder={!!editing} videoMode={videoMode(c)} onPreviewEnd={editing?.onPreviewEnd} />
-              )}
-              {editing && c.step > 0 && <span className="step-badge" title={`Appears on click ${c.step}`}>{c.step}</span>}
-            </div>
-          )
+          if (!editing) return still(c)
+          if (scope) {
+            // Inside a group: its children are editable, and the rest of the slide is faded and inert.
+            if (c.id !== scope.id) return still(c, ' outside-group')
+            return (
+              <div key={c.id} className="comp entered-group" style={{ left: scope.layout.x, top: scope.layout.y, width: scope.layout.w, height: scope.layout.h }}>
+                {scope.children.map(interactive)}
+              </div>
+            )
+          }
+          return interactive(c)
         })}
 
         {deck.slideNumbers && <div className="slide-number">{number}</div>}
 
-        {editing && cropping?.type === 'image' && (
-          <CropOverlay
-            key={cropping.id}
-            c={cropping}
-            scale={scale}
-            onApply={(box, frame) => editing.onCropApply(cropping.id, box, frame)}
-            onCancel={editing.onCropCancel}
-          />
-        )}
+        {editing && (
+          <div className="overlay" style={{ left: origin.x, top: origin.y }}>
+            {scope && <div className="group-frame" style={{ left: 0, top: 0, width: scope.layout.w, height: scope.layout.h }} />}
 
-        {editing && selected && selected.id !== cropping?.id && (
-          <div
-            className="selection"
-            style={{ left: layoutOf(selected).x, top: layoutOf(selected).y, width: layoutOf(selected).w, height: layoutOf(selected).h }}
-          >
-            {editing.editingId !== selected.id &&
-              HANDLES.map((h) => (
+            {cropping?.type === 'image' && (
+              <CropOverlay
+                key={cropping.id}
+                c={cropping}
+                scale={scale}
+                onApply={(box, frame) => editing.onCropApply(cropping.id, box, frame)}
+                onCancel={editing.onCropCancel}
+              />
+            )}
+
+            {selected.map((c) => {
+              if (c.id === cropping?.id) return null
+              const b = boundsOf(c)
+              // A single line shows only its two end handles; a box around it would just be clutter.
+              if (c.type === 'line' && single) return null
+              return <div key={c.id} className={'selection' + (selected.length > 1 ? ' multi' : '')} style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />
+            })}
+
+            {single && single.type !== 'line' && (
+              <div className="selection handles" style={{ left: boundsOf(single).x, top: boundsOf(single).y, width: boundsOf(single).w, height: boundsOf(single).h }}>
+                {HANDLES.map((h) => (
+                  <span key={h} className={`handle h-${h}`} onPointerDown={(e) => begin(e, orig(single.id), h)} {...dragHandlers} />
+                ))}
+              </div>
+            )}
+
+            {single?.type === 'line' &&
+              single.props.points.map(([x, y], i) => (
                 <span
-                  key={h}
-                  className={`handle h-${h}`}
-                  onPointerDown={(e) => begin(e, selected, h)}
-                  onPointerMove={move}
-                  onPointerUp={end}
-                  onPointerCancel={end}
+                  key={i}
+                  className={`handle line-handle p${i}`}
+                  style={{ left: x, top: y }}
+                  onPointerDown={(e) => begin(e, orig(single.id), i === 0 ? 'p0' : 'p1')}
+                  {...dragHandlers}
                 />
               ))}
           </div>
@@ -181,6 +355,29 @@ export function Stage(props: {
 
         {drag?.guidesX.map((x) => <div key={`gx${x}`} className="guide guide-v" style={{ left: x }} />)}
         {drag?.guidesY.map((y) => <div key={`gy${y}`} className="guide guide-h" style={{ top: y }} />)}
+
+        {marquee && <div className="marquee" style={{ left: boxOf(marquee).x, top: boxOf(marquee).y, width: boxOf(marquee).w, height: boxOf(marquee).h }} />}
+
+        {editing?.tool && (
+          <div
+            className="draw-layer"
+            onPointerDown={(e) => rubberStart(e, setDrawing)}
+            onPointerMove={(e) => rubberMove(e, drawing, setDrawing)}
+            onPointerUp={() => {
+              if (preview) editing.onDraw(preview)
+              setDrawing(null)
+            }}
+            onPointerCancel={() => setDrawing(null)}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            {preview?.kind === 'shape' && <div className="draw-preview" style={{ left: preview.box.x, top: preview.box.y, width: preview.box.w, height: preview.box.h }} />}
+            {preview?.kind === 'line' && (
+              <svg className="draw-preview-line" width={width} height={height}>
+                <line x1={preview.points[0][0]} y1={preview.points[0][1]} x2={preview.points[1][0]} y2={preview.points[1][1]} />
+              </svg>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )
@@ -197,18 +394,17 @@ function textStyle(c: Extract<Component, { type: 'text' }>): React.CSSProperties
   }
 }
 
-function InlineTextEditor(props: { c: Extract<Component, { type: 'text' }>; onCommit: (text: string) => void }): React.JSX.Element {
-  const { c, onCommit } = props
+function InlineTextEditor(props: { className: string; style: React.CSSProperties; value: string; seed: string; onCommit: (text: string) => void }): React.JSX.Element {
   return (
     <textarea
-      className="text inline-editor"
-      style={textStyle(c)}
-      defaultValue={c.props.text}
+      className={props.className}
+      style={props.style}
+      defaultValue={props.value + props.seed}
       autoFocus
       spellCheck={false}
       onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
       onPointerDown={(e) => e.stopPropagation()}
-      onBlur={(e) => onCommit(e.currentTarget.value)}
+      onBlur={(e) => props.onCommit(e.currentTarget.value)}
       onKeyDown={(e) => {
         if (e.key === 'Escape') e.currentTarget.blur()
         e.stopPropagation()
@@ -217,7 +413,8 @@ function InlineTextEditor(props: { c: Extract<Component, { type: 'text' }>; onCo
   )
 }
 
-function ComponentView({ c, showPlaceholder, videoMode, onPreviewEnd }: { c: Component; showPlaceholder: boolean; videoMode: VideoMode; onPreviewEnd?: () => void }): React.JSX.Element {
+/** Draws one object. Groups draw their children, so this is also what thumbnails and the slide show use. */
+function Node({ c, showPlaceholder, videoMode, onPreviewEnd }: { c: Component; showPlaceholder: boolean; videoMode: VideoMode; onPreviewEnd?: () => void }): React.JSX.Element {
   switch (c.type) {
     case 'text':
       if (c.props.text === '' && showPlaceholder) {
@@ -252,5 +449,22 @@ function ComponentView({ c, showPlaceholder, videoMode, onPreviewEnd }: { c: Com
       return <ImageView c={c} />
     case 'video':
       return <VideoView c={c} mode={videoMode} onPreviewEnd={onPreviewEnd} />
+    case 'shape':
+      return <ShapeView c={c} />
+    case 'line':
+      return <LineView c={c} />
+    case 'group':
+      return (
+        <>
+          {c.children.map((k) => {
+            const l = boundsOf(k)
+            return (
+              <div key={k.id} className={`comp type-${k.type}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h }}>
+                <Node c={k} showPlaceholder={false} videoMode={videoMode === 'preview' ? 'still' : videoMode} />
+              </div>
+            )
+          })}
+        </>
+      )
   }
 }

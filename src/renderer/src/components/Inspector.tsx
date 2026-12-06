@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import type { Component, Deck, Slide } from '@core/schema'
+import { SHAPES, type Component, type Deck, type Slide, type Stroke } from '@core/schema'
 import { maxStep } from '@core/steps'
 import { boundsOf, setBounds } from '@core/geometry'
 
@@ -35,8 +35,11 @@ export function Inspector(props: {
   focusToken: number
   onChange: (c: Component, key: string) => void
   media: MediaActions
+  /** The object is inside a group the user has entered. */
+  inGroup: boolean
+  onUngroup: () => void
 }): React.JSX.Element {
-  const { comp, slide, focusToken, onChange, media } = props
+  const { comp, slide, focusToken, onChange, media, inGroup, onUngroup } = props
   const latexRef = useRef<HTMLTextAreaElement>(null)
   const bounds = boundsOf(comp)
 
@@ -49,7 +52,8 @@ export function Inspector(props: {
 
   const setLayout = (key: 'x' | 'y' | 'w' | 'h', v: string): void => {
     const n = Math.round(num(v, bounds[key]))
-    if ((key === 'w' || key === 'h') && n < 20) return
+    // A line may be perfectly flat, so only boxes have a minimum size.
+    if ((key === 'w' || key === 'h') && n < (comp.type === 'line' ? 1 : 20)) return
     onChange(setBounds(comp, { ...bounds, [key]: n }), `${comp.id}:layout-${key}`)
   }
 
@@ -58,7 +62,88 @@ export function Inspector(props: {
 
   return (
     <div className="inspector">
-      {comp.type === 'latex' ? (
+      {comp.type === 'shape' ? (
+        <section>
+          <h3>Shape</h3>
+          <label>
+            Kind
+            <select value={comp.props.shape} onChange={(e) => onChange({ ...comp, props: { ...comp.props, shape: e.target.value as (typeof SHAPES)[number] } }, `${comp.id}:shape`)}>
+              {SHAPES.map((k) => (
+                <option key={k} value={k}>
+                  {SHAPE_NAMES[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="grid2">
+            <label>
+              Fill color
+              <input type="color" value={colorValue(comp.props.fill)} onChange={(e) => onChange({ ...comp, props: { ...comp.props, fill: e.target.value } }, `${comp.id}:fill`)} />
+            </label>
+            <label>
+              Opacity (%)
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={Math.round(comp.props.opacity * 100)}
+                onChange={(e) => onChange({ ...comp, props: { ...comp.props, opacity: Math.min(100, Math.max(0, num(e.target.value, 100))) / 100 } }, `${comp.id}:opacity`)}
+              />
+            </label>
+          </div>
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={comp.props.fill === 'transparent'}
+              onChange={(e) => onChange({ ...comp, props: { ...comp.props, fill: e.target.checked ? 'transparent' : '#dbe7fb' } }, `${comp.id}:nofill`)}
+            />
+            No fill
+          </label>
+          <StrokeFields label="Outline" stroke={comp.props.stroke} onChange={(stroke, k) => onChange({ ...comp, props: { ...comp.props, stroke } }, `${comp.id}:stroke-${k}`)} />
+          {comp.props.shape === 'roundRect' && (
+            <label>
+              Rounded corners
+              <input
+                type="number"
+                min={0}
+                value={comp.props.radius}
+                onChange={(e) => onChange({ ...comp, props: { ...comp.props, radius: Math.max(0, num(e.target.value, 0)) } }, `${comp.id}:radius`)}
+              />
+            </label>
+          )}
+          <label>
+            Text
+            <textarea rows={3} value={comp.props.text} onChange={(e) => onChange({ ...comp, props: { ...comp.props, text: e.target.value } }, `${comp.id}:text`)} />
+          </label>
+          <p className="hint">Select the shape and start typing to add text. Use the toolbar for font, size and color.</p>
+        </section>
+      ) : comp.type === 'line' ? (
+        <section>
+          <h3>Line</h3>
+          <StrokeFields label="Line" stroke={comp.props.stroke} onChange={(stroke, k) => onChange({ ...comp, props: { ...comp.props, stroke } }, `${comp.id}:stroke-${k}`)} />
+          <div className="grid2">
+            {(['startCap', 'endCap'] as const).map((k) => (
+              <label key={k}>
+                {k === 'startCap' ? 'Start' : 'End'}
+                <select value={comp.props[k]} onChange={(e) => onChange({ ...comp, props: { ...comp.props, [k]: e.target.value } } as Component, `${comp.id}:${k}`)}>
+                  <option value="none">Plain</option>
+                  <option value="arrow">Arrow</option>
+                  <option value="dot">Dot</option>
+                </select>
+              </label>
+            ))}
+          </div>
+          <p className="hint">Drag an end of the line to move it. Hold Shift for steps of 45°.</p>
+        </section>
+      ) : comp.type === 'group' ? (
+        <section>
+          <h3>Group</h3>
+          <div className="btn-row">
+            <button onClick={onUngroup}>Ungroup</button>
+          </div>
+          <p className="hint">{comp.children.length} objects that move and resize as one. Double-click the group to change something inside it; press Esc when done.</p>
+        </section>
+      ) : comp.type === 'latex' ? (
         <section>
           <h3>Equation</h3>
           <label>
@@ -216,7 +301,7 @@ export function Inspector(props: {
         </section>
       )}
 
-      <section>
+      {!inGroup && <section>
         <h3>Animation</h3>
         <label>
           Appear
@@ -232,7 +317,7 @@ export function Inspector(props: {
             ))}
           </select>
         </label>
-      </section>
+      </section>}
 
       <section>
         <h3>Position and size</h3>
@@ -251,8 +336,137 @@ export function Inspector(props: {
             </label>
           ))}
         </div>
-        <p className="hint">In slide pixels. The slide is 1920 × 1080.</p>
+        <p className="hint">{inGroup ? 'In slide pixels, measured from the corner of the group.' : 'In slide pixels. The slide is 1920 × 1080.'}</p>
       </section>
+    </div>
+  )
+}
+
+const SHAPE_NAMES: Record<(typeof SHAPES)[number], string> = { rect: 'Rectangle', roundRect: 'Rounded rectangle', ellipse: 'Ellipse', triangle: 'Triangle', diamond: 'Diamond', chevron: 'Chevron' }
+
+/** A colour picker needs #rrggbb; anything else (such as "transparent") shows as white. */
+const colorValue = (c: string): string => (/^#[0-9a-fA-F]{6}$/.test(c) ? c : '#ffffff')
+
+function StrokeFields(props: { label: string; stroke: Stroke; onChange: (s: Stroke, key: string) => void }): React.JSX.Element {
+  const { label, stroke, onChange } = props
+  return (
+    <div className="grid2">
+      <label>
+        {label} color
+        <input type="color" value={colorValue(stroke.color)} onChange={(e) => onChange({ ...stroke, color: e.target.value }, 'color')} />
+      </label>
+      <label>
+        {label} width
+        <input type="number" min={0} value={stroke.width} onChange={(e) => onChange({ ...stroke, width: Math.max(0, num(e.target.value, 0)) }, 'width')} />
+      </label>
+      <label>
+        {label} style
+        <select value={stroke.dash} onChange={(e) => onChange({ ...stroke, dash: e.target.value as Stroke['dash'] }, 'dash')}>
+          <option value="solid">Solid</option>
+          <option value="dash">Dashed</option>
+          <option value="dot">Dotted</option>
+        </select>
+      </label>
+    </div>
+  )
+}
+
+/**
+ * Shown when several objects are selected: the properties they share. A value that differs
+ * between them shows as empty (or "mixed"), and setting it sets it on all of them.
+ */
+export function MultiPanel(props: { comps: Component[]; slide: Slide; inGroup: boolean; onChange: (changed: Component[], key: string) => void }): React.JSX.Element {
+  const { comps, slide, inGroup, onChange } = props
+  const ids = comps.map((c) => c.id).join(',')
+  const same = <T,>(values: T[]): T | null => (values.length > 0 && values.every((v) => v === values[0]) ? values[0]! : null)
+  const shapes = comps.filter((c) => c.type === 'shape')
+  const stroked = comps.filter((c) => c.type === 'shape' || c.type === 'line')
+  const faded = comps.filter((c) => c.type === 'shape' || c.type === 'image')
+  const fill = same(shapes.map((c) => c.props.fill))
+  const strokeColor = same(stroked.map((c) => c.props.stroke.color))
+  const strokeWidth = same(stroked.map((c) => c.props.stroke.width))
+  const dash = same(stroked.map((c) => c.props.stroke.dash))
+  const opacity = same(faded.map((c) => c.props.opacity))
+  const step = same(comps.map((c) => c.step))
+  const setStroke = (patch: Partial<Stroke>, key: string): void =>
+    onChange(stroked.map((c) => ({ ...c, props: { ...c.props, stroke: { ...c.props.stroke, ...patch } } }) as Component), `${ids}:stroke-${key}`)
+  const clicks = Array.from({ length: Math.max(maxStep(slide), ...comps.map((c) => c.step)) + 1 }, (_, i) => i + 1)
+  const mixed = (v: unknown): React.JSX.Element | null => (v === null ? <span className="mixed"> (mixed)</span> : null)
+
+  return (
+    <div className="inspector">
+      <section>
+        <h3>{comps.length} objects selected</h3>
+        <p className="hint">Drag to move them together. Use Arrange in the toolbar to align, space evenly or group them (Ctrl+G).</p>
+      </section>
+      {shapes.length > 0 && (
+        <section>
+          <h3>Fill</h3>
+          <label>
+            Fill color{mixed(fill)}
+            <input type="color" value={colorValue(fill ?? '#ffffff')} onChange={(e) => onChange(shapes.map((c) => ({ ...c, props: { ...c.props, fill: e.target.value } })), `${ids}:fill`)} />
+          </label>
+        </section>
+      )}
+      {stroked.length > 0 && (
+        <section>
+          <h3>Lines and outlines</h3>
+          <div className="grid2">
+            <label>
+              Color{mixed(strokeColor)}
+              <input type="color" value={colorValue(strokeColor ?? '#ffffff')} onChange={(e) => setStroke({ color: e.target.value }, 'color')} />
+            </label>
+            <label>
+              Width
+              <input type="number" min={0} value={strokeWidth ?? ''} onChange={(e) => e.target.value.trim() !== '' && setStroke({ width: Math.max(0, num(e.target.value, 0)) }, 'width')} />
+            </label>
+            <label>
+              Style
+              <select value={dash ?? ''} onChange={(e) => setStroke({ dash: e.target.value as Stroke['dash'] }, 'dash')}>
+                <option value="" hidden />
+                <option value="solid">Solid</option>
+                <option value="dash">Dashed</option>
+                <option value="dot">Dotted</option>
+              </select>
+            </label>
+          </div>
+        </section>
+      )}
+      {faded.length > 0 && (
+        <section>
+          <h3>Opacity</h3>
+          <label>
+            Opacity (%)
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={opacity === null ? '' : Math.round(opacity * 100)}
+              onChange={(e) =>
+                e.target.value.trim() !== '' &&
+                onChange(faded.map((c) => ({ ...c, props: { ...c.props, opacity: Math.min(100, Math.max(0, num(e.target.value, 100))) / 100 } }) as Component), `${ids}:opacity`)
+              }
+            />
+          </label>
+        </section>
+      )}
+      {!inGroup && (
+        <section>
+          <h3>Animation</h3>
+          <label>
+            Appear
+            <select value={step ?? ''} onChange={(e) => onChange(comps.map((c) => ({ ...c, step: Number(e.target.value) })), `${ids}:step`)}>
+              <option value="" hidden />
+              <option value={0}>With the slide</option>
+              {clicks.map((n) => (
+                <option key={n} value={n}>
+                  On click {n}
+                </option>
+              ))}
+            </select>
+          </label>
+        </section>
+      )}
     </div>
   )
 }
@@ -278,6 +492,7 @@ export function DeckPanel(props: { deck: Deck; onChange: (d: Deck, key: string) 
         <ul className="tips">
           <li>Click an object to select it, drag to move, drag a handle to resize.</li>
           <li>Double-click text to edit it.</li>
+          <li>Shift-click or drag a box around objects to select several.</li>
           <li>Drag pictures and videos in from a folder, or paste a screenshot with Ctrl+V.</li>
           <li>Right-click a slide or an object for more actions.</li>
           <li>

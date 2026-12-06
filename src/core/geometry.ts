@@ -79,20 +79,68 @@ export function snapMove(layout: Layout, others: Layout[], canvas: { width: numb
 // Boxes, lines and groups store their position differently. Everything outside this
 // file goes through these three helpers instead of reading a component's fields.
 
-/** The box an object occupies on its slide (or inside its group). */
+/** The box an object occupies on its slide (or inside its group). A line's box is at least 1 px each way. */
 export function boundsOf(c: Component): Layout {
-  return c.layout
+  if (c.type !== 'line') return c.layout
+  const [[x1, y1], [x2, y2]] = c.props.points
+  return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.max(1, Math.abs(x2 - x1)), h: Math.max(1, Math.abs(y2 - y1)) }
 }
 
-/** The same object, moved by (dx, dy). */
+/** The same object, moved by (dx, dy). Children of a group move with it, because they are stored relative to it. */
 export function moveBy<T extends Component>(c: T, dx: number, dy: number): T {
   if (dx === 0 && dy === 0) return c
+  if (c.type === 'line') {
+    const [[x1, y1], [x2, y2]] = c.props.points
+    return { ...c, props: { ...c.props, points: [[x1 + dx, y1 + dy], [x2 + dx, y2 + dy]] } }
+  }
   return { ...c, layout: { ...c.layout, x: c.layout.x + dx, y: c.layout.y + dy } }
 }
 
-/** The same object, placed and sized to fill box. */
+/**
+ * The same object, placed and sized to fill box. A line's end points and a group's
+ * children are scaled in proportion; font sizes and line widths are not changed.
+ */
 export function setBounds<T extends Component>(c: T, box: Layout): T {
+  if (c.type === 'line') {
+    const [[x1, y1], [x2, y2]] = c.props.points
+    const x0 = Math.min(x1, x2)
+    const y0 = Math.min(y1, y2)
+    const sx = x1 === x2 ? 0 : box.w / Math.abs(x2 - x1)
+    const sy = y1 === y2 ? 0 : box.h / Math.abs(y2 - y1)
+    const map = (x: number, y: number): [number, number] => [box.x + (x - x0) * sx, box.y + (y - y0) * sy]
+    return { ...c, props: { ...c.props, points: [map(x1, y1), map(x2, y2)] } }
+  }
+  if (c.type === 'group') {
+    const sx = box.w / c.layout.w
+    const sy = box.h / c.layout.h
+    const children =
+      sx === 1 && sy === 1
+        ? c.children
+        : c.children.map((k) => {
+            const b = boundsOf(k)
+            // A flat line stays flat: its 1 px minimum box is not a real size to scale.
+            return setBounds(k, { x: b.x * sx, y: b.y * sy, w: Math.max(1, b.w * sx), h: Math.max(1, b.h * sy) })
+          })
+    return { ...c, layout: { ...box }, children }
+  }
   return { ...c, layout: { ...box } }
+}
+
+/** True for pictures and video, and for groups that contain any: these keep their shape when resized by a corner. */
+export function hasMedia(c: Component): boolean {
+  return c.type === 'image' || c.type === 'video' || (c.type === 'group' && c.children.some(hasMedia))
+}
+
+export const intersects = (a: Layout, b: Layout): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+export const contains = (b: Layout, x: number, y: number): boolean => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h
+
+/** Snap the direction from one point to another to the nearest 45 degrees, keeping the length. */
+export function snapAngle(from: [number, number], to: [number, number]): [number, number] {
+  const dx = to[0] - from[0]
+  const dy = to[1] - from[1]
+  const len = Math.hypot(dx, dy)
+  const a = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4)
+  return [Math.round(from[0] + len * Math.cos(a)), Math.round(from[1] + len * Math.sin(a))]
 }
 
 /** Smallest box that contains all the given boxes. */

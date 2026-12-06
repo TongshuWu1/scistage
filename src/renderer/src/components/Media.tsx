@@ -190,13 +190,16 @@ export function CropOverlay(props: {
       if (e.key === 'Enter') latest.current.onApply(latest.current.box, latest.current.frame)
       else latest.current.onCancel()
     }
-    // Pointer presses inside the crop box stop before they reach the window, so this is "clicked elsewhere".
-    const outside = (): void => latest.current.onApply(latest.current.box, latest.current.frame)
+    // Any press that is not on the crop box itself means "done".
+    const outside = (e: PointerEvent): void => {
+      if (e.target instanceof Element && e.target.closest('.crop-box')) return
+      latest.current.onApply(latest.current.box, latest.current.frame)
+    }
     window.addEventListener('keydown', key, true)
-    window.addEventListener('pointerdown', outside)
+    window.addEventListener('pointerdown', outside, true)
     return () => {
       window.removeEventListener('keydown', key, true)
-      window.removeEventListener('pointerdown', outside)
+      window.removeEventListener('pointerdown', outside, true)
     }
   }, [])
 

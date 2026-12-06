@@ -3,29 +3,35 @@ import { serializeDeck, type Component, type Deck } from '@core/schema'
 import { blankDeck, sampleDeck, type SlideLayout } from '@core/sample'
 import { next, prev, maxStep, type Position } from '@core/steps'
 import { commit, initHistory, redo, undo, type History } from '@core/history'
-import { boundsOf, moveBy } from '@core/geometry'
+import { boundsOf, moveBy, setBounds } from '@core/geometry'
+import { align, distribute, type AlignMode } from '@core/arrange'
+import { Component as ComponentSchema, SHAPES } from '@core/schema'
 import { cropFromBox, fitInsideSlide, uncroppedFrame } from '@core/assets'
 import {
   addComponent,
   addMedia,
+  groupItems,
+  newId,
+  pasteItems,
+  removeItems,
+  reorderItems,
+  replaceItems,
+  scopeItems,
+  setScopeItems,
+  ungroupItems,
   addSlide,
   duplicateSlide,
   moveSlide,
-  pasteComponent,
-  removeComponent,
-  removeSlide,
-  reorderComponent,
-  setLayout,
-  updateComponent
+  removeSlide
 } from '@core/edit'
 import type { ImportedAsset, MenuAction, UpdateStatus } from './env'
-import { Stage, type StageEditing } from './components/Stage'
-import { DeckPanel, Inspector, type MediaActions } from './components/Inspector'
+import { Stage, type Drawn, type StageEditing, type Tool } from './components/Stage'
+import { DeckPanel, Inspector, MultiPanel, type MediaActions } from './components/Inspector'
 import { measureMedia } from './components/Media'
 import { FormatBar } from './components/FormatBar'
 import { ContextMenu, type MenuItem } from './components/ContextMenu'
 import { UpdateBanner } from './components/UpdateBanner'
-import { IconChevron, IconEquation, IconImage, IconOpen, IconPlay, IconRedo, IconSave, IconSlide, IconText, IconUndo, IconVideo } from './components/Icons'
+import { IconArrange, IconArrow, IconChevron, IconEquation, IconImage, IconLine, IconOpen, IconPlay, IconRedo, IconSave, IconShape, IconSlide, IconText, IconUndo, IconVideo } from './components/Icons'
 
 type Status = { kind: 'info' | 'error'; text: string } | null
 
@@ -38,8 +44,12 @@ export function App(): React.JSX.Element {
   const [hist, setHist] = useState<History>(() => initHistory(sampleDeck))
   const [saved, setSaved] = useState<Deck>(sampleDeck)
   const [slideIndex, setSlideIndex] = useState(0)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [enteredGroupId, setEnteredGroupId] = useState<string | null>(null)
+  const [tool, setTool] = useState<Tool | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingSeed, setEditingSeed] = useState('')
+  const setSelectedId = (id: string | null): void => setSelectedIds(id ? [id] : [])
   const [focusToken, setFocusToken] = useState(0)
   const [croppingId, setCroppingId] = useState<string | null>(null)
   const [previewId, setPreviewId] = useState<string | null>(null)
@@ -51,17 +61,30 @@ export function App(): React.JSX.Element {
   const [update, setUpdate] = useState<UpdateStatus>({ state: 'idle' })
   // The menu stores only what was clicked. Its items are built during render, so they
   // always act on the current selection and deck, never on a stale snapshot.
-  const [menu, setMenu] = useState<{ x: number; y: number; kind: 'object' | 'canvas' | 'layouts' } | { x: number; y: number; kind: 'slide'; slide: number } | null>(null)
-  const clipboard = useRef<Component | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; kind: 'object' | 'canvas' | 'layouts' | 'arrange' | 'shapes' } | { x: number; y: number; kind: 'slide'; slide: number } | null>(null)
+  /** Objects copied inside the app, in slide coordinates. */
+  const clipboard = useRef<Component[]>([])
 
   const deck = hist.present
   const dirty = deck !== saved
   const index = Math.min(slideIndex, deck.slides.length - 1)
   const slide = deck.slides[index]!
-  const selected = slide.components.find((c) => c.id === selectedId) ?? null
+  // "Scope" is what the user is editing: the slide's objects, or the children of the group they double-clicked into.
+  const enteredGroup = slide.components.find((c) => c.id === enteredGroupId && c.type === 'group')
+  const entered = enteredGroup ? enteredGroup.id : null
+  const origin = enteredGroup ? { x: boundsOf(enteredGroup).x, y: boundsOf(enteredGroup).y } : { x: 0, y: 0 }
+  const items = scopeItems(slide, entered)
+  const selectedItems = items.filter((c) => selectedIds.includes(c.id))
+  /** The one selected object, or null when none or several are selected. */
+  const selected = selectedItems.length === 1 ? selectedItems[0]! : null
 
   /** Apply an edit. Edits sharing a key within a second (typing, nudging) merge into one undo step. */
   const edit = useCallback((d: Deck, key: string | null = null): void => setHist((h) => commit(h, d, key)), [])
+
+  /** Replace the objects in scope. */
+  const commitItems = (next: Component[], key: string | null = null): void => edit(setScopeItems(deck, slide.id, entered, next), key)
+  /** Swap in changed versions of some objects in scope. */
+  const changeItems = (changed: Component[], key: string | null = null): void => commitItems(replaceItems(items, changed), key)
 
   // ---- app-level wiring ----------------------------------------------------
 
@@ -97,6 +120,8 @@ export function App(): React.JSX.Element {
     setFolder(f)
     setSlideIndex(0)
     setSelectedId(null)
+    setEnteredGroupId(null)
+    setTool(null)
     setEditingId(null)
     setCroppingId(null)
     setPreviewId(null)
@@ -123,6 +148,8 @@ export function App(): React.JSX.Element {
     // The upper bound is applied where the index is read.
     setSlideIndex(Math.max(0, i))
     setSelectedId(null)
+    setEnteredGroupId(null)
+    setTool(null)
     setEditingId(null)
     setCroppingId(null)
     setPreviewId(null)
@@ -131,7 +158,9 @@ export function App(): React.JSX.Element {
   const insert = (type: 'text' | 'latex'): void => {
     const r = addComponent(deck, slide.id, type)
     edit(r.deck)
+    setEnteredGroupId(null)
     setSelectedId(r.id)
+    setEditingSeed('')
     if (type === 'text') setEditingId(r.id)
     else setFocusToken((t) => t + 1)
   }
@@ -154,6 +183,7 @@ export function App(): React.JSX.Element {
       lastId = r.id
     })
     edit(d)
+    setEnteredGroupId(null)
     setSelectedId(lastId)
   }
 
@@ -171,7 +201,6 @@ export function App(): React.JSX.Element {
   const replaceMedia = async (): Promise<void> => {
     if (selected?.type !== 'image' && selected?.type !== 'video') return
     const target = selected
-    const slideId = slide.id
     const r = await window.scistage.pickMedia(target.type, false)
     if (!r.ok) {
       if ('error' in r) setStatus({ kind: 'error', text: r.error })
@@ -183,21 +212,20 @@ export function App(): React.JSX.Element {
       target.type === 'image'
         ? { ...target, props: { ...target.props, src, crop: { l: 0, t: 0, r: 0, b: 0 } } }
         : { ...target, props: { ...target.props, src, poster: undefined } }
-    edit(updateComponent(live.current.deck, slideId, next))
+    live.current.changeItems([next])
   }
 
   const resetCrop = (): void => {
     if (selected?.type !== 'image') return
     const f = uncroppedFrame(selected.layout, selected.props.crop)
     const layout = { x: Math.round(f.x), y: Math.round(f.y), w: Math.round(f.w), h: Math.round(f.h) }
-    edit(updateComponent(deck, slide.id, { ...selected, layout, props: { ...selected.props, crop: { l: 0, t: 0, r: 0, b: 0 } } }))
+    changeItems([{ ...selected, layout, props: { ...selected.props, crop: { l: 0, t: 0, r: 0, b: 0 } } }])
   }
 
   /** Back to the picture's own shape and insert size, around the same centre. */
   const resetSize = async (): Promise<void> => {
     if (selected?.type !== 'image') return
     const target = selected
-    const slideId = slide.id
     const natural = await measureMedia('image', target.props.src)
     const { l, t, r, b } = target.props.crop
     const fitted = fitInsideSlide({ width: natural.width * (1 - l - r), height: natural.height * (1 - t - b) }, deck.canvas)
@@ -208,18 +236,18 @@ export function App(): React.JSX.Element {
       w: fitted.w,
       h: fitted.h
     }
-    edit(setLayout(live.current.deck, slideId, target.id, layout))
+    live.current.changeItems([setBounds(target, layout)])
   }
 
   const applyCrop = (id: string, box: { x: number; y: number; w: number; h: number }, frame: { x: number; y: number; w: number; h: number }): void => {
     setCroppingId(null)
-    const c = slide.components.find((x) => x.id === id)
+    const c = items.find((x) => x.id === id)
     if (c?.type !== 'image') return
     const crop = cropFromBox(frame, box)
     if (crop.l + crop.r >= 1 || crop.t + crop.b >= 1) return
     const layout = { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: Math.round(box.h) }
     const same = layout.x === c.layout.x && layout.y === c.layout.y && layout.w === c.layout.w && layout.h === c.layout.h
-    if (!same) edit(updateComponent(deck, slide.id, { ...c, layout, props: { ...c.props, crop } }))
+    if (!same) changeItems([{ ...c, layout, props: { ...c.props, crop } }])
   }
 
   const mediaActions: MediaActions = {
@@ -239,36 +267,92 @@ export function App(): React.JSX.Element {
   }
 
   const deleteSelected = (): void => {
-    if (!selected) return
-    edit(removeComponent(deck, slide.id, selected.id))
-    setSelectedId(null)
+    if (selectedItems.length === 0) return
+    commitItems(removeItems(items, selectedIds))
+    setSelectedIds([])
   }
+  const toSlide = (list: Component[]): Component[] => list.map((c) => moveBy(c, origin.x, origin.y))
   const copySelected = (): void => {
-    if (!selected) return
-    clipboard.current = selected
+    if (selectedItems.length === 0) return
+    clipboard.current = toSlide(selectedItems)
     // Otherwise an older screenshot still on the Windows clipboard would win at the next paste.
     window.scistage.clearClipboard()
   }
-  /** A picture or media file on the system clipboard comes first; otherwise the object copied inside SciStage. */
+  /** Add copies of objects given in slide coordinates. They get new ids and are shifted together. */
+  const paste = (sources: Component[] = clipboard.current): void => {
+    if (sources.length === 0) return
+    const r = pasteItems(deck, items, sources.map((c) => moveBy(c, -origin.x, -origin.y)))
+    commitItems(r.items)
+    setSelectedIds(r.ids)
+  }
+  /** A picture or media file on the system clipboard comes first; otherwise the objects copied inside SciStage. */
   const pasteAny = async (): Promise<void> => {
-    if (!(await insertFrom(window.scistage.pasteMedia()))) paste(clipboard.current)
+    if (!(await insertFrom(window.scistage.pasteMedia()))) live.current.paste()
   }
-  const paste = (source: Component | null = clipboard.current): void => {
-    if (!source) return
-    const r = pasteComponent(deck, slide.id, source)
-    edit(r.deck)
-    setSelectedId(r.id)
-  }
-  const reorder = (to: 'front' | 'back'): void => {
-    if (selected) edit(reorderComponent(deck, slide.id, selected.id, to))
+  const reorder = (to: 'front' | 'back' | 'forward' | 'backward'): void => {
+    if (selectedItems.length > 0) commitItems(reorderItems(items, selectedIds, to))
   }
   const nudge = (dx: number, dy: number): void => {
-    if (!selected) return
-    edit(updateComponent(deck, slide.id, moveBy(selected, dx, dy)), `${selected.id}:nudge`)
+    if (selectedItems.length === 0) return
+    changeItems(selectedItems.map((c) => moveBy(c, dx, dy)), `${selectedIds.join(',')}:nudge`)
   }
   const toggleText = (key: 'bold' | 'italic'): void => {
-    if (selected?.type !== 'text') return
-    edit(updateComponent(deck, slide.id, { ...selected, props: { ...selected.props, [key]: !selected.props[key] } }))
+    const texts = selectedItems.filter((c) => c.type === 'text' || c.type === 'shape')
+    if (texts.length === 0) return
+    const on = !texts.every((c) => c.props[key])
+    changeItems(texts.map((c) => ({ ...c, props: { ...c.props, [key]: on } }) as Component))
+  }
+
+  // ---- arrange: align, distribute, group, select all ----
+
+  /** One object is aligned to the slide, several to each other. */
+  const alignSelected = (mode: AlignMode): void => {
+    if (selectedItems.length === 0) return
+    const moved = align(toSlide(selectedItems), mode, deck.canvas).map((c) => moveBy(c, -origin.x, -origin.y))
+    changeItems(moved)
+  }
+  const distributeSelected = (axis: 'horizontal' | 'vertical'): void => {
+    if (selectedItems.length >= 3) changeItems(distribute(selectedItems, axis))
+  }
+  const canGroup = entered === null && selectedItems.length >= 2
+  const canUngroup = entered === null && selectedItems.some((c) => c.type === 'group')
+  const groupSelected = (): void => {
+    if (!canGroup) return
+    const r = groupItems(deck, items, selectedIds)
+    commitItems(r.items)
+    setSelectedId(r.id)
+  }
+  const ungroupSelected = (): void => {
+    if (!canUngroup) return
+    const r = ungroupItems(items, selectedIds)
+    commitItems(r.items)
+    setSelectedIds([...selectedIds.filter((id) => r.items.some((c) => c.id === id)), ...r.ids])
+  }
+  const selectAll = (): void => setSelectedIds(items.map((c) => c.id))
+
+  /** Insert > Shape or Line: the next drag on the slide draws it. */
+  const pickTool = (t: Tool): void => {
+    setEditingId(null)
+    setCroppingId(null)
+    setTool(t)
+    setStatus({ kind: 'info', text: t.kind === 'shape' ? 'Drag on the slide to draw the shape. Hold Shift for a square or circle. Esc cancels.' : 'Drag on the slide to draw the line. Hold Shift for 45° steps. Esc cancels.' })
+  }
+  const draw = (d: Drawn): void => {
+    setTool(null)
+    setStatus(null)
+    const base = d.kind === 'shape' ? { id: newId('shape', deck), type: 'shape', layout: d.box, props: { shape: d.shape } } : { id: newId('line', deck), type: 'line', props: { points: d.points, endCap: d.arrow ? 'arrow' : 'none' } }
+    const comp = moveBy(ComponentSchema.parse(base), -origin.x, -origin.y)
+    commitItems([...items, comp])
+    setSelectedId(comp.id)
+  }
+  const startEdit = (id: string, seed = ''): void => {
+    const c = items.find((x) => x.id === id)
+    setSelectedId(id)
+    setEditingSeed(seed)
+    if (c?.type === 'text' || c?.type === 'shape') setEditingId(id)
+    else if (c?.type === 'image') setCroppingId(id)
+    else if (c?.type === 'video') setPreviewId((p) => (p === id ? null : id))
+    else setFocusToken((t) => t + 1)
   }
 
   const doUndo = (): void => {
@@ -302,6 +386,7 @@ export function App(): React.JSX.Element {
     setEditingId(null)
     setCroppingId(null)
     setPreviewId(null)
+    setTool(null)
     setPresenting({ slide: from, step: 0 })
     void document.documentElement.requestFullscreen?.().catch(() => undefined)
   }
@@ -332,10 +417,31 @@ export function App(): React.JSX.Element {
     }),
     copy: textOr('copy', copySelected),
     paste: textOr('paste', () => void pasteAny()),
-    duplicate: () => paste(selected),
+    selectAll: textOr('selectAll', selectAll),
+    duplicate: () => paste(toSlide(selectedItems)),
     delete: textOr('delete', deleteSelected),
     bringFront: () => reorder('front'),
     sendBack: () => reorder('back'),
+    bringForward: () => reorder('forward'),
+    sendBackward: () => reorder('backward'),
+    alignLeft: () => alignSelected('left'),
+    alignCenter: () => alignSelected('center'),
+    alignRight: () => alignSelected('right'),
+    alignTop: () => alignSelected('top'),
+    alignMiddle: () => alignSelected('middle'),
+    alignBottom: () => alignSelected('bottom'),
+    distributeH: () => distributeSelected('horizontal'),
+    distributeV: () => distributeSelected('vertical'),
+    group: groupSelected,
+    ungroup: ungroupSelected,
+    addRect: () => pickTool({ kind: 'shape', shape: 'rect' }),
+    addRoundRect: () => pickTool({ kind: 'shape', shape: 'roundRect' }),
+    addEllipse: () => pickTool({ kind: 'shape', shape: 'ellipse' }),
+    addTriangle: () => pickTool({ kind: 'shape', shape: 'triangle' }),
+    addDiamond: () => pickTool({ kind: 'shape', shape: 'diamond' }),
+    addChevron: () => pickTool({ kind: 'shape', shape: 'chevron' }),
+    addLine: () => pickTool({ kind: 'line', arrow: false }),
+    addArrow: () => pickTool({ kind: 'line', arrow: true }),
     addText: () => insert('text'),
     addEquation: () => insert('latex'),
     addImage: () => void insertFrom(window.scistage.pickMedia('image', true)),
@@ -352,8 +458,19 @@ export function App(): React.JSX.Element {
   // Refs let the long-lived listeners below always call the latest handlers.
   const actionsRef = useRef(actions)
   actionsRef.current = actions
-  const live = useRef({ presenting, deck, selected, nudge, toggleText, stopPresenting, goToSlide, index, setEditingId, setFocusToken })
-  live.current = { presenting, deck, selected, nudge, toggleText, stopPresenting, goToSlide, index, setEditingId, setFocusToken }
+  const escape = (): void => {
+    if (tool) {
+      setTool(null)
+      setStatus(null)
+    } else if (entered) {
+      // Leave the group and keep it selected.
+      setEnteredGroupId(null)
+      setSelectedId(entered)
+    } else setSelectedIds([])
+  }
+  const liveNow = { presenting, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
+  const live = useRef(liveNow)
+  live.current = liveNow
 
   useEffect(
     () =>
@@ -394,25 +511,30 @@ export function App(): React.JSX.Element {
         if (ctrl && k === 'c') return run.copy(), true
         if (ctrl && k === 'x') return run.cut(), true
         if (ctrl && k === 'v') return run.paste(), true
+        if (ctrl && k === 'a') return run.selectAll(), true
+        if (ctrl && k === 'g') return e.shiftKey ? (run.ungroup(), true) : (run.group(), true)
+        // Ctrl+] and Ctrl+[ move one step in the stacking order; with Shift, all the way.
+        if (ctrl && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {
+          const up = e.code === 'BracketRight'
+          return (e.shiftKey ? (up ? run.bringFront : run.sendBack) : up ? run.bringForward : run.sendBackward)(), true
+        }
         if (ctrl && k === 'd') return e.shiftKey ? (run.duplicateSlide(), true) : (run.duplicate(), true)
         if (ctrl && k === 'b') return s.toggleText('bold'), true
         if (ctrl && k === 'i') return s.toggleText('italic'), true
         if (k === 'Delete' || k === 'Backspace') return run.delete(), true
-        if (k === 'Escape') return setSelectedId(null), true
+        if (k === 'Escape') return s.escape(), true
         if (k === 'PageDown') return s.goToSlide(Math.min(s.index + 1, s.deck.slides.length - 1)), true
         if (k === 'PageUp') return s.goToSlide(s.index - 1), true
-        if (s.selected) {
+        if (s.selectedItems.length > 0) {
           // Arrow keys nudge the selection; hold Shift for single-pixel steps.
           const d = e.shiftKey ? 1 : 10
           if (k === 'ArrowLeft') return s.nudge(-d, 0), true
           if (k === 'ArrowRight') return s.nudge(d, 0), true
           if (k === 'ArrowUp') return s.nudge(0, -d), true
           if (k === 'ArrowDown') return s.nudge(0, d), true
-          if (k === 'Enter' || k === 'F2') {
-            if (s.selected.type === 'text') s.setEditingId(s.selected.id)
-            else s.setFocusToken((t) => t + 1)
-            return true
-          }
+          if (s.selected && s.selected.type !== 'group' && (k === 'Enter' || k === 'F2')) return s.startEdit(s.selected.id), true
+          // Typing on a selected shape starts writing its text, as in PowerPoint.
+          if (s.selected?.type === 'shape' && !ctrl && !e.altKey && e.key.length === 1) return s.startEdit(s.selected.id, e.key), true
         } else {
           if (k === 'ArrowDown') return s.goToSlide(Math.min(s.index + 1, s.deck.slides.length - 1)), true
           if (k === 'ArrowUp') return s.goToSlide(s.index - 1), true
@@ -480,17 +602,43 @@ export function App(): React.JSX.Element {
         : []),
     ...(hasObject
       ? [
-          { label: 'Bring to front', separatorBefore: true, onClick: () => reorder('front') },
-          { label: 'Send to back', onClick: () => reorder('back') },
+          { label: 'Group', shortcut: 'Ctrl+G', separatorBefore: true, disabled: !canGroup, onClick: groupSelected },
+          { label: 'Ungroup', shortcut: 'Ctrl+Shift+G', disabled: !canUngroup, onClick: ungroupSelected },
+          { label: 'Align and distribute…', onClick: () => setMenu((m) => (m ? { x: m.x, y: m.y, kind: 'arrange' } : m)) },
+          { label: 'Bring to front', shortcut: 'Ctrl+Shift+]', separatorBefore: true, onClick: () => reorder('front') },
+          { label: 'Bring forward', shortcut: 'Ctrl+]', onClick: () => reorder('forward') },
+          { label: 'Send backward', shortcut: 'Ctrl+[', onClick: () => reorder('backward') },
+          { label: 'Send to back', shortcut: 'Ctrl+Shift+[', onClick: () => reorder('back') },
           { label: 'Delete', shortcut: 'Del', danger: true, separatorBefore: true, onClick: deleteSelected }
         ]
       : [
+          { label: 'Select all', shortcut: 'Ctrl+A', separatorBefore: true, onClick: selectAll },
           { label: 'Add text box', separatorBefore: true, onClick: () => insert('text') },
           { label: 'Add equation', onClick: () => insert('latex') },
           { label: 'Add image…', onClick: actions.addImage },
-          { label: 'Add video…', onClick: actions.addVideo }
+          { label: 'Add video…', onClick: actions.addVideo },
+          { label: 'Add shape…', onClick: () => setMenu((m) => (m ? { x: m.x, y: m.y, kind: 'shapes' } : m)) },
+          { label: 'Add line', onClick: actions.addLine },
+          { label: 'Add arrow', onClick: actions.addArrow }
         ])
   ]
+
+  const n = selectedItems.length
+  const arrangeMenu: MenuItem[] = [
+    { label: n === 1 ? 'Align left on slide' : 'Align left', disabled: n === 0, onClick: actions.alignLeft },
+    { label: n === 1 ? 'Align center on slide' : 'Align center', disabled: n === 0, onClick: actions.alignCenter },
+    { label: n === 1 ? 'Align right on slide' : 'Align right', disabled: n === 0, onClick: actions.alignRight },
+    { label: n === 1 ? 'Align top on slide' : 'Align top', separatorBefore: true, disabled: n === 0, onClick: actions.alignTop },
+    { label: n === 1 ? 'Align middle on slide' : 'Align middle', disabled: n === 0, onClick: actions.alignMiddle },
+    { label: n === 1 ? 'Align bottom on slide' : 'Align bottom', disabled: n === 0, onClick: actions.alignBottom },
+    { label: 'Distribute horizontally', separatorBefore: true, disabled: n < 3, onClick: actions.distributeH },
+    { label: 'Distribute vertically', disabled: n < 3, onClick: actions.distributeV },
+    { label: 'Group', shortcut: 'Ctrl+G', separatorBefore: true, disabled: !canGroup, onClick: groupSelected },
+    { label: 'Ungroup', shortcut: 'Ctrl+Shift+G', disabled: !canUngroup, onClick: ungroupSelected }
+  ]
+
+  const SHAPE_LABELS: Record<(typeof SHAPES)[number], string> = { rect: 'Rectangle', roundRect: 'Rounded rectangle', ellipse: 'Ellipse', triangle: 'Triangle', diamond: 'Diamond', chevron: 'Chevron' }
+  const shapesMenu: MenuItem[] = SHAPES.map((shape) => ({ label: SHAPE_LABELS[shape], onClick: () => pickTool({ kind: 'shape', shape }) }))
 
   const slideMenu = (i: number): MenuItem[] => [
     { label: 'New slide', shortcut: 'Ctrl+M', onClick: () => insertSlide() },
@@ -507,27 +655,31 @@ export function App(): React.JSX.Element {
   ]
 
   const editing: StageEditing = {
-    selectedId,
+    selectedIds,
+    enteredGroupId: entered,
     editingId,
+    editingSeed,
+    tool,
     // Text being edited is committed by the text box losing focus, not here.
-    onSelect: setSelectedId,
-    onLayout: (id, layout) => edit(setLayout(deck, slide.id, id, layout)),
-    onStartTextEdit: (id) => {
-      const c = slide.components.find((x) => x.id === id)
-      setSelectedId(id)
-      if (c?.type === 'text') setEditingId(id)
-      else if (c?.type === 'image') setCroppingId(id)
-      else if (c?.type === 'video') setPreviewId((p) => (p === id ? null : id))
-      else setFocusToken((t) => t + 1)
+    onSelect: setSelectedIds,
+    onEnterGroup: (groupId, ids) => {
+      setEnteredGroupId(groupId)
+      setSelectedIds(ids)
+      setEditingId(null)
+      setCroppingId(null)
     },
+    onChange: (changed) => changeItems(changed),
+    onDraw: draw,
+    onStartEdit: (id) => startEdit(id),
     onCommitText: (id, text) => {
       setEditingId(null)
-      const c = slide.components.find((x) => x.id === id)
-      if (c?.type === 'text' && c.props.text !== text) edit(updateComponent(deck, slide.id, { ...c, props: { ...c.props, text } }))
+      setEditingSeed('')
+      const c = items.find((x) => x.id === id)
+      if ((c?.type === 'text' || c?.type === 'shape') && c.props.text !== text) changeItems([{ ...c, props: { ...c.props, text } } as Component])
     },
-    onContextMenu: (e, id) => {
+    onContextMenu: (e, onObject) => {
       e.preventDefault()
-      setMenu({ x: e.clientX, y: e.clientY, kind: id !== null ? 'object' : 'canvas' })
+      setMenu({ x: e.clientX, y: e.clientY, kind: onObject ? 'object' : 'canvas' })
     },
     croppingId,
     onCropApply: applyCrop,
@@ -590,8 +742,40 @@ export function App(): React.JSX.Element {
             <IconVideo />
             Video
           </button>
+          <button
+            className={tool?.kind === 'shape' ? 'toggle-on' : ''}
+            title="Draw a shape"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              setMenu({ x: r.left, y: r.bottom + 2, kind: 'shapes' })
+            }}
+          >
+            <IconShape />
+            Shape
+            <IconChevron />
+          </button>
+          <button className={'icon-btn' + (tool?.kind === 'line' && !tool.arrow ? ' toggle-on' : '')} title="Draw a line" aria-label="Line" onClick={actions.addLine}>
+            <IconLine />
+          </button>
+          <button className={'icon-btn' + (tool?.kind === 'line' && tool.arrow ? ' toggle-on' : '')} title="Draw an arrow" aria-label="Arrow" onClick={actions.addArrow}>
+            <IconArrow />
+          </button>
         </div>
-        <FormatBar comp={selected} onChange={(c, key) => edit(updateComponent(deck, slide.id, c), key)} />
+        <FormatBar comps={selectedItems} onChange={(changed, key) => changeItems(changed, key)} />
+        <button
+          title="Align, distribute and group"
+          disabled={selectedItems.length === 0}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            setMenu({ x: r.left, y: r.bottom + 2, kind: 'arrange' })
+          }}
+        >
+          <IconArrange />
+          Arrange
+          <IconChevron />
+        </button>
         <span className="spacer" />
         <button className="primary" title="Present from this slide (Shift+F5). F5 starts from the first slide." onClick={() => present(index)}>
           <IconPlay />
@@ -645,7 +829,17 @@ export function App(): React.JSX.Element {
         <aside className="panel" aria-label="Format">
           <div className="pane-title">Format</div>
           {selected ? (
-            <Inspector comp={selected} slide={slide} focusToken={focusToken} media={mediaActions} onChange={(c, key) => edit(updateComponent(deck, slide.id, c), key)} />
+            <Inspector
+              comp={selected}
+              slide={slide}
+              inGroup={entered !== null}
+              focusToken={focusToken}
+              media={mediaActions}
+              onUngroup={ungroupSelected}
+              onChange={(c, key) => changeItems([c], key)}
+            />
+          ) : selectedItems.length > 1 ? (
+            <MultiPanel comps={selectedItems} slide={slide} inGroup={entered !== null} onChange={(changed, key) => changeItems(changed, key)} />
           ) : (
             <DeckPanel deck={deck} onChange={(d, key) => edit(d, key)} />
           )}
@@ -667,7 +861,17 @@ export function App(): React.JSX.Element {
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          items={menu.kind === 'slide' ? slideMenu(menu.slide) : menu.kind === 'layouts' ? layoutMenu : objectMenu(menu.kind === 'object' && selected !== null)}
+          items={
+            menu.kind === 'slide'
+              ? slideMenu(menu.slide)
+              : menu.kind === 'layouts'
+                ? layoutMenu
+                : menu.kind === 'arrange'
+                  ? arrangeMenu
+                  : menu.kind === 'shapes'
+                    ? shapesMenu
+                    : objectMenu(menu.kind === 'object' && selectedItems.length > 0)
+          }
           onClose={closeMenu}
         />
       )}

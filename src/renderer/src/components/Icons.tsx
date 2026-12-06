@@ -16,3 +16,7 @@ export const IconAlignRight: I = () => (<svg {...base}><path d="M2.500 4h11M6.50
 export const IconChevron: I = () => (<svg {...base} width={10} height={10}><path d="m4 6.500 4 4 4-4" /></svg>)
 export const IconImage: I = () => (<svg {...base}><rect x="1.500" y="2.500" width="13" height="11" rx="1" /><circle cx="5.500" cy="6" r="1.200" /><path d="m2 12 3.500-3.500 2.500 2.500 2.500-3 3.500 4" /></svg>)
 export const IconVideo: I = () => (<svg {...base}><rect x="1.500" y="3" width="13" height="10" rx="1" /><path d="M6.500 6v4l3.500-2z" /></svg>)
+export const IconShape: I = () => (<svg {...base}><rect x="1.500" y="5.500" width="8" height="8" rx="1" /><circle cx="10.500" cy="5.500" r="4" /></svg>)
+export const IconLine: I = () => (<svg {...base}><path d="M2.500 13.500 13.500 2.500" /></svg>)
+export const IconArrow: I = () => (<svg {...base}><path d="M2.500 13.500 13 3M8 2.500h5.500V8" /></svg>)
+export const IconArrange: I = () => (<svg {...base}><path d="M2 2v12" /><rect x="4.500" y="3.500" width="9" height="3" rx=".5" /><rect x="4.500" y="9.500" width="5.500" height="3" rx=".5" /></svg>)

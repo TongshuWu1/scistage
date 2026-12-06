@@ -20,6 +20,9 @@ export type UpdateStatus =
 export type MenuAction =
   | 'new' | 'open' | 'save' | 'saveAs'
   | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete' | 'bringFront' | 'sendBack'
+  | 'selectAll' | 'bringForward' | 'sendBackward' | 'group' | 'ungroup'
+  | 'alignLeft' | 'alignCenter' | 'alignRight' | 'alignTop' | 'alignMiddle' | 'alignBottom' | 'distributeH' | 'distributeV'
+  | 'addRect' | 'addRoundRect' | 'addEllipse' | 'addTriangle' | 'addDiamond' | 'addChevron' | 'addLine' | 'addArrow'
   | 'addText' | 'addEquation' | 'addImage' | 'addVideo'
   | 'addSlide' | 'duplicateSlide' | 'deleteSlide' | 'slideUp' | 'slideDown'
   | 'present' | 'presentCurrent'

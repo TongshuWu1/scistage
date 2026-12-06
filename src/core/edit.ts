@@ -1,11 +1,12 @@
-import { Component as ComponentSchema, type Component, type Deck, type Layout, type Slide } from './schema'
+import { allIds, Component as ComponentSchema, type Component, type Deck, type GroupComponent, type Layout, type Slide } from './schema'
+import { groupChildren, makeGroup, refitGroup } from './arrange'
 import { boundsOf, moveBy, setBounds } from './geometry'
 import { layoutComponents, type SlideLayout } from './sample'
 
 /** Pure editing helpers: each returns a new deck and never mutates the input. */
 
 function usedIds(deck: Deck): Set<string> {
-  return new Set(deck.slides.flatMap((s) => [s.id, ...s.components.map((c) => c.id)]))
+  return new Set(deck.slides.flatMap((s) => [s.id, ...allIds(s.components)]))
 }
 
 /** Returns a function that hands out ids not used in the deck (and not handed out before). */
@@ -28,7 +29,7 @@ function mapSlide(deck: Deck, slideId: string, fn: (s: Slide) => Slide): Deck {
   return { ...deck, slides: deck.slides.map((s) => (s.id === slideId ? fn(s) : s)) }
 }
 
-const PREFIX: Record<Component['type'], string> = { text: 'text', latex: 'eq', image: 'image', video: 'video' }
+const PREFIX: Record<Component['type'], string> = { text: 'text', latex: 'eq', image: 'image', video: 'video', shape: 'shape', line: 'line', group: 'group' }
 const prefixOf = (c: Component): string => PREFIX[c.type]
 
 /** Move a position diagonally until it is not exactly on top of an existing object. */
@@ -86,12 +87,102 @@ export function addMedia(deck: Deck, slideId: string, kind: 'image' | 'video', s
 
 /** Insert a copy of a component (used by duplicate and paste). */
 export function pasteComponent(deck: Deck, slideId: string, source: Component): { deck: Deck; id: string } {
-  const id = newId(prefixOf(source), deck)
   const existing = deck.slides.find((s) => s.id === slideId)?.components ?? []
   const b = boundsOf(source)
   const pos = cascade(existing, b.x, b.y)
-  const copy = { ...moveBy(source, pos.x - b.x, pos.y - b.y), id } as Component
-  return { deck: mapSlide(deck, slideId, (s) => ({ ...s, components: [...s.components, copy] })), id }
+  const copy = reId(moveBy(source, pos.x - b.x, pos.y - b.y), idMaker(deck))
+  return { deck: mapSlide(deck, slideId, (s) => ({ ...s, components: [...s.components, copy] })), id: copy.id }
+}
+
+/** A copy with fresh ids, including everything inside groups. */
+function reId(c: Component, make: (prefix: string) => string): Component {
+  const id = make(prefixOf(c))
+  return c.type === 'group' ? { ...c, id, children: c.children.map((k) => reId(k, make)) } : { ...c, id }
+}
+
+// ---- working on several objects at once ---------------------------------------
+// "Scope" is the list the user is working in: the slide's objects, or the children of
+// the group they double-clicked into. Coordinates are relative to that list's owner.
+
+/** The objects in scope: the slide's, or those of a group on it when groupId is given. */
+export function scopeItems(slide: Slide, groupId: string | null): Component[] {
+  if (groupId === null) return slide.components
+  const g = slide.components.find((c) => c.id === groupId)
+  return g?.type === 'group' ? g.children : []
+}
+
+/** Replace the objects in scope. An edited group is refitted around its children, and removed if it is left empty. */
+export function setScopeItems(deck: Deck, slideId: string, groupId: string | null, items: Component[]): Deck {
+  return mapSlide(deck, slideId, (s) => {
+    if (groupId === null) return { ...s, components: items }
+    return {
+      ...s,
+      components: s.components.flatMap((c) => {
+        if (c.id !== groupId || c.type !== 'group') return [c]
+        return items.length === 0 ? [] : [refitGroup({ ...c, children: items })]
+      })
+    }
+  })
+}
+
+/** Swap in changed versions of objects, matched by id. */
+export function replaceItems(items: Component[], changed: Component[]): Component[] {
+  const byId = new Map(changed.map((c) => [c.id, c]))
+  return items.map((c) => byId.get(c.id) ?? c)
+}
+
+export function removeItems(items: Component[], ids: string[]): Component[] {
+  return items.filter((c) => !ids.includes(c.id))
+}
+
+/** Change stacking order. Later in the list = drawn on top. The selected objects keep their order among themselves. */
+export function reorderItems(items: Component[], ids: string[], to: 'front' | 'back' | 'forward' | 'backward'): Component[] {
+  const picked = items.filter((c) => ids.includes(c.id))
+  const rest = items.filter((c) => !ids.includes(c.id))
+  if (to === 'front') return [...rest, ...picked]
+  if (to === 'back') return [...picked, ...rest]
+  const out = [...items]
+  if (to === 'forward') {
+    for (let i = out.length - 2; i >= 0; i--) {
+      if (ids.includes(out[i]!.id) && !ids.includes(out[i + 1]!.id)) [out[i], out[i + 1]] = [out[i + 1]!, out[i]!]
+    }
+  } else {
+    for (let i = 1; i < out.length; i++) {
+      if (ids.includes(out[i]!.id) && !ids.includes(out[i - 1]!.id)) [out[i], out[i - 1]] = [out[i - 1]!, out[i]!]
+    }
+  }
+  return out
+}
+
+/** Add copies of objects (paste, duplicate): new ids everywhere, all shifted together so they do not hide the originals. */
+export function pasteItems(deck: Deck, items: Component[], sources: Component[]): { items: Component[]; ids: string[] } {
+  const make = idMaker(deck)
+  let offset = 0
+  const taken = (d: number): boolean => sources.some((src) => items.some((c) => boundsOf(c).x === boundsOf(src).x + d && boundsOf(c).y === boundsOf(src).y + d))
+  while (taken(offset)) offset += 40
+  const copies = sources.map((c) => reId(moveBy(c, offset, offset), make))
+  return { items: [...items, ...copies], ids: copies.map((c) => c.id) }
+}
+
+/** Group the given objects. The group takes the place of the topmost one. Needs at least two. */
+export function groupItems(deck: Deck, items: Component[], ids: string[]): { items: Component[]; id: string | null } {
+  const picked = items.filter((c) => ids.includes(c.id))
+  if (picked.length < 2) return { items, id: null }
+  const group = makeGroup(newId('group', deck), picked)
+  const top = picked.at(-1)!.id
+  return { items: items.flatMap((c) => (c.id === top ? [group] : ids.includes(c.id) ? [] : [c])), id: group.id }
+}
+
+/** Replace each selected group by its children, in place. */
+export function ungroupItems(items: Component[], ids: string[]): { items: Component[]; ids: string[] } {
+  const freed: string[] = []
+  const out = items.flatMap((c) => {
+    if (!ids.includes(c.id) || c.type !== 'group') return [c]
+    const kids = groupChildren(c as GroupComponent)
+    freed.push(...kids.map((k) => k.id))
+    return kids
+  })
+  return { items: out, ids: freed }
 }
 
 export function removeComponent(deck: Deck, slideId: string, compId: string): Deck {

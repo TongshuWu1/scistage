@@ -13,6 +13,7 @@ import {
   updateComponent
 } from '@core/edit'
 import { parseDeck, serializeDeck } from '@core/schema'
+import { boundsOf, setBounds } from '@core/geometry'
 import { fixture as sampleDeck } from './fixture'
 
 describe('edit helpers', () => {
@@ -37,7 +38,7 @@ describe('edit helpers', () => {
   it('does not stack new objects exactly on top of each other', () => {
     const a = addComponent(sampleDeck, 'slide-1', 'text')
     const b = addComponent(a.deck, 'slide-1', 'text')
-    const find = (id: string) => b.deck.slides[0]!.components.find((c) => c.id === id)!.layout
+    const find = (id: string) => boundsOf(b.deck.slides[0]!.components.find((c) => c.id === id)!)
     expect(find(a.id)).not.toEqual(find(b.id))
   })
 
@@ -56,8 +57,8 @@ describe('edit helpers', () => {
     const r = pasteComponent(sampleDeck, 'slide-1', eq)
     const copy = r.deck.slides[0]!.components.find((c) => c.id === r.id)!
     expect(copy.id).not.toBe(eq.id)
-    expect(copy.layout).not.toEqual(eq.layout)
-    expect({ ...copy, id: eq.id, layout: eq.layout }).toEqual(eq)
+    expect(boundsOf(copy)).not.toEqual(boundsOf(eq))
+    expect({ ...setBounds(copy, boundsOf(eq)), id: eq.id }).toEqual(eq)
   })
 
   it('reorders stacking: front is last, back is first', () => {
@@ -69,7 +70,7 @@ describe('edit helpers', () => {
   it('sets a layout without touching other fields', () => {
     const d = setLayout(sampleDeck, 'slide-1', 'eq-1', { x: 1, y: 2, w: 3, h: 4 })
     const eq = d.slides[0]!.components[1]!
-    expect(eq.layout).toEqual({ x: 1, y: 2, w: 3, h: 4 })
+    expect(boundsOf(eq)).toEqual({ x: 1, y: 2, w: 3, h: 4 })
     expect(eq.step).toBe(1)
   })
 
@@ -78,7 +79,7 @@ describe('edit helpers', () => {
     expect(r.index).toBe(1)
     expect(r.deck.slides).toHaveLength(2)
     const [a, b] = r.deck.slides
-    expect(b!.components.map((c) => c.layout)).toEqual(a!.components.map((c) => c.layout))
+    expect(b!.components.map(boundsOf)).toEqual(a!.components.map(boundsOf))
     expect(parseDeck(serializeDeck(r.deck)).ok).toBe(true) // ids are unique
   })
 
@@ -104,7 +105,7 @@ describe('addMedia', () => {
     const c = r.deck.slides[0]!.components.at(-1)!
     expect(r.id).toBe('image-1')
     expect(c.type).toBe('image')
-    expect(c.layout).toEqual({ x: 10, y: 20, w: 300, h: 200 })
+    expect(boundsOf(c)).toEqual({ x: 10, y: 20, w: 300, h: 200 })
     expect(c.type === 'image' && c.props.fit).toBe('cover')
     expect(sampleDeck.slides[0]!.components).toHaveLength(3)
   })
@@ -113,7 +114,7 @@ describe('addMedia', () => {
     const a = addMedia(sampleDeck, 'slide-1', 'video', 'assets/aaaaaaaa-run.mp4', { x: 10, y: 20, w: 300, h: 200 })
     const b = addMedia(a.deck, 'slide-1', 'video', 'assets/aaaaaaaa-run.mp4', { x: 10, y: 20, w: 300, h: 200 })
     expect(b.id).toBe('video-2')
-    expect(b.deck.slides[0]!.components.at(-1)!.layout).toMatchObject({ x: 50, y: 60 })
+    expect(boundsOf(b.deck.slides[0]!.components.at(-1)!)).toMatchObject({ x: 50, y: 60 })
     const pasted = pasteComponent(b.deck, 'slide-1', b.deck.slides[0]!.components.at(-1)!)
     expect(pasted.id).toBe('video-3')
   })
