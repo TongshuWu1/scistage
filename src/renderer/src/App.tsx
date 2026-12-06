@@ -42,7 +42,9 @@ export function App(): React.JSX.Element {
   const [status, setStatus] = useState<Status>(null)
   const [version, setVersion] = useState('')
   const [update, setUpdate] = useState<UpdateStatus>({ state: 'idle' })
-  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  // The menu stores only what was clicked. Its items are built during render, so they
+  // always act on the current selection and deck, never on a stale snapshot.
+  const [menu, setMenu] = useState<{ x: number; y: number; kind: 'object' | 'canvas' | 'layouts' } | { x: number; y: number; kind: 'slide'; slide: number } | null>(null)
   const clipboard = useRef<Component | null>(null)
 
   const deck = hist.present
@@ -389,7 +391,7 @@ export function App(): React.JSX.Element {
     },
     onContextMenu: (e, id) => {
       e.preventDefault()
-      setMenu({ x: e.clientX, y: e.clientY, items: objectMenu(id !== null) })
+      setMenu({ x: e.clientX, y: e.clientY, kind: id !== null ? 'object' : 'canvas' })
     }
   }
 
@@ -423,7 +425,7 @@ export function App(): React.JSX.Element {
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 const r = e.currentTarget.parentElement!.getBoundingClientRect()
-                setMenu({ x: r.left, y: r.bottom + 2, items: layoutMenu })
+                setMenu({ x: r.left, y: r.bottom + 2, kind: 'layouts' })
               }}
             >
               <IconChevron />
@@ -460,7 +462,7 @@ export function App(): React.JSX.Element {
               onContextMenu={(e) => {
                 e.preventDefault()
                 goToSlide(i)
-                setMenu({ x: e.clientX, y: e.clientY, items: slideMenu(i) })
+                setMenu({ x: e.clientX, y: e.clientY, kind: 'slide', slide: i })
               }}
             >
               <span className="num">{i + 1}</span>
@@ -496,7 +498,14 @@ export function App(): React.JSX.Element {
         <span>v{version}</span>
       </footer>
 
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          items={menu.kind === 'slide' ? slideMenu(menu.slide) : menu.kind === 'layouts' ? layoutMenu : objectMenu(menu.kind === 'object' && selected !== null)}
+          onClose={closeMenu}
+        />
+      )}
     </div>
   )
 }
