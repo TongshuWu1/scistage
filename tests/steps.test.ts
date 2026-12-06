@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { isVisible, maxStep, next, prev, type Position } from '@core/steps'
 import { addSlide } from '@core/edit'
-import { sampleDeck } from '@core/sample'
+import { fixture as sampleDeck } from './fixture'
 
-const deck = addSlide(sampleDeck, 0).deck // slide 1 has steps 0..2, slide 2 is empty
+const deck = addSlide(sampleDeck, 0, 'blank').deck // slide 1 has steps 0..2, slide 2 is empty
 
 describe('click steps', () => {
   it('computes the highest step on a slide', () => {

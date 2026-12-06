@@ -11,7 +11,12 @@ export type UpdateStatus =
   | { state: 'ready'; version: string }
   | { state: 'error'; message: string }
 
-export type MenuAction = 'new' | 'open' | 'save' | 'saveAs' | 'present' | 'addText' | 'addEquation' | 'addSlide'
+export type MenuAction =
+  | 'new' | 'open' | 'save' | 'saveAs'
+  | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete' | 'bringFront' | 'sendBack'
+  | 'addText' | 'addEquation'
+  | 'addSlide' | 'duplicateSlide' | 'deleteSlide' | 'slideUp' | 'slideDown'
+  | 'present' | 'presentCurrent'
 
 declare global {
   interface Window {

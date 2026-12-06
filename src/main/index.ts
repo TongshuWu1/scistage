@@ -59,7 +59,7 @@ function createWindow(): BrowserWindow {
     show: false,
     title: 'SciStage',
     icon: join(__dirname, '../../build/icon.png'),
-    backgroundColor: '#eef1f5',
+    backgroundColor: '#f3f4f6',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -105,37 +105,75 @@ function createWindow(): BrowserWindow {
 
 // ---- menu -----------------------------------------------------------------
 
-export type MenuAction = 'new' | 'open' | 'save' | 'saveAs' | 'present' | 'addText' | 'addEquation' | 'addSlide'
+import type { MenuAction } from '../renderer/src/env'
 
 function buildMenu(): void {
   const act = (a: MenuAction) => (): void => mainWindow?.webContents.send('menu:action', a)
+  // Editing shortcuts are shown in the menu but handled by the page, so that
+  // Ctrl+Z, Ctrl+C, Delete etc. keep their normal meaning while typing in a text box.
+  const shown = (label: string, accelerator: string, a: MenuAction): MenuItemConstructorOptions => ({
+    label,
+    accelerator,
+    registerAccelerator: false,
+    click: act(a)
+  })
   const template: MenuItemConstructorOptions[] = [
     {
       label: '&File',
       submenu: [
-        { label: 'New Project', accelerator: 'CmdOrCtrl+N', click: act('new') },
-        { label: 'Open Project…', accelerator: 'CmdOrCtrl+O', click: act('open') },
+        { label: 'New Presentation', accelerator: 'CmdOrCtrl+N', click: act('new') },
+        { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: act('open') },
         { type: 'separator' },
-        { label: 'Save', accelerator: 'CmdOrCtrl+S', click: act('save') },
-        { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: act('saveAs') },
+        shown('Save', 'CmdOrCtrl+S', 'save'),
+        shown('Save As…', 'CmdOrCtrl+Shift+S', 'saveAs'),
         { type: 'separator' },
         { role: 'quit', label: 'Exit' }
       ]
     },
     {
+      label: '&Edit',
+      submenu: [
+        shown('Undo', 'CmdOrCtrl+Z', 'undo'),
+        shown('Redo', 'CmdOrCtrl+Y', 'redo'),
+        { type: 'separator' },
+        shown('Cut', 'CmdOrCtrl+X', 'cut'),
+        shown('Copy', 'CmdOrCtrl+C', 'copy'),
+        shown('Paste', 'CmdOrCtrl+V', 'paste'),
+        shown('Duplicate', 'CmdOrCtrl+D', 'duplicate'),
+        shown('Delete', 'Delete', 'delete'),
+        { type: 'separator' },
+        { label: 'Bring to Front', click: act('bringFront') },
+        { label: 'Send to Back', click: act('sendBack') }
+      ]
+    },
+    {
       label: '&Insert',
       submenu: [
-        { label: 'Text', click: act('addText') },
-        { label: 'Equation', click: act('addEquation') },
+        { label: 'Text Box', click: act('addText') },
+        { label: 'Equation', click: act('addEquation') }
+      ]
+    },
+    {
+      label: '&Slide',
+      submenu: [
+        shown('New Slide', 'CmdOrCtrl+M', 'addSlide'),
+        shown('Duplicate Slide', 'CmdOrCtrl+Shift+D', 'duplicateSlide'),
+        { label: 'Delete Slide', click: act('deleteSlide') },
         { type: 'separator' },
-        { label: 'New Slide', accelerator: 'CmdOrCtrl+M', click: act('addSlide') }
+        { label: 'Move Slide Up', click: act('slideUp') },
+        { label: 'Move Slide Down', click: act('slideDown') }
+      ]
+    },
+    {
+      label: 'Slide Sho&w',
+      submenu: [
+        shown('From Beginning', 'F5', 'present'),
+        shown('From Current Slide', 'Shift+F5', 'presentCurrent')
       ]
     },
     {
       label: '&View',
       submenu: [
-        { label: 'Present', accelerator: 'F5', click: act('present') },
-        { type: 'separator' },
         { role: 'togglefullscreen' },
         ...(app.isPackaged ? [] : ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[]))
       ]

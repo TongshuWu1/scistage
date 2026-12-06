@@ -1,29 +1,117 @@
 {
   "schemaVersion": 1,
-  "title": "Drone-cable dynamics",
+  "title": "Example presentation",
   "canvas": {
     "width": 1920,
     "height": 1080
   },
+  "slideNumbers": true,
   "slides": [
     {
       "id": "slide-1",
       "components": [
         {
-          "id": "title-1",
+          "id": "text-1",
           "type": "text",
           "layout": {
-            "x": 120,
-            "y": 100,
-            "w": 1680,
-            "h": 120
+            "x": 160,
+            "y": 340,
+            "w": 1600,
+            "h": 150
           },
           "step": 0,
           "props": {
-            "text": "Drone-cable system dynamics",
-            "fontSize": 72,
+            "text": "Dynamics of a drone–cable system",
+            "fontSize": 84,
             "bold": true,
-            "color": "#1f2328",
+            "italic": false,
+            "font": "sans",
+            "color": "#1b1f24",
+            "align": "center"
+          }
+        },
+        {
+          "id": "text-2",
+          "type": "text",
+          "layout": {
+            "x": 160,
+            "y": 520,
+            "w": 1600,
+            "h": 80
+          },
+          "step": 0,
+          "props": {
+            "text": "Author Name · Institution",
+            "fontSize": 40,
+            "bold": false,
+            "italic": false,
+            "font": "sans",
+            "color": "#5b6470",
+            "align": "center"
+          }
+        },
+        {
+          "id": "text-3",
+          "type": "text",
+          "layout": {
+            "x": 160,
+            "y": 610,
+            "w": 1600,
+            "h": 70
+          },
+          "step": 0,
+          "props": {
+            "text": "Group meeting, 2026",
+            "fontSize": 32,
+            "bold": false,
+            "italic": false,
+            "font": "sans",
+            "color": "#5b6470",
+            "align": "center"
+          }
+        }
+      ]
+    },
+    {
+      "id": "slide-2",
+      "components": [
+        {
+          "id": "text-4",
+          "type": "text",
+          "layout": {
+            "x": 120,
+            "y": 80,
+            "w": 1680,
+            "h": 110
+          },
+          "step": 0,
+          "props": {
+            "text": "Equation of motion",
+            "fontSize": 60,
+            "bold": true,
+            "italic": false,
+            "font": "sans",
+            "color": "#1b1f24",
+            "align": "left"
+          }
+        },
+        {
+          "id": "text-5",
+          "type": "text",
+          "layout": {
+            "x": 120,
+            "y": 240,
+            "w": 1680,
+            "h": 70
+          },
+          "step": 0,
+          "props": {
+            "text": "The system is modelled as a second-order mechanical system:",
+            "fontSize": 40,
+            "bold": false,
+            "italic": false,
+            "font": "sans",
+            "color": "#1b1f24",
             "align": "left"
           }
         },
@@ -32,32 +120,79 @@
           "type": "latex",
           "layout": {
             "x": 120,
-            "y": 340,
+            "y": 360,
             "w": 1680,
-            "h": 260
+            "h": 220
           },
           "step": 1,
           "props": {
             "latex": "M\\ddot{q} + C\\dot{q} + Kq = f",
-            "fontSize": 72,
-            "color": "#1f2328"
+            "fontSize": 80,
+            "color": "#1b1f24"
           }
         },
         {
-          "id": "note-1",
+          "id": "text-6",
           "type": "text",
           "layout": {
             "x": 120,
-            "y": 660,
+            "y": 640,
             "w": 1680,
-            "h": 200
+            "h": 260
           },
           "step": 2,
           "props": {
-            "text": "Click to reveal: the equation appears on step 1, this note on step 2.",
+            "text": "•  M, C, K: mass, damping and stiffness matrices\n•  q: generalised coordinates\n•  f: applied force",
             "fontSize": 40,
             "bold": false,
-            "color": "#57606a",
+            "italic": false,
+            "font": "sans",
+            "color": "#1b1f24",
+            "align": "left"
+          }
+        }
+      ]
+    },
+    {
+      "id": "slide-3",
+      "components": [
+        {
+          "id": "text-7",
+          "type": "text",
+          "layout": {
+            "x": 120,
+            "y": 80,
+            "w": 1680,
+            "h": 110
+          },
+          "step": 0,
+          "props": {
+            "text": "How to use this deck",
+            "fontSize": 60,
+            "bold": true,
+            "italic": false,
+            "font": "sans",
+            "color": "#1b1f24",
+            "align": "left"
+          }
+        },
+        {
+          "id": "text-8",
+          "type": "text",
+          "layout": {
+            "x": 120,
+            "y": 240,
+            "w": 1680,
+            "h": 520
+          },
+          "step": 0,
+          "props": {
+            "text": "•  Drag objects to move them; drag a corner to resize\n•  Double-click text to edit it\n•  Select an equation and edit its LaTeX in the Format panel\n•  Set \"Appear\" to reveal an object on a click\n•  Press F5 to present",
+            "fontSize": 40,
+            "bold": false,
+            "italic": false,
+            "font": "sans",
+            "color": "#1b1f24",
             "align": "left"
           }
         }

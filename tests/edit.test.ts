@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { addComponent, addSlide, removeComponent, removeSlide, updateComponent } from '@core/edit'
+import {
+  addComponent,
+  addSlide,
+  duplicateSlide,
+  moveSlide,
+  pasteComponent,
+  removeComponent,
+  removeSlide,
+  reorderComponent,
+  setLayout,
+  updateComponent
+} from '@core/edit'
 import { parseDeck, serializeDeck } from '@core/schema'
-import { sampleDeck } from '@core/sample'
+import { fixture as sampleDeck } from './fixture'
 
 describe('edit helpers', () => {
   it('never mutate the input deck', () => {
@@ -37,5 +48,51 @@ describe('edit helpers', () => {
 
   it('keeps at least one slide', () => {
     expect(removeSlide(sampleDeck, 0).slides).toHaveLength(1)
+  })
+
+  it('pastes a copy with a new id, offset from the original', () => {
+    const eq = sampleDeck.slides[0]!.components[1]!
+    const r = pasteComponent(sampleDeck, 'slide-1', eq)
+    const copy = r.deck.slides[0]!.components.find((c) => c.id === r.id)!
+    expect(copy.id).not.toBe(eq.id)
+    expect(copy.layout).not.toEqual(eq.layout)
+    expect({ ...copy, id: eq.id, layout: eq.layout }).toEqual(eq)
+  })
+
+  it('reorders stacking: front is last, back is first', () => {
+    const ids = (d: typeof sampleDeck) => d.slides[0]!.components.map((c) => c.id)
+    expect(ids(reorderComponent(sampleDeck, 'slide-1', 'title-1', 'front'))).toEqual(['eq-1', 'note-1', 'title-1'])
+    expect(ids(reorderComponent(sampleDeck, 'slide-1', 'note-1', 'back'))).toEqual(['note-1', 'title-1', 'eq-1'])
+  })
+
+  it('sets a layout without touching other fields', () => {
+    const d = setLayout(sampleDeck, 'slide-1', 'eq-1', { x: 1, y: 2, w: 3, h: 4 })
+    const eq = d.slides[0]!.components[1]!
+    expect(eq.layout).toEqual({ x: 1, y: 2, w: 3, h: 4 })
+    expect(eq.step).toBe(1)
+  })
+
+  it('duplicates a slide with fresh ids and the same content', () => {
+    const r = duplicateSlide(sampleDeck, 0)
+    expect(r.index).toBe(1)
+    expect(r.deck.slides).toHaveLength(2)
+    const [a, b] = r.deck.slides
+    expect(b!.components.map((c) => c.layout)).toEqual(a!.components.map((c) => c.layout))
+    expect(parseDeck(serializeDeck(r.deck)).ok).toBe(true) // ids are unique
+  })
+
+  it('moves slides and ignores out-of-range moves', () => {
+    const three = addSlide(addSlide(sampleDeck, 0, 'blank').deck, 1, 'blank').deck
+    const ids = (d: typeof three) => d.slides.map((s) => s.id)
+    const before = ids(three)
+    expect(ids(moveSlide(three, 0, 2).deck)).toEqual([before[1], before[2], before[0]])
+    expect(moveSlide(three, 0, -1).deck).toBe(three)
+    expect(moveSlide(three, 2, 3).deck).toBe(three)
+  })
+
+  it('new slides from layouts validate and have unique ids', () => {
+    let d = sampleDeck
+    for (const layout of ['title', 'content', 'blank'] as const) d = addSlide(d, 0, layout).deck
+    expect(parseDeck(serializeDeck(d)).ok).toBe(true)
   })
 })

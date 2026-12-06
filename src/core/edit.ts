@@ -1,16 +1,41 @@
-import type { Component, Deck, Slide } from './schema'
+import type { Component, Deck, Layout, Slide } from './schema'
+import { layoutComponents, type SlideLayout } from './sample'
 
 /** Pure editing helpers: each returns a new deck and never mutates the input. */
 
+function usedIds(deck: Deck): Set<string> {
+  return new Set(deck.slides.flatMap((s) => [s.id, ...s.components.map((c) => c.id)]))
+}
+
+/** Returns a function that hands out ids not used in the deck (and not handed out before). */
+function idMaker(deck: Deck): (prefix: string) => string {
+  const used = usedIds(deck)
+  return (prefix) => {
+    let n = 1
+    while (used.has(`${prefix}-${n}`)) n++
+    const id = `${prefix}-${n}`
+    used.add(id)
+    return id
+  }
+}
+
 export function newId(prefix: string, deck: Deck): string {
-  const used = new Set(deck.slides.flatMap((s) => [s.id, ...s.components.map((c) => c.id)]))
-  let n = 1
-  while (used.has(`${prefix}-${n}`)) n++
-  return `${prefix}-${n}`
+  return idMaker(deck)(prefix)
 }
 
 function mapSlide(deck: Deck, slideId: string, fn: (s: Slide) => Slide): Deck {
   return { ...deck, slides: deck.slides.map((s) => (s.id === slideId ? fn(s) : s)) }
+}
+
+const prefixOf = (c: Component): string => (c.type === 'latex' ? 'eq' : 'text')
+
+/** Move a position diagonally until it is not exactly on top of an existing object. */
+function cascade(existing: Component[], x: number, y: number): { x: number; y: number } {
+  while (existing.some((c) => c.layout.x === x && c.layout.y === y)) {
+    x += 40
+    y += 40
+  }
+  return { x, y }
 }
 
 export function updateComponent(deck: Deck, slideId: string, comp: Component): Deck {
@@ -20,44 +45,85 @@ export function updateComponent(deck: Deck, slideId: string, comp: Component): D
   }))
 }
 
+export function setLayout(deck: Deck, slideId: string, compId: string, layout: Layout): Deck {
+  return mapSlide(deck, slideId, (s) => ({
+    ...s,
+    components: s.components.map((c) => (c.id === compId ? { ...c, layout } : c))
+  }))
+}
+
 export function addComponent(deck: Deck, slideId: string, type: Component['type']): { deck: Deck; id: string } {
   const id = newId(type === 'latex' ? 'eq' : 'text', deck)
-  // Cascade new objects so they never land exactly on top of an existing one.
   const existing = deck.slides.find((s) => s.id === slideId)?.components ?? []
-  let x = 160
-  let y = 420
-  while (existing.some((c) => c.layout.x === x && c.layout.y === y)) {
-    x += 40
-    y += 60
-  }
   const comp: Component =
     type === 'latex'
       ? {
           id,
           type: 'latex',
-          layout: { x, y, w: 1600, h: 160 },
+          layout: { ...cascade(existing, 460, 440), w: 1000, h: 200 },
           step: 0,
-          props: { latex: 'E = mc^2', fontSize: 64, color: '#1f2328' }
+          props: { latex: 'E = mc^2', fontSize: 72, color: '#1b1f24' }
         }
       : {
           id,
           type: 'text',
-          layout: { x, y, w: 1600, h: 120 },
+          layout: { ...cascade(existing, 460, 480), w: 1000, h: 120 },
           step: 0,
-          props: { text: 'New text', fontSize: 40, bold: false, color: '#1f2328', align: 'left' }
+          props: { text: '', fontSize: 40, bold: false, italic: false, font: 'sans', color: '#1b1f24', align: 'left' }
         }
   return { deck: mapSlide(deck, slideId, (s) => ({ ...s, components: [...s.components, comp] })), id }
+}
+
+/** Insert a copy of a component (used by duplicate and paste). */
+export function pasteComponent(deck: Deck, slideId: string, source: Component): { deck: Deck; id: string } {
+  const id = newId(prefixOf(source), deck)
+  const existing = deck.slides.find((s) => s.id === slideId)?.components ?? []
+  const pos = cascade(existing, source.layout.x, source.layout.y)
+  const copy = { ...source, id, layout: { ...source.layout, ...pos } } as Component
+  return { deck: mapSlide(deck, slideId, (s) => ({ ...s, components: [...s.components, copy] })), id }
 }
 
 export function removeComponent(deck: Deck, slideId: string, compId: string): Deck {
   return mapSlide(deck, slideId, (s) => ({ ...s, components: s.components.filter((c) => c.id !== compId) }))
 }
 
-export function addSlide(deck: Deck, afterIndex: number): { deck: Deck; index: number } {
-  const slide: Slide = { id: newId('slide', deck), components: [] }
+/** Later components are drawn on top, so order in the array is the stacking order. */
+export function reorderComponent(deck: Deck, slideId: string, compId: string, to: 'front' | 'back'): Deck {
+  return mapSlide(deck, slideId, (s) => {
+    const comp = s.components.find((c) => c.id === compId)
+    if (!comp) return s
+    const rest = s.components.filter((c) => c.id !== compId)
+    return { ...s, components: to === 'front' ? [...rest, comp] : [comp, ...rest] }
+  })
+}
+
+export function addSlide(deck: Deck, afterIndex: number, layout: SlideLayout = 'content'): { deck: Deck; index: number } {
+  const make = idMaker(deck)
+  const slide: Slide = { id: make('slide'), components: layoutComponents(layout, make) }
   const slides = [...deck.slides]
   slides.splice(afterIndex + 1, 0, slide)
   return { deck: { ...deck, slides }, index: afterIndex + 1 }
+}
+
+export function duplicateSlide(deck: Deck, index: number): { deck: Deck; index: number } {
+  const source = deck.slides[index]
+  if (!source) return { deck, index }
+  const make = idMaker(deck)
+  const copy: Slide = {
+    id: make('slide'),
+    components: source.components.map((c) => ({ ...c, id: make(prefixOf(c)) }) as Component)
+  }
+  const slides = [...deck.slides]
+  slides.splice(index + 1, 0, copy)
+  return { deck: { ...deck, slides }, index: index + 1 }
+}
+
+export function moveSlide(deck: Deck, from: number, to: number): { deck: Deck; index: number } {
+  if (from === to || from < 0 || to < 0 || from >= deck.slides.length || to >= deck.slides.length) return { deck, index: from }
+  const slides = [...deck.slides]
+  const [s] = slides.splice(from, 1)
+  slides.splice(to, 0, s!)
+  return { deck: { ...deck, slides }, index: to }
 }
 
 export function removeSlide(deck: Deck, index: number): Deck {

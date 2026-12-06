@@ -18,13 +18,37 @@ A portable **.zip** is attached to each release too. It runs without installing,
 
 ## What works today
 
-- A menu bar, toolbar, slide list and properties panel
-- Text boxes and LaTeX equations (rendered with KaTeX), edited in the properties panel
-- "Appears on click" per object, with a presenter mode: **F5** to start, **→ / Space / click** for next, **←** for back, **Esc** to exit
-- New, open and save a project folder (`project.json` plus `assets/`). Files are validated on open, saves are atomic, and closing with unsaved changes asks first.
-- Update reminders from GitHub Releases
+The editor follows the habits of PowerPoint, Google Slides and Canva, so there is little to learn:
 
-Not yet: drag and resize on the canvas, undo/redo, images, video, plots, export.
+- **Layout:** slides on the left, the slide in the middle, a Format panel on the right, formatting in the toolbar
+- **Direct editing:** click to select, drag to move, drag a handle to resize, double-click text to type. Objects snap to the slide centre and to each other, with guide lines (hold **Alt** to move freely).
+- **Text and equations:** font, size, bold, italic, colour and alignment; LaTeX equations rendered with KaTeX
+- **Slides:** Title, Title and content, and Blank layouts; duplicate, reorder and delete from the right-click menu; optional slide numbers
+- **Animation:** set any object to appear with the slide or on click 1, 2, 3…
+- **Undo and redo** for everything, plus cut, copy, paste and duplicate
+- **Presenting:** fullscreen, with click, arrow keys, Space, Page Up/Down
+- **Projects:** new, open and save a project folder (`project.json` plus `assets/`). Files are validated on open, saves are atomic, and closing with unsaved changes asks first.
+- **Update reminders** from GitHub Releases
+
+Not yet: images, video, plots, export to HTML/PDF, zoom, multi-select.
+
+### Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+Z / Ctrl+Y | Undo / redo |
+| Ctrl+X / C / V | Cut / copy / paste the selected object |
+| Ctrl+D | Duplicate the selected object |
+| Ctrl+Shift+D | Duplicate the slide |
+| Ctrl+M | New slide |
+| Delete | Delete the selected object |
+| Arrow keys | Nudge the selected object by 10 px (Shift: 1 px) |
+| Enter or F2 | Edit the selected text or equation |
+| Ctrl+B / Ctrl+I | Bold / italic |
+| Page Up / Page Down | Previous / next slide |
+| F5 / Shift+F5 | Present from the beginning / from the current slide |
+| Esc | Deselect, or leave the presentation |
+| Ctrl+N / O / S | New / open / save |
 
 ## Develop
 
@@ -66,7 +90,7 @@ my-talk/
 ## Layout
 
 ```
-src/core/      file format (Zod schema), click-step logic, editing helpers; no Electron or DOM code
+src/core/      file format (Zod schema), click steps, editing helpers, undo history, snapping; no Electron or DOM code
 src/main/      Electron main process: window, menus, native dialogs, file I/O, updater
 src/preload/   the small API the page is allowed to call
 src/renderer/  React UI: editor, slide stage, presenter

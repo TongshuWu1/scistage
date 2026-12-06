@@ -1,75 +1,210 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import katex from 'katex'
-import type { Component, Deck, Slide } from '@core/schema'
+import { FONT_STACKS, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 import { isVisible } from '@core/steps'
+import { HANDLES, resize, snapMove, type Handle } from '@core/geometry'
+
+/** Editing callbacks. When absent, the stage is display-only (thumbnails, presenting). */
+export interface StageEditing {
+  selectedId: string | null
+  editingId: string | null
+  onSelect: (id: string | null) => void
+  /** Called once when a drag or resize ends, so it is one undo step. */
+  onLayout: (id: string, layout: Layout) => void
+  onStartTextEdit: (id: string) => void
+  onCommitText: (id: string, text: string) => void
+  onContextMenu: (e: React.MouseEvent, id: string | null) => void
+}
+
+interface Drag {
+  id: string
+  mode: 'move' | Handle
+  startX: number
+  startY: number
+  orig: Layout
+  cur: Layout
+  guidesX: number[]
+  guidesY: number[]
+}
 
 /**
  * Renders one slide on a fixed logical canvas (e.g. 1920x1080), scaled to fit
- * its container. The same component is used for editing and presenting.
+ * its container. The same component is used for editing, thumbnails and presenting.
  */
 export function Stage(props: {
   deck: Deck
   slide: Slide
-  /** Current click step; null in edit mode = show everything. */
+  /** 1-based number shown in the corner when deck.slideNumbers is on. */
+  number: number
+  /** Current click step; null = show everything (editor and thumbnails). */
   step: number | null
-  selectedId?: string | null
-  onSelect?: (id: string | null) => void
+  editing?: StageEditing
 }): React.JSX.Element {
-  const { deck, slide, step, selectedId, onSelect } = props
+  const { deck, slide, step, editing, number } = props
   const { width, height } = deck.canvas
   const outer = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(0.5)
+  const [drag, setDrag] = useState<Drag | null>(null)
 
   useLayoutEffect(() => {
     const el = outer.current
     if (!el) return
-    const fit = (): void => setScale(Math.min(el.clientWidth / width, el.clientHeight / height))
+    const fit = (): void => setScale(Math.max(0.01, Math.min(el.clientWidth / width, el.clientHeight / height)))
     fit()
     const ro = new ResizeObserver(fit)
     ro.observe(el)
     return () => ro.disconnect()
   }, [width, height])
 
+  const begin = (e: React.PointerEvent, c: Component, mode: Drag['mode']): void => {
+    if (!editing || e.button !== 0) return
+    e.stopPropagation()
+    editing.onSelect(c.id)
+    e.currentTarget.setPointerCapture(e.pointerId)
+    setDrag({ id: c.id, mode, startX: e.clientX, startY: e.clientY, orig: c.layout, cur: c.layout, guidesX: [], guidesY: [] })
+  }
+
+  const move = (e: React.PointerEvent): void => {
+    if (!drag) return
+    const dx = (e.clientX - drag.startX) / scale
+    const dy = (e.clientY - drag.startY) / scale
+    // Ignore tiny movements so a plain click does not shift the object.
+    if (drag.cur === drag.orig && Math.hypot(dx, dy) * scale < 3) return
+    if (drag.mode === 'move') {
+      const raw = { ...drag.orig, x: Math.round(drag.orig.x + dx), y: Math.round(drag.orig.y + dy) }
+      const others = slide.components.filter((c) => c.id !== drag.id).map((c) => c.layout)
+      // Hold Alt to move freely without snapping.
+      const snapped = e.altKey ? { layout: raw, guidesX: [], guidesY: [] } : snapMove(raw, others, deck.canvas, 8 / scale)
+      setDrag({ ...drag, cur: snapped.layout, guidesX: snapped.guidesX, guidesY: snapped.guidesY })
+    } else {
+      setDrag({ ...drag, cur: resize(drag.orig, drag.mode, dx, dy), guidesX: [], guidesY: [] })
+    }
+  }
+
+  const end = (): void => {
+    if (!drag) return
+    if (drag.cur !== drag.orig) editing?.onLayout(drag.id, drag.cur)
+    setDrag(null)
+  }
+
+  const layoutOf = (c: Component): Layout => (drag?.id === c.id ? drag.cur : c.layout)
+  const selected = editing ? slide.components.find((c) => c.id === editing.selectedId) : undefined
+  const inv = 1 / scale
+
   return (
-    <div className="stage-outer" ref={outer} onMouseDown={() => onSelect?.(null)}>
-      <div className="stage" style={{ width, height, transform: `scale(${scale})` }}>
+    <div
+      className="stage-outer"
+      ref={outer}
+      onPointerDown={() => editing?.onSelect(null)}
+      onContextMenu={(e) => editing?.onContextMenu(e, null)}
+    >
+      <div className="stage" style={{ width, height, transform: `scale(${scale})`, ['--inv' as string]: inv }}>
         {slide.components.map((c) => {
-          const visible = step === null || isVisible(c, step)
-          if (!visible) return null
+          if (step !== null && !isVisible(c, step)) return null
+          const l = layoutOf(c)
+          const isEditingText = editing?.editingId === c.id && c.type === 'text'
           return (
             <div
               key={c.id}
-              className={'comp' + (onSelect ? ' editable' : '') + (selectedId === c.id ? ' selected' : '')}
-              style={{ left: c.layout.x, top: c.layout.y, width: c.layout.w, height: c.layout.h }}
-              onMouseDown={(e) => {
-                if (!onSelect) return
+              className={'comp' + (editing ? ' editable' : '') + (drag?.id === c.id && drag.mode === 'move' ? ' dragging' : '')}
+              style={{ left: l.x, top: l.y, width: l.w, height: l.h }}
+              onPointerDown={(e) => !isEditingText && begin(e, c, 'move')}
+              onPointerMove={move}
+              onPointerUp={end}
+              onPointerCancel={end}
+              onDoubleClick={(e) => {
+                if (!editing) return
                 e.stopPropagation()
-                onSelect(c.id)
+                editing.onStartTextEdit(c.id)
+              }}
+              onContextMenu={(e) => {
+                if (!editing) return
+                e.stopPropagation()
+                editing.onSelect(c.id)
+                editing.onContextMenu(e, c.id)
               }}
             >
-              <ComponentView c={c} />
-              {step === null && c.step > 0 && <span className="step-badge">click {c.step}</span>}
+              {isEditingText ? (
+                <InlineTextEditor c={c} onCommit={(t) => editing!.onCommitText(c.id, t)} />
+              ) : (
+                <ComponentView c={c} showPlaceholder={!!editing} />
+              )}
+              {editing && c.step > 0 && <span className="step-badge" title={`Appears on click ${c.step}`}>{c.step}</span>}
             </div>
           )
         })}
+
+        {deck.slideNumbers && <div className="slide-number">{number}</div>}
+
+        {editing && selected && (
+          <div
+            className="selection"
+            style={{ left: layoutOf(selected).x, top: layoutOf(selected).y, width: layoutOf(selected).w, height: layoutOf(selected).h }}
+          >
+            {editing.editingId !== selected.id &&
+              HANDLES.map((h) => (
+                <span
+                  key={h}
+                  className={`handle h-${h}`}
+                  onPointerDown={(e) => begin(e, selected, h)}
+                  onPointerMove={move}
+                  onPointerUp={end}
+                  onPointerCancel={end}
+                />
+              ))}
+          </div>
+        )}
+
+        {drag?.guidesX.map((x) => <div key={`gx${x}`} className="guide guide-v" style={{ left: x }} />)}
+        {drag?.guidesY.map((y) => <div key={`gy${y}`} className="guide guide-h" style={{ top: y }} />)}
       </div>
     </div>
   )
 }
 
-function ComponentView({ c }: { c: Component }): React.JSX.Element {
+function textStyle(c: Extract<Component, { type: 'text' }>): React.CSSProperties {
+  return {
+    fontSize: c.props.fontSize,
+    fontWeight: c.props.bold ? 700 : 400,
+    fontStyle: c.props.italic ? 'italic' : 'normal',
+    fontFamily: FONT_STACKS[c.props.font],
+    color: c.props.color,
+    textAlign: c.props.align
+  }
+}
+
+function InlineTextEditor(props: { c: Extract<Component, { type: 'text' }>; onCommit: (text: string) => void }): React.JSX.Element {
+  const { c, onCommit } = props
+  return (
+    <textarea
+      className="text inline-editor"
+      style={textStyle(c)}
+      defaultValue={c.props.text}
+      autoFocus
+      spellCheck={false}
+      onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+      onPointerDown={(e) => e.stopPropagation()}
+      onBlur={(e) => onCommit(e.currentTarget.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') e.currentTarget.blur()
+        e.stopPropagation()
+      }}
+    />
+  )
+}
+
+function ComponentView({ c, showPlaceholder }: { c: Component; showPlaceholder: boolean }): React.JSX.Element {
   switch (c.type) {
     case 'text':
+      if (c.props.text === '' && showPlaceholder) {
+        return (
+          <div className="text placeholder" style={{ ...textStyle(c), color: undefined }}>
+            Double-click to add text
+          </div>
+        )
+      }
       return (
-        <div
-          className="text"
-          style={{
-            fontSize: c.props.fontSize,
-            fontWeight: c.props.bold ? 700 : 400,
-            color: c.props.color,
-            textAlign: c.props.align
-          }}
-        >
+        <div className="text" style={textStyle(c)}>
           {c.props.text}
         </div>
       )

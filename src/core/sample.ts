@@ -1,65 +1,98 @@
-import { SCHEMA_VERSION, type Deck } from './schema'
+import { SCHEMA_VERSION, type Component, type Deck, type Slide } from './schema'
 
-/** Starter deck shown on first launch. */
+const INK = '#1b1f24'
+const MUTED = '#5b6470'
+
+type TextOpts = { fontSize?: number; bold?: boolean; italic?: boolean; color?: string; align?: 'left' | 'center' | 'right'; step?: number }
+
+function text(id: string, value: string, x: number, y: number, w: number, h: number, o: TextOpts = {}): Component {
+  return {
+    id,
+    type: 'text',
+    layout: { x, y, w, h },
+    step: o.step ?? 0,
+    props: {
+      text: value,
+      fontSize: o.fontSize ?? 40,
+      bold: o.bold ?? false,
+      italic: o.italic ?? false,
+      font: 'sans',
+      color: o.color ?? INK,
+      align: o.align ?? 'left'
+    }
+  }
+}
+
+export type SlideLayout = 'title' | 'content' | 'blank'
+
+/** Standard slide layouts. Empty text boxes show a "double-click to add" hint in the editor. */
+export function layoutComponents(layout: SlideLayout, idFor: (prefix: string) => string): Component[] {
+  switch (layout) {
+    case 'title':
+      return [
+        text(idFor('text'), '', 160, 360, 1600, 150, { fontSize: 84, bold: true, align: 'center' }),
+        text(idFor('text'), '', 160, 540, 1600, 80, { fontSize: 40, color: MUTED, align: 'center' })
+      ]
+    case 'content':
+      return [
+        text(idFor('text'), '', 120, 80, 1680, 110, { fontSize: 60, bold: true }),
+        text(idFor('text'), '', 120, 240, 1680, 700, { fontSize: 40 })
+      ]
+    case 'blank':
+      return []
+  }
+}
+
+/** Example deck shown on first launch. */
 export const sampleDeck: Deck = {
   schemaVersion: SCHEMA_VERSION,
-  title: 'Drone-cable dynamics',
+  title: 'Example presentation',
   canvas: { width: 1920, height: 1080 },
+  slideNumbers: true,
   slides: [
     {
       id: 'slide-1',
       components: [
-        {
-          id: 'title-1',
-          type: 'text',
-          layout: { x: 120, y: 100, w: 1680, h: 120 },
-          step: 0,
-          props: { text: 'Drone-cable system dynamics', fontSize: 72, bold: true, color: '#1f2328', align: 'left' }
-        },
+        text('text-1', 'Dynamics of a drone–cable system', 160, 340, 1600, 150, { fontSize: 84, bold: true, align: 'center' }),
+        text('text-2', 'Author Name · Institution', 160, 520, 1600, 80, { fontSize: 40, color: MUTED, align: 'center' }),
+        text('text-3', 'Group meeting, 2026', 160, 610, 1600, 70, { fontSize: 32, color: MUTED, align: 'center' })
+      ]
+    },
+    {
+      id: 'slide-2',
+      components: [
+        text('text-4', 'Equation of motion', 120, 80, 1680, 110, { fontSize: 60, bold: true }),
+        text('text-5', 'The system is modelled as a second-order mechanical system:', 120, 240, 1680, 70),
         {
           id: 'eq-1',
           type: 'latex',
-          layout: { x: 120, y: 340, w: 1680, h: 260 },
+          layout: { x: 120, y: 360, w: 1680, h: 220 },
           step: 1,
-          props: { latex: 'M\\ddot{q} + C\\dot{q} + Kq = f', fontSize: 72, color: '#1f2328' }
+          props: { latex: 'M\\ddot{q} + C\\dot{q} + Kq = f', fontSize: 80, color: INK }
         },
-        {
-          id: 'note-1',
-          type: 'text',
-          layout: { x: 120, y: 660, w: 1680, h: 200 },
-          step: 2,
-          props: {
-            text: 'Click to reveal: the equation appears on step 1, this note on step 2.',
-            fontSize: 40,
-            bold: false,
-            color: '#57606a',
-            align: 'left'
-          }
-        }
+        text('text-6', '•  M, C, K: mass, damping and stiffness matrices\n•  q: generalised coordinates\n•  f: applied force', 120, 640, 1680, 260, { step: 2 })
+      ]
+    },
+    {
+      id: 'slide-3',
+      components: [
+        text('text-7', 'How to use this deck', 120, 80, 1680, 110, { fontSize: 60, bold: true }),
+        text(
+          'text-8',
+          '•  Drag objects to move them; drag a corner to resize\n•  Double-click text to edit it\n•  Select an equation and edit its LaTeX in the Format panel\n•  Set "Appear" to reveal an object on a click\n•  Press F5 to present',
+          120,
+          240,
+          1680,
+          520
+        )
       ]
     }
   ]
 }
 
-/** A new, empty project: one slide with a title placeholder. */
+/** A new, empty project: one title slide. */
 export function blankDeck(): Deck {
-  return {
-    schemaVersion: SCHEMA_VERSION,
-    title: 'Untitled',
-    canvas: { width: 1920, height: 1080 },
-    slides: [
-      {
-        id: 'slide-1',
-        components: [
-          {
-            id: 'text-1',
-            type: 'text',
-            layout: { x: 120, y: 100, w: 1680, h: 120 },
-            step: 0,
-            props: { text: 'Title', fontSize: 72, bold: true, color: '#1f2328', align: 'left' }
-          }
-        ]
-      }
-    ]
-  }
+  let n = 0
+  const slide: Slide = { id: 'slide-1', components: layoutComponents('title', (p) => `${p}-${++n}`) }
+  return { schemaVersion: SCHEMA_VERSION, title: 'Untitled presentation', canvas: { width: 1920, height: 1080 }, slideNumbers: true, slides: [slide] }
 }

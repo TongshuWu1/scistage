@@ -1,37 +1,61 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { serializeDeck, type Deck } from '@core/schema'
-import { blankDeck, sampleDeck } from '@core/sample'
+import { serializeDeck, type Component, type Deck } from '@core/schema'
+import { blankDeck, sampleDeck, type SlideLayout } from '@core/sample'
 import { next, prev, maxStep, type Position } from '@core/steps'
-import { addComponent, addSlide, removeComponent, removeSlide, updateComponent } from '@core/edit'
+import { commit, initHistory, redo, undo, type History } from '@core/history'
+import {
+  addComponent,
+  addSlide,
+  duplicateSlide,
+  moveSlide,
+  pasteComponent,
+  removeComponent,
+  removeSlide,
+  reorderComponent,
+  setLayout,
+  updateComponent
+} from '@core/edit'
 import type { MenuAction, UpdateStatus } from './env'
-import { Stage } from './components/Stage'
-import { Inspector } from './components/Inspector'
+import { Stage, type StageEditing } from './components/Stage'
+import { DeckPanel, Inspector } from './components/Inspector'
+import { FormatBar } from './components/FormatBar'
+import { ContextMenu, type MenuItem } from './components/ContextMenu'
 import { UpdateBanner } from './components/UpdateBanner'
-import { IconEquation, IconNew, IconOpen, IconPlay, IconSave, IconSlide, IconText, IconTrash } from './components/Icons'
+import { IconChevron, IconEquation, IconOpen, IconPlay, IconRedo, IconSave, IconSlide, IconText, IconUndo } from './components/Icons'
 
 type Status = { kind: 'info' | 'error'; text: string } | null
 
+const isTextField = (el: Element | null): boolean =>
+  el instanceof HTMLTextAreaElement ||
+  (el instanceof HTMLInputElement && !['checkbox', 'color', 'button'].includes(el.type)) ||
+  (el instanceof HTMLElement && el.isContentEditable)
+
 export function App(): React.JSX.Element {
-  const [deck, setDeck] = useState<Deck>(sampleDeck)
+  const [hist, setHist] = useState<History>(() => initHistory(sampleDeck))
+  const [saved, setSaved] = useState<Deck>(sampleDeck)
   const [slideIndex, setSlideIndex] = useState(0)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [focusToken, setFocusToken] = useState(0)
   const [presenting, setPresenting] = useState<Position | null>(null)
   const [folder, setFolder] = useState<string | null>(null)
-  const [dirty, setDirty] = useState(false)
   const [status, setStatus] = useState<Status>(null)
   const [version, setVersion] = useState('')
   const [update, setUpdate] = useState<UpdateStatus>({ state: 'idle' })
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  const clipboard = useRef<Component | null>(null)
 
+  const deck = hist.present
+  const dirty = deck !== saved
   const index = Math.min(slideIndex, deck.slides.length - 1)
   const slide = deck.slides[index]!
   const selected = slide.components.find((c) => c.id === selectedId) ?? null
 
-  const edit = useCallback((d: Deck): void => {
-    setDeck(d)
-    setDirty(true)
-  }, [])
+  /** Apply an edit. Edits sharing a key within a second (typing, nudging) merge into one undo step. */
+  const edit = useCallback((d: Deck, key: string | null = null): void => setHist((h) => commit(h, d, key)), [])
 
-  // App version and update reminders from the main process.
+  // ---- app-level wiring ----------------------------------------------------
+
   useEffect(() => {
     void window.scistage.getVersion().then(setVersion)
     return window.scistage.onUpdateStatus((s) => {
@@ -41,117 +65,244 @@ export function App(): React.JSX.Element {
     })
   }, [])
 
-  // Keep the window title and the close-confirmation in sync.
   useEffect(() => {
     window.scistage.setState({ dirty, title: deck.title })
   }, [dirty, deck.title])
 
-  const save = useCallback(
-    async (asNew: boolean) => {
-      const json = serializeDeck(deck)
-      const r = asNew ? await window.scistage.saveProjectAs(json) : await window.scistage.saveProject(json)
-      if (r.ok) {
-        setFolder(r.folder)
-        setDirty(false)
-        setStatus({ kind: 'info', text: `Saved to ${r.folder}` })
-      } else if ('error' in r) {
-        setStatus({ kind: 'error', text: r.error })
-      }
-    },
-    [deck]
-  )
+  // ---- file actions --------------------------------------------------------
+
+  const save = async (asNew: boolean): Promise<void> => {
+    const r = asNew ? await window.scistage.saveProjectAs(serializeDeck(deck)) : await window.scistage.saveProject(serializeDeck(deck))
+    if (r.ok) {
+      setFolder(r.folder)
+      setSaved(deck)
+      setStatus({ kind: 'info', text: 'Saved' })
+    } else if ('error' in r) {
+      setStatus({ kind: 'error', text: r.error })
+    }
+  }
 
   const load = (d: Deck, f: string | null, message: string): void => {
-    setDeck(d)
+    setHist(initHistory(d))
+    setSaved(d)
     setFolder(f)
     setSlideIndex(0)
     setSelectedId(null)
-    setDirty(false)
+    setEditingId(null)
     setStatus({ kind: 'info', text: message })
   }
 
-  const open = useCallback(async (): Promise<void> => {
+  const open = async (): Promise<void> => {
     if (dirty && !confirm('Discard unsaved changes?')) return
     const r = await window.scistage.openProject()
-    if (r.ok) load(r.deck, r.folder, `Opened ${r.folder}`)
+    if (r.ok) load(r.deck, r.folder, 'Opened')
     else if ('error' in r) setStatus({ kind: 'error', text: r.error })
-  }, [dirty])
+  }
 
-  const newProject = useCallback(async (): Promise<void> => {
+  const newProject = async (): Promise<void> => {
     if (dirty && !confirm('Discard unsaved changes?')) return
     await window.scistage.newProject()
-    load(blankDeck(), null, 'New project')
-  }, [dirty])
+    load(blankDeck(), null, 'New presentation')
+  }
 
-  const insert = useCallback(
-    (type: 'text' | 'latex') => {
-      const r = addComponent(deck, slide.id, type)
-      edit(r.deck)
-      setSelectedId(r.id)
-    },
-    [deck, slide.id, edit]
-  )
+  // ---- editing actions -----------------------------------------------------
 
-  const insertSlide = useCallback(() => {
-    const r = addSlide(deck, index)
-    edit(r.deck)
-    setSlideIndex(r.index)
+  const goToSlide = (i: number): void => {
+    // Only clamp at zero here: the deck may have just gained a slide in the same event.
+    // The upper bound is applied where the index is read.
+    setSlideIndex(Math.max(0, i))
     setSelectedId(null)
-  }, [deck, index, edit])
+    setEditingId(null)
+  }
 
-  const startPresenting = useCallback(() => {
-    setPresenting({ slide: index, step: 0 })
+  const insert = (type: 'text' | 'latex'): void => {
+    const r = addComponent(deck, slide.id, type)
+    edit(r.deck)
+    setSelectedId(r.id)
+    if (type === 'text') setEditingId(r.id)
+    else setFocusToken((t) => t + 1)
+  }
+
+  const insertSlide = (layout: SlideLayout = 'content'): void => {
+    const r = addSlide(deck, index, layout)
+    edit(r.deck)
+    goToSlide(r.index)
+  }
+
+  const deleteSelected = (): void => {
+    if (!selected) return
+    edit(removeComponent(deck, slide.id, selected.id))
+    setSelectedId(null)
+  }
+  const copySelected = (): void => {
+    if (selected) clipboard.current = selected
+  }
+  const paste = (source: Component | null = clipboard.current): void => {
+    if (!source) return
+    const r = pasteComponent(deck, slide.id, source)
+    edit(r.deck)
+    setSelectedId(r.id)
+  }
+  const reorder = (to: 'front' | 'back'): void => {
+    if (selected) edit(reorderComponent(deck, slide.id, selected.id, to))
+  }
+  const nudge = (dx: number, dy: number): void => {
+    if (!selected) return
+    const l = selected.layout
+    edit(setLayout(deck, slide.id, selected.id, { ...l, x: l.x + dx, y: l.y + dy }), `${selected.id}:nudge`)
+  }
+  const toggleText = (key: 'bold' | 'italic'): void => {
+    if (selected?.type !== 'text') return
+    edit(updateComponent(deck, slide.id, { ...selected, props: { ...selected.props, [key]: !selected.props[key] } }))
+  }
+
+  const doUndo = (): void => {
+    setHist(undo)
+    setEditingId(null)
+  }
+  const doRedo = (): void => {
+    setHist(redo)
+    setEditingId(null)
+  }
+
+  const slideDuplicate = (i: number): void => {
+    const r = duplicateSlide(deck, i)
+    edit(r.deck)
+    goToSlide(r.index)
+  }
+  const slideDelete = (i: number): void => {
+    if (deck.slides.length <= 1) return
+    edit(removeSlide(deck, i))
+    goToSlide(Math.max(0, i - 1))
+  }
+  const slideMove = (i: number, to: number): void => {
+    const r = moveSlide(deck, i, to)
+    edit(r.deck)
+    goToSlide(r.index)
+  }
+
+  const present = (from: number): void => {
+    setEditingId(null)
+    setPresenting({ slide: from, step: 0 })
     void document.documentElement.requestFullscreen?.().catch(() => undefined)
-  }, [index])
-
-  const stopPresenting = useCallback(() => {
+  }
+  const stopPresenting = (): void => {
+    if (presenting) setSlideIndex(presenting.slide)
     setPresenting(null)
     if (document.fullscreenElement) void document.exitFullscreen()
-  }, [])
+  }
 
-  // Menu bar actions. A ref keeps the listener stable while always calling the latest handlers.
-  const actions = useRef<Record<MenuAction, () => void>>(null!)
-  actions.current = {
+  // ---- menus and keyboard --------------------------------------------------
+
+  /** Clipboard and undo commands go to the focused text box when there is one, like any desktop app. */
+  const textOr = (command: string, fn: () => void) => (): void => {
+    if (isTextField(document.activeElement)) document.execCommand(command)
+    else fn()
+  }
+
+  const actions: Record<MenuAction, () => void> = {
     new: () => void newProject(),
     open: () => void open(),
     save: () => void save(false),
     saveAs: () => void save(true),
-    present: startPresenting,
+    undo: textOr('undo', doUndo),
+    redo: textOr('redo', doRedo),
+    cut: textOr('cut', () => {
+      copySelected()
+      deleteSelected()
+    }),
+    copy: textOr('copy', copySelected),
+    paste: textOr('paste', () => paste()),
+    duplicate: () => paste(selected),
+    delete: textOr('delete', deleteSelected),
+    bringFront: () => reorder('front'),
+    sendBack: () => reorder('back'),
     addText: () => insert('text'),
     addEquation: () => insert('latex'),
-    addSlide: insertSlide
+    addSlide: () => insertSlide(),
+    duplicateSlide: () => slideDuplicate(index),
+    deleteSlide: () => slideDelete(index),
+    slideUp: () => slideMove(index, index - 1),
+    slideDown: () => slideMove(index, index + 1),
+    present: () => present(0),
+    presentCurrent: () => present(index)
   }
-  const presentingRef = useRef(false)
-  presentingRef.current = presenting !== null
+
+  // Refs let the long-lived listeners below always call the latest handlers.
+  const actionsRef = useRef(actions)
+  actionsRef.current = actions
+  const live = useRef({ presenting, deck, selected, nudge, toggleText, stopPresenting, goToSlide, index, setEditingId, setFocusToken })
+  live.current = { presenting, deck, selected, nudge, toggleText, stopPresenting, goToSlide, index, setEditingId, setFocusToken }
+
   useEffect(
     () =>
       window.scistage.onMenuAction((a) => {
-        if (!presentingRef.current) actions.current[a]?.()
+        if (!live.current.presenting) actionsRef.current[a]?.()
       }),
     []
   )
 
-  // Keyboard: presenter navigation, plus Ctrl+S and F5 while editing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (presenting) {
-        if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) setPresenting(next(deck, presenting))
-        else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) setPresenting(prev(deck, presenting))
-        else if (e.key === 'Escape') stopPresenting()
+      const s = live.current
+      const run = actionsRef.current
+      const ctrl = e.ctrlKey || e.metaKey
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key
+
+      if (s.presenting) {
+        if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'n'].includes(k)) setPresenting(next(s.deck, s.presenting))
+        else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'p'].includes(k)) setPresenting(prev(s.deck, s.presenting))
+        else if (k === 'Home') setPresenting({ slide: 0, step: 0 })
+        else if (k === 'End') setPresenting({ slide: s.deck.slides.length - 1, step: 0 })
+        else if (k === 'Escape') s.stopPresenting()
         e.preventDefault()
         return
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault()
-        void save(e.shiftKey)
-      } else if (e.key === 'F5') {
-        e.preventDefault()
-        startPresenting()
-      }
+
+      // Shortcuts that work everywhere, including inside text boxes.
+      if (ctrl && k === 's') return void (e.preventDefault(), e.shiftKey ? run.saveAs() : run.save())
+      if (k === 'F5') return void (e.preventDefault(), e.shiftKey ? run.presentCurrent() : run.present())
+      if (ctrl && k === 'm') return void (e.preventDefault(), run.addSlide())
+
+      // Everything below would interfere with typing.
+      if (isTextField(document.activeElement)) return
+
+      const handled = ((): boolean => {
+        if (ctrl && k === 'z') return e.shiftKey ? (run.redo(), true) : (run.undo(), true)
+        if (ctrl && k === 'y') return run.redo(), true
+        if (ctrl && k === 'c') return run.copy(), true
+        if (ctrl && k === 'x') return run.cut(), true
+        if (ctrl && k === 'v') return run.paste(), true
+        if (ctrl && k === 'd') return e.shiftKey ? (run.duplicateSlide(), true) : (run.duplicate(), true)
+        if (ctrl && k === 'b') return s.toggleText('bold'), true
+        if (ctrl && k === 'i') return s.toggleText('italic'), true
+        if (k === 'Delete' || k === 'Backspace') return run.delete(), true
+        if (k === 'Escape') return setSelectedId(null), true
+        if (k === 'PageDown') return s.goToSlide(Math.min(s.index + 1, s.deck.slides.length - 1)), true
+        if (k === 'PageUp') return s.goToSlide(s.index - 1), true
+        if (s.selected) {
+          // Arrow keys nudge the selection; hold Shift for single-pixel steps.
+          const d = e.shiftKey ? 1 : 10
+          if (k === 'ArrowLeft') return s.nudge(-d, 0), true
+          if (k === 'ArrowRight') return s.nudge(d, 0), true
+          if (k === 'ArrowUp') return s.nudge(0, -d), true
+          if (k === 'ArrowDown') return s.nudge(0, d), true
+          if (k === 'Enter' || k === 'F2') {
+            if (s.selected.type === 'text') s.setEditingId(s.selected.id)
+            else s.setFocusToken((t) => t + 1)
+            return true
+          }
+        } else {
+          if (k === 'ArrowDown') return s.goToSlide(Math.min(s.index + 1, s.deck.slides.length - 1)), true
+          if (k === 'ArrowUp') return s.goToSlide(s.index - 1), true
+        }
+        return false
+      })()
+      if (handled) e.preventDefault()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [presenting, deck, save, startPresenting, stopPresenting])
+  }, [])
 
   // Leaving fullscreen by other means also ends the presentation.
   useEffect(() => {
@@ -162,34 +313,122 @@ export function App(): React.JSX.Element {
     return () => document.removeEventListener('fullscreenchange', onFs)
   }, [])
 
+  const closeMenu = useCallback(() => setMenu(null), [])
+
+  // ---- presenting ----------------------------------------------------------
+
   if (presenting) {
     const s = deck.slides[presenting.slide]!
     return (
-      <div className="presenter" onClick={() => setPresenting(next(deck, presenting))}>
-        <Stage deck={deck} slide={s} step={presenting.step} />
+      <div
+        className="presenter"
+        onClick={() => setPresenting(next(deck, presenting))}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          setPresenting(prev(deck, presenting))
+        }}
+      >
+        <Stage deck={deck} slide={s} number={presenting.slide + 1} step={presenting.step} />
         <div className="presenter-hud">
-          {presenting.slide + 1}/{deck.slides.length} · click {presenting.step}/{maxStep(s)} · Esc to exit
+          Slide {presenting.slide + 1} of {deck.slides.length}
+          {maxStep(s) > 0 ? ` · click ${presenting.step} of ${maxStep(s)}` : ''} · Esc to exit
         </div>
       </div>
     )
+  }
+
+  // ---- editor --------------------------------------------------------------
+
+  const objectMenu = (hasObject: boolean): MenuItem[] => [
+    { label: 'Cut', shortcut: 'Ctrl+X', disabled: !hasObject, onClick: actions.cut },
+    { label: 'Copy', shortcut: 'Ctrl+C', disabled: !hasObject, onClick: actions.copy },
+    { label: 'Paste', shortcut: 'Ctrl+V', disabled: !clipboard.current, onClick: () => paste() },
+    { label: 'Duplicate', shortcut: 'Ctrl+D', disabled: !hasObject, onClick: actions.duplicate },
+    ...(hasObject
+      ? [
+          { label: 'Bring to front', separatorBefore: true, onClick: () => reorder('front') },
+          { label: 'Send to back', onClick: () => reorder('back') },
+          { label: 'Delete', shortcut: 'Del', danger: true, separatorBefore: true, onClick: deleteSelected }
+        ]
+      : [
+          { label: 'Add text box', separatorBefore: true, onClick: () => insert('text') },
+          { label: 'Add equation', onClick: () => insert('latex') }
+        ])
+  ]
+
+  const slideMenu = (i: number): MenuItem[] => [
+    { label: 'New slide', shortcut: 'Ctrl+M', onClick: () => insertSlide() },
+    { label: 'Duplicate slide', shortcut: 'Ctrl+Shift+D', onClick: () => slideDuplicate(i) },
+    { label: 'Move up', separatorBefore: true, disabled: i === 0, onClick: () => slideMove(i, i - 1) },
+    { label: 'Move down', disabled: i === deck.slides.length - 1, onClick: () => slideMove(i, i + 1) },
+    { label: 'Delete slide', danger: true, separatorBefore: true, disabled: deck.slides.length <= 1, onClick: () => slideDelete(i) }
+  ]
+
+  const layoutMenu: MenuItem[] = [
+    { label: 'Title slide', onClick: () => insertSlide('title') },
+    { label: 'Title and content', onClick: () => insertSlide('content') },
+    { label: 'Blank', onClick: () => insertSlide('blank') }
+  ]
+
+  const editing: StageEditing = {
+    selectedId,
+    editingId,
+    // Text being edited is committed by the text box losing focus, not here.
+    onSelect: setSelectedId,
+    onLayout: (id, layout) => edit(setLayout(deck, slide.id, id, layout)),
+    onStartTextEdit: (id) => {
+      const c = slide.components.find((x) => x.id === id)
+      setSelectedId(id)
+      if (c?.type === 'text') setEditingId(id)
+      else setFocusToken((t) => t + 1)
+    },
+    onCommitText: (id, text) => {
+      setEditingId(null)
+      const c = slide.components.find((x) => x.id === id)
+      if (c?.type === 'text' && c.props.text !== text) edit(updateComponent(deck, slide.id, { ...c, props: { ...c.props, text } }))
+    },
+    onContextMenu: (e, id) => {
+      e.preventDefault()
+      setMenu({ x: e.clientX, y: e.clientY, items: objectMenu(id !== null) })
+    }
   }
 
   return (
     <div className="app">
       <header className="toolbar">
         <div className="group">
-          <button title="New project (Ctrl+N)" onClick={() => void newProject()}>
-            <IconNew />
-            New
-          </button>
-          <button title="Open project (Ctrl+O)" onClick={() => void open()}>
+          <button className="icon-btn" title="Open (Ctrl+O)" aria-label="Open" onClick={actions.open}>
             <IconOpen />
-            Open
           </button>
-          <button title="Save (Ctrl+S)" onClick={() => void save(false)}>
+          <button className="icon-btn" title="Save (Ctrl+S)" aria-label="Save" onClick={actions.save}>
             <IconSave />
-            Save
           </button>
+          <button className="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={hist.past.length === 0} onClick={doUndo}>
+            <IconUndo />
+          </button>
+          <button className="icon-btn" title="Redo (Ctrl+Y)" aria-label="Redo" disabled={hist.future.length === 0} onClick={doRedo}>
+            <IconRedo />
+          </button>
+        </div>
+        <div className="group">
+          <div className="split">
+            <button title="New slide (Ctrl+M)" onClick={() => insertSlide()}>
+              <IconSlide />
+              New slide
+            </button>
+            <button
+              className="split-arrow"
+              title="Choose a slide layout"
+              aria-label="Choose a slide layout"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                const r = e.currentTarget.parentElement!.getBoundingClientRect()
+                setMenu({ x: r.left, y: r.bottom + 2, items: layoutMenu })
+              }}
+            >
+              <IconChevron />
+            </button>
+          </div>
         </div>
         <div className="group">
           <button title="Add a text box" onClick={() => insert('text')}>
@@ -200,18 +439,10 @@ export function App(): React.JSX.Element {
             <IconEquation />
             Equation
           </button>
-          <button title="Add a slide (Ctrl+M)" onClick={insertSlide}>
-            <IconSlide />
-            Slide
-          </button>
         </div>
-        <input
-          className="deck-title"
-          aria-label="Presentation title"
-          value={deck.title}
-          onChange={(e) => edit({ ...deck, title: e.target.value })}
-        />
-        <button className="primary present" title="Present from this slide (F5)" onClick={startPresenting}>
+        <FormatBar comp={selected} onChange={(c, key) => edit(updateComponent(deck, slide.id, c), key)} />
+        <span className="spacer" />
+        <button className="primary" title="Present from this slide (Shift+F5). F5 starts from the first slide." onClick={() => present(index)}>
           <IconPlay />
           Present
         </button>
@@ -220,74 +451,52 @@ export function App(): React.JSX.Element {
       <UpdateBanner status={update} onDismiss={() => setUpdate({ state: 'idle' })} />
 
       <div className="workspace">
-        <aside className="slides">
-          <div className="pane-title">Slides</div>
+        <aside className="slides" aria-label="Slides">
           {deck.slides.map((s, i) => (
             <div
               key={s.id}
               className={'thumb' + (i === index ? ' active' : '')}
-              onClick={() => {
-                setSlideIndex(i)
-                setSelectedId(null)
+              onClick={() => goToSlide(i)}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                goToSlide(i)
+                setMenu({ x: e.clientX, y: e.clientY, items: slideMenu(i) })
               }}
             >
               <span className="num">{i + 1}</span>
               <div className="thumb-frame">
-                <Stage deck={deck} slide={s} step={null} />
+                <Stage deck={deck} slide={s} number={i + 1} step={null} />
               </div>
             </div>
           ))}
-          <button className="add-slide" onClick={insertSlide}>
-            + New slide
-          </button>
-          {deck.slides.length > 1 && (
-            <button
-              className="ghost danger"
-              onClick={() => {
-                edit(removeSlide(deck, index))
-                setSlideIndex(Math.max(0, index - 1))
-                setSelectedId(null)
-              }}
-            >
-              <IconTrash />
-              Delete slide
-            </button>
-          )}
         </aside>
 
         <main className="canvas">
-          <Stage deck={deck} slide={slide} step={null} selectedId={selectedId} onSelect={setSelectedId} />
+          <Stage deck={deck} slide={slide} number={index + 1} step={null} editing={editing} />
         </main>
 
-        <aside className="panel">
-          <div className="pane-title">Properties</div>
+        <aside className="panel" aria-label="Format">
+          <div className="pane-title">Format</div>
           {selected ? (
-            <Inspector
-              comp={selected}
-              onChange={(c) => edit(updateComponent(deck, slide.id, c))}
-              onDelete={() => {
-                edit(removeComponent(deck, slide.id, selected.id))
-                setSelectedId(null)
-              }}
-            />
+            <Inspector comp={selected} slide={slide} focusToken={focusToken} onChange={(c, key) => edit(updateComponent(deck, slide.id, c), key)} />
           ) : (
-            <div className="empty">
-              <p>Select an object on the slide to edit it.</p>
-              <p>Use <strong>Text</strong> or <strong>Equation</strong> in the toolbar to add one.</p>
-            </div>
+            <DeckPanel deck={deck} onChange={(d, key) => edit(d, key)} />
           )}
         </aside>
       </div>
 
       <footer className="status">
-        <span className={status?.kind ?? ''}>{status?.text ?? 'Ready'}</span>
-        <span className="spacer" />
-        <span title={folder ?? undefined}>{folder ? folder : 'Not saved yet'}</span>
         <span>
           Slide {index + 1} of {deck.slides.length}
         </span>
+        <span className={status?.kind ?? ''}>{status?.text ?? ''}</span>
+        <span className="spacer" />
+        <span title={folder ?? undefined}>{folder ?? 'Not saved to a folder yet'}</span>
+        {(dirty || folder) && <span>{dirty ? 'Unsaved changes' : 'All changes saved'}</span>}
         <span>v{version}</span>
       </footer>
+
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
     </div>
   )
 }

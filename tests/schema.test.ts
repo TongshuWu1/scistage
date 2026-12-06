@@ -1,12 +1,33 @@
 import { describe, expect, it } from 'vitest'
 import { parseDeck, serializeDeck } from '@core/schema'
-import { sampleDeck } from '@core/sample'
+import { blankDeck, sampleDeck } from '@core/sample'
 
 describe('deck format', () => {
   it('round-trips the sample deck without losing any field', () => {
     const r = parseDeck(serializeDeck(sampleDeck))
     expect(r.ok).toBe(true)
     if (r.ok) expect(r.deck).toEqual(sampleDeck)
+  })
+
+  it('accepts the built-in example and blank decks', () => {
+    expect(parseDeck(serializeDeck(sampleDeck)).ok).toBe(true)
+    expect(parseDeck(serializeDeck(blankDeck())).ok).toBe(true)
+  })
+
+  it('still opens a version 0.1 project that has no italic, font or slideNumbers fields', () => {
+    const old = {
+      schemaVersion: 1,
+      title: 'Old',
+      canvas: { width: 1920, height: 1080 },
+      slides: [{ id: 's1', components: [{ id: 't1', type: 'text', layout: { x: 0, y: 0, w: 10, h: 10 }, step: 0, props: { text: 'hi', fontSize: 40, bold: false, color: '#000000', align: 'left' } }] }]
+    }
+    const r = parseDeck(JSON.stringify(old))
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    const t = r.deck.slides[0]!.components[0]!
+    expect(t.type === 'text' && t.props.italic).toBe(false)
+    expect(t.type === 'text' && t.props.font).toBe('sans')
+    expect(r.deck.slideNumbers).toBe(true)
   })
 
   it('fills defaults for optional fields', () => {

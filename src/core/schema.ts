@@ -25,6 +25,8 @@ export const TextComponent = z.object({
     text: z.string(),
     fontSize: z.number().positive().default(40),
     bold: z.boolean().default(false),
+    italic: z.boolean().default(false),
+    font: z.enum(['sans', 'serif', 'mono']).default('sans'),
     color: z.string().default('#1f2328'),
     align: z.enum(['left', 'center', 'right']).default('left')
   })
@@ -55,11 +57,15 @@ export const Deck = z.object({
   canvas: z
     .object({ width: z.number().positive(), height: z.number().positive() })
     .default({ width: 1920, height: 1080 }),
+  /** Show the slide number in the bottom-right corner of every slide. */
+  slideNumbers: z.boolean().default(true),
   slides: z.array(Slide).min(1)
 })
 
 export type Layout = z.infer<typeof Layout>
 export type Component = z.infer<typeof Component>
+export type TextComponent = z.infer<typeof TextComponent>
+export type LatexComponent = z.infer<typeof LatexComponent>
 export type Slide = z.infer<typeof Slide>
 export type Deck = z.infer<typeof Deck>
 
@@ -94,3 +100,10 @@ export function parseDeck(text: string): ParseResult {
 export function serializeDeck(deck: Deck): string {
   return JSON.stringify(deck, null, 2) + '\n'
 }
+
+/** CSS font stacks for the three font choices. Only fonts that ship with Windows. */
+export const FONT_STACKS = {
+  sans: "'Segoe UI', 'Helvetica Neue', Arial, sans-serif",
+  serif: "Cambria, Georgia, 'Times New Roman', serif",
+  mono: "'Cascadia Mono', Consolas, 'Courier New', monospace"
+} as const
