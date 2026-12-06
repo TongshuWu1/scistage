@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { Component, Deck, Slide } from '@core/schema'
 import { maxStep } from '@core/steps'
+import { boundsOf, setBounds } from '@core/geometry'
 
 const num = (v: string, fallback: number): number => {
   const n = Number(v)
@@ -37,6 +38,7 @@ export function Inspector(props: {
 }): React.JSX.Element {
   const { comp, slide, focusToken, onChange, media } = props
   const latexRef = useRef<HTMLTextAreaElement>(null)
+  const bounds = boundsOf(comp)
 
   useEffect(() => {
     if (focusToken > 0) {
@@ -46,9 +48,9 @@ export function Inspector(props: {
   }, [focusToken])
 
   const setLayout = (key: 'x' | 'y' | 'w' | 'h', v: string): void => {
-    const n = Math.round(num(v, comp.layout[key]))
+    const n = Math.round(num(v, bounds[key]))
     if ((key === 'w' || key === 'h') && n < 20) return
-    onChange({ ...comp, layout: { ...comp.layout, [key]: n } }, `${comp.id}:layout-${key}`)
+    onChange(setBounds(comp, { ...bounds, [key]: n }), `${comp.id}:layout-${key}`)
   }
 
   // Offer one more click than the slide currently uses.
@@ -245,7 +247,7 @@ export function Inspector(props: {
           ).map(([k, label]) => (
             <label key={k}>
               {label}
-              <input type="number" value={comp.layout[k]} onChange={(e) => setLayout(k, e.target.value)} />
+              <input type="number" value={bounds[k]} onChange={(e) => setLayout(k, e.target.value)} />
             </label>
           ))}
         </div>

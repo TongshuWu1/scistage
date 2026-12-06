@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import katex from 'katex'
 import { FONT_STACKS, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 import { isVisible } from '@core/steps'
-import { HANDLES, resize, snapMove, type Handle } from '@core/geometry'
+import { boundsOf, HANDLES, resize, snapMove, type Handle } from '@core/geometry'
 import { CropOverlay, ImageView, VideoView, type VideoMode } from './Media'
 
 /** Editing callbacks. When absent, the stage is display-only (thumbnails, presenting). */
@@ -72,7 +72,7 @@ export function Stage(props: {
     e.stopPropagation()
     editing.onSelect(c.id)
     e.currentTarget.setPointerCapture(e.pointerId)
-    setDrag({ id: c.id, mode, startX: e.clientX, startY: e.clientY, orig: c.layout, cur: c.layout, media: c.type === 'image' || c.type === 'video', guidesX: [], guidesY: [] })
+    setDrag({ id: c.id, mode, startX: e.clientX, startY: e.clientY, orig: boundsOf(c), cur: boundsOf(c), media: c.type === 'image' || c.type === 'video', guidesX: [], guidesY: [] })
   }
 
   const move = (e: React.PointerEvent): void => {
@@ -83,7 +83,7 @@ export function Stage(props: {
     if (drag.cur === drag.orig && Math.hypot(dx, dy) * scale < 3) return
     if (drag.mode === 'move') {
       const raw = { ...drag.orig, x: Math.round(drag.orig.x + dx), y: Math.round(drag.orig.y + dy) }
-      const others = slide.components.filter((c) => c.id !== drag.id).map((c) => c.layout)
+      const others = slide.components.filter((c) => c.id !== drag.id).map(boundsOf)
       // Hold Alt to move freely without snapping.
       const snapped = e.altKey ? { layout: raw, guidesX: [], guidesY: [] } : snapMove(raw, others, deck.canvas, 8 / scale)
       setDrag({ ...drag, cur: snapped.layout, guidesX: snapped.guidesX, guidesY: snapped.guidesY })
@@ -98,7 +98,7 @@ export function Stage(props: {
     setDrag(null)
   }
 
-  const layoutOf = (c: Component): Layout => (drag?.id === c.id ? drag.cur : c.layout)
+  const layoutOf = (c: Component): Layout => (drag?.id === c.id ? drag.cur : boundsOf(c))
   const selected = editing ? slide.components.find((c) => c.id === editing.selectedId) : undefined
   const inv = 1 / scale
   const cropping = editing ? slide.components.find((c) => c.id === editing.croppingId && c.type === 'image') : undefined

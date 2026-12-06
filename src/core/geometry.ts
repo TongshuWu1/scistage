@@ -1,4 +1,4 @@
-import type { Layout } from './schema'
+import type { Component, Layout } from './schema'
 
 /** Which edges a resize handle moves, e.g. 'nw' = top-left corner, 'e' = right edge. */
 export type Handle = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
@@ -73,4 +73,32 @@ export function snapMove(layout: Layout, others: Layout[], canvas: { width: numb
     guidesX: sx ? [sx.guide] : [],
     guidesY: sy ? [sy.guide] : []
   }
+}
+
+// ---- one way to ask "where is this object?" ----------------------------------
+// Boxes, lines and groups store their position differently. Everything outside this
+// file goes through these three helpers instead of reading a component's fields.
+
+/** The box an object occupies on its slide (or inside its group). */
+export function boundsOf(c: Component): Layout {
+  return c.layout
+}
+
+/** The same object, moved by (dx, dy). */
+export function moveBy<T extends Component>(c: T, dx: number, dy: number): T {
+  if (dx === 0 && dy === 0) return c
+  return { ...c, layout: { ...c.layout, x: c.layout.x + dx, y: c.layout.y + dy } }
+}
+
+/** The same object, placed and sized to fill box. */
+export function setBounds<T extends Component>(c: T, box: Layout): T {
+  return { ...c, layout: { ...box } }
+}
+
+/** Smallest box that contains all the given boxes. */
+export function unionBox(boxes: Layout[]): Layout {
+  if (boxes.length === 0) return { x: 0, y: 0, w: 1, h: 1 }
+  const x = Math.min(...boxes.map((b) => b.x))
+  const y = Math.min(...boxes.map((b) => b.y))
+  return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y }
 }

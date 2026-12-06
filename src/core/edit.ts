@@ -1,4 +1,5 @@
 import { Component as ComponentSchema, type Component, type Deck, type Layout, type Slide } from './schema'
+import { boundsOf, moveBy, setBounds } from './geometry'
 import { layoutComponents, type SlideLayout } from './sample'
 
 /** Pure editing helpers: each returns a new deck and never mutates the input. */
@@ -32,7 +33,7 @@ const prefixOf = (c: Component): string => PREFIX[c.type]
 
 /** Move a position diagonally until it is not exactly on top of an existing object. */
 function cascade(existing: Component[], x: number, y: number): { x: number; y: number } {
-  while (existing.some((c) => c.layout.x === x && c.layout.y === y)) {
+  while (existing.some((c) => boundsOf(c).x === x && boundsOf(c).y === y)) {
     x += 40
     y += 40
   }
@@ -49,7 +50,7 @@ export function updateComponent(deck: Deck, slideId: string, comp: Component): D
 export function setLayout(deck: Deck, slideId: string, compId: string, layout: Layout): Deck {
   return mapSlide(deck, slideId, (s) => ({
     ...s,
-    components: s.components.map((c) => (c.id === compId ? { ...c, layout } : c))
+    components: s.components.map((c) => (c.id === compId ? setBounds(c, layout) : c))
   }))
 }
 
@@ -87,8 +88,9 @@ export function addMedia(deck: Deck, slideId: string, kind: 'image' | 'video', s
 export function pasteComponent(deck: Deck, slideId: string, source: Component): { deck: Deck; id: string } {
   const id = newId(prefixOf(source), deck)
   const existing = deck.slides.find((s) => s.id === slideId)?.components ?? []
-  const pos = cascade(existing, source.layout.x, source.layout.y)
-  const copy = { ...source, id, layout: { ...source.layout, ...pos } } as Component
+  const b = boundsOf(source)
+  const pos = cascade(existing, b.x, b.y)
+  const copy = { ...moveBy(source, pos.x - b.x, pos.y - b.y), id } as Component
   return { deck: mapSlide(deck, slideId, (s) => ({ ...s, components: [...s.components, copy] })), id }
 }
 

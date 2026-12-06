@@ -3,6 +3,7 @@ import { serializeDeck, type Component, type Deck } from '@core/schema'
 import { blankDeck, sampleDeck, type SlideLayout } from '@core/sample'
 import { next, prev, maxStep, type Position } from '@core/steps'
 import { commit, initHistory, redo, undo, type History } from '@core/history'
+import { boundsOf, moveBy } from '@core/geometry'
 import { cropFromBox, fitInsideSlide, uncroppedFrame } from '@core/assets'
 import {
   addComponent,
@@ -200,9 +201,10 @@ export function App(): React.JSX.Element {
     const natural = await measureMedia('image', target.props.src)
     const { l, t, r, b } = target.props.crop
     const fitted = fitInsideSlide({ width: natural.width * (1 - l - r), height: natural.height * (1 - t - b) }, deck.canvas)
+    const box = boundsOf(target)
     const layout = {
-      x: Math.round(target.layout.x + target.layout.w / 2 - fitted.w / 2),
-      y: Math.round(target.layout.y + target.layout.h / 2 - fitted.h / 2),
+      x: Math.round(box.x + box.w / 2 - fitted.w / 2),
+      y: Math.round(box.y + box.h / 2 - fitted.h / 2),
       w: fitted.w,
       h: fitted.h
     }
@@ -262,8 +264,7 @@ export function App(): React.JSX.Element {
   }
   const nudge = (dx: number, dy: number): void => {
     if (!selected) return
-    const l = selected.layout
-    edit(setLayout(deck, slide.id, selected.id, { ...l, x: l.x + dx, y: l.y + dy }), `${selected.id}:nudge`)
+    edit(updateComponent(deck, slide.id, moveBy(selected, dx, dy)), `${selected.id}:nudge`)
   }
   const toggleText = (key: 'bold' | 'italic'): void => {
     if (selected?.type !== 'text') return

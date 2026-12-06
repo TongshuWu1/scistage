@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { resize, snapMove } from '@core/geometry'
+import { boundsOf, moveBy, resize, setBounds, snapMove, unionBox } from '@core/geometry'
+import { fixture as sampleDeck } from './fixture'
 
 const box = { x: 100, y: 100, w: 200, h: 100 }
 const canvas = { width: 1920, height: 1080 }
@@ -68,5 +69,22 @@ describe('resize with aspect lock (pictures and video)', () => {
 
   it('without the lock, a corner moves freely as before', () => {
     expect(resize(orig, 'se', 200, 0)).toEqual({ x: 100, y: 100, w: 600, h: 200 })
+  })
+})
+
+describe('boundsOf, moveBy, setBounds, unionBox', () => {
+  const c = sampleDeck.slides[0]!.components[0]!
+
+  it('reads, moves and resizes a box object without touching the original', () => {
+    const before = { ...boundsOf(c) }
+    const moved = moveBy(c, 10, -5)
+    expect(boundsOf(moved)).toEqual({ ...before, x: before.x + 10, y: before.y - 5 })
+    expect(boundsOf(setBounds(c, { x: 1, y: 2, w: 30, h: 40 }))).toEqual({ x: 1, y: 2, w: 30, h: 40 })
+    expect(boundsOf(c)).toEqual(before)
+    expect(moveBy(c, 0, 0)).toBe(c)
+  })
+
+  it('unionBox covers all boxes', () => {
+    expect(unionBox([{ x: 10, y: 10, w: 10, h: 10 }, { x: 50, y: 0, w: 20, h: 100 }])).toEqual({ x: 10, y: 0, w: 60, h: 100 })
   })
 })
