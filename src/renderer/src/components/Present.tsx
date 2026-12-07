@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Braces } from 'lucide-react'
 import { parseDeck, type Deck } from '@core/schema'
 import { maxStep, next } from '@core/steps'
 import { presentKey, type Intent, type PresentState } from '@core/present'
@@ -175,8 +176,9 @@ export function AudienceView({ deck, state, send, digits, player, countTitle = '
         countTitle={countTitle}
         notice={
           notice && (
-            <span className={notice + ' sc-notice'} role="status">
-              {CODE_NOTICE}
+            <span className={notice + ' sc-notice'} role="status" title={CODE_NOTICE} aria-label={CODE_NOTICE}>
+              <Braces size={13} aria-hidden />
+              Runs the deck's own code
             </span>
           )
         }
