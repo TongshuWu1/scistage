@@ -208,12 +208,12 @@ export function SegmentedField<T extends string>({ value, options, onChange, lab
 }
 
 /** Buttons side by side that each do something (bring forward, align left), in the same well as a segmented row. */
-export function ActionsField({ actions, label }: { actions: { icon: LucideIcon; title: string; onClick: () => void; disabled?: boolean; on?: boolean }[]; label: string }): React.JSX.Element {
+export function ActionsField({ actions, label }: { actions: { icon: LucideIcon; title: string; shortcut?: string; onClick: () => void; disabled?: boolean; on?: boolean }[]; label: string }): React.JSX.Element {
   const disabled = useDisabled()
   return (
     <div className="prop-seg actions" role="group" aria-label={label}>
       {actions.map((a) => (
-        <Tooltip key={a.title} text={a.title}>
+        <Tooltip key={a.title} text={a.title} shortcut={a.shortcut}>
           <button type="button" aria-label={a.title} aria-pressed={a.on} disabled={disabled || a.disabled} onClick={a.onClick}>
             <Icon of={a.icon} size={15} />
           </button>

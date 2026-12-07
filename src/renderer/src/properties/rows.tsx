@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link2, Link2Off } from 'lucide-react'
+import { Link, Unlink } from 'lucide-react'
 import { boundsOf, hasMedia } from '@core/geometry'
 import { getPath, setPath, sharedValue } from '@core/paths'
 import type { Component } from '@core/schema'
@@ -61,7 +61,7 @@ export function DataRow({ row, ctx }: { row: RowDef; ctx: PropsCtx }): React.JSX
       <Row label={row.label} keywords={row.keywords} menu={menu}>
         <NumberField label={`${row.label} ${row.inner[0]}`} inner={row.inner[0]} value={a} rules={rules} onChange={(v) => set(0, v)} />
         <NumberField label={`${row.label} ${row.inner[1]}`} inner={row.inner[1]} value={b} rules={rules} onChange={(v) => set(1, v)} />
-        {row.lockAspect && <ActionsField label="Proportions" actions={[{ icon: lock ? Link2 : Link2Off, title: lock ? 'Width and height change together. Click to change them separately.' : 'Keep the proportions', on: lock, onClick: () => setLocked(!lock) }]} />}
+        {row.lockAspect && <ActionsField label="Proportions" actions={[{ icon: lock ? Link : Unlink, title: 'Lock aspect ratio', on: lock, onClick: () => setLocked(!lock) }]} />}
       </Row>
     )
   }

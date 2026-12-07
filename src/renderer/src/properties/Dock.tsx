@@ -3,7 +3,7 @@ import { X } from 'lucide-react'
 import { Icon, IconButton } from '../ui'
 
 export type DockTab = 'properties' | 'versions'
-export const DOCK_MIN = 260
+export const DOCK_MIN = 280
 export const DOCK_MAX = 480
 export const DOCK_DEFAULT = 300
 const WIDTH_KEY = 'scistage.dock.width'
@@ -16,7 +16,7 @@ export function storedDockWidth(): number {
 
 /**
  * The one dock on the right edge. It shows Properties or Versions, never both, so the slide keeps its room.
- * Drag its left edge to resize it (260 to 480 px); the width is remembered.
+ * Drag its left edge to resize it (280 to 480 px); the width is remembered.
  */
 export function Dock(props: {
   tab: DockTab
