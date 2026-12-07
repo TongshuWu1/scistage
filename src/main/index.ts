@@ -19,6 +19,7 @@ import { setupPrintExport } from './exportPrint'
 import { setupAppearance } from './appearance'
 import { deckArg } from '../core/library'
 import { setupPresentations } from './presentation'
+import { devImportShown, runDevImport } from './htmlImport'
 import { setupHelp } from './help'
 import { acceleratorFor } from '../core/shortcuts'
 import { openLogFolder, setupLogging } from './logging'
@@ -350,6 +351,8 @@ function buildMenu(): void {
         { label: 'Check for Updates…', click: () => updater.check(true) },
         { label: 'SciStage on GitHub', click: () => void shell.openExternal(REPO_URL) },
         { label: 'Open Log Folder', click: () => void openLogFolder() },
+        // Spec I2: the capture half of the HTML deck importer, until the import has a screen of its own.
+        ...(devImportShown() ? ([{ label: 'Import HTML (developer)…', click: () => void runDevImport(mainWindow) }] as MenuItemConstructorOptions[]) : []),
         { type: 'separator' },
         { label: 'About SciStage', click: act('about') }
       ]
