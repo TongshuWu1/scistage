@@ -32,6 +32,13 @@ export function assetFile(src: string): string | null {
   return name && assetDir ? join(assetDir, name) : null
 }
 
+/** Where a file of the deck's code is on disk ("assets/code/<name>" or "assets/<name>", spec I 7.1), or null. */
+export function codeAssetFile(src: string): string | null {
+  const m = /^assets\/code\/([A-Za-z0-9_-][A-Za-z0-9._-]*)$/.exec(src)
+  if (m) return assetDir ? join(assetDir, 'code', m[1]!) : null
+  return assetFile(src)
+}
+
 /** A project folder was opened: serve its assets. */
 export function useProjectAssets(projectDir: string): void {
   assetDir = join(projectDir, 'assets')

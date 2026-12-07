@@ -3,12 +3,13 @@ import { readFileSync } from 'node:fs'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { aiAccessSetting, aiFoldersSetting, parseSettings, WINDOW_BACKGROUND } from '../core/appearance'
+import { keepInTraySetting, trayNoticeShownSetting } from '../core/tray'
 
 /**
  * The app's settings (settings.json in the app's data folder) and its look. The interface is
  * dark, always, so the native menus, dialogs, the title bar and scrollbars are told to be dark too.
  */
-export function setupAppearance(): { background: () => string; miniToolbar: () => boolean; setMiniToolbar: (on: boolean) => void; aiAccess: () => boolean; setAiAccess: (on: boolean) => void; aiFolders: () => string[]; setAiFolders: (folders: string[]) => void } {
+export function setupAppearance(): { background: () => string; miniToolbar: () => boolean; setMiniToolbar: (on: boolean) => void; aiAccess: () => boolean; setAiAccess: (on: boolean) => void; aiFolders: () => string[]; setAiFolders: (folders: string[]) => void; keepInTray: () => boolean; setKeepInTray: (on: boolean) => void; trayNoticeShown: () => boolean; setTrayNoticeShown: () => void } {
   const file = join(app.getPath('userData'), 'settings.json')
   let text: string | null = null
   try {
@@ -19,6 +20,8 @@ export function setupAppearance(): { background: () => string; miniToolbar: () =
   let mini = parseSettings(text).miniToolbar
   let ai = aiAccessSetting(text)
   let folders = aiFoldersSetting(text)
+  let tray = keepInTraySetting(text)
+  let notice = trayNoticeShownSetting(text)
   /** Change some settings in the file, keeping whatever else it holds. */
   const save = (patch: Record<string, unknown>): void =>
     void (async () => {
@@ -52,6 +55,17 @@ export function setupAppearance(): { background: () => string; miniToolbar: () =
     setAiFolders: (list) => {
       folders = list
       save({ aiFolders: list })
+    },
+    // Spec M4: X keeps SciStage in the tray while AI access is on (default on), and the first hide says so once.
+    keepInTray: () => tray,
+    setKeepInTray: (on) => {
+      tray = on
+      save({ keepInTray: on })
+    },
+    trayNoticeShown: () => notice,
+    setTrayNoticeShown: () => {
+      notice = true
+      save({ trayNoticeShown: true })
     }
   }
 }

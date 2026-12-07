@@ -40,6 +40,7 @@ import {
 } from './claudeDesktop'
 import type { Presentations } from './presentation'
 import type { SlideLook } from './exportPrint'
+import { appKind, type AppKind } from '../core/tray'
 
 /**
  * The app's end of the AI connection (spec M1): a local pipe that the bridge (src/mcp/bridge.ts) connects to.
@@ -82,6 +83,11 @@ export function setupMcp(o: {
   /** Folders the person always allows pictures and video from (spec M2). */
   folders: () => string[]
   setFolders: (folders: string[]) => void
+  /** "Keep SciStage in the tray when I close the window" (spec M4). */
+  keepInTray: () => boolean
+  setKeepInTray: (on: boolean) => void
+  /** The window is in the tray and a question needs the person: bring it back (spec M4, R8). */
+  needPerson: () => void
   /** The menus show whether AI access is on. */
   onChange: () => void
 }): { state: () => McpState; start: () => void; quit: () => void } {
@@ -99,6 +105,8 @@ export function setupMcp(o: {
   let server: Server | null = null
   const sockets = new Set<Socket>()
   const trusted = new Set<Socket>()
+  /** Which AI app each trusted connection is, for the tray's status line (spec M4). */
+  const kinds = new Map<Socket, AppKind>()
   let stopped = false
   let error: string | null = null
   /** Claude Desktop connected since SciStage started, and how (spec M3). */
@@ -106,7 +114,7 @@ export function setupMcp(o: {
   /** The Claude Desktop extension that last connected keeps its own old tool list (installed before the relay). */
   let desktopOld = false
 
-  const state = (): McpState => ({ enabled: o.setting(), listening: server !== null, clients: trusted.size, stopped, error, desktop, desktopOld })
+  const state = (): McpState => ({ enabled: o.setting(), listening: server !== null, clients: trusted.size, stopped, error, desktop, desktopOld, keepInTray: o.keepInTray(), apps: [...kinds.values()] })
   const announce = (): void => {
     o.getMain()?.webContents.send('mcp:state', state())
     o.onChange()
@@ -200,6 +208,7 @@ export function setupMcp(o: {
 
   /** Ask the person whether Claude may use a file from a folder that is not allowed yet. */
   async function askForFolder(name: string, folder: string): Promise<'once' | 'always' | string> {
+    o.needPerson()
     const win = o.getMain()
     if (win && !win.isFocused()) {
       win.flashFrame(true)
@@ -504,6 +513,7 @@ export function setupMcp(o: {
           log.info(`AI connection: ${meta.client ?? 'a bridge'} for ${meta.mcpClient ?? 'an unnamed app'}${meta.route ? ` (${meta.route})` : ''}`)
           // Only SciStage's entry in Claude Desktop's settings starts a bridge with this route, so the route alone says
           // Claude Desktop, whatever name it gives itself; the extension says so by its name.
+          kinds.set(socket, appKind(meta, DESKTOP_ROUTE, isDesktopClient))
           if (meta.route === DESKTOP_ROUTE) desktop = 'settings'
           else if (isDesktopClient(meta.mcpClient)) {
             desktop = desktop ?? 'extension'
@@ -534,6 +544,7 @@ export function setupMcp(o: {
     socket.on('close', () => {
       clearTimeout(hello)
       sockets.delete(socket)
+      kinds.delete(socket)
       if (trusted.delete(socket)) announce()
     })
   }
@@ -593,6 +604,11 @@ export function setupMcp(o: {
     stopped = false
     if (on === true) await open()
     else close()
+    return state()
+  })
+  ipcMain.handle('mcp:setKeepInTray', (_e, on: unknown) => {
+    o.setKeepInTray(on === true)
+    announce()
     return state()
   })
   ipcMain.handle('mcp:stop', () => {
