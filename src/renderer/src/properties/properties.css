@@ -6,13 +6,13 @@
 @keyframes dock-in { from { opacity: 0; translate: 16px 0; } }
 .dock-grip { position: absolute; left: -3px; top: 0; bottom: 0; z-index: 5; width: 6px; cursor: ew-resize; }
 .dock-grip:hover, .dock-grip:active { background: color-mix(in srgb, var(--accent) 40%, transparent); }
-.dock-grip:focus-visible { outline: none; background: var(--accent); }
+.dock-grip:focus-visible { outline: none; background: var(--accent-text); }
 .dock-head { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 var(--sp-1) 0 6px; border-bottom: 1px solid var(--border); }
 .dock-head button[role=tab] { position: relative; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); font: 600 12px var(--font-ui); letter-spacing: .01em; cursor: pointer; }
 .dock-head button[role=tab]:hover { color: var(--text); background: var(--bg-hover); }
 .dock-head button[role=tab][aria-selected=true] { color: var(--text); }
-.dock-head button[role=tab][aria-selected=true]::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: -5px; height: 2px; border-radius: 1px; background: var(--accent); }
-.dock-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.dock-head button[role=tab][aria-selected=true]::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: -5px; height: 2px; border-radius: 1px; background: var(--accent-text); }
+.dock-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-text); }
 .dock-fill { flex: 1; }
 .dock-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
@@ -23,18 +23,18 @@
 .props-header { flex: none; display: flex; align-items: center; gap: 10px; padding: var(--sp-3) var(--sp-2) 10px var(--sp-3); }
 .props-tile { flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--on-accent-soft); }
 .props-who { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
-.props-name { display: block; max-width: 100%; height: auto; min-height: 20px; margin-left: -4px; padding: 1px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text); font: 600 13px/1.3 var(--font-ui); text-align: left; }
+.props-name { display: block; max-width: 100%; height: auto; min-height: 20px; margin-left: -4px; padding: 1px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--text); font: 600 13px/1.3 var(--font-ui); text-align: left; }
 button.props-name { cursor: text; }
 button.props-name:hover:not(:disabled) { background: var(--bg-sunken); border-color: var(--border-control); }
 .props-name.plain { cursor: default; }
-input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid var(--accent); outline-offset: 0; }
+input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid var(--accent-text); outline-offset: 0; }
 .props-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-muted); }
 .props-search { flex: none; display: flex; align-items: center; gap: 6px; height: var(--h-control); margin: 0 var(--sp-3) 10px; padding: 0 6px 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text-muted); }
 .props-search:hover { border-color: var(--border-control); }
-.props-search:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.props-search:focus-within { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .props-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: var(--text); font: 400 12px var(--font-ui); }
 .props-search input::placeholder { color: var(--text-muted); }
-.props-search button { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.props-search button { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); cursor: pointer; }
 .props-search button:hover { background: var(--bg-hover); color: var(--text); }
 .props-tabname { flex: none; padding: 0 var(--sp-3) 6px; font-size: 11px; font-weight: 600; color: var(--text-muted); }
 .props-locked { flex: none; margin: 0 var(--sp-3) var(--sp-2); font-size: 12px; line-height: 1.45; color: var(--text-muted); }
@@ -59,7 +59,7 @@ input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid
 .prop-head-toggle { display: grid; place-items: center; width: var(--h-compact); height: var(--h-compact); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); cursor: pointer; }
 .prop-head-toggle:hover { background: var(--bg-hover); color: var(--text); }
 .prop-head-toggle[aria-pressed=true] { background: var(--accent-soft); color: var(--on-accent-soft); }
-.prop-head-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.prop-head-toggle:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .prop-head-toggle:disabled { cursor: default; color: var(--text-disabled); }
 /* A panel that is only its header (a shadow that is switched off) needs no room below it. */
 .prop-panel-body:empty { padding: 0; }
@@ -68,7 +68,7 @@ input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid
 .prop-panel-title svg { flex: none; color: var(--text-muted); transition: rotate var(--t-fast); }
 .prop-panel.closed .prop-panel-title svg { rotate: -90deg; }
 .prop-panel-title:hover { background: var(--bg-hover); }
-.prop-panel-title:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.prop-panel-title:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 /* Folding animates height and opacity over --t-fast (spec V8); both tokens are 0 under reduced motion. */
 .prop-panel-fold { display: grid; grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows var(--t-fast), opacity var(--t-fast); }
 .prop-panel.closed .prop-panel-fold { grid-template-rows: 0fr; opacity: 0; }
@@ -91,7 +91,7 @@ input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid
 /* ---- fields: one height, one corner; quiet until touched ---- */
 .prop-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: var(--h-control); padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); font: 400 12px var(--font-ui); font-variant-numeric: tabular-nums; transition: border-color var(--t-fast); }
 .prop-field:hover:not(.disabled):not(:disabled) { border-color: var(--border-control); }
-.prop-field:focus-within, .prop-field:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.prop-field:focus-within, .prop-field:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .prop-field.disabled, .prop-field:disabled { color: var(--text-disabled); }
 .prop-field.invalid { border-color: var(--danger); }
 .prop-field input[type=text] { flex: 1; min-width: 0; width: 100%; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: inherit; font: inherit; text-overflow: ellipsis; }
@@ -118,12 +118,12 @@ select.prop-select option { font-style: normal; color: var(--text); background: 
 /* Segmented: 24 px buttons in a 28 px well. The chosen one is a quiet raised tile, not blue. */
 .prop-seg { flex: 1; min-width: 0; display: flex; gap: 2px; height: var(--h-control); padding: 2px; border-radius: var(--r-sm); background: var(--bg-sunken); }
 .prop-seg > * { flex: 1; min-width: 0; display: flex; }
-.prop-seg button { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; height: var(--h-compact); padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
+.prop-seg button { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; height: var(--h-compact); padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-muted); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
 .prop-seg button:hover:not(:disabled) { color: var(--text); }
 .prop-seg.actions button:hover:not(:disabled) { background: var(--bg-hover); }
 .prop-seg.actions button:active:not(:disabled) { background: var(--bg-active); }
 .prop-seg button[aria-checked=true], .prop-seg button[aria-pressed=true] { background: var(--bg-surface); color: var(--text); box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 16%, transparent); }
-.prop-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.prop-seg button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 0; }
 .prop-seg button:disabled { color: var(--text-disabled); cursor: default; }
 /* A lone button (the proportions lock) takes only its own width. */
 .prop-controls > .prop-seg.actions:has(> :only-child) { flex: none; width: var(--h-compact); padding: 2px 0; background: transparent; }
@@ -136,19 +136,19 @@ select.prop-select option { font-style: normal; color: var(--text); background: 
 .prop-switch .track::after { content: ''; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--bg-surface); transition: translate var(--t-fast), background var(--t-fast); }
 .prop-switch input:checked + .track { background: var(--accent); }
 .prop-switch input:checked + .track::after { translate: 12px 0; background: var(--on-accent); }
-.prop-switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.prop-switch input:focus-visible + .track { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .prop-switch.disabled { cursor: default; color: var(--text-disabled); }
 .prop-switch.disabled .track { background: var(--border); }
 .prop-switch.disabled input:checked + .track { background: var(--text-disabled); }
 
 button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: left; cursor: pointer; }
-.prop-swatch { flex: none; width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--border-control); }
+.prop-swatch { flex: none; width: 16px; height: 16px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border-control); }
 .prop-swatch.none { background-image: linear-gradient(45deg, var(--border-control) 25%, transparent 25%, transparent 75%, var(--border-control) 75%), linear-gradient(45deg, var(--border-control) 25%, transparent 25%, transparent 75%, var(--border-control) 75%); background-size: 6px 6px; background-position: 0 0, 3px 3px; background-color: var(--bg-surface); }
 .prop-color-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .prop-code { width: 100%; min-height: 84px; padding: 6px var(--sp-2); border: 1px solid transparent; border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); font: 12px/1.5 var(--font-code); resize: vertical; }
 .prop-code:hover:not(:disabled) { border-color: var(--border-control); }
-.prop-code:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.prop-code:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 
 .prop-button { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; height: var(--h-control); padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); font: 500 12px var(--font-ui); cursor: pointer; transition: border-color var(--t-fast), background var(--t-fast); }
 .prop-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -157,7 +157,7 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .prop-button:active:not(:disabled) { background: var(--bg-active); }
 .prop-button.on { background: var(--accent-soft); color: var(--on-accent-soft); }
 .prop-button.on svg { color: inherit; }
-.prop-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.prop-button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .prop-button:disabled { color: var(--text-disabled); cursor: default; }
 .prop-button:disabled svg { color: inherit; }
 
@@ -173,8 +173,8 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .ctl-styles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .ctl-tile { height: auto; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) 5px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); color: var(--text); font: 500 11px var(--font-ui); text-align: center; cursor: pointer; }
 .ctl-tile:hover:not(:disabled) { border-color: var(--border-control); }
-.ctl-tile[aria-checked=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.ctl-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ctl-tile[aria-checked=true] { border-color: var(--accent-text); box-shadow: 0 0 0 1px var(--accent-text); }
+.ctl-tile:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .ctl-tile:disabled { color: var(--text-disabled); cursor: default; }
 .ctl-pic { display: block; position: relative; aspect-ratio: 16 / 9; border-radius: 3px; overflow: hidden; background: var(--bg-hover); }
 .ctl-pic i { position: absolute; display: block; background: var(--tile-accent); }
@@ -197,11 +197,11 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .ord-list { display: flex; flex-direction: column; gap: 4px; }
 .ord-item { display: flex; flex-direction: column; gap: 4px; }
 .ord { display: flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 2px 0 2px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-sunken); font-size: 12px; }
-.ord.sel { border-color: var(--accent); background: var(--accent-soft); color: var(--on-accent-soft); }
+.ord.sel { border-color: var(--accent-text); background: var(--accent-soft); color: var(--on-accent-soft); }
 .ord.dragging { opacity: .55; }
-.ord.drop { box-shadow: 0 -2px 0 var(--accent); }
-.ord button { min-height: 24px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: 4px; }
-.ord button:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.ord.drop { box-shadow: 0 -2px 0 var(--accent-text); }
+.ord button { min-height: 24px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: var(--r-sm); }
+.ord button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 0; }
 .ord-grip { flex: none; width: 16px; display: flex; align-items: center; justify-content: center; color: var(--text-muted); cursor: grab; touch-action: none; }
 .ord-grip:active { cursor: grabbing; }
 .ord-n { flex: none; width: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
@@ -230,43 +230,43 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 /* The curve picker: small drawn curves, the picked one in the accent colour, and its name. */
 .prop-curves { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .prop-curve-row { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
-.prop-curve { width: 26px; height: 24px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 5px; background: transparent; cursor: pointer; }
+.prop-curve { width: 26px; height: 24px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: var(--r-md); background: transparent; cursor: pointer; }
 .prop-curve path { fill: none; stroke: var(--text-muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .prop-curve:hover:not(:disabled) { background: var(--bg-hover); }
-.prop-curve.on { border-color: var(--accent); background: var(--accent-soft); }
-.prop-curve.on path { stroke: var(--accent); }
-.prop-curve:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.prop-curve.on { border-color: var(--accent-text); background: var(--accent-soft); }
+.prop-curve.on path { stroke: var(--accent-text); }
+.prop-curve:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .prop-curve-name { margin-left: 4px; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
 
 /* The presentation's own curves in the picker, and the curve editor under it (spec A2, 3.3). */
 .prop-curve.mine { border-style: dashed; }
 .prop-curve.mine.on { border-style: solid; }
-.prop-curve-edit { margin-left: auto; height: 22px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--accent); font: 500 11px var(--font-ui); cursor: pointer; white-space: nowrap; }
-.prop-curve-more { width: 20px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-muted); font: 600 12px var(--font-ui); cursor: pointer; }
+.prop-curve-edit { margin-left: auto; height: 22px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--accent-text); font: 500 11px var(--font-ui); cursor: pointer; white-space: nowrap; }
+.prop-curve-more { width: 20px; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); font: 600 12px var(--font-ui); cursor: pointer; }
 .prop-curve-more:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
-.prop-curve-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.prop-curve-more:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .prop-curve-edit:hover:not(:disabled) { background: var(--bg-hover); }
-.prop-curve-edit:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.prop-curve-edit:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .curve-editor { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; padding: 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-sunken); }
 .curve-starts { display: flex; flex-wrap: wrap; gap: 4px; }
 .curve-start { height: 20px; padding: 0 7px; border: 1px solid var(--border); border-radius: var(--r-pill); background: transparent; color: var(--text-muted); font: 500 10.5px var(--font-ui); cursor: pointer; }
 .curve-start:hover { background: var(--bg-hover); color: var(--text); }
-.curve-start[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--on-accent-soft); }
-.curve-start:focus-visible, .curve-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.curve-run { position: relative; height: 10px; margin: 0 18.2%; border-radius: 5px; background: var(--bg-surface); }
-.curve-dot { position: absolute; top: 0; left: 0; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--accent); animation: curve-run 1.8s infinite; }
+.curve-start[aria-pressed=true] { border-color: var(--accent-text); background: var(--accent-soft); color: var(--on-accent-soft); }
+.curve-start:focus-visible, .curve-btn:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.curve-run { position: relative; height: 10px; margin: 0 18.2%; border-radius: var(--r-md); background: var(--bg-surface); }
+.curve-dot { position: absolute; top: 0; left: 0; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--accent-text); animation: curve-run 1.8s infinite; }
 @keyframes curve-run { 0% { left: 0; } 65% { left: 100%; } 100% { left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .curve-dot { animation: none; left: 100%; } }
 .curve-graph { display: block; width: 100%; height: auto; border-radius: var(--r-sm); background: var(--bg-app); touch-action: none; user-select: none; }
 .curve-unit { fill: var(--bg-surface); stroke: var(--border-control); stroke-width: 1; }
 .curve-even { stroke: var(--border); stroke-width: 1; stroke-dasharray: 3 3; }
 .curve-arm { stroke: var(--text-muted); stroke-width: 1; }
-.curve-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
-.curve-handle { fill: var(--accent); stroke: var(--bg-app); stroke-width: 2; cursor: grab; outline: none; }
+.curve-line { fill: none; stroke: var(--accent-text); stroke-width: 2; stroke-linecap: round; }
+.curve-handle { fill: var(--accent-text); stroke: var(--bg-app); stroke-width: 2; cursor: grab; outline: none; }
 .curve-handle:focus-visible { stroke: var(--text); }
 .curve-text { min-width: 0; flex: 1; height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-surface); color: var(--text); font: 400 11px var(--font-code); outline: none; }
 .curve-editor > .curve-text { flex: none; }
-.curve-text:focus { border-color: var(--accent); }
+.curve-text:focus { border-color: var(--accent-text); }
 .curve-text.invalid { border-color: var(--danger); }
 .curve-problem { font-size: 11px; color: var(--danger); }
 .curve-note { font-size: 11px; line-height: 1.4; color: var(--text-muted); }
@@ -280,23 +280,23 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .flow-own { flex: 1; min-width: 0; display: flex; gap: 6px; border-radius: var(--r-sm); }
 .flow-own > * { flex: 1; min-width: 0; }
 /* A value this object sets itself: a 2 px accent edge on the left of its field. */
-.flow-own.own > .prop-field, .flow-own.own > .prop-seg, .flow-own.own > .flow-align { box-shadow: inset 2px 0 0 var(--accent); }
+.flow-own.own > .prop-field, .flow-own.own > .prop-seg, .flow-own.own > .flow-align { box-shadow: inset 2px 0 0 var(--accent-text); }
 .flow-note { font-size: 10.5px; font-weight: 500; color: var(--text-muted); white-space: nowrap; }
 .prop-seg.flow-direction button { gap: 4px; font: 500 11px var(--font-ui); }
 .prop-seg.flow-direction button[aria-checked=true] { flex: 1.8; }
 .flow-cols { flex: none; display: flex; gap: 2px; width: 64px; height: 20px; }
-.flow-cols > span { flex-basis: 0; min-width: 4px; border-radius: 3px; background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+.flow-cols > span { flex-basis: 0; min-width: 4px; border-radius: 3px; background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-text) 35%, transparent); }
 .prop-row:has(.flow-align) { align-items: flex-start; }
 .prop-row:has(.flow-align) .prop-label { padding-top: 6px; }
 .prop-row:has(.flow-align) > .prop-controls { align-items: flex-start; }
 .flow-own:has(.flow-align) { flex: none; }
 .flow-align { display: grid; grid-template-columns: repeat(3, 20px); grid-template-rows: repeat(3, 20px); padding: 2px; border-radius: var(--r-sm); background: var(--bg-sunken); }
-.flow-align button { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
+.flow-align button { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; cursor: pointer; }
 .flow-align button:hover:not(:disabled) { background: var(--bg-hover); }
-.flow-align button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.flow-align button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -1px; }
 .flow-align .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--text-muted); }
-.flow-align .mark { width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
-.flow-align .bar { width: 14px; height: 6px; border-radius: 2px; background: var(--accent); }
+.flow-align .mark { width: 8px; height: 8px; border-radius: 2px; background: var(--accent-text); }
+.flow-align .bar { width: 14px; height: 6px; border-radius: 2px; background: var(--accent-text); }
 .flow-align .bar.tall { width: 6px; height: 14px; }
 .flow-align-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .flow-align-side > .prop-seg { flex: none; }
@@ -308,12 +308,12 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .class-chips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 0; }
 .class-chip { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 9px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--bg-sunken); color: var(--text); font: 500 11.5px var(--font-code); cursor: pointer; }
 .class-chip:hover:not(:disabled) { border-color: var(--border-control); }
-.class-chip[aria-pressed=true] { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--on-accent-soft); }
+.class-chip[aria-pressed=true] { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent-text) 45%, transparent); color: var(--on-accent-soft); }
 .class-chip.add { border-style: dashed; background: transparent; color: var(--text-muted); font-family: var(--font-ui); }
-.class-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.class-chip-input { width: 110px; height: 22px; padding: 0 9px; border: 1px solid var(--accent); border-radius: var(--r-pill); background: var(--bg-sunken); color: var(--text); font: 500 11.5px var(--font-code); outline: none; }
+.class-chip:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.class-chip-input { width: 110px; height: 22px; padding: 0 9px; border: 1px solid var(--accent-text); border-radius: var(--r-pill); background: var(--bg-sunken); color: var(--text); font: 500 11.5px var(--font-code); outline: none; }
 .class-rule { margin: 4px 0 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text-muted); font: 400 11.5px/1.6 var(--font-code); white-space: pre-wrap; overflow-wrap: anywhere; }
-.class-rule .sel { color: var(--accent); }
+.class-rule .sel { color: var(--accent-text); }
 .class-rule .changed { padding: 0 3px; border-radius: 3px; background: var(--accent-soft); color: var(--on-accent-soft); }
 .class-rule .empty { font-style: italic; }
 .class-warn { margin-top: 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent); border-radius: var(--r-sm); background: var(--warning-soft); color: var(--text); font-size: 12px; line-height: 1.45; }
@@ -323,7 +323,7 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .class-btn:hover:not(:disabled) { background: var(--bg-hover); }
 .class-btn.primary { border-color: transparent; background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .class-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
-.class-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.class-btn:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 /* "Show as: Open" of a click trigger (spec A3): the chosen side in the trigger's violet. */
 .show-as { flex: 1; min-width: 0; display: flex; }
 .show-as.is-open .prop-seg button[aria-checked=true] { background: var(--trigger-bg); color: var(--trigger-text); box-shadow: inset 0 0 0 1px var(--trigger-border); }

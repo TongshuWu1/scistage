@@ -5,6 +5,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -204,7 +205,18 @@ await s.close()
   t.ok('extension: connected', await until(async () => (await xcard.getAttribute('data-phase')) === 'connected'))
   t.equal('extension: no Remove button that would claim to remove it', await xcard.getByRole('button', { name: 'Remove from Claude Desktop' }).count(), 0)
   t.ok("extension: SciStage's old settings entry is taken out (two would show every tool twice)", await until(() => !existsSync(settingsFile) || !('scistage' in JSON.parse(readFileSync(settingsFile, 'utf8')).mcpServers)))
+  t.equal("extension with this version's bridge: no note about an older extension", await xcard.locator('.ai-old-extension').count(), 0)
   await xd.close()
+  // An extension installed from an older SciStage: its bridge greets the way v0.23.x bridges do (no "relay"), so it
+  // keeps its own tool list. The card says so once, with the extension to drag in again (N2, thin bridge).
+  const info = JSON.parse(readFileSync(join(eu, 'mcp', 'connection.json'), 'utf8'))
+  const old = connect(info.pipe)
+  await new Promise((r) => old.once('connect', r))
+  old.write(JSON.stringify({ hello: 1, token: info.token, client: 'scistage-mcp 0.23.22', mcpClient: 'claude-ai' }) + '\n')
+  t.ok('older extension: the card asks to drag the extension in again', await until(async () => /from an older version\. Drag this in again to update it\./.test(await xcard.innerText())))
+  t.equal('older extension: with the extension chip under it', await xcard.locator('.ai-old-extension + .ai-chip-file').count(), 1)
+  await dialogShot(x.win, 'n2-old-extension.png')
+  old.destroy()
   t.equal('no errors in the app', x.errors, [])
   await x.close()
 }

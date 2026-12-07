@@ -314,6 +314,8 @@ export interface ImportSummary {
   clicks: number
   /** Of those clicks, how many became click steps with animations in the SciStage deck (spec I4). */
   beats: number
+  /** Things on slides that open or change when clicked (A3 click triggers the import made). */
+  triggers?: number
   copied: number
   missing: string[]
   /** Slides that look different, worst first, with small pictures (PNG data URLs) and the areas as fractions of the slide. */
@@ -414,7 +416,7 @@ ${list(kinds)}
 ${list(why)}
 <h3>Sections</h3>
 ${list(x.sections)}
-<h3>Not brought in yet</h3>
+<h3>Not brought in</h3>
 ${list(x.notMapped)}
 <h3>The deck's code</h3>
 <p>${x.code ? `${x.code.kept} ${x.code.kept === 1 ? 'script is' : 'scripts are'} kept with the deck and ${x.code.kept === 1 ? 'runs' : 'run'} in the slide show (never in the editor).${x.code.data ? ` ${x.code.data} data ${x.code.data === 1 ? 'block is' : 'blocks are'} kept for the code to read.` : ''}` : 'Not looked at.'}</p>

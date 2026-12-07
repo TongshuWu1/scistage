@@ -89,7 +89,7 @@ try {
   c.match('the report names the deck', report, /Steps Deck/)
   c.match('the report lists what was made by code, for a person to check', report, /Slide 1: 1 — p at 2/)
   c.ok('the report says where the time went', d.report.timings && d.report.timings['capturing slides'] > 0, JSON.stringify(d.report.timings))
-  c.equal('the report counts what was captured', [d.report.slides, d.report.steps, d.report.canvases, d.report.notes], [4, 3, 1, 1])
+  c.equal('the report counts what was captured', [d.report.slides, d.report.steps, d.report.canvases, d.report.notes], [4, 3, 1, 3])
   c.equal('nothing failed to copy', d.report.resources.failed, [])
   c.equal("the deck's own code logged no errors", d.report.pageErrors, [])
   c.ok('the import took under 60 s', d.report.seconds < 60, `${d.report.seconds} s`)
@@ -105,6 +105,7 @@ try {
   c.equal('the frame chain went into the deck', sd.frames[0].chain.map((f) => f.tag), ['html', 'body', 'div'])
   c.equal('every slide keeps its root box', sd.slides.map((s) => [s.root.html.tag, s.root.box.w, s.root.box.h, s.frame]), Array(4).fill(['section', 1600, 900, 'f1']))
   c.equal('notes went across', sd.slides[0].notes, 'Say hello and name the three parts.')
+  c.equal('a hidden div.note and an aside.notes become notes, not objects', [sd.slides[2].notes, sd.slides[3].notes], ['A hidden note element, as in Tony\'s RL deck.', 'Notes in a reveal.js aside.'])
   const kinds = sd.slides.map((s) => s.components.map((o) => `${o.type}:${o.html?.tag}`))
   c.equal('each element became the right kind of object', kinds, [
     ['text:h1', 'text:p', 'html:p'],

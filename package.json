@@ -1,6 +1,6 @@
 {
   "name": "scistage",
-  "version": "0.23.23",
+  "version": "0.23.24",
   "description": "Desktop studio for interactive scientific presentations",
   "license": "Apache-2.0",
   "private": true,
@@ -14,6 +14,8 @@
     "dist:win": "npm run build && electron-builder --win --x64 --publish never",
     "release:win": "npm run build && electron-builder --win --x64 --publish always",
     "e2e": "node e2e/run.mjs",
+    "e2e:smoke": "node e2e/run.mjs launch.e2e look.e2e skin.e2e library.e2e docexport.e2e htmlmotion.e2e showpage.e2e codeplayer.e2e polish.e2e htmlImport.e2e htmldeck.e2e print.e2e export.e2e triggers.e2e",
+    "e2e:decks": "node e2e/run.mjs --decks",
     "check:colors": "node scripts/check-no-hex.mjs"
   },
   "build": {
@@ -97,7 +99,7 @@
     "@fontsource-variable/source-sans-3": "^5.3.2",
     "@fontsource-variable/source-serif-4": "^5.3.2",
     "@fontsource/space-grotesk": "^5.3.1",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@tiptap/core": "^3.35.1",
     "@tiptap/extension-subscript": "^3.35.1",
     "@tiptap/extension-superscript": "^3.35.1",
