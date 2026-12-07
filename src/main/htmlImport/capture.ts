@@ -62,6 +62,8 @@ export interface ImportOptions {
   onEvent?: (e: ImportEvent) => void
   /** Stops the import: the hidden window is closed and the import ends with an error. */
   signal?: AbortSignal
+  /** Spec I 9: the page's text (without embedded files) when it is a SciStage export, to read its elements as written. */
+  sourceText?: string
   /** Walk the deck twice, as before 0.24 (record the clicks, then capture): kept for one release, to compare. */
   twoWalks?: boolean
 }
@@ -369,9 +371,11 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     await settle(h)
     await h.js(PAGE_SCRIPT)
     found = await h.js<{ how: string; n: number }>('window.__ss.find()')
+    // Spec I 9: a SciStage export's elements as written, read before the deck's code or our walk changes anything.
+    const sourceElements = o.sourceText !== undefined ? await h.js<{ elements: Record<string, string> }>(`window.__ss.sourceElements(${JSON.stringify(o.sourceText)})`) : undefined
     await h.js('window.__ss.prep()')
     await sleep(300)
-    let source = await h.js<{ ok: boolean; error?: string }>('window.__ss.readSource()')
+    let source = await h.js<{ ok: boolean; error?: string }>(`window.__ss.readSource(${o.sourceText !== undefined ? JSON.stringify(o.sourceText) : ''})`)
     const n = found.n
     done('find', `${n} slides · ${foundHow(found.how)}`)
     stopped()
@@ -392,7 +396,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       await h!.js('window.__ss.find()')
       await h!.js('window.__ss.prep()')
       await sleep(300)
-      source = await h!.js<{ ok: boolean; error?: string }>('window.__ss.readSource()')
+      source = await h!.js<{ ok: boolean; error?: string }>(`window.__ss.readSource(${o.sourceText !== undefined ? JSON.stringify(o.sourceText) : ''})`)
     }
 
     const states = async (i: number): Promise<ElementState[]> => JSON.parse(await h!.js<string>(`JSON.stringify(window.__ss.states(${i}, ${size.width}, ${size.height}))`)) as ElementState[]
@@ -958,6 +962,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       css: { slide: intoAssets(cssParts.join('\n')), doc: intoAssets(docParts.join('\n')) },
       scripts,
       removedIds,
+      ...(sourceElements ? { sourceElements } : {}),
       resources,
       report
     }
