@@ -4,7 +4,7 @@ import { bezierOf, clipDef, EASES, type ClipTrack, type EaseId, type MotionLib, 
 import { isLockedKey, usesInWords, usesOfClip } from '@core/clipEdit'
 import { beatLength, itemLength, objectAt, type StaggerOrder } from '@core/motion'
 import type { ClipUse, Component, Deck, Slide } from '@core/schema'
-import { clipTitle, fitHeight, fitScale, inSeconds, isTimed, keyRoom, LANE_NAMES, lanesOf, ROW_PX as ROW, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '@core/timeline'
+import { clipMoment, clipTitle, fitHeight, fitScale, inSeconds, isTimed, keyRoom, LANE_NAMES, lanesOf, ROW_PX as ROW, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '@core/timeline'
 import { Button, ContextMenu, Field, IconButton, Select, type MenuItem } from '../ui'
 import { CURVE_PATHS, type MyCurves } from '../properties/widgets'
 import { KeyPanel } from './KeyPanel'
@@ -129,6 +129,8 @@ export function Timeline(props: {
   const { openId, onOpen: setOpenId } = props
   const [keySel, setKeySel] = useState<KeyAt | null>(null)
   const [keyDrag, setKeyDrag] = useState<(KeyAt & { x: number; span: number; to: number; moved: boolean }) | null>(null)
+  /** The key that was copied (Ctrl+C on a key): pasted into a lane of the same property. */
+  const copied = useRef<{ prop: TrackProp; v: Value; ease?: string } | null>(null)
   const open = items.find((i) => i.id === openId) ?? null
   const openDef = open ? clipDef(open.clip, deck) : undefined
   const openLanes = open && openDef ? lanesOf(openDef, open) : null
@@ -461,7 +463,24 @@ export function Timeline(props: {
                 }}
                 onDoubleClick={(e) => e.stopPropagation()}
                 onKeyDown={(e) => {
-                  if (e.key === 'Delete' || e.key === 'Backspace') {
+                  const mod = (e.ctrlKey || e.metaKey) && !e.altKey
+                  if (mod && e.key.toLowerCase() === 'c') {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    copied.current = { prop: track.prop, v: k.v, ...(k.ease !== undefined ? { ease: k.ease } : {}) }
+                  } else if (mod && e.key.toLowerCase() === 'v') {
+                    // Always handled here, so that the slide does not paste objects while a key has the keyboard.
+                    e.preventDefault()
+                    e.stopPropagation()
+                    const c = copied.current
+                    if (disabled || !c || c.prop !== track.prop) return
+                    // At the playhead when it is inside the clip, else halfway to the next key (or back to the one before).
+                    const near = track.keys[i + 1] ?? track.keys[i - 1]!
+                    const to = clipMoment(head, at, len) ?? hundredth((k.t + near.t) / 2)
+                    if (to <= 0 || to >= 1) return
+                    edit([{ op: 'set', prop: track.prop, t: to, value: c.v, ...(c.ease !== undefined ? { ease: c.ease } : {}), ...(track.when ? { when: track.when } : {}) }], 'Paste key')
+                    setKeySel({ ...lane, t: to })
+                  } else if (e.key === 'Delete' || e.key === 'Backspace') {
                     e.preventDefault()
                     e.stopPropagation()
                     if (disabled || end) return
