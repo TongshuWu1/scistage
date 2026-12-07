@@ -314,6 +314,8 @@ export interface ImportSummary {
   clicks: number
   /** Of those clicks, how many became click steps with animations in the SciStage deck (spec I4). */
   beats: number
+  /** Things on slides that open or change when clicked (A3 click triggers the import made). */
+  triggers?: number
   copied: number
   missing: string[]
   /** Slides that look different, worst first, with small pictures (PNG data URLs) and the areas as fractions of the slide. */
@@ -414,10 +416,10 @@ ${list(kinds)}
 ${list(why)}
 <h3>Sections</h3>
 ${list(x.sections)}
-<h3>Not brought in yet</h3>
+<h3>Not brought in</h3>
 ${list(x.notMapped)}
 <h3>The deck's code</h3>
-<p>${x.code ? `${x.code.kept} ${x.code.kept === 1 ? 'script is' : 'scripts are'} kept with the deck. ${x.code.kept === 1 ? 'It never runs' : 'They never run'} in the editor, and the slide show can’t run ${x.code.kept === 1 ? 'it' : 'them'} yet.${x.code.data ? ` ${x.code.data} data ${x.code.data === 1 ? 'block is' : 'blocks are'} kept for the code to read.` : ''}` : 'Not looked at.'}</p>
+<p>${x.code ? `${x.code.kept} ${x.code.kept === 1 ? 'script is' : 'scripts are'} kept with the deck. ${x.code.kept === 1 ? 'It never runs' : 'They never run'} in the editor; ${x.code.kept === 1 ? 'it runs' : 'they run'} in the slide show and the exported page, as in a web browser.${x.code.data ? ` ${x.code.data} data ${x.code.data === 1 ? 'block is' : 'blocks are'} kept for the code to read.` : ''}` : 'Not looked at.'}</p>
 ${x.code && x.code.dropped.length > 0 ? `<p>Left out:</p>\n${list(x.code.dropped.map((d) => `${d.name}: ${d.why}`))}` : ''}
 <h2>Check against the original</h2>
 <p>${esc(check)}</p>`

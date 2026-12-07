@@ -625,7 +625,7 @@ export function mapCapturedDeck(d: CapturedDeck, opts: MapOptions = {}): { deck:
     report.clicks.triggers += clicked.triggers.length
     for (const l of clicked.left) report.clicks.interactions.push(`Slide ${i + 1}, ${nameOf(s, l.path)}: ${clickWords(l.click)} when clicked; not kept, because ${l.why}.`)
     const bg = tree?.attrs['data-background-color']
-    if (tree?.attrs['data-background-image']) report.notMapped.push(`Slide ${i + 1}: a reveal background picture (data-background-image) is not brought in yet.`)
+    if (tree?.attrs['data-background-image']) report.notMapped.push(`Slide ${i + 1}: a reveal background picture (data-background-image) is not brought in.`)
     if (tree && elementsOf(tree).some((k) => hasClass(k, 'foot') || hasClass(k, 'footer'))) footerSeen = true
     const name = sections[i]
     if (name) report.sections.push(name)
@@ -648,7 +648,7 @@ export function mapCapturedDeck(d: CapturedDeck, opts: MapOptions = {}): { deck:
       ...(clicked.triggers.length > 0 ? { triggers: clicked.triggers } : {})
     } as Slide
   })
-  if (footerSeen) report.notMapped.push('The deck draws its own footer on each slide; it is kept as it is on every slide, not turned into the SciStage footer yet.')
+  if (footerSeen) report.notMapped.push('The deck draws its own footer on each slide; it is kept as it is on every slide, not turned into the SciStage footer.')
   report.notMapped.push('Navigation bars, counters and progress bars outside the slides are not brought in: the deck gets SciStage’s own controls.')
   for (const i of d.report.clicksNotProbed ?? []) report.notMapped.push(`Slide ${i + 1}: what clicking its objects does was not tried, because the deck showed a different number of steps the second time.`)
   // Each one named, so the person can fix it by hand.

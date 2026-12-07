@@ -376,7 +376,7 @@ function Report({ summary: s, onReport, onEdit }: { summary: ImportSummary; onRe
           <div className="imp-kpi">
             <div className="imp-kpi-v">{s.clicks}</div>
             <div className="imp-kpi-k">{s.clicks === 1 ? 'click inside slides' : 'clicks inside slides'}</div>
-            <div className="imp-kpi-s">{s.clicks === 0 ? 'every slide shows at once' : s.beats >= s.clicks ? 'each plays in the slide show' : `${s.beats} ${s.beats === 1 ? 'plays' : 'play'} in the slide show; the rest are listed below`}</div>
+            <div className="imp-kpi-s">{s.clicks === 0 ? ((s.triggers ?? 0) > 0 ? `${plural(s.triggers ?? 0, 'thing')} that ${(s.triggers ?? 0) === 1 ? 'opens or changes' : 'open or change'} when clicked` : 'every slide shows at once') : s.beats >= s.clicks ? 'each plays in the slide show' : `${s.beats} ${s.beats === 1 ? 'plays' : 'play'} in the slide show; the rest are listed below`}</div>
           </div>
           <div className="imp-kpi">
             <div className="imp-kpi-v">{s.copied}</div>
@@ -441,8 +441,8 @@ function Report({ summary: s, onReport, onEdit }: { summary: ImportSummary; onRe
         <Section title="Scripts kept and dropped" count={`${s.scripts.kept} kept · ${s.scripts.dropped.length} dropped`}>
           {s.scripts.kept > 0 ? (
             <p>
-              The deck's own code is kept with the deck{s.scripts.data > 0 ? `, with ${plural(s.scripts.data, 'data block')} it reads` : ''}. It never runs in the editor, and the
-              slide show can't run it yet, so its live demos show as pictures of how they looked.
+              The deck's own code is kept with the deck{s.scripts.data > 0 ? `, with ${plural(s.scripts.data, 'data block')} it reads` : ''}. It runs in the slide show and in the
+              exported page, as in a web browser. It never runs in the editor, where its live demos show as pictures of how they looked.
             </p>
           ) : (
             <p>No code of the deck's own is kept: its live demos show as pictures of how they looked.</p>
@@ -452,7 +452,7 @@ function Report({ summary: s, onReport, onEdit }: { summary: ImportSummary; onRe
           )}
         </Section>
         {s.notMapped.length > 0 && (
-          <Section title="Not brought in yet" count={String(s.notMapped.length)}>
+          <Section title="Not brought in" count={String(s.notMapped.length)}>
             <ul>{s.notMapped.map((n) => <li key={n}>{n}</li>)}</ul>
           </Section>
         )}
