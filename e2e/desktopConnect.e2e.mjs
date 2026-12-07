@@ -176,7 +176,7 @@ await s.close()
   // Remove: our entry goes from both; the file SciStage made (nothing else in it) goes too, the old file stays.
   await k.win.getByRole('button', { name: 'Remove from Claude Desktop' }).click()
   t.ok("Tony's layout: Remove deletes the file SciStage made", await until(() => !existsSync(newFile)))
-  t.equal("Tony's layout: Remove leaves the old file, without our entry", JSON.parse(readFileSync(oldFile, 'utf8')), { mcpServers: {} })
+  t.ok("Tony's layout: Remove leaves the old file, without our entry", await until(() => JSON.stringify(JSON.parse(readFileSync(oldFile, 'utf8'))) === '{"mcpServers":{}}'), readFileSync(oldFile, 'utf8'))
   t.equal('no errors in the app', k.errors, [])
   await k.close()
 }
