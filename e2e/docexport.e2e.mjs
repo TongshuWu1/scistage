@@ -31,6 +31,8 @@ const deckCode = [
   "const parts = document.getElementById('parts')",
   "const made = document.createElement('div'); made.id = 'code-made-part'; parts.appendChild(made)",
   "document.getElementById('count').textContent = '2'",
+  // RL looks its frame up with querySelector too: the stub answers that as well.
+  "document.querySelector('#prev').dataset.seen = 'yes'",
   "const card = document.querySelector('[data-ss-id=\"card-a\"]')",
   "const mark = document.createElement('span'); mark.id = 'code-made'; mark.textContent = ' (made by code)'; card.appendChild(mark)",
   "document.addEventListener('keydown', () => { window.deckKeys = (window.deckKeys || 0) + 1 })",
@@ -203,7 +205,7 @@ for (const [name, url] of [['one file', pathToFileURL(codeOne).href], ['folder',
   await p.waitForFunction(() => document.documentElement.dataset.ssSlide === '1', null, { timeout: 10000 }).catch(() => undefined)
   await p.waitForTimeout(300)
   t.equal(`${name}: no errors from the deck's code`, codeErrors, [])
-  t.equal(`${name}: what the code made is there (in a slide, and in a stub)`, await p.evaluate(() => [document.getElementById('code-made')?.closest('[data-ss-root]')?.dataset.ssSlide ?? null, !!document.getElementById('code-made-part'), document.getElementById('count')?.textContent ?? null]), [deck.slides.find((x) => JSON.stringify(x).includes('"card-a"')).id, true, '2'])
+  t.equal(`${name}: what the code made is there (in a slide, and in stubs found by getElementById or querySelector('#id'))`, await p.evaluate(() => [document.getElementById('code-made')?.closest('[data-ss-root]')?.dataset.ssSlide ?? null, !!document.getElementById('code-made-part'), document.getElementById('count')?.textContent ?? null, document.getElementById('prev')?.dataset.seen ?? null]), [deck.slides.find((x) => JSON.stringify(x).includes('"card-a"')).id, true, '2', 'yes'])
   await p.keyboard.press('ArrowRight'); await p.waitForTimeout(150)
   for (let i = 0; i < 10 && (await p.evaluate(() => document.documentElement.dataset.ssSlide)) === '1'; i++) { await p.keyboard.press('ArrowRight'); await p.waitForTimeout(100) }
   t.equal(`${name}: the arrow keys still move the show`, await p.evaluate(() => document.documentElement.dataset.ssSlide), '2')
