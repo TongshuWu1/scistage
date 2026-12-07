@@ -20,19 +20,23 @@ try {
       continue
     }
     await app.stubOpen([file])
-    await app.stubMessageBox(1)
+    await app.stubMessageBox(2)
     const name = basename(file, extname(file))
     await app.clickMenu(['Help', 'Import HTML (developer)…'])
     const out = join(app.library, 'Imports', name)
     const jsonFile = join(out, '.scistage', 'import', 'captured.json')
+    const doneFile = join(out, '.scistage', 'import', 'mapping.json')
     const until = Date.now() + 300_000
-    while (!existsSync(jsonFile) && Date.now() < until) await new Promise((r) => setTimeout(r, 500))
+    while (!existsSync(doneFile) && Date.now() < until) await new Promise((r) => setTimeout(r, 500))
     if (!existsSync(jsonFile)) {
       console.log(`${name}: nothing was written. ${JSON.stringify(await app.asked())}`)
       continue
     }
     const d = JSON.parse(readFileSync(jsonFile, 'utf8'))
     const r = d.report
+    const m = existsSync(doneFile) ? JSON.parse(readFileSync(doneFile, 'utf8')) : null
+    const px = m?.pixels ?? []
+    const close = px.filter((p) => p.differs <= m.pixelLimit).length
     console.log(
       [
         `\n== ${name}`,
@@ -45,6 +49,11 @@ try {
         `  ${r.seconds.toFixed(1)} s  errors in the deck: ${r.pageErrors.length}`,
         r.resources.failed.length > 0 ? `  failed: ${r.resources.failed.slice(0, 5).map((f) => `${f.url} (${f.error})`).join(', ')}` : '',
         r.pageErrors.length > 0 ? `  deck errors: ${r.pageErrors.slice(0, 3).join(' | ')}` : '',
+        m
+          ? `  mapped: ${JSON.stringify(m.mapping.objects)}, ${m.mapping.editable} editable, ${m.mapping.keptAsHtml} kept as HTML ${JSON.stringify(m.mapping.htmlBecause)}  sections ${m.mapping.sections.length}  not mapped ${JSON.stringify(m.mapping.notMapped).slice(0, 200)}`
+          : '  mapped: no mapping.json',
+        m ? `  pixel check: ${close}/${px.length} within ${(m.pixelLimit * 100).toFixed(1)}%  ${px.map((p) => (p.differs * 100).toFixed(1)).join(' ')}${m.pixelError ? `  error: ${m.pixelError}` : ''}` : '',
+        `  timings ${JSON.stringify(r.timings)}`,
         `  written to ${out}`
       ]
         .filter(Boolean)

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { mediaMatches, parseCss, rewriteDeckCss, rewriteSelector, rewriteUnits, ruleDecls, selectorReachesFrame, serializeCss, setRule, setVar, varValue } from '@core/css'
+import { mediaMatches, originalUnits, parseCss, rewriteDeckCss, rewriteSelector, rewriteUnits, ruleDecls, selectorReachesFrame, serializeCss, setRule, setVar, varValue, type CssNode, type Decl } from '@core/css'
+import { htmlDeckCss, rewrittenCss } from './htmlFixture'
 
 const size = { width: 1600, height: 900 }
 const rw = (css: string): string => rewriteDeckCss(css, { size }).css
@@ -158,5 +159,36 @@ describe('edits', () => {
     expect(selectorReachesFrame('.reveal .slides section h2', frames)).toBe(false)
     expect(selectorReachesFrame('.title, li.done', frames)).toBe(false)
     expect(selectorReachesFrame('.title, .slides', frames)).toBe(true)
+  })
+})
+
+describe('rule 2 reversed: the units the author wrote (spec I 4, class styles)', () => {
+  it('reads container units and --ss-rem back as vw/vh/rem', () => {
+    expect(originalUnits('100cqw')).toBe('100vw')
+    expect(originalUnits('calc(100cqh - 2px)')).toBe('calc(100vh - 2px)')
+    expect(originalUnits('clamp(calc(1 * var(--ss-rem)), 2.5cqw, calc(3 * var(--ss-rem)))')).toBe('clamp(1rem, 2.5vw, 3rem)')
+    expect(originalUnits('3cqmin 4cqmax -2cqw')).toBe('3vmin 4vmax -2vw')
+    expect(originalUnits('calc(.25 * var(--ss-rem)) calc(1 * var(--ss-rem))')).toBe('.25rem 1rem')
+  })
+  it('leaves strings, urls, names and a person\'s own calc() alone', () => {
+    expect(originalUnits('"100cqw" url(a-2cqh.png) x2cqw')).toBe('"100cqw" url(a-2cqh.png) x2cqw')
+    expect(originalUnits('calc(2 * var(--gap))')).toBe('calc(2 * var(--gap))')
+  })
+  it('round trip: showing then saving a value leaves the stored text unchanged', () => {
+    const values = ['100vw', 'calc(100vh - 2px)', 'clamp(1rem, 2.5vw, 3rem)', '3vmin 4vmax', '.25rem 1rem', '-2vw', '2.25rem', '0 0 1.5rem rgba(0, 0, 0, .3)']
+    for (const v of values) {
+      expect(originalUnits(rewriteUnits(v))).toBe(v)
+      expect(rewriteUnits(originalUnits(rewriteUnits(v)))).toBe(rewriteUnits(v))
+    }
+  })
+  it('round trip over every declaration of the fixture deck\'s stylesheet', () => {
+    const all = (nodes: CssNode[]): Decl[] => nodes.flatMap((n) => [...n.decls, ...all(n.rules)])
+    const original = all(parseCss(htmlDeckCss))
+    for (const d of original) expect(originalUnits(rewriteUnits(d.value))).toBe(d.value)
+    const stored = all(parseCss(rewrittenCss()))
+    for (const d of stored) expect(rewriteUnits(originalUnits(d.value))).toBe(d.value)
+    expect(stored.some((d) => d.value.includes('cqh') || d.value.includes('cqw'))).toBe(true)
+    expect(stored.some((d) => d.value.includes('--ss-rem'))).toBe(true)
+    expect(original.length).toBeGreaterThan(20)
   })
 })
