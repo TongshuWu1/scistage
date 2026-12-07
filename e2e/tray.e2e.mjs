@@ -120,7 +120,7 @@ const tray = (app, fn) => app.evaluate((_e, f) => {
   await until(async () => (await visible(app)) === false)
   const r3 = await call('add_image', { slideId, data: PNG, mime: 'image/png', name: 'undone in the tray' })
   const u = await call('undo')
-  t.ok('in the tray: Claude changes, then undoes its change', !r3.isError && !u.isError && JSON.parse(textOf(u)).undone === 'add picture undone in the tray', textOf(u))
+  t.ok('in the tray: Claude changes, then undoes its change', !r3.isError && !u.isError && JSON.parse(u.content[0].text).undone === 'add picture undone in the tray', textOf(u))
   await tray(app, 'open')
   t.ok('back: the note says the presentation is as it was before', await until(async () => (await toast.isVisible()) && /The presentation is as it was before\./.test(await toast.innerText())), await toast.innerText().catch(() => ''))
 
