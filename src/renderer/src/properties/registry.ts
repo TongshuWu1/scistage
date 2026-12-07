@@ -1,6 +1,6 @@
 import type { PanelDef, PropsCtx, TabId } from './types'
 import { appearPanel } from './panels/animation'
-import { controlsPanel, customizeThemePanel, presentationPanel, themePanel } from './panels/deck'
+import { controlsPanel, customizeThemePanel, exportButtonsPanel, presentationPanel, themePanel } from './panels/deck'
 import { equationPanel } from './panels/equation'
 import { canvasPanel, flowPanel, htmlCodePanel, htmlElementPanel, htmlStylePanel } from './panels/html'
 import { imagePanel, videoPanel } from './panels/media'
@@ -42,10 +42,11 @@ export const PANELS: PanelDef[] = [
   slideSectionPanel,
   slideBackgroundPanel,
   slideNotesPanel,
-  presentationPanel,
-  controlsPanel,
   themePanel,
-  customizeThemePanel
+  customizeThemePanel,
+  controlsPanel,
+  exportButtonsPanel,
+  presentationPanel
 ]
 
 /** Does the panel have anything to do with what is selected? */
@@ -54,14 +55,18 @@ export function panelApplies(p: PanelDef, ctx: PropsCtx): boolean {
   return p.when?.(ctx) ?? true
 }
 
-/** The tabs to show for this selection, in rail order. Slide and Deck are always there. */
+/** The tabs that are about the page, not the selection: always there, and shown without a selection. */
+export const PAGE_TABS: readonly TabId[] = ['slide', 'theme', 'show', 'deck']
+export const isPageTab = (t: TabId): boolean => PAGE_TABS.includes(t)
+
+/** The tabs to show for this selection, in rail order. The page tabs are always there. */
 export function tabsFor(ctx: PropsCtx, panels: PanelDef[] = PANELS): TabId[] {
-  const order: TabId[] = ['object', 'style', 'text', 'media', 'equation', 'animation', 'slide', 'deck']
+  const order: TabId[] = ['object', 'style', 'text', 'media', 'equation', 'animation', 'slide', 'theme', 'show', 'deck']
   return order.filter((t) => panels.some((p) => p.tab === t && panelApplies(p, ctx)))
 }
 
 /** The tab to show: the one the user was on if it still applies, else Object for a selection and Slide for none. */
 export function tabToShow(wanted: TabId | null, tabs: TabId[], hasSelection: boolean): TabId {
-  if (wanted && tabs.includes(wanted) && (hasSelection || wanted === 'slide' || wanted === 'deck')) return wanted
+  if (wanted && tabs.includes(wanted) && (hasSelection || isPageTab(wanted))) return wanted
   return hasSelection && tabs.includes('object') ? 'object' : 'slide'
 }

@@ -27,3 +27,7 @@ Every npm package whose code ships inside SciStage is listed in [libraries.json]
 licence texts in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Help > About shows both. They are written by
 `node scripts/collect-licenses.mjs`: run it after adding or updating a dependency. Chromium's own notices ship with
 Electron as `LICENSES.chromium.html` in the install folder.
+
+The AI connector (Help > Connect an AI App…, a separate small program that Claude Desktop or Claude Code runs)
+has these packages built into it: the MCP TypeScript SDK, Ajv, ajv-formats, Zod, fast-deep-equal and
+json-schema-traverse (MIT) and fast-uri (BSD-3-Clause). Their licence texts are in [mcp-bridge-NOTICES.txt](mcp-bridge-NOTICES.txt).

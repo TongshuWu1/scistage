@@ -3,7 +3,6 @@ import { contentAfterBoxChange, setParagraphs, sharedParagraph, toggleListAll, t
 import { sharedValue } from '@core/paths'
 import type { Component } from '@core/schema'
 import { BUNDLED_FONTS, SYSTEM_FONTS } from '@core/theme'
-import { useTheme } from '../../components/Theme'
 import type { PanelDef, PropsCtx } from '../types'
 import { DataRows } from '../rows'
 import { ActionsField, ColorField, Half, Hint, NumberField, Row, SegmentedField, SelectField } from '../widgets'
@@ -37,7 +36,6 @@ const WhileEditing = (): React.JSX.Element => (
 )
 
 function FontRows({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
-  const theme = useTheme()
   const texts = textsOf(ctx)
   const bold = shared<boolean>(texts, 'props.bold') === true
   const italic = shared<boolean>(texts, 'props.italic') === true
@@ -49,10 +47,11 @@ function FontRows({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
           value={shared<string>(texts, 'props.font')}
           onChange={(v) => setBox(ctx, texts, { font: v }, 'font')}
           options={[
-            { group: 'Follows the theme', value: 'sans', label: `Body (${theme.fonts.sans})` },
-            { group: 'Follows the theme', value: 'heading', label: `Heading (${theme.fonts[theme.headingFont]})` },
-            { group: 'Follows the theme', value: 'serif', label: `Serif (${theme.fonts.serif})` },
-            { group: 'Follows the theme', value: 'mono', label: `Code (${theme.fonts.mono})` },
+            // Only the role, so the value never cuts off in a narrow dock (spec V8). The Theme tab names the families.
+            { group: 'Follows the theme', value: 'sans', label: 'Body' },
+            { group: 'Follows the theme', value: 'heading', label: 'Heading' },
+            { group: 'Follows the theme', value: 'serif', label: 'Serif' },
+            { group: 'Follows the theme', value: 'mono', label: 'Code' },
             ...BUNDLED_FONTS.map((f) => ({ group: 'Included with SciStage', value: f as string, label: f as string })),
             ...SYSTEM_FONTS.map((f) => ({ group: 'Windows fonts', value: f as string, label: f as string }))
           ]}

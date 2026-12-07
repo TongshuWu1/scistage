@@ -1,7 +1,9 @@
 /* The right dock and the Properties panels (spec P, section 5). Every colour is a token from theme/tokens.css. */
 
 /* ---- the dock: fixed to the right edge, resizable, one tab at a time ---- */
-.dock { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border); background: var(--bg-surface); }
+.dock { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border); background: var(--bg-surface); animation: dock-in var(--t-panel); }
+/* The dock slides in from the right edge when it opens (spec V8). */
+@keyframes dock-in { from { opacity: 0; translate: 16px 0; } }
 .dock-grip { position: absolute; left: -3px; top: 0; bottom: 0; z-index: 5; width: 6px; cursor: ew-resize; }
 .dock-grip:hover, .dock-grip:active { background: color-mix(in srgb, var(--accent) 40%, transparent); }
 .dock-grip:focus-visible { outline: none; background: var(--accent); }
@@ -41,8 +43,12 @@ input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid
 .props-panels::-webkit-scrollbar { width: 6px; }
 .props-panels::-webkit-scrollbar-thumb { border-radius: 3px; background: transparent; }
 .props-panels:hover::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text-muted) 55%, transparent); }
+.props-count { flex: none; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
 .props-none { margin: var(--sp-4) var(--sp-3); font-size: 12px; line-height: 1.45; color: var(--text-muted); }
 .props-panels:has(.prop-panel .prop-row, .prop-panel .prop-free, .prop-panel .prop-panel-extra) > .props-none { display: none; }
+/* A search that matches no row: only the empty state is drawn (pictures such as the theme cards hide too). */
+.props-panels.no-match > .prop-panel { display: none; }
+.props-panels.no-match > .props-none { display: block; }
 
 /* ---- a panel: 36 px header, rows 8 px apart, a line under it ---- */
 .prop-panel { border-bottom: 1px solid var(--border); }
@@ -59,14 +65,15 @@ input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid
 .prop-panel-body:empty { padding: 0; }
 .prop-panel-head { display: flex; align-items: center; padding-right: var(--sp-2); }
 .prop-panel-title { flex: 1; display: flex; align-items: center; justify-content: flex-start; gap: 6px; height: 36px; padding: 0 var(--sp-1) 0 10px; border: 0; border-radius: 0; background: transparent; color: var(--text); font: 600 13px var(--font-ui); text-align: left; cursor: pointer; user-select: none; }
-.prop-panel-title svg { flex: none; color: var(--text-muted); transition: rotate var(--t-panel); }
+.prop-panel-title svg { flex: none; color: var(--text-muted); transition: rotate var(--t-fast); }
 .prop-panel.closed .prop-panel-title svg { rotate: -90deg; }
 .prop-panel-title:hover { background: var(--bg-hover); }
 .prop-panel-title:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.prop-panel-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--t-panel); }
-.prop-panel.closed .prop-panel-fold { grid-template-rows: 0fr; }
+/* Folding animates height and opacity over --t-fast (spec V8); both tokens are 0 under reduced motion. */
+.prop-panel-fold { display: grid; grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows var(--t-fast), opacity var(--t-fast); }
+.prop-panel.closed .prop-panel-fold { grid-template-rows: 0fr; opacity: 0; }
 .prop-panel-body { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; overflow: hidden; padding: 2px 6px 14px var(--sp-3); }
-.prop-panel.closed .prop-panel-body { padding-top: 0; padding-bottom: 0; visibility: hidden; transition: padding var(--t-panel), visibility 0s var(--t-panel); }
+.prop-panel.closed .prop-panel-body { padding-top: 0; padding-bottom: 0; visibility: hidden; transition: padding var(--t-fast), visibility 0s var(--t-fast); }
 @media (prefers-reduced-motion: reduce) {
   .prop-panel-fold, .prop-panel-title svg, .prop-panel.closed .prop-panel-body { transition: none; }
 }

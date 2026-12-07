@@ -6,7 +6,7 @@ import type { NumberRules } from '@core/numberField'
 import type { Component, Deck, Slide } from '@core/schema'
 
 /** The tabs on the rail of the Properties dock, in order. */
-export const TAB_IDS = ['object', 'style', 'text', 'media', 'equation', 'animation', 'slide', 'deck'] as const
+export const TAB_IDS = ['object', 'style', 'text', 'media', 'equation', 'animation', 'slide', 'theme', 'show', 'deck'] as const
 export type TabId = (typeof TAB_IDS)[number]
 
 /** Actions for pictures and video that need the rest of the app (file dialogs, crop mode, preview). */

@@ -86,7 +86,9 @@
 .ui-tabrail { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); width: 44px; padding-top: 10px; }
 .ui-tabrail button { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
 .ui-tabrail button:hover:not(:disabled):not([aria-selected=true]) { background: var(--bg-hover); color: var(--text); }
-.ui-tabrail button[aria-selected=true] { background: var(--accent-soft); color: var(--on-accent-soft); }
+.ui-tabrail button[aria-selected=true] { position: relative; background: var(--accent-soft); color: var(--on-accent-soft); }
+/* The selected tab: a 2 px accent bar at the rail's edge (spec V8). The button sits 6 px in from it. */
+.ui-tabrail button[aria-selected=true]::before { content: ''; position: absolute; left: -6px; top: 6px; bottom: 6px; width: 2px; border-radius: 0 2px 2px 0; background: var(--accent); }
 .ui-tabrail button:disabled { color: var(--text-disabled); cursor: default; }
 
 /* ---- Panel: a collapsible section ---- */
@@ -94,7 +96,7 @@
 .ui-panel-head { display: flex; align-items: center; }
 .ui-panel-title { flex: 1; display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 var(--sp-3); border: 0; border-radius: 0; background: transparent; color: var(--text); font: 600 12px var(--font-ui); text-align: left; justify-content: flex-start; cursor: pointer; }
 .ui-panel-title:hover { background: var(--bg-hover); }
-.ui-panel-title svg { transition: rotate var(--t-panel); }
+.ui-panel-title svg { transition: rotate var(--t-fast); }
 .ui-panel.closed .ui-panel-title svg { rotate: -90deg; }
 .ui-panel-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: 2px var(--sp-3) 14px; }
 
@@ -133,8 +135,9 @@
 @media (prefers-reduced-motion: reduce) { .context-menu > .ui-menu, .ui-submenu > .ui-menu { animation: none; } }
 
 /* ---- Tooltip ---- */
-.ui-tooltip { position: fixed; z-index: 300; display: flex; align-items: center; gap: var(--sp-2); max-width: 320px; padding: 5px var(--sp-2); border-radius: var(--r-sm); background: var(--text); color: var(--bg-surface); font: 500 12px/1.35 var(--font-ui); box-shadow: var(--shadow-pop); pointer-events: none; }
-.ui-tooltip kbd { font: 400 11px var(--font-ui); color: inherit; opacity: .75; }
+.ui-tooltip { position: fixed; z-index: 300; display: flex; align-items: center; gap: 10px; max-width: 320px; padding: 4px var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-app); color: var(--text); font: 500 11px/1.4 var(--font-ui); box-shadow: var(--shadow-pop); pointer-events: none; animation: ui-tooltip-in var(--t-fast); }
+.ui-tooltip kbd { margin-left: auto; font: 400 11px var(--font-code); color: var(--text-muted); white-space: nowrap; }
+@keyframes ui-tooltip-in { from { opacity: 0; } }
 
 /* ---- Dialog ---- */
 .ui-scrim { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; background: var(--scrim); }
@@ -178,3 +181,8 @@
 .ui-thumb.selected .thumb-frame { box-shadow: 0 0 0 2px var(--accent); }
 .ui-thumb:focus-visible { outline: none; }
 .ui-thumb:focus-visible .thumb-frame { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* Reduced motion (spec V8): the interface stops moving. The slide keeps its own look, so the stage is left out. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.stage, .stage *), *:not(.stage, .stage *)::before, *:not(.stage, .stage *)::after { animation-duration: 0s !important; transition-duration: 0s !important; }
+}

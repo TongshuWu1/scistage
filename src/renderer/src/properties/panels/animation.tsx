@@ -24,7 +24,7 @@ export const appearPanel: PanelDef = {
             onChange={(v) => ctx.execute('motion.appearOn', { slideId: ctx.slide.id, ids: ctx.items.map((c) => c.id), click: Number(v) })}
           />
         </Row>
-        <Hint>More ways to animate will arrive here.</Hint>
+        <Hint>This object appears with the slide. Click steps arrive in the next version.</Hint>
       </>
     )
   }

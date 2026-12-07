@@ -36,6 +36,7 @@ import type { MediaActions, PropsCtx, TabId } from './properties/types'
 import { MiniToolbar } from './components/MiniToolbar'
 import { QuickWheel, type WheelColor, type WheelSlot } from './components/QuickWheel'
 import { captureVideoFrame, measureMedia } from './mediaTools'
+import { AiActivityDialog, AiChip, AiConnectDialog, AiConsentDialog, useAi } from './ai/Ai'
 import { activeEditor, commitActiveEditor, onEditorChange, peekActiveEditor, RichEditor, type Committed } from './components/RichEditor'
 import { HtmlTextEditor } from './html/HtmlTextEditor'
 import { clearMark } from '@core/richtext'
@@ -48,10 +49,10 @@ import { AppMark, Home } from './components/Home'
 import { SavedVersion, VersionsPanel, versionName } from './components/Versions'
 import type { VersionEntry } from '@core/versions'
 import { autosaveStopped, setBeforeClose } from './session'
-import { matchShortcut } from '@core/shortcuts'
+import { keyOf, matchShortcut } from '@core/shortcuts'
 import { AboutSheet, ShortcutsSheet } from './components/HelpSheets'
 import { IconArrange, IconArrow, IconChevron, IconEquation, IconImage, IconLine, IconOpen, IconPlay, IconRedo, IconShape, IconSlide, IconText, IconUndo, IconVideo } from './components/Icons'
-import { Banner, Button, Chip, Dialog, Icon, IconButton, Thumbnail, Toast, Toasts } from './ui'
+import { Banner, Button, Chip, Dialog, Icon, IconButton, Thumbnail, Toast, Toasts, Tooltip } from './ui'
 
 type Status = { kind: 'info' | 'error'; text: string } | null
 
@@ -81,6 +82,9 @@ const WHEEL_KEY = 'scistage.wheel.uses'
 const WHEEL_HOLD_MS = 350
 const WHEEL_HOLD_RING_MS = 150
 const wheelUses = (): number => Number(localStorage.getItem(WHEEL_KEY)) || 0
+/** How often the quick wheel has opened: its first three times bring a one-line hint (spec V8). */
+const WHEEL_OPENS_KEY = 'scistage.wheel.opens'
+const WHEEL_HINT = 'Let go, then pick'
 
 export function App(): React.JSX.Element {
   // The window shows either the Home screen or one presentation. Until one is opened, `hist` holds an empty deck that is never shown.
@@ -147,13 +151,16 @@ export function App(): React.JSX.Element {
   const [editingSeed, setEditingSeed] = useState('')
   const setSelectedId = (id: string | null): void => setSelectedIds(id ? [id] : [])
   const [focusToken, setFocusToken] = useState(0)
-  /** The Design button asks the Properties dock for its Presentation tab. */
+  /** The Design button asks the Properties dock for its Theme tab. */
   const [showPage, setShowPage] = useState<{ tab: TabId; token: number }>({ tab: 'deck', token: 0 })
   /** Something is being dragged on the slide: the mini toolbar stays out of the way. */
   const [stageBusy, setStageBusy] = useState(false)
   /** The quick wheel, centred where the right mouse button went down. */
   const [wheel, setWheel] = useState<{ x: number; y: number; held: boolean } | null>(null)
-  const closeWheel = useCallback(() => setWheel(null), [])
+  const closeWheel = useCallback(() => {
+    setWheel(null)
+    setToast((t) => (t === WHEEL_HINT ? null : t))
+  }, [])
   /** While the right button is held on an object: a small ring that fills until the wheel opens. */
   const [holdRing, setHoldRing] = useState<{ x: number; y: number } | null>(null)
   const wheelUsed = useCallback(() => localStorage.setItem(WHEEL_KEY, String(wheelUses() + 1)), [])
@@ -224,6 +231,28 @@ export function App(): React.JSX.Element {
   const selectedItems = items.filter((c) => selectedIds.includes(c.id))
   /** The one selected object, or null when none or several are selected. */
   const selected = selectedItems.length === 1 ? selectedItems[0]! : null
+
+  // ---- the AI connection (spec M1): Claude's edits arrive through the main process ----
+  const [aiDialog, setAiDialog] = useState<'connect' | 'activity' | null>(null)
+  const ai = useAi({
+    view,
+    folder: pres?.folder ?? null,
+    readOnly: !!pres?.readOnly,
+    viewingMessage: preview ? `Viewing ${preview.entry.kind === 'manual' ? `V${preview.entry.n}` : 'an automatic version'}. Restore it to edit.` : null,
+    histRef,
+    setHist,
+    slideIndex: index,
+    selectedIds,
+    groupId: entered,
+    busy: stageBusy || editingId !== null || croppingId !== null,
+    presenting: presenting !== null,
+    notify: (text) => setToast(text),
+    goTo: (i, ids) => {
+      setSlideIndex(i)
+      setEnteredGroupId(null)
+      setSelectedIds(ids)
+    }
+  })
 
   /**
    * The one way the deck changes: run a command from src/core/commands.ts. The command is checked, run,
@@ -1196,7 +1225,9 @@ export function App(): React.JSX.Element {
     slideUp: () => slideMove(index, index - 1),
     slideDown: () => slideMove(index, index + 1),
     present: () => present(0),
-    presentCurrent: () => present(index)
+    presentCurrent: () => present(index),
+    aiConnect: () => setAiDialog('connect'),
+    aiActivity: () => setAiDialog('activity')
   }
 
   // Refs let the long-lived listeners below always call the latest handlers.
@@ -1243,7 +1274,7 @@ export function App(): React.JSX.Element {
     () =>
       window.scistage.onMenuAction((a) => {
         // On the Home screen only New and Open mean anything.
-        if (!live.current.presenting && (live.current.view === 'editor' || a === 'new' || a === 'open' || a === 'shortcuts' || a === 'about')) actionsRef.current[a]?.()
+        if (!live.current.presenting && (live.current.view === 'editor' || a === 'new' || a === 'open' || a === 'shortcuts' || a === 'about' || a === 'aiConnect')) actionsRef.current[a]?.()
       }),
     []
   )
@@ -1363,6 +1394,11 @@ export function App(): React.JSX.Element {
       p.wheel = true
       setMenu(null)
       setWheel({ x: p.x, y: p.y, held })
+      const opens = Number(localStorage.getItem(WHEEL_OPENS_KEY)) || 0
+      if (opens < 3) {
+        localStorage.setItem(WHEEL_OPENS_KEY, String(opens + 1))
+        setToast(WHEEL_HINT)
+      }
     }
     const down = (e: PointerEvent): void => {
       rightPress.current = null
@@ -1442,22 +1478,24 @@ export function App(): React.JSX.Element {
     { label: 'Distribute vertically', icon: mi(AlignVerticalDistributeCenter), disabled: n < 3, onClick: actions.distributeV }
   ]
   const orderItems: MenuItem[] = [
-    { label: 'Bring to front', icon: mi(BringToFront), shortcut: 'Ctrl+Shift+]', onClick: () => reorder('front') },
-    { label: 'Bring forward', icon: mi(ArrowUp), shortcut: 'Ctrl+]', onClick: () => reorder('forward') },
-    { label: 'Send backward', icon: mi(ArrowDown), shortcut: 'Ctrl+[', onClick: () => reorder('backward') },
-    { label: 'Send to back', icon: mi(SendToBack), shortcut: 'Ctrl+Shift+[', onClick: () => reorder('back') }
+    { label: 'Bring to front', icon: mi(BringToFront), shortcut: keyOf('bringFront'), onClick: () => reorder('front') },
+    { label: 'Bring forward', icon: mi(ArrowUp), shortcut: keyOf('bringForward'), onClick: () => reorder('forward') },
+    { label: 'Send backward', icon: mi(ArrowDown), shortcut: keyOf('sendBackward'), onClick: () => reorder('backward') },
+    { label: 'Send to back', icon: mi(SendToBack), shortcut: keyOf('sendBack'), onClick: () => reorder('back') }
   ]
   const SHAPE_LABELS: Record<(typeof SHAPES)[number], string> = { rect: 'Rectangle', roundRect: 'Rounded rectangle', ellipse: 'Ellipse', triangle: 'Triangle', diamond: 'Diamond', chevron: 'Chevron' }
   const SHAPE_ICONS: Record<(typeof SHAPES)[number], LucideIcon> = { rect: Square, roundRect: SquareRoundCorner, ellipse: Circle, triangle: Triangle, diamond: Diamond, chevron: ChevronRight }
-  const shapesMenu: MenuItem[] = SHAPES.map((shape) => ({ label: SHAPE_LABELS[shape], icon: mi(SHAPE_ICONS[shape]), onClick: () => pickTool({ kind: 'shape', shape }) }))
+  // The shape pictures share one 1.5 px stroke at 16 px, so the list reads as one set (spec V8).
+  const shapeIcon = (Glyph: LucideIcon): React.JSX.Element => <Glyph size={16} strokeWidth={1.5} aria-hidden />
+  const shapesMenu: MenuItem[] = SHAPES.map((shape) => ({ label: SHAPE_LABELS[shape], icon: shapeIcon(SHAPE_ICONS[shape]), onClick: () => pickTool({ kind: 'shape', shape }) }))
 
   /** The icon row at the top of the right-click list. The buttons keep their places; those that cannot be used are greyed. */
   const quickRow = (hasObject: boolean): QuickItem[] => [
-    { label: 'Cut', icon: mi(Scissors), shortcut: 'Ctrl+X', disabled: !hasObject, onClick: actions.cut },
-    { label: 'Copy', icon: mi(Copy), shortcut: 'Ctrl+C', disabled: !hasObject, onClick: actions.copy },
-    { label: 'Paste', icon: mi(ClipboardPaste), shortcut: 'Ctrl+V', onClick: () => void pasteAny() },
-    { label: 'Duplicate', icon: mi(CopyPlus), shortcut: 'Ctrl+D', disabled: !hasObject, onClick: actions.duplicate },
-    { label: allLocked ? 'Delete (locked)' : 'Delete', icon: mi(Trash2), shortcut: 'Del', danger: true, disabled: !hasObject || allLocked, onClick: deleteSelected }
+    { label: 'Cut', icon: mi(Scissors), shortcut: keyOf('cut'), disabled: !hasObject, onClick: actions.cut },
+    { label: 'Copy', icon: mi(Copy), shortcut: keyOf('copy'), disabled: !hasObject, onClick: actions.copy },
+    { label: 'Paste', icon: mi(ClipboardPaste), shortcut: keyOf('paste'), onClick: () => void pasteAny() },
+    { label: 'Duplicate', icon: mi(CopyPlus), shortcut: keyOf('duplicate'), disabled: !hasObject, onClick: actions.duplicate },
+    { label: allLocked ? 'Delete (locked)' : 'Delete', icon: mi(Trash2), shortcut: keyOf('delete'), danger: true, disabled: !hasObject || allLocked, onClick: deleteSelected }
   ]
   /** The rows under it: what is special about this object first, so it is nearest the pointer. */
   /** Turn each selected object around its own centre. One undo step. */
@@ -1482,8 +1520,8 @@ export function App(): React.JSX.Element {
                 ]
               : []),
           // Group and Ungroup are listed only when they can be used, to keep the list short.
-          ...(canGroup ? [{ label: 'Group', icon: mi(Group), shortcut: 'Ctrl+G', separatorBefore: true, onClick: groupSelected }] : []),
-          ...(canUngroup ? [{ label: 'Ungroup', icon: mi(Ungroup), shortcut: 'Ctrl+Shift+G', separatorBefore: !canGroup, onClick: ungroupSelected }] : []),
+          ...(canGroup ? [{ label: 'Group', icon: mi(Group), shortcut: keyOf('group'), separatorBefore: true, onClick: groupSelected }] : []),
+          ...(canUngroup ? [{ label: 'Ungroup', icon: mi(Ungroup), shortcut: keyOf('ungroup'), separatorBefore: !canGroup, onClick: ungroupSelected }] : []),
           { label: 'Align', icon: mi(AlignStartVertical), separatorBefore: true, submenu: alignItems },
           { label: 'Order', icon: mi(Layers), submenu: orderItems },
           // Lines have no angle of their own: they are turned by moving an end.
@@ -1500,11 +1538,11 @@ export function App(): React.JSX.Element {
                 }
               ]
             : []),
-          { label: selectedItems.every((c) => c.locked) ? 'Unlock' : 'Lock', icon: mi(selectedItems.every((c) => c.locked) ? LockOpen : Lock), shortcut: 'Ctrl+Shift+L', separatorBefore: true, onClick: toggleLock },
+          { label: selectedItems.every((c) => c.locked) ? 'Unlock' : 'Lock', icon: mi(selectedItems.every((c) => c.locked) ? LockOpen : Lock), shortcut: keyOf('toggleLock'), separatorBefore: true, onClick: toggleLock },
           { label: selectedItems.every((c) => c.hidden) ? 'Show while editing' : 'Hide while editing', icon: mi(selectedItems.every((c) => c.hidden) ? Eye : EyeOff), onClick: toggleHidden }
         ]
       : [
-          { label: 'Select all', icon: mi(BoxSelect), shortcut: 'Ctrl+A', onClick: selectAll },
+          { label: 'Select all', icon: mi(BoxSelect), shortcut: keyOf('selectAll'), onClick: selectAll },
           { label: 'Add text box', icon: mi(Type), separatorBefore: true, onClick: () => insert('text') },
           { label: 'Add equation', icon: mi(Sigma), onClick: () => insert('latex') },
           { label: 'Add image…', icon: mi(Image), onClick: actions.addImage },
@@ -1543,8 +1581,8 @@ export function App(): React.JSX.Element {
   /** The toolbar's Arrange button: the same commands in one list. */
   const arrangeMenu: MenuItem[] = [
     ...alignItems,
-    { label: 'Group', icon: mi(Group), shortcut: 'Ctrl+G', separatorBefore: true, disabled: !canGroup, onClick: groupSelected },
-    { label: 'Ungroup', icon: mi(Ungroup), shortcut: 'Ctrl+Shift+G', disabled: !canUngroup, onClick: ungroupSelected }
+    { label: 'Group', icon: mi(Group), shortcut: keyOf('group'), separatorBefore: true, disabled: !canGroup, onClick: groupSelected },
+    { label: 'Ungroup', icon: mi(Ungroup), shortcut: keyOf('ungroup'), disabled: !canUngroup, onClick: ungroupSelected }
   ]
 
   const setSection = (i: number, name: string | null): void => {
@@ -1554,8 +1592,8 @@ export function App(): React.JSX.Element {
   }
 
   const slideMenu = (i: number): MenuItem[] => [
-    { label: 'New slide', shortcut: 'Ctrl+M', onClick: () => insertSlide() },
-    { label: 'Duplicate slide', shortcut: 'Ctrl+Shift+D', onClick: () => slideDuplicate(i) },
+    { label: 'New slide', shortcut: keyOf('addSlide'), onClick: () => insertSlide() },
+    { label: 'Duplicate slide', shortcut: keyOf('duplicateSlide'), onClick: () => slideDuplicate(i) },
     {
       label: 'Layout',
       separatorBefore: true,
@@ -1716,15 +1754,27 @@ export function App(): React.JSX.Element {
     </Dialog>
   )
 
+  const aiDialogs = (
+    <>
+      {aiDialog === 'connect' ? (
+        <AiConnectDialog onClose={() => setAiDialog(null)} onState={ai.setState} />
+      ) : aiDialog === 'activity' ? (
+        <AiActivityDialog ai={ai} onClose={() => setAiDialog(null)} />
+      ) : null}
+      <AiConsentDialog ai={ai} />
+    </>
+  )
+
   if (starting) return <div className="app" />
 
   if (view === 'home')
     return (
       <>
         <UpdateBanner status={update} onDismiss={() => setUpdate({ state: 'idle' })} />
-        <Home version={version} busy={opening} error={homeError} onNew={newPresentation} onOpen={open} onOpenItem={openListed} onOpenDropped={openDropped} />
+        <Home version={version} busy={opening} error={homeError} onNew={newPresentation} onOpen={open} onOpenItem={openListed} onOpenDropped={openDropped} onConnectAi={() => setAiDialog('connect')} />
         {dialogs}
         {sheets}
+        {aiDialogs}
       </>
     )
 
@@ -1735,9 +1785,11 @@ export function App(): React.JSX.Element {
     <ReportMissingContext.Provider value={reportMissing}>
     <div className="app">
       <div className="topbar">
-        <button type="button" className="home-link" title="Home" aria-label="Home" onClick={goHome}>
-          <AppMark />
-        </button>
+        <Tooltip text="Home" shortcut={keyOf('home')}>
+          <button type="button" className="home-link" aria-label="Home" onClick={goHome}>
+            <AppMark />
+          </button>
+        </Tooltip>
         {renaming !== null ? (
           <input
             className="deck-title-edit"
@@ -1766,6 +1818,7 @@ export function App(): React.JSX.Element {
         {/* The workspace tabs come back when there is a second workspace (the Animation Studio). */}
         <div className="center" />
         <div className="right">
+          <AiChip ai={ai} onActivity={() => setAiDialog('activity')} onSettings={() => setAiDialog('connect')} />
           {pres?.readOnly ? (
             <Chip tone="warning" icon={<Icon of={Lock} size={14} />} title={pres.folder}>
               {unsaved ? 'Read-only · changes not saved' : 'Read-only'}
@@ -1790,17 +1843,17 @@ export function App(): React.JSX.Element {
               {justSaved && <SavedVersion key={justSaved.file} n={justSaved.n} file={justSaved.file} onClose={() => setJustSaved(null)} />}
             </span>
           )}
-          <Button variant="primary" size={32} icon={<IconPlay />} tooltip="Present from this slide" shortcut="Shift+F5" onClick={() => present(index)}>
+          <Button variant="primary" size={32} icon={<IconPlay />} tooltip="Present from this slide" shortcut={keyOf('presentCurrent')} onClick={() => present(index)}>
             Present
           </Button>
         </div>
       </div>
 
       <header className="toolbar">
-        <IconButton size={32} label="Open" shortcut="Ctrl+O" icon={<IconOpen />} onClick={actions.open} />
+        <IconButton size={32} label="Open" shortcut={keyOf('open')} icon={<IconOpen />} onClick={actions.open} />
         <span className="sep" />
         <div className="split">
-          <Button size={32} icon={<IconSlide />} tooltip="New slide" shortcut="Ctrl+M" onClick={() => insertSlide()}>
+          <Button size={32} icon={<IconSlide />} tooltip="New slide" shortcut={keyOf('addSlide')} onClick={() => insertSlide()}>
             New slide
           </Button>
           <Button
@@ -1847,13 +1900,13 @@ export function App(): React.JSX.Element {
         <IconButton size={32} label="Draw a line" icon={<IconLine />} selected={tool?.kind === 'line' && !tool.arrow} onClick={actions.addLine} />
         <IconButton size={32} label="Draw an arrow" icon={<IconArrow />} selected={tool?.kind === 'line' && tool.arrow} onClick={actions.addArrow} />
         <span className="sep" />
-        <IconButton size={32} label={undoLabel(hist) ? `Undo: ${undoLabel(hist)}` : 'Undo'} shortcut="Ctrl+Z" icon={<IconUndo />} disabled={hist.past.length === 0} onClick={doUndo} />
-        <IconButton size={32} label={redoLabel(hist) ? `Redo: ${redoLabel(hist)}` : 'Redo'} shortcut="Ctrl+Y" icon={<IconRedo />} disabled={hist.future.length === 0} onClick={doRedo} />
+        <IconButton size={32} label={undoLabel(hist) ? `Undo: ${undoLabel(hist)}` : 'Undo'} shortcut={keyOf('undo')} icon={<IconUndo />} disabled={hist.past.length === 0} onClick={doUndo} />
+        <IconButton size={32} label={redoLabel(hist) ? `Redo: ${redoLabel(hist)}` : 'Redo'} shortcut={keyOf('redo')} icon={<IconRedo />} disabled={hist.future.length === 0} onClick={doRedo} />
         <span className="sep" />
         <Button
           size={32}
           icon={<Icon of={Palette} />}
-          tooltip="Themes and slide backgrounds, in the panel on the right"
+          tooltip="The theme: colors and fonts, in the panel on the right"
           onClick={() => {
             commitActiveEditor()
             setEditingId(null)
@@ -1863,7 +1916,7 @@ export function App(): React.JSX.Element {
             setDockOpen(true)
             setDockTab('properties')
             setDockDot(false)
-            setShowPage((p) => ({ tab: 'deck', token: p.token + 1 }))
+            setShowPage((p) => ({ tab: 'theme', token: p.token + 1 }))
           }}
         >
           Design
@@ -2131,6 +2184,7 @@ export function App(): React.JSX.Element {
       )}
       {dialogs}
       {sheets}
+      {aiDialogs}
 
       {miniOn && !wheel && selectedItems.length > 0 && !stageBusy && editingId === null && croppingId === null && tool === null && !preview && (
         <MiniToolbar
