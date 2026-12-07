@@ -15,7 +15,7 @@ import { setPath } from '@core/paths'
 import { sectionAt, sectionLabel } from '@core/controls'
 import { distinctColors } from '@core/color'
 import { ThemeContext } from './components/Theme'
-import { replaceItems, scopeItems, setScopeItems, starterObject } from '@core/edit'
+import { groupPath, replaceItems, scopeItems, setScopeItems, starterObject } from '@core/edit'
 import type { ImportedAsset, MenuAction, PresentBroadcast, UpdateStatus } from './env'
 import type { Intent } from '@core/present'
 import { NotesPane } from './components/Notes'
@@ -163,12 +163,12 @@ export function App(): React.JSX.Element {
   const index = Math.min(slideIndex, deck.slides.length - 1)
   const slide = deck.slides[index]!
   // "Scope" is what the user is editing: the slide's objects, or the children of the group they double-clicked into.
-  const enteredGroup = slide.components.find((c) => c.id === enteredGroupId && c.type === 'group')
-  const entered = enteredGroup ? enteredGroup.id : null
+  // Groups can sit inside groups: double-click goes one level deeper, Esc one level up. scopePath is the chain, outermost first.
+  const scopePath = groupPath(slide, enteredGroupId)
+  const entered = scopePath.length > 0 ? scopePath[scopePath.length - 1]!.id : null
   /** Objects of the scope given as they sit on the slide, and the other way round. They differ only inside a group. */
-  const scopeGroup = enteredGroup?.type === 'group' ? enteredGroup : null
-  const toSlide = (list: Component[]): Component[] => (scopeGroup ? list.map((c) => outOfGroup(scopeGroup, c)) : list)
-  const toScope = <T extends Component>(c: T): T => (scopeGroup ? intoGroup(scopeGroup, c) : c)
+  const toSlide = (list: Component[]): Component[] => list.map((c) => scopePath.reduceRight<Component>((k, g) => outOfGroup(g, k), c))
+  const toScope = <T extends Component>(c: T): T => scopePath.reduce<T>((k, g) => intoGroup(g, k), c)
   const items = scopeItems(slide, entered)
   const selectedItems = items.filter((c) => selectedIds.includes(c.id))
   /** The one selected object, or null when none or several are selected. */

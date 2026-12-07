@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, ArrowUpRight, Circle, Diamond, Ellipsis, Group, Image, Layers, MousePointer2, Palette, Presentation, Search, Sigma, Slash, Square, Triangle, Type, Video, X, ChevronRight, GalleryVerticalEnd, type LucideIcon } from 'lucide-react'
+import { Activity, ArrowUpRight, Circle, Diamond, Ellipsis, Group, Image, Layers, MousePointer2, Palette, Presentation, Search, Sigma, Slash, Square, Triangle, Type, Video, X, ChevronRight, GalleryVerticalEnd, Code, PenTool, Table, MonitorPlay, type LucideIcon } from 'lucide-react'
 import { toPlain } from '@core/richtext'
 import type { Component } from '@core/schema'
 import { ContextMenu, Icon, IconButton, TabRail, type MenuItem } from '../ui'
@@ -31,7 +31,15 @@ export function kindOf(c: Component): { label: string; icon: LucideIcon } {
     case 'video':
       return { label: 'Video', icon: Video }
     case 'group':
-      return { label: 'Group', icon: Group }
+      return { label: c.props?.arrange === 'flow' ? 'Flow group' : 'Group', icon: Group }
+    case 'html':
+      return { label: 'HTML block', icon: Code }
+    case 'vector':
+      return { label: 'Vector graphic', icon: PenTool }
+    case 'table':
+      return { label: 'Table', icon: Table }
+    case 'canvas':
+      return { label: 'Live canvas', icon: MonitorPlay }
   }
 }
 

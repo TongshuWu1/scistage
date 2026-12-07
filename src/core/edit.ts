@@ -3,6 +3,9 @@ import { groupChildren, makeGroup, refitGroup } from './arrange'
 import { boundsOf, moveBy, setBounds } from './geometry'
 import { layoutComponents, type SlideLayout } from './sample'
 import { themeRef } from './theme'
+import { groupPath } from './groups'
+
+export { groupPath }
 
 /** Pure editing helpers: each returns a new deck and never mutates the input. */
 
@@ -30,7 +33,7 @@ function mapSlide(deck: Deck, slideId: string, fn: (s: Slide) => Slide): Deck {
   return { ...deck, slides: deck.slides.map((s) => (s.id === slideId ? fn(s) : s)) }
 }
 
-const PREFIX: Record<Component['type'], string> = { text: 'text', latex: 'eq', image: 'image', video: 'video', shape: 'shape', line: 'line', group: 'group' }
+const PREFIX: Record<Component['type'], string> = { text: 'text', latex: 'eq', image: 'image', video: 'video', shape: 'shape', line: 'line', group: 'group', html: 'html', vector: 'vector', table: 'table', canvas: 'canvas' }
 export const prefixOf = (c: { type: Component['type'] }): string => PREFIX[c.type]
 
 /** Move a position diagonally until it is not exactly on top of an existing object. */
@@ -106,24 +109,29 @@ export function reId(c: Component, make: (prefix: string) => string): Component 
 // "Scope" is the list the user is working in: the slide's objects, or the children of
 // the group they double-clicked into. Coordinates are relative to that list's owner.
 
-/** The objects in scope: the slide's, or those of a group on it when groupId is given. */
+/** The objects in scope: the slide's, or those of a group on it (at any depth) when groupId is given. */
 export function scopeItems(slide: Slide, groupId: string | null): Component[] {
   if (groupId === null) return slide.components
-  const g = slide.components.find((c) => c.id === groupId)
-  return g?.type === 'group' ? g.children : []
+  const path = groupPath(slide, groupId)
+  return path.length > 0 ? path[path.length - 1]!.children : []
 }
 
-/** Replace the objects in scope. An edited group is refitted around its children, and removed if it is left empty. */
+/**
+ * Replace the objects in scope. An edited group is refitted around its children, and removed if it is left empty;
+ * the groups around it are refitted in turn (and removed if that leaves them empty).
+ */
 export function setScopeItems(deck: Deck, slideId: string, groupId: string | null, items: Component[]): Deck {
   return mapSlide(deck, slideId, (s) => {
     if (groupId === null) return { ...s, components: items }
-    return {
-      ...s,
-      components: s.components.flatMap((c) => {
-        if (c.id !== groupId || c.type !== 'group') return [c]
-        return items.length === 0 ? [] : [refitGroup({ ...c, children: items })]
+    const ids = groupPath(s, groupId).map((g) => g.id)
+    if (ids.length === 0) return s
+    const inside = (list: Component[], depth: number): Component[] =>
+      list.flatMap((c) => {
+        if (c.id !== ids[depth] || c.type !== 'group') return [c]
+        const children = depth === ids.length - 1 ? items : inside(c.children, depth + 1)
+        return children.length === 0 ? [] : [refitGroup({ ...c, children })]
       })
-    }
+    return { ...s, components: inside(s.components, 0) }
   })
 }
 

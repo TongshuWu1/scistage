@@ -2,11 +2,12 @@ import { z } from 'zod'
 import { migrateTextProps, RichText } from './richtext'
 import { AssetRef, Background, FontChoice, Theme } from './theme'
 import { Controls, Footer } from './controls'
+import { Arrange, HtmlIdentity } from './html'
 
 export { AssetRef }
 
 /** Current on-disk format version. Bump it and add a migration when the format changes. */
-export const SCHEMA_VERSION = 3
+export const SCHEMA_VERSION = 5
 
 const id = z.string().min(1)
 
@@ -37,6 +38,8 @@ const rotation = z.number().transform(normalizeRotation).default(0)
 const locked = z.boolean().default(false)
 /** Not drawn while editing, so what lies under it can be reached. It still shows in the slide show and in every export. */
 const hidden = z.boolean().default(false)
+/** The element this object was in an HTML deck (spec I, format 5). Left out on SciStage's own objects, which draw as always. */
+const html = HtmlIdentity.optional()
 /** A shadow behind the object, or null for none. The offset is in slide directions, also when the object is turned. */
 export const Shadow = z.object({
   /** A CSS colour or a theme reference such as "theme:text". */
@@ -77,6 +80,7 @@ export const TextComponent = z.object({
   rotation,
   locked,
   hidden,
+  html,
   /** The part this box plays in its slide's layout, if it came from one. */
   role: z.enum(['title', 'subtitle', 'body', 'body2']).optional(),
   // fontSize, bold, italic, font, color and align are the box's defaults; runs in content can override them.
@@ -87,6 +91,8 @@ export const TextComponent = z.object({
       content: RichText.default([]),
       fontSize: z.number().positive().default(40),
       bold: z.boolean().default(false),
+      /** A font weight other than regular (400) and bold (700), such as 600. Left out: bold decides. */
+      weight: z.number().int().min(100).max(900).optional(),
       italic: z.boolean().default(false),
       font: FontChoice.default('sans'),
       color: z.string().default('#1f2328'),
@@ -109,6 +115,7 @@ export const LatexComponent = z.object({
   rotation,
   locked,
   hidden,
+  html,
   props: z.object({
     latex: z.string(),
     fontSize: z.number().positive().default(48),
@@ -128,6 +135,7 @@ export const ImageComponent = z.object({
   rotation,
   locked,
   hidden,
+  html,
   props: z.object({
     src: AssetRef,
     alt: z.string().default(''),
@@ -153,6 +161,7 @@ export const VideoComponent = z.object({
   rotation,
   locked,
   hidden,
+  html,
   props: z.object({
     src: AssetRef,
     poster: AssetRef.optional(),
@@ -190,6 +199,7 @@ export const ShapeComponent = z.object({
   rotation,
   locked,
   hidden,
+  html,
   props: z.preprocess(migrateTextProps, z.object({
     shape: z.enum(SHAPES).default('rect'),
     fill: z.string().default('#dbe7fb'),
@@ -223,6 +233,7 @@ export const LineComponent = z.object({
   step,
   locked,
   hidden,
+  html,
   props: z.object({
     points: z.tuple([point, point]),
     stroke: strokeOf(4),
@@ -245,9 +256,73 @@ export const GroupComponent = z.object({
   rotation,
   locked,
   hidden,
+  html,
+  /** How the children are placed. Left out = free, by their x/y (as always). */
+  props: z.object({ arrange: Arrange.default('free') }).optional(),
   get children() {
     return z.array(Component).min(1)
   }
+})
+
+/** Fields every boxed object has. */
+const boxed = { id, name, layout: Layout, step, rotation, locked, hidden, html }
+
+/**
+ * Raw HTML, kept exactly: the fallback for anything an import did not understand, so nothing is lost.
+ * Drawn without its scripts, event handlers or javascript: links. Edited as code.
+ */
+export const HtmlComponent = z.object({
+  ...boxed,
+  type: z.literal('html'),
+  props: z.object({
+    /** The element's inner HTML (its own tag, classes and style are the object's identity). */
+    code: z.string(),
+    /** A picture of how it looked, for parts that need code or the network to show (an iframe). */
+    poster: AssetRef.optional()
+  })
+})
+
+/** An inline SVG, kept as markup. Its text stays real text in PDF. */
+export const VectorComponent = z.object({
+  ...boxed,
+  type: z.literal('vector'),
+  props: z.object({
+    /** The whole <svg>…</svg> element. */
+    svg: z.string()
+  })
+})
+
+const TableCell = z.object({ html, content: RichText.default([]) })
+const TableRow = z.object({
+  html,
+  /** The part of the table the row is in: <thead>, <tbody> or <tfoot>. */
+  part: z.enum(['head', 'body', 'foot']).default('body'),
+  cells: z.array(TableCell)
+})
+/** A table: rows of cells, each cell rich text, with HTML identity on the table, its rows and its cells (th or td). */
+export const TableComponent = z.object({
+  ...boxed,
+  type: z.literal('table'),
+  props: z.object({
+    rows: z.array(TableRow).min(1)
+  })
+})
+
+/**
+ * A canvas drawn by the deck's code. The editor never runs that code: it shows the poster, a picture
+ * taken at import, with a small "Live in the show" badge.
+ */
+export const CanvasComponent = z.object({
+  ...boxed,
+  type: z.literal('canvas'),
+  props: z.object({
+    /** The code module that draws it (spec I3). */
+    module: z.string().optional(),
+    poster: AssetRef.optional(),
+    /** The canvas's drawing size in pixels (its width and height attributes). */
+    width: z.number().int().positive().optional(),
+    height: z.number().int().positive().optional()
+  })
 })
 
 export const Component = z.discriminatedUnion('type', [
@@ -257,8 +332,34 @@ export const Component = z.discriminatedUnion('type', [
   VideoComponent,
   ShapeComponent,
   LineComponent,
-  GroupComponent
+  GroupComponent,
+  HtmlComponent,
+  VectorComponent,
+  TableComponent,
+  CanvasComponent
 ])
+
+/** The original slide element: its identity, how its children are placed, and where it sat in the frame, measured at import. */
+export const SlideRoot = z.object({
+  html: HtmlIdentity.default({}),
+  arrange: Arrange.default('flow'),
+  box: Layout
+})
+
+/** The elements around the slides in the original page, from <html> down to the slides' parent. */
+export const Frame = z.object({ id, chain: z.array(HtmlIdentity) })
+
+/** The deck's own CSS, after the rewrite rules of spec I 3.3. Kept in the file, so versions include it. */
+export const DeckStyles = z.object({
+  css: z.string(),
+  /** The root font size of the original page in px: what 1rem was. */
+  rem: z.number().positive().default(16),
+  /** @font-face and @property rules, which go to the document because they do not work inside a shadow root. */
+  docCss: z.string().default('')
+})
+
+/** One of the deck's own font files (in assets/). */
+export const DeckFont = z.object({ family: z.string().min(1), weight: z.string().default('400'), style: z.string().default('normal'), file: AssetRef })
 
 export const Slide = z.object({
   id,
@@ -271,6 +372,10 @@ export const Slide = z.object({
   section: z.string().max(80).optional(),
   /** Draw the deck's footer on this slide. Off for title slides, say. */
   showFooter: z.boolean().default(true),
+  /** The slide element of an HTML deck (section.slide), drawn around the objects so the deck's CSS matches. Left out: a free slide, as always. */
+  root: SlideRoot.optional(),
+  /** The id of the frame (deck.frames) drawn around the root. */
+  frame: z.string().optional(),
   components: z.array(Component)
 })
 
@@ -286,6 +391,12 @@ export const Deck = z.object({
   controls: Controls.prefault({}),
   /** Named colours, fonts and the default background. Colours anywhere may point at it with "theme:<name>". */
   theme: Theme,
+  /** The CSS of an imported HTML deck. With it (or with any slide root), slides are drawn with the HTML renderer. */
+  styles: DeckStyles.optional(),
+  /** The frames slides are drawn in (spec I 3.4). */
+  frames: z.array(Frame).optional(),
+  /** The deck's own fonts. */
+  fonts: z.array(DeckFont).optional(),
   slides: z.array(Slide).min(1)
 })
 
@@ -298,6 +409,12 @@ export type VideoComponent = z.infer<typeof VideoComponent>
 export type ShapeComponent = z.infer<typeof ShapeComponent>
 export type LineComponent = z.infer<typeof LineComponent>
 export type GroupComponent = z.infer<typeof GroupComponent>
+export type HtmlComponent = z.infer<typeof HtmlComponent>
+export type VectorComponent = z.infer<typeof VectorComponent>
+export type TableComponent = z.infer<typeof TableComponent>
+export type CanvasComponent = z.infer<typeof CanvasComponent>
+export type SlideRoot = z.infer<typeof SlideRoot>
+export type Frame = z.infer<typeof Frame>
 export type Shadow = z.infer<typeof Shadow>
 export type Stroke = ShapeComponent['props']['stroke']
 export type Crop = ImageComponent['props']['crop']
@@ -324,6 +441,9 @@ export function parseDeck(text: string): ParseResult {
     const v = (raw as Record<string, unknown>)['schemaVersion']
     if (typeof v === 'number' && v > SCHEMA_VERSION) return { ok: false, error: `This presentation was made with a newer SciStage (format ${v}). Update SciStage to open it.` }
     if (v === 1 || v === 2) raw = migrateTo3(raw as Record<string, unknown>)
+    // 3 to 5: every field new in 5 is optional, so only the number changes. (Format 4 is spec A1's; it joins this chain when A1 lands.)
+    const now = (raw as Record<string, unknown>)['schemaVersion']
+    if (now === 3) raw = { ...(raw as Record<string, unknown>), schemaVersion: 5 }
   }
   const result = Deck.safeParse(raw)
   if (!result.success) {

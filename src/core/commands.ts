@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { align, distribute, type AlignMode } from './arrange'
-import { addSlide, duplicateSlide, groupItems, idMaker, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
+import { addSlide, duplicateSlide, groupItems, groupPath, idMaker, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
 import { boundsOf, moveBy } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
 import { allIds, Component, Deck, type Slide } from './schema'
@@ -36,7 +36,7 @@ const define = <P extends z.ZodType, R>(def: CommandDef<P, R>): CommandDef<P, R>
 
 const id = z.string().min(1)
 const slideId = id.describe('The id of a slide.')
-const groupId = id.optional().describe('Work inside this group on the slide instead of on the slide itself. Positions are then relative to the group.')
+const groupId = id.optional().describe('Work inside this group on the slide instead of on the slide itself; it may be a group inside another group. Positions are then relative to that group.')
 const ids = z.array(id).min(1).describe('The ids of the objects to change.')
 
 function slideOf(deck: Deck, slideId: string): Slide {
@@ -47,9 +47,11 @@ function slideOf(deck: Deck, slideId: string): Slide {
 function scopeOf(deck: Deck, slideId: string, groupId: string | undefined): { slide: Slide; items: Component[]; origin: { x: number; y: number } } {
   const slide = slideOf(deck, slideId)
   if (groupId === undefined) return { slide, items: slide.components, origin: { x: 0, y: 0 } }
-  const g = slide.components.find((c) => c.id === groupId)
-  if (g?.type !== 'group') return fail(`There is no group with the id "${groupId}" on slide "${slideId}".`)
-  return { slide, items: g.children, origin: { x: g.layout.x, y: g.layout.y } }
+  // The group may sit inside other groups: positions are relative to the innermost one.
+  const path = groupPath(slide, groupId)
+  if (path.length === 0) return fail(`There is no group with the id "${groupId}" on slide "${slideId}".`)
+  const origin = path.reduce((o, g) => ({ x: o.x + g.layout.x, y: o.y + g.layout.y }), { x: 0, y: 0 })
+  return { slide, items: path[path.length - 1]!.children, origin }
 }
 
 /** The objects with these ids, in the order they are stacked. Every id must be there. */
@@ -69,7 +71,7 @@ function checked(raw: unknown, what: string): Component {
   return fail(`${what} does not fit the format: ${issue ? `${issue.path.join('.') || '(object)'}: ${issue.message}` : 'unknown problem'}`)
 }
 
-const TYPES = ['text', 'latex', 'image', 'video', 'shape', 'line', 'group'] as const
+const TYPES = ['text', 'latex', 'image', 'video', 'shape', 'line', 'group', 'html', 'vector', 'table', 'canvas'] as const
 /** An object as it is written in the file. Its id may be left out: new objects always get new ids. */
 const newObject = z.looseObject({ type: z.enum(TYPES) }).describe('An object as in the presentation file: type, layout, props. Ids are assigned by SciStage.')
 const wholeObject = z.looseObject({ id, type: z.enum(TYPES) }).describe('A whole object as in the presentation file, with the id of the object it replaces.')
