@@ -12,11 +12,11 @@ import { DrawState, SlideBody, type HtmlDrawState } from './HtmlSlide'
  */
 const STATIC: HtmlDrawState = { step: null, editing: false, playVideos: true, editingId: null, static: true }
 
-export function staticSlideMarkup(deck: Deck, slide: Slide, assetUrl: (src: string) => string = (s) => s): string {
+export function staticSlideMarkup(deck: Deck, slide: Slide, assetUrl: (src: string) => string = (s) => s, at: Partial<HtmlDrawState> = {}): string {
   return renderToStaticMarkup(
     <ThemeContext.Provider value={deck.theme}>
       <AssetUrlContext.Provider value={assetUrl}>
-        <DrawState.Provider value={STATIC}>
+        <DrawState.Provider value={{ ...STATIC, ...at }}>
           {slide.root ? (
             <SlideBody slide={slide} rootAttrs={{ 'data-ss-slide': slide.id }} />
           ) : (

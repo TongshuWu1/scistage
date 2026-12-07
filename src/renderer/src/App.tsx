@@ -32,7 +32,7 @@ import type { Intent } from '@core/present'
 import { NotesPane } from './components/Notes'
 import { NameDialog } from './components/NameDialog'
 import { SkinDialog } from './components/SkinDialog'
-import { AudienceView, CodeNotice, PresenterView, useCodeFrame, usePresentKeys } from './components/Present'
+import { AudienceView, PresenterView, hasCode, useCodeFrame, usePresentKeys } from './components/Present'
 import { Stage, type Box, type Drawn, type StageEditing, type Tool } from './components/Stage'
 import { Dock, storedDockWidth, type DockTab } from './properties/Dock'
 import { kindOf, Properties } from './properties/Properties'
@@ -1622,12 +1622,11 @@ export function App(): React.JSX.Element {
     return (
       <ThemeContext.Provider value={deck.theme}>
         {show.role === 'audience' ? (
-          <AudienceView deck={deck} state={show.state} send={sendIntent} digits={presentDigits} code={showCode} />
+          // The notice that code runs (spec I 7.3): here only with no presenter view open, as a chip in the controls.
+          <AudienceView deck={deck} state={show.state} send={sendIntent} digits={presentDigits} code={showCode} codeNotice={!show.presenterWindow} />
         ) : (
-          <PresenterView deck={deck} state={show.state} send={sendIntent} digits={presentDigits} codeErrors={show.codeErrors} />
+          <PresenterView deck={deck} state={show.state} send={sendIntent} digits={presentDigits} codeErrors={show.codeErrors} codeNotice={hasCode(deck)} />
         )}
-        {/* Only when the deck's code really runs in this window (spec I 7.3): until SciStage builds the show page (I6), it does not. */}
-        {showCode && <CodeNotice deck={deck} />}
       </ThemeContext.Provider>
     )
   }

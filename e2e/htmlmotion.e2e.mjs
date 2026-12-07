@@ -1,7 +1,7 @@
 // Click animations on the slides of an imported HTML deck (spec A1c). Those objects are drawn by the page's
 // own CSS in a shadow root, so the animations are read from there: effects come and go, a move is a shift
 // that leaves the page layout alone, a leaving object stays until its animation is over, and a list comes
-// in item by item. Checked in the editor's preview, the slide show and the exported file.
+// in item by item. Checked in the editor's preview, the slide show and the exported file (the deck's own page, spec I 9).
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -65,7 +65,9 @@ t.equal('the deck opens with its clicks', [await win.locator('.step-chip').count
 
 /** Read from the shadow root of the slide that `within` shows. `fn` gets the root and helpers; it is sent as text. */
 const inPage = (page, within, fn, arg) => page.evaluate(({ within, src, arg }) => {
-  const root = document.querySelector(`${within} .html-host`).shadowRoot
+  // The exported page (spec I 9) holds the slides themselves: the root is the slide that shows.
+  const cur = within === 'doc' ? document.querySelector('[data-ss-root][data-ss-current]') : null
+  const root = cur ? { querySelector: (q) => cur.querySelector(q), querySelectorAll: (q) => cur.querySelectorAll(q), getAnimations: () => cur.getAnimations({ subtree: true }) } : document.querySelector(`${within} .html-host`).shadowRoot
   const el = (id) => root.querySelector(`[data-ss-id="${id}"]`)
   const names = (a) => [...new Set(a.effect.getKeyframes().flatMap((k) => Object.keys(k)))].filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)).sort().join()
   const idOf = (a) => a.effect.target.closest('[data-ss-id]')?.getAttribute('data-ss-id') + (a.effect.target.hasAttribute('data-ss-para') ? '/' + a.effect.target.getAttribute('data-ss-para') : '')
@@ -74,11 +76,11 @@ const inPage = (page, within, fn, arg) => page.evaluate(({ within, src, arg }) =
 }, { within, src: fn.toString(), arg })
 
 /** Step through the three slides on a page that shows them (the app's show or the exported file). */
-const playAll = async (page, name) => {
-  const P = '.presenter'
+const playAll = async (page, name, doc = false) => {
+  const P = doc ? 'doc' : '.presenter'
   const read = (fn, arg) => inPage(page, P, fn, arg)
   const key = (k) => page.keyboard.press(k)
-  const at = (slide, step) => until(async () => (await page.locator(P).evaluate((p) => [Number(p.dataset.slide), Number(p.dataset.step)])).join() === `${slide},${step}`)
+  const at = (slide, step) => until(async () => (await page.locator(doc ? 'html' : P).evaluate((p, doc) => doc ? [Number(p.dataset.ssSlide), Number(p.dataset.ssStep)] : [Number(p.dataset.slide), Number(p.dataset.step)], doc)).join() === `${slide},${step}`)
   const running = () => read((root, el, names, idOf) => root.getAnimations().filter((a) => a.playState === 'running').map((a) => [idOf(a), names(a), a.effect.getTiming().delay, a.effect.composite].join(' ')).sort())
   const freeze = (ms) => read((root, el, names, idOf, ms) => root.getAnimations().forEach((a) => { a.pause(); a.currentTime = ms }), ms)
   const finish = () => read((root) => root.getAnimations().forEach((a) => a.finish()))
@@ -220,9 +222,10 @@ t.ok('exported as one file', await until(async () => /Exported/.test(await s.sta
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
-  await page.goto(pathToFileURL(html).href); await page.waitForSelector('.presenter .html-host')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(pathToFileURL(html).href); await page.waitForSelector('[data-ss-root][data-ss-current]')
   await page.waitForTimeout(400)
-  await playAll(page, 'exported file')
+  await playAll(page, 'exported file', true)
   t.equal('exported file: no errors', errors, [])
   await browser.close()
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Braces } from 'lucide-react'
 import { parseDeck, type Deck } from '@core/schema'
 import { maxStep, next } from '@core/steps'
 import { presentKey, type Intent, type PresentState } from '@core/present'
@@ -52,9 +53,14 @@ export function useCodeFrame(deck: Deck | null, active: boolean): CodeFrameInfo 
     setUrl(null)
     if (!hasCode) return
     let live = true
-    void window.scistage.presentPlayer().then((u) => {
-      if (live) setUrl(u)
-    })
+    // The page is drawn from the slides as this window draws them (spec I 9), every object showing; the player hides and reveals by click.
+    // Loaded here, not at the top: the exported file's player shares this module and needs none of it.
+    void import('../html/staticSlide')
+      .then(({ staticSlideMarkup }) => (deck?.styles ? deck.slides.map((sl) => ({ id: sl.id, markup: staticSlideMarkup(deck, sl) })) : []))
+      .then((slides) => window.scistage.presentPlayer(slides))
+      .then((u) => {
+        if (live) setUrl(u)
+      })
     return () => {
       live = false
     }
@@ -119,10 +125,12 @@ function CodeFrame({ url, state, send, onReady, onError }: { url: string; state:
  * The slides as the audience sees them: one slide filling the window, and the deck's controls over it.
  * Click = forward, right-click = back. `player` brings the buttons only the exported file has.
  */
-export function AudienceView({ deck, state, send, digits, player, countTitle = 'Esc ends the show', code = null, children }: { deck: Deck; state: PresentState; send: Send; digits: string; player?: PlayerButtons; countTitle?: string; code?: CodeFrameInfo | null; children?: React.ReactNode }): React.JSX.Element {
+export function AudienceView({ deck, state, send, digits, player, countTitle = 'Esc ends the show', code = null, codeNotice = false, children }: { deck: Deck; state: PresentState; send: Send; digits: string; player?: PlayerButtons; countTitle?: string; code?: CodeFrameInfo | null; codeNotice?: boolean; children?: React.ReactNode }): React.JSX.Element {
   const slide = deck.slides[state.slide] ?? deck.slides[0]!
   const { active, hold } = useMouseActivity()
   const codeUrl = code?.url ?? null
+  // Single screen: the notice that code runs is a chip in the controls (a custom skin has no place for it).
+  const notice = useCodeNotice(deck, codeNotice && !!codeUrl && deck.controls.style !== 'none' && deck.controls.style !== 'custom', `${state.slide}:${state.step}`)
   // The slides are drawn as usual until the deck's page has loaded and its code has run.
   const [codeReady, setCodeReady] = useState(false)
   // Animations play only when the show moves forward by one click on the same slide. Going back, jumping and a new slide show the result at once.
@@ -158,7 +166,23 @@ export function AudienceView({ deck, state, send, digits, player, countTitle = '
       {code && <CodeFrame key={code.url} url={code.url} state={state} send={send} onReady={() => setCodeReady(true)} onError={code.onError} />}
       {/* Things of the player's own, such as the notes panel: under the controls, above the slide. */}
       {children}
-      <Controls deck={deck} state={state} send={send} active={active} hold={hold} player={player} countTitle={countTitle} />
+      <Controls
+        deck={deck}
+        state={state}
+        send={send}
+        active={active}
+        hold={hold}
+        player={player}
+        countTitle={countTitle}
+        notice={
+          notice && (
+            <span className={notice + ' sc-notice'} role="status" title={CODE_NOTICE} aria-label={CODE_NOTICE}>
+              <Braces size={13} aria-hidden />
+              Runs the deck's own code
+            </span>
+          )
+        }
+      />
       {digits && (
         <div className="sc-goto" data-theme="dark" role="status">
           Go to slide {digits} · Enter
@@ -178,7 +202,9 @@ function elapsed(ms: number): string {
 }
 
 /** What the speaker looks at: this slide, what comes next, the notes, a timer and the clock. */
-export function PresenterView({ deck, state, send, digits, codeErrors = [] }: { deck: Deck; state: PresentState; send: Send; digits: string; codeErrors?: CodeProblem[] }): React.JSX.Element {
+export function PresenterView({ deck, state, send, digits, codeErrors = [], codeNotice = false }: { deck: Deck; state: PresentState; send: Send; digits: string; codeErrors?: CodeProblem[]; codeNotice?: boolean }): React.JSX.Element {
+  // The audience never sees the notice that code runs while a presenter view is open: it is said here.
+  const notice = useCodeNotice(deck, codeNotice, `${state.slide}:${state.step}`)
   const [now, setNow] = useState(() => Date.now())
   const [startedAt, setStartedAt] = useState(() => Date.now())
   useEffect(() => {
@@ -242,6 +268,11 @@ export function PresenterView({ deck, state, send, digits, codeErrors = [] }: { 
           End show
         </button>
         <span className="spacer" />
+        {notice && (
+          <span className={notice + ' pv-notice'} role="status">
+            {CODE_NOTICE}
+          </span>
+        )}
         {codeErrors.length > 0 && <CodeErrors errors={codeErrors} />}
         <span className="pv-clock">{clock(new Date(now))}</span>
       </div>
@@ -294,38 +325,62 @@ function CodeErrors({ errors }: { errors: CodeProblem[] }): React.JSX.Element {
 }
 
 const NOTICE_KEY = 'scistage.codeNotice'
+/** The deck has code that the show runs on its own page (an imported HTML deck). */
+export const hasCode = (deck: Deck): boolean => (deck.code?.length ?? 0) > 0 && !!deck.styles
 const noticeId = (deck: Deck): string => (deck.code ?? []).map((c) => c.id).join(',')
 
+export const CODE_NOTICE = 'This presentation contains code from its original HTML. It runs in the slide show like in a web browser.'
+
 /**
- * Said once per deck, the first time a deck with code is shown (spec I 7.3), in the window the presenter
- * looks at. It goes away by itself.
+ * Said once per deck, the first time a deck with code is shown (spec I 7.3), never over the audience's slide:
+ * in the presenter view's bar when there is one, else as a chip in the show's controls. It fades after
+ * 4 seconds, or at once on the first key, click or move of the show (`at` changes), whichever comes first.
+ * Returns the notice's class while it shows ('code-notice' or 'code-notice fading'), else null.
  */
-export function CodeNotice({ deck }: { deck: Deck }): React.JSX.Element | null {
-  const id = noticeId(deck)
-  const [show] = useState(() => {
-    if (!id) return false
+export function useCodeNotice(deck: Deck, on: boolean, at: string): string | null {
+  const id = on ? noticeId(deck) : ''
+  const [show, setShow] = useState(false)
+  useEffect(() => {
+    if (!id) return
     try {
       const seen = JSON.parse(localStorage.getItem(NOTICE_KEY) ?? '[]') as unknown
       const list = Array.isArray(seen) ? seen.filter((x): x is string => typeof x === 'string') : []
-      if (list.includes(id)) return false
+      if (list.includes(id)) return
       localStorage.setItem(NOTICE_KEY, JSON.stringify([...list, id].slice(-200)))
-      return true
     } catch {
-      return true
+      /* no storage: say it anyway */
     }
-  })
+    setShow(true)
+  }, [id])
+  const [fading, setFading] = useState(false)
   const [gone, setGone] = useState(false)
+  const first = useRef<string | null>(null)
   useEffect(() => {
     if (!show) return
-    const t = setTimeout(() => setGone(true), 8000)
-    return () => clearTimeout(t)
+    first.current = at
+    const fade = (): void => setFading(true)
+    const t = setTimeout(fade, 4000)
+    window.addEventListener('keydown', fade, true)
+    window.addEventListener('pointerdown', fade, true)
+    return () => {
+      clearTimeout(t)
+      window.removeEventListener('keydown', fade, true)
+      window.removeEventListener('pointerdown', fade, true)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [show])
-  if (!show || gone) return null
-  return (
-    <div className="code-notice" data-theme="dark" role="status">
-      This presentation contains code from its original HTML. It runs in the slide show like in a web browser.
-    </div>
-  )
+  // A click inside the deck's frame reaches this window only as a move of the show.
+  useEffect(() => {
+    if (show && first.current !== null && at !== first.current) setFading(true)
+  }, [at, show])
+  useEffect(() => {
+    if (!fading) return
+    const t = setTimeout(() => setGone(true), 300)
+    return () => clearTimeout(t)
+  }, [fading])
+  // Off again (a presenter view opened): gone from here at once.
+  if (!on || !show || gone) return null
+  return 'code-notice' + (fading ? ' fading' : '')
 }
 
 /**
@@ -350,5 +405,6 @@ export function PresentWindow(): React.JSX.Element {
     return off
   }, [])
   if (!deck || !live) return <div className="presenter audience" />
-  return live.role === 'audience' ? <AudienceView deck={deck} state={live.state} send={send} digits={digits} code={code} /> : <PresenterView deck={deck} state={live.state} send={send} digits={digits} codeErrors={live.codeErrors} />
+  // An extra audience window exists only beside a presenter view (two screens): the notice is said there, never here.
+  return live.role === 'audience' ? <AudienceView deck={deck} state={live.state} send={send} digits={digits} code={code} /> : <PresenterView deck={deck} state={live.state} send={send} digits={digits} codeErrors={live.codeErrors} codeNotice={hasCode(deck)} />
 }

@@ -64,10 +64,11 @@ export function useMouseActivity(): { active: boolean; hold: Hold } {
 }
 
 /** The controls over a running slide show, in the look the deck chose. */
-export function Controls({ deck, state, send, active, hold, player, countTitle }: { deck: Deck; state: PresentState; send: Send; active: boolean; hold: Hold; player?: PlayerButtons; countTitle?: string }): React.JSX.Element | null {
+export function Controls({ deck, state, send, active, hold, player, countTitle, notice }: { deck: Deck; state: PresentState; send: Send; active: boolean; hold: Hold; player?: PlayerButtons; countTitle?: string; notice?: React.ReactNode }): React.JSX.Element | null {
   const c = deck.controls
   if (c.style === 'none') return null
-  const shown = c.show === 'always' || active
+  // A notice (the deck's code, spec I 7.3) sits beside the counter, so the controls show while it does.
+  const shown = c.show === 'always' || active || !!notice
   const accent = resolveColor(c.color, deck.theme)
   // A click on a control is never also a click on the slide.
   const keep = {
@@ -128,6 +129,7 @@ export function Controls({ deck, state, send, active, hold, player, countTitle }
       <div className={root('bar')} data-theme="dark" data-controls="bar" style={{ ['--sc-accent' as string]: accent }} {...keep}>
         {prev}
         {next}
+        {notice}
         {count}
         <div className="sc-middle">{progress !== 'none' && <Progress kind={progress} deck={deck} slide={state.slide} send={send} />}</div>
         {name}
@@ -138,6 +140,7 @@ export function Controls({ deck, state, send, active, hold, player, countTitle }
 
   const pill = (
     <div className={root('pill')} data-theme="dark" data-controls={c.style} style={{ ['--sc-accent' as string]: accent }} {...keep}>
+      {notice}
       {prev}
       {count}
       {next}

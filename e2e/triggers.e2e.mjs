@@ -4,7 +4,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checker, fixture, FORMAT, launchApp, outputDir } from './helpers.mjs'
+import { pathToFileURL } from 'node:url'
+import { checker, fixture, FORMAT, launchApp, launchBrowser, outputDir } from './helpers.mjs'
 
 const t = checker('triggers')
 const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
@@ -224,8 +225,12 @@ htmlDeck.slides[0].triggers = [
   { id: 't-title', on: { click: 'title-1' }, mode: 'replay', items: [{ id: 'p1', target: 'title-1', clip: 'pulse' }] },
   { id: 't-kicker', on: { click: 'kicker-1' }, mode: 'toggle', items: [{ id: 'k1', target: 'title-1', clip: 'change', set: { 'layout.x': 312 } }] }
 ]
-// An imported card inside its grid that opens with a class, as the importer writes it (spec A3 6).
-htmlDeck.slides[1].triggers = [{ id: 'card-b-clicked', on: { click: 'card-b' }, mode: 'toggle', items: [{ id: 'card-b-clicked-classes', target: 'card-b', clip: 'classes', at: 0, params: { add: 'open', remove: '' } }] }]
+// Slide 2: an imported card inside its grid that opens with a class, as the importer writes it (spec A3 6),
+// and its heading pulsing when the slide opens, over and over (checked in the exported page).
+htmlDeck.slides[1].triggers = [
+  { id: 'card-b-clicked', on: { click: 'card-b' }, mode: 'toggle', items: [{ id: 'card-b-clicked-classes', target: 'card-b', clip: 'classes', at: 0, params: { add: 'open', remove: '' } }] },
+  { id: 't-open', on: { open: true }, loop: true, items: [{ id: 'o1', target: 'h3-b', clip: 'pulse' }] }
+]
 const hdir = join(library, 'HTML deck')
 mkdirSync(join(hdir, 'assets'), { recursive: true })
 const hfile = join(hdir, 'HTML deck.scistage')
@@ -292,5 +297,54 @@ await h.win.keyboard.press('Escape'); await h.win.waitForSelector('.presenter', 
 await h.win.locator('.thumb').nth(1).click(); await h.win.waitForTimeout(400)
 t.equal('class card, editor: the card inside its grid has its hand badge', await h.win.locator('main.canvas .html-mark.has-trigger').evaluateAll((els) => els.map((e) => e.dataset.htmlMark)), ['card-b'])
 t.equal('page: no errors', h.errors, [])
+
+// ============================================================ the exported page (spec I 9): the same triggers, played by the page's own player
+const out = join(mkdtempSync(join(tmpdir(), 'scistage-trig-')), 'deck.html')
+await h.win.keyboard.press('Escape'); await h.win.waitForSelector('.presenter', { state: 'detached' })
+await h.stubSave(out); await h.menu('exportHtml')
+t.ok('export: one file', await until(async () => /Exported/.test(await h.status().catch(() => ''))))
 await h.close()
+{
+  const { browser, context } = await launchBrowser()
+  const page = await context.newPage()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto(pathToFileURL(out).href)
+  await page.waitForSelector('[data-ss-current]')
+  const at = () => page.evaluate(() => [Number(document.documentElement.dataset.ssSlide), Number(document.documentElement.dataset.ssStep)])
+  const el = (id) => page.locator(`[data-ss-current] [data-ss-id="${id}"]`)
+  const ring = () => page.locator('ss-ring .trigger-ring:visible').boundingBox().catch(() => null)
+  const running = (id) => el(id).evaluate((e) => e.getAnimations().filter((a) => a.playState === 'running').length)
+  t.equal('export: the clickable elements are marked for the keyboard', await page.locator('[data-ss-current] [data-ss-trigger]').evaluateAll((els) => els.map((e) => [e.dataset.ssId, e.tabIndex, e.getAttribute('role')]).sort()), [['kicker-1', 0, 'button'], ['title-1', 0, 'button']])
+  const own = await el('title-1').evaluate((e) => getComputedStyle(e).outlineStyle)
+  await el('title-1').hover(); await page.waitForTimeout(100)
+  const [rb, eb] = [await ring(), await el('title-1').boundingBox()]
+  t.ok('export hover: a ring is drawn over the page, 4 px around the element', rb && Math.abs(rb.x - (eb.x - 4)) <= 1.5 && Math.abs(rb.width - (eb.width + 8)) <= 1.5, JSON.stringify([rb, eb]))
+  t.equal("export hover: the deck's own element is not styled, and the pointer is a hand", [await el('title-1').evaluate((e) => getComputedStyle(e).outlineStyle), await el('title-1').evaluate((e) => getComputedStyle(e).cursor)], [own, 'pointer'])
+  await page.screenshot({ path: join(outputDir, 'docexport-trigger-ring.png') })
+  await el('title-1').click(); await page.waitForTimeout(80)
+  t.equal('export click: the show stays on the slide', await at(), [1, 0])
+  t.ok('export click: the title pulses', (await running('title-1')) > 0)
+  await page.mouse.move(2, 2); await page.waitForTimeout(80)
+  t.equal('export: the ring goes when the pointer leaves', await ring(), null)
+  const before = await el('title-1').boundingBox()
+  await el('kicker-1').focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(900)
+  t.equal('export: Enter on a clickable element does not move the show on', await at(), [1, 0])
+  const moved = await el('title-1').boundingBox()
+  t.ok('export toggle: pressing the kicker moves the title', moved.x > before.x + 50, JSON.stringify([before, moved]))
+  await page.keyboard.press('Enter'); await page.waitForTimeout(900)
+  const back = await el('title-1').boundingBox()
+  t.ok('export toggle: pressed again, the title goes back', Math.abs(back.x - before.x) < 1.5, JSON.stringify([before, back]))
+  await page.keyboard.press('Tab')
+  t.equal('export: Tab goes between the clickable objects', await page.evaluate(() => document.activeElement?.dataset.ssId ?? null), 'title-1')
+  await page.evaluate(() => document.activeElement?.blur())
+  await page.keyboard.press('ArrowRight'); await page.waitForTimeout(300)
+  t.equal('export: the arrow key goes on to slide 2', (await at())[0], 2)
+  t.ok("export: slide 2's open trigger plays, and loops", (await page.evaluate(() => document.querySelector('[data-ss-current] [data-ss-id="h3-b"]').getAnimations().map((a) => a.effect.getTiming().iterations))).includes(Infinity))
+  await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(200)
+  t.equal('export: leaving the slide stops its loop', await page.evaluate(() => document.querySelector('[data-ss-id="h3-b"]').getAnimations().length), 0)
+  t.equal('export: no errors', errors, [])
+  await browser.close()
+}
 t.finish()

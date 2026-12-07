@@ -222,14 +222,15 @@ function insideOf(c: Component | null, path: string[] | undefined): Component | 
  * leave on it are still drawn as they were). `onLeft` is called for each leaving object when its
  * animations are over (`atOnce`: it had none). Returns what is playing: to end it, or to hold it at a moment.
  */
-export function playClick(stage: HTMLElement, slide: Slide, step: number, theme: Theme, lib: MotionLib, onLeft: (id: string, atOnce: boolean) => void): Playing {
+export function playClick(stage: HTMLElement, slide: Slide, step: number, theme: Theme, lib: MotionLib, onLeft: (id: string, atOnce: boolean) => void, pageRoot?: ParentNode): Playing {
   const beat = slide.beats[step - 1]
   const running: Animation[] = []
   const redraw: (() => void)[] = []
   let stopped = false
   const ownEl = (id: string): HTMLElement | undefined => [...stage.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id)
-  // The objects of an imported HTML slide are drawn in the shadow root of the slide's HTML layer.
-  const page = stage.querySelector(':scope > .html-host')?.shadowRoot ?? null
+  // The objects of an imported HTML slide are drawn in the shadow root of the slide's HTML layer
+  // (or, in an exported page, in the page itself: `pageRoot`).
+  const page = pageRoot ?? stage.querySelector(':scope > .html-host')?.shadowRoot ?? null
   const pageEl = (id: string): Element | null => page?.querySelector(`[data-ss-id="${CSS.escape(id)}"]`) ?? null
   for (const item of beat?.items ?? []) {
     const def = clipDef(item.clip, lib)
@@ -376,10 +377,10 @@ export interface TriggerRun {
  * trigger plays (Infinity = forever); a change then goes there and back each time. Objects that a trigger
  * brings in are drawn hidden by the stage (.trigger-waiting / data-ss-waiting) and shown here.
  */
-export function playTrigger(stage: HTMLElement, slide: Slide, step: number, items: ClipUse[], theme: Theme, lib: MotionLib, loops = 1): TriggerRun {
+export function playTrigger(stage: HTMLElement, slide: Slide, step: number, items: ClipUse[], theme: Theme, lib: MotionLib, loops = 1, pageRoot?: ParentNode): TriggerRun {
   const running: Animation[] = []
   const ownEl = (id: string): HTMLElement | undefined => [...stage.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id)
-  const page = stage.querySelector(':scope > .html-host')?.shadowRoot ?? null
+  const page = pageRoot ?? stage.querySelector(':scope > .html-host')?.shadowRoot ?? null
   const pageEl = (id: string): Element | null => page?.querySelector(`[data-ss-id="${CSS.escape(id)}"]`) ?? null
   const looping = loops > 1 || loops === Infinity
   const period = looping ? Math.max(0, ...items.map((i) => i.at + itemLength(i, lib))) : 0
