@@ -166,7 +166,10 @@ await s.close()
 
 // ============================================================ an imported HTML slide: the page draws the object
 const htmlDeck = JSON.parse(readFileSync(fixture('html-deck.scistage'), 'utf8'))
-htmlDeck.slides[0].triggers = [{ id: 't-title', on: { click: 'title-1' }, mode: 'replay', items: [{ id: 'p1', target: 'title-1', clip: 'pulse' }] }]
+htmlDeck.slides[0].triggers = [
+  { id: 't-title', on: { click: 'title-1' }, mode: 'replay', items: [{ id: 'p1', target: 'title-1', clip: 'pulse' }] },
+  { id: 't-kicker', on: { click: 'kicker-1' }, mode: 'toggle', items: [{ id: 'k1', target: 'title-1', clip: 'change', set: { 'layout.x': 312 } }] }
+]
 const hdir = join(library, 'HTML deck')
 mkdirSync(join(hdir, 'assets'), { recursive: true })
 const hfile = join(hdir, 'HTML deck.scistage')
@@ -186,6 +189,28 @@ t.equal("page hover: the deck's own element is not styled", await title.evaluate
 await title.click(); await h.win.waitForTimeout(80)
 t.equal('page click: the show stays on the slide', await h.win.locator('.presenter').evaluate((p) => [Number(p.dataset.slide), Number(p.dataset.step)]), [1, 0])
 t.ok('page click: the title pulses', await h.win.evaluate(() => document.querySelector('.presenter .html-host').shadowRoot.getAnimations().length > 0))
+await h.win.mouse.move(2, 2); await h.win.waitForTimeout(80)
+// An object that moves while the ring shows (a transform: no ResizeObserver fires): the ring follows it.
+await title.hover(); await h.win.waitForTimeout(80)
+const before = await title.boundingBox()
+// (Playwright's focus() does not reach into the page's shadow root here; the element's own focus() does.)
+await h.win.evaluate(() => document.querySelector('.presenter .html-host').shadowRoot.querySelector('[data-ss-id="kicker-1"]').focus())
+await h.win.keyboard.press('Enter'); await h.win.waitForTimeout(40)
+t.equal('page: Enter on a clickable element does not move the show on', await h.win.locator('.presenter').evaluate((p) => [Number(p.dataset.slide), Number(p.dataset.step)]), [1, 0])
+// Hover the title while it moves (the keyboard focus leaves the kicker first, so the ring is the title's).
+await h.win.evaluate(() => document.querySelector('.presenter .html-host').shadowRoot.activeElement?.blur())
+await h.win.mouse.move(2, 2)
+await title.hover({ position: { x: 5, y: 5 } }); await h.win.waitForTimeout(1000)
+const moved = await title.boundingBox()
+const ringMoved = await h.win.locator('.presenter .trigger-ring').boundingBox()
+t.ok('page move: the title moved when the kicker was pressed', moved.x > before.x + 50, JSON.stringify([before, moved]))
+t.ok('page move: the ring followed it', ringMoved && Math.abs(ringMoved.x - (moved.x - 4)) <= 1.5 && Math.abs(ringMoved.width - (moved.width + 8)) <= 1.5, JSON.stringify([ringMoved, moved]))
+// A card that grows under the pointer (the deck's own CSS, as when a class opens it): the ring grows with it.
+await title.evaluate((e) => { e.style.minHeight = `${e.offsetHeight + 120}px` })
+await h.win.waitForTimeout(150)
+const grown = await title.boundingBox()
+const ringGrown = await h.win.locator('.presenter .trigger-ring').boundingBox()
+t.ok('page grow: the ring matches the grown box', ringGrown && grown.height > moved.height + 50 && Math.abs(ringGrown.height - (grown.height + 8)) <= 1.5, JSON.stringify([ringGrown, grown]))
 await h.win.mouse.move(2, 2); await h.win.waitForTimeout(80)
 t.equal('page: the ring goes when the pointer leaves', await h.win.locator('.presenter .trigger-ring').count(), 0)
 t.equal('page: no errors', h.errors, [])

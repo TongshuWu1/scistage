@@ -217,6 +217,7 @@ export function Stage(props: {
   const interactiveTriggers = !editing && !!props.triggers && step !== null
   /** Objects with a click trigger on this click, and objects a trigger brings in (drawn hidden until then). */
   const clickIds = interactiveTriggers || (!editing && props.handBadges && step !== null) ? clickables(slide, step ?? 0).map((c) => c.id) : []
+  const clickKey = clickIds.join(' ')
   const waiting = interactiveTriggers || (!editing && props.asInShow && step !== null) ? enteringByTrigger(slide, step!) : []
   const runs = useRef(new Map<string, { run: TriggerRun; open: boolean }>())
   const reduced = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -255,10 +256,12 @@ export function Stage(props: {
         }
         return
       }
+      followRing()
       void had.run.reverse().then(() => {
         if (runs.current.get(id) === had && !had.open) {
           had.run.cancel()
           runs.current.delete(id)
+          measureRing()
         }
       })
       return
@@ -267,6 +270,7 @@ export function Stage(props: {
     const run = playTrigger(stageEl, slide, step, t.items, theme)
     if (reduced()) run.finishNow()
     runs.current.set(id, { run, open: true })
+    followRing()
   }
   /** The trigger object under a click or key press, in SciStage's layer or in an imported slide's page. */
   const triggerOf = (e: React.SyntheticEvent): string | null => {
@@ -283,16 +287,59 @@ export function Stage(props: {
    * Drawn over the page, never on the deck's own element, so the deck's shadow and outline stay its own.
    */
   const [pageRing, setPageRing] = useState<{ x: number; y: number; w: number; h: number; r: string } | null>(null)
-  const ringFor = (e: React.SyntheticEvent): void => {
-    if (!pageMode || !interactiveTriggers) return
-    const el = e.nativeEvent.composedPath().find((n): n is Element => n instanceof Element && n.hasAttribute('data-ss-trigger'))
+  /** The page element the ring is around. Only one at a time, so following it is cheap. */
+  const ringEl = useRef<Element | null>(null)
+  const measureRing = useCallback((): void => {
+    const el = ringEl.current
     const stageEl = stageRef.current
-    if (!el || !stageEl) return setPageRing(null)
+    if (!el || !stageEl || !el.isConnected) return
     const a = el.getBoundingClientRect()
     const b = stageEl.getBoundingClientRect()
     const k = width / b.width
-    setPageRing({ x: (a.left - b.left) * k, y: (a.top - b.top) * k, w: a.width * k, h: a.height * k, r: getComputedStyle(el).borderRadius })
+    const next = { x: (a.left - b.left) * k, y: (a.top - b.top) * k, w: a.width * k, h: a.height * k, r: getComputedStyle(el).borderRadius }
+    setPageRing((p) => (p && p.x === next.x && p.y === next.y && p.w === next.w && p.h === next.h && p.r === next.r ? p : next))
+  }, [width])
+  /** Follow the element frame by frame while something animates it (a transform fires no ResizeObserver). */
+  const ringLoop = useRef(0)
+  const followRing = useCallback((): void => {
+    if (ringLoop.current) return
+    const step = (): void => {
+      measureRing()
+      const el = ringEl.current
+      const moving = !!el && el.isConnected && el.getAnimations().some((a) => a.playState === 'running')
+      ringLoop.current = moving ? requestAnimationFrame(step) : 0
+    }
+    ringLoop.current = requestAnimationFrame(step)
+  }, [measureRing])
+  const ringFor = (e: React.SyntheticEvent): void => {
+    if (!pageMode || !interactiveTriggers) return
+    const el = e.nativeEvent.composedPath().find((n): n is Element => n instanceof Element && n.hasAttribute('data-ss-trigger')) ?? null
+    if (el === ringEl.current) return
+    ringEl.current = el
+    if (!el) return setPageRing(null)
+    measureRing()
+    followRing()
   }
+  const dropRing = (): void => {
+    ringEl.current = null
+    setPageRing(null)
+  }
+  const ringShown = pageRing !== null
+  // While the ring shows, its element may change size (a card that opens under the pointer).
+  useEffect(() => {
+    const el = ringEl.current
+    if (!ringShown || !el) return
+    const ro = new ResizeObserver(() => {
+      measureRing()
+      followRing()
+    })
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      cancelAnimationFrame(ringLoop.current)
+      ringLoop.current = 0
+    }
+  }, [ringShown, measureRing, followRing])
   // Objects of an imported slide are drawn by the page: mark the clickable ones there.
   useLayoutEffect(() => {
     const root = htmlHost?.shadowRoot
@@ -309,7 +356,9 @@ export function Stage(props: {
     return () => {
       for (const el of marked) for (const a of ['data-ss-trigger', 'tabindex', 'role']) el.removeAttribute(a)
     }
-  })
+    // Only when what can be clicked changes: taking tabindex off for a moment would take keyboard focus away.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [htmlHost, clickKey, interactiveTriggers, pageDrawn, slide.id, step])
 
   /** Is this object on its way out: it leaves on the click being played, and its leaving is not over yet? */
   const leaving = (id: string): boolean => playing && step !== null && leavesOn(slide, id) === step && isVisibleAt(slide, id, step - 1) && !(left.key === playKey && left.ids.includes(id))
@@ -697,9 +746,9 @@ export function Stage(props: {
             : undefined
         }
         onPointerOver={pageMode && interactiveTriggers && clickIds.length > 0 ? ringFor : undefined}
-        onPointerLeave={pageRing ? () => setPageRing(null) : undefined}
+        onPointerLeave={pageRing ? dropRing : undefined}
         onFocusCapture={pageMode && interactiveTriggers && clickIds.length > 0 ? ringFor : undefined}
-        onBlurCapture={pageRing ? () => setPageRing(null) : undefined}
+        onBlurCapture={pageRing ? dropRing : undefined}
         onKeyDownCapture={
           interactiveTriggers && clickIds.length > 0
             ? (e) => {

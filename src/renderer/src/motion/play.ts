@@ -285,7 +285,8 @@ export function playTrigger(stage: HTMLElement, slide: Slide, step: number, item
         for (const id of a.inside ?? []) on = on ? ([...on.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id) ?? null) : null
         if (on) running.push(...start(on, a, theme, true, timing))
       }
-    } else if (inPage && (to ?? from)) running.push(...startHtml(inPage, anims, (to ?? from)!, theme, true, def.tracks === 'auto', timing))
+    // The page draws the object as the click left it (from), so moves are measured from there; one that comes in is drawn where it lands.
+    } else if (inPage && (from ?? to)) running.push(...startHtml(inPage, anims, (from ?? to)!, theme, true, def.tracks === 'auto', timing))
     // Coming in and leaving: shown from its start, hidden at its end, whatever the clip's own tracks do.
     if (def.kind === 'enter' || def.kind === 'exit') {
       const frames = def.kind === 'enter' ? [{ visibility: 'hidden' }, { visibility: 'visible' }] : [{ visibility: 'visible' }, { visibility: 'hidden' }]
