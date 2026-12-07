@@ -5,7 +5,7 @@ import { boundsOf, moveBy } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
 import { allIds, ClipUse, Component, Deck, SLIDE_LAYOUTS, type Slide } from './schema'
 import { clipDef } from './clips'
-import { freeMotionId, insertBeat, oneByOneFromClick, motionProblem, moveItem, newBeatId, recordEdits, removeBeat, setAppears, settleMotion, viewAt, withClicks } from './motion'
+import { freeMotionId, insertBeat, oneByOneFromClick, motionProblem, moveItem, newBeatId, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme } from './theme'
 
@@ -431,6 +431,38 @@ export const commands = {
       const slide = slideOf(deck, p.slideId)
       pick(slide.components, p.ids)
       return { deck: onSlide(deck, p.slideId, (s) => setAppears(s, p.ids, p.click)), result: null }
+    }
+  }),
+
+  'motion.leaveOn': define({
+    title: 'Change when objects leave',
+    params: z.object({
+      slideId,
+      ids,
+      click: z.number().int().min(1).nullable().describe('The click on which the objects leave the slide, or null: they stay. It must be after the click they appear on. Clicks that are missing are added.'),
+      clip: z.string().optional().describe('How they leave when they did not leave before: disappear (the default), fade-out, fly-out or zoom-out. An object that already leaves keeps its way of leaving; change that with motion.update.')
+    }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      pick(slide.components, p.ids)
+      const clip = p.clip ?? 'disappear'
+      if (clipDef(clip)?.kind !== 'exit') fail(`"${clip}" is not a way of leaving. Use disappear, fade-out, fly-out or zoom-out.`)
+      return { deck: onSlide(deck, p.slideId, (s) => setLeaves(s, p.ids, p.click, clip)), result: null }
+    }
+  }),
+
+  'motion.stagger': define({
+    title: 'Stagger animations',
+    params: z.object({
+      slideId,
+      itemIds: z.array(id).min(2).describe('Animations of one click, which then start one after the other in the order of that click\'s list.'),
+      gap: z.number().min(0).max(60000).describe('Milliseconds between one start and the next. The first one keeps its start.')
+    }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      const beat = slide.beats.find((b) => b.items.some((i) => i.id === p.itemIds[0])) ?? fail(`Slide "${p.slideId}" has no animation with the id "${p.itemIds[0]}".`)
+      for (const itemId of p.itemIds) if (!beat.items.some((i) => i.id === itemId)) fail(`"${itemId}" is not an animation of the same click as "${p.itemIds[0]}". Stagger works on the animations of one click.`)
+      return { deck: onSlide(deck, p.slideId, (s) => staggerItems(s, p.itemIds, p.gap)), result: null }
     }
   }),
 
