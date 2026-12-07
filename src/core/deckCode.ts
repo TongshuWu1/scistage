@@ -138,6 +138,9 @@ function typeOf(type: string): { type?: string } {
 
 /** The name of the adapter entry below, so the report and tests can tell it from the deck's own code. */
 export const DEMO_ADAPTER_NAME = 'Start demos on enter (added by SciStage)'
+/** What the import report says about it, in one line. */
+export const DEMO_ADAPTER_NOTE = "Added a small script so the deck's demos start when their slide opens."
+
 
 /**
  * A known pattern adapted at import (spec I 7.2): slides marked data-demo="name", and code that fills a

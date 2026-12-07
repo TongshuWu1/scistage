@@ -35,6 +35,8 @@ deck.code = [
   }
 ]
 deck.codeStubs = ['progress']
+// As many decks do (sample b): slides take no clicks unless .active, which only the deck's own navigation sets.
+deck.styles.css += '\n.slide { pointer-events: none }\n.slide.active { pointer-events: auto }'
 writeFileSync(file, JSON.stringify(deck))
 
 const s = await launchApp({}, { library, home: true, args: [file] })
@@ -66,11 +68,13 @@ t.equal('the code ran: enter code for slide 1, the stub for #progress, its own e
 t.equal('the kept copy of what the code made is gone (the code makes it)', await inFrame(() => document.querySelectorAll('[data-ss-id="html-2"]').length), 0)
 t.equal('the page shows slide 1, before click 1', await pageAt(), [1, 0, 'slide-1'])
 t.equal('the subtitle waits for click 1', await visible('sub-1'), false)
+t.equal("pointer events: hidden slide 2 keeps the deck's own value (off)", await inFrame(() => getComputedStyle(document.querySelector('[data-ss-slide="slide-2"]')).pointerEvents), 'none')
 
 // A click on the slide that nothing takes is the next click: the app moves, the page's player draws it.
 await frame().locator('[data-ss-id="title-1"]').click()
 t.ok('a click on the page moves the show on', await until(async () => JSON.stringify(await where()) === '[1,1]'))
 t.ok('the page draws click 1: the subtitle shows', await until(() => visible('sub-1')))
+t.ok('the notice fades out at the first move of the show', await until(async () => (await win.locator('.code-notice').count()) === 0, 1500))
 t.equal('page and app agree', await pageAt(), [1, 1, 'slide-1'])
 
 // A trigger is played by the page's player, and never moves the show.
@@ -91,6 +95,10 @@ t.ok('PageDown in the frame goes to slide 2', await until(async () => (await whe
 t.ok('the page shows slide 2', await until(async () => JSON.stringify(await pageAt()) === '[2,0,"slide-2"]'))
 t.equal("slide 2's enter code ran once", await inFrame(() => window.entered), [1, 2])
 t.equal("the code's own element shows", await inFrame(() => document.getElementById('by-code').getBoundingClientRect().height > 0), true)
+// The deck turns pointer-events off on slides without .active (slide 2's root has none): the slide showing takes them
+// back, a hidden slide keeps the deck's own value, and a point on the stage never reaches a hidden slide.
+t.equal('pointer events: slide 2 showing takes them back', await inFrame(() => getComputedStyle(document.querySelector('[data-ss-slide="slide-2"]')).pointerEvents), 'auto')
+t.equal('a point on the stage is on the slide showing', await inFrame(() => { const r = document.querySelector('[data-ss-current]').getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[data-ss-root]')?.dataset.ssSlide }), 'slide-2')
 await shootFrame('showpage-slide2.png')
 await win.keyboard.press('PageUp')
 t.ok('back on slide 1, page and app agree', await until(async () => { const [a, b] = await where(); const p = await pageAt(); return a === 1 && p[0] === 1 && p[1] === b }))

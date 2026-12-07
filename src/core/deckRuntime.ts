@@ -183,6 +183,8 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
   }) as typeof doc.querySelector
 
   // ---- lifecycle
+  // Slides are counted in page order. That is the deck's order with one frame chain; a deck with several frames
+  // writes its slides frame by frame, so there a slide number can name a different slide (a known limit, spec I3).
   const roots = (): HTMLElement[] => Array.from(doc.querySelectorAll<HTMLElement>('[data-ss-root]'))
   const enterFns: ((slide: number) => void)[] = []
   const leaveFns: ((slide: number) => void)[] = []

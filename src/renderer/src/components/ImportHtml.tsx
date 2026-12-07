@@ -428,6 +428,7 @@ function Report({ summary: s, onReport, onEdit }: { summary: ImportSummary; onRe
           ) : (
             <p>No code of the deck's own is kept: its live demos show as pictures of how they looked.</p>
           )}
+          {s.scripts.added?.map((a) => <p key={a}>{a}</p>)}
           {s.scripts.dropped.length > 0 && (
             <ul>{s.scripts.dropped.map((d, k) => <li key={k}>{`${d.name}: ${d.why}`}</li>)}</ul>
           )}

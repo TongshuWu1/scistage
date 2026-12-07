@@ -303,9 +303,10 @@ const noticeId = (deck: Deck): string => (deck.code ?? []).map((c) => c.id).join
 
 /**
  * Said once per deck, the first time a deck with code is shown (spec I 7.3), in the window the presenter
- * looks at. It goes away by itself.
+ * looks at. It sits over the slide, so it fades out after 4 seconds, or at once on the first key, click or
+ * move of the show (`at` changes), whichever comes first.
  */
-export function CodeNotice({ deck }: { deck: Deck }): React.JSX.Element | null {
+export function CodeNotice({ deck, at }: { deck: Deck; at?: string }): React.JSX.Element | null {
   const id = noticeId(deck)
   const [show] = useState(() => {
     if (!id) return false
@@ -319,15 +320,33 @@ export function CodeNotice({ deck }: { deck: Deck }): React.JSX.Element | null {
       return true
     }
   })
+  const [fading, setFading] = useState(false)
   const [gone, setGone] = useState(false)
+  const first = useRef(at)
   useEffect(() => {
     if (!show) return
-    const t = setTimeout(() => setGone(true), 8000)
-    return () => clearTimeout(t)
+    const fade = (): void => setFading(true)
+    const t = setTimeout(fade, 4000)
+    window.addEventListener('keydown', fade, true)
+    window.addEventListener('pointerdown', fade, true)
+    return () => {
+      clearTimeout(t)
+      window.removeEventListener('keydown', fade, true)
+      window.removeEventListener('pointerdown', fade, true)
+    }
   }, [show])
+  // A click inside the deck's frame reaches this window only as a move of the show.
+  useEffect(() => {
+    if (at !== first.current) setFading(true)
+  }, [at])
+  useEffect(() => {
+    if (!fading) return
+    const t = setTimeout(() => setGone(true), 300)
+    return () => clearTimeout(t)
+  }, [fading])
   if (!show || gone) return null
   return (
-    <div className="code-notice" data-theme="dark" role="status">
+    <div className={'code-notice' + (fading ? ' fading' : '')} data-theme="dark" role="status">
       This presentation contains code from its original HTML. It runs in the slide show like in a web browser.
     </div>
   )

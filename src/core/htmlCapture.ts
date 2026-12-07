@@ -319,7 +319,7 @@ export interface ImportSummary {
   madeByCode: { objects: number; slides: number; lines: string[] }
   keptBecause: { why: string; count: number }[]
   /** The deck's scripts kept in the deck (code that runs, data blocks it reads), and those left out with why. */
-  scripts: { kept: number; data: number; dropped: { name: string; why: string }[] }
+  scripts: { kept: number; data: number; dropped: { name: string; why: string }[]; added?: string[] }
   notMapped: string[]
 }
 
@@ -413,7 +413,7 @@ ${list(x.sections)}
 ${list(x.notMapped)}
 <h3>The deck's code</h3>
 <p>${x.code ? `${x.code.kept} ${x.code.kept === 1 ? 'script is' : 'scripts are'} kept with the deck and ${x.code.kept === 1 ? 'runs' : 'run'} in the slide show (never in the editor).${x.code.data ? ` ${x.code.data} data ${x.code.data === 1 ? 'block is' : 'blocks are'} kept for the code to read.` : ''}` : 'Not looked at.'}</p>
-${x.code && x.code.dropped.length > 0 ? `<p>Left out:</p>\n${list(x.code.dropped.map((d) => `${d.name}: ${d.why}`))}` : ''}
+${x.code?.added?.length ? x.code.added.map((a) => `<p>${esc(a)}</p>`).join('\n') + '\n' : ''}${x.code && x.code.dropped.length > 0 ? `<p>Left out:</p>\n${list(x.code.dropped.map((d) => `${d.name}: ${d.why}`))}` : ''}
 <h2>Check against the original</h2>
 <p>${esc(check)}</p>`
 }
@@ -442,7 +442,7 @@ export interface ReportExtra {
   sections: string[]
   notMapped: string[]
   /** The deck's scripts (spec I 7.1): kept to run in the slide show, and left out with why. */
-  code?: { kept: number; data?: number; dropped: { name: string; why: string }[] }
+  code?: { kept: number; data?: number; dropped: { name: string; why: string }[]; added?: string[] }
   /** Per slide: the share of pixels that differ from the original, and a side-by-side picture when it is over the limit. */
   pixels: { slide: number; differs: number; picture?: string }[] | null
   pixelLimit: number

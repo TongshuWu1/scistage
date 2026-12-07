@@ -27,7 +27,9 @@ html.ss-html.ss-frame { position: relative !important; left: var(--ss-left, 0px)
 .ss-frame { display: block !important; position: relative !important; inset: auto !important; width: ${w}px !important; height: ${h}px !important; min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important; transform: none !important; translate: none !important; scale: none !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; zoom: 1 !important; }
 .ss-html { container: ss / size; --ss-rem: ${rem}px; }
 :root { background: #000 !important; }
-[data-ss-root] { box-sizing: border-box !important; position: absolute !important; left: var(--ss-x) !important; top: var(--ss-y) !important; width: var(--ss-w) !important; height: var(--ss-h) !important; margin: 0 !important; transform: none !important; translate: none !important; scale: none !important; opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; transition: none !important; }
+[data-ss-root] { box-sizing: border-box !important; position: absolute !important; left: var(--ss-x) !important; top: var(--ss-y) !important; width: var(--ss-w) !important; height: var(--ss-h) !important; margin: 0 !important; transform: none !important; translate: none !important; scale: none !important; opacity: 1 !important; visibility: visible !important; transition: none !important; }
+/* Decks turn pointer-events off on hidden slides and back on with a class (.active) the frozen root does not get: the slide showing takes it back. */
+[data-ss-root][data-ss-current] { pointer-events: auto !important; }
 [data-ss-root][data-ss-display] { display: var(--ss-display) !important; }
 [data-ss-root]:not([data-ss-current]) { display: none !important; }
 [data-ss-free] { box-sizing: border-box; margin: 0 !important; }

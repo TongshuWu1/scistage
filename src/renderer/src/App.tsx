@@ -1571,7 +1571,7 @@ export function App(): React.JSX.Element {
           <PresenterView deck={deck} state={show.state} send={sendIntent} digits={presentDigits} codeErrors={show.codeErrors} />
         )}
         {/* Only when the deck's code really runs in this window (spec I 7.3): the show page was built and the frame is used. */}
-        {showCode && <CodeNotice deck={deck} />}
+        {showCode && <CodeNotice deck={deck} at={show ? `${show.state.slide}:${show.state.step}` : undefined} />}
       </ThemeContext.Provider>
     )
   }
