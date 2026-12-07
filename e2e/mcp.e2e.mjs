@@ -104,7 +104,7 @@ t.ok('get_guide: tells Claude that objects have no step', /Objects have no `step
 {
   // Every command the guide names exists, so Claude is never sent to a command that is not there.
   const known = JSON.parse(textOf(await call(client, 'list_commands'))).map((c) => c.id)
-  const named = [...new Set([...guideText.matchAll(/`((?:slides|objects|motion|beats|html|css|deck|assets)\.[A-Za-z]+)/g)].map((m) => m[1]))]
+  const named = [...new Set([...guideText.matchAll(/`((?:slides|objects|motion|beats|html|css|deck|assets|clips|eases|triggers)\.[A-Za-z]+)/g)].map((m) => m[1]))]
   // html.style is a field of an object (its inline style), not a command.
   t.equal('get_guide: every command it names exists', named.filter((n) => !known.includes(n) && n !== 'html.style'), [])
   t.ok('get_guide: names the animation and HTML commands', ['motion.add', 'motion.appearOn', 'motion.leaveOn', 'motion.stagger', 'html.setStyle', 'objects.setArrange', 'css.setRule'].every((n) => named.includes(n)), named.join(' '))
@@ -258,6 +258,34 @@ r = await call(client, 'run_commands', { label: 'Result on click 1, pulse on cli
 t.ok('the guide\'s animation example runs as one batch', !r.isError, textOf(r))
 const beats = JSON.parse(textOf(await call(client, 'get_slide', { slideId: firstSlide }))).beats
 t.equal('…and makes two clicks: the text appears, then the picture pulses', beats.map((b) => b.items.map((i) => i.clip)), [['appear'], ['pulse']])
+
+// The guide's examples for own clips, curves and paths, and for triggers, taken from the guide's own text and run as
+// they stand: only the ids in <angle brackets> are filled in.
+{
+  const blocks = [...guideText.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1])
+  const example = (has) => blocks.find((b) => b.includes(has)) ?? ''
+  const fill = (text, ids) => JSON.parse(Object.entries(ids).reduce((x, [name, value]) => x.replaceAll(`<${name}>`, value), text))
+  r = await call(client, 'run_commands', { label: 'Three boxes for the examples', commands: [{ id: 'objects.add', params: { slideId: firstSlide, objects: [200, 700, 1200].map((x) => ({ type: 'shape', layout: { x, y: 300, w: 300, h: 160 }, props: { shape: 'roundRect' } })) } }] })
+  const [arrow, card, answer] = json(r).results[0].ids
+  const slideNow = async () => JSON.parse(textOf(await call(client, 'get_slide', { slideId: firstSlide })))
+  const clicksBefore = (await slideNow()).beats.length
+
+  r = await call(client, 'run_commands', { label: 'Hop with a knob, and a bent move', commands: fill(example('"clips.create"'), { id: firstSlide, 'first id': arrow, 'second id': card }) })
+  t.ok("the guide's example for a clip of one's own, a saved curve and a path runs as one batch", !r.isError, textOf(r))
+  // Read from the file, which autosave writes a moment later.
+  await until(() => deckNow().clips.some((c) => c.name === 'Hop') && deckNow().eases.some((e) => e.name === 'Soft overshoot'))
+  const hop = deckNow().clips.find((c) => c.name === 'Hop')
+  t.equal('…the clip has its knob, and its middle key follows it', [hop?.kind, hop?.params.map((p) => [p.name, p.type, p.default]), hop?.tracks.find((k) => k.prop === 'y')?.keys.map((k) => JSON.stringify(k.v))], ['emphasis', [['height', 'number', 60]], ['"$from"', '{"$from":true,"add":{"$param":"height"},"times":-1}', '"$from"']])
+  const added = (await slideNow()).beats
+  const last = added.at(-1).items
+  const curve = deckNow().eases.find((e) => e.name === 'Soft overshoot')
+  t.equal('…one new click plays the clip with this use\'s knob, and the move with the saved curve along a bent path', [added.length - clicksBefore, last.map((i) => [i.target, i.clip === hop?.id ? 'hop' : i.clip]), last[0].params, last[1].ease === curve?.id, last[1].path], [1, [[arrow, 'hop'], [card, 'change']], { height: 90 }, true, { c1: [0.3, 0.5], c2: [0.7, 0.5] }])
+
+  r = await call(client, 'run_commands', { label: 'A pulsing arrow and a card that reveals', commands: fill(example('"triggers.setOpen"'), { id: firstSlide, 'arrow id': arrow, 'card id': card, 'answer id': answer }) })
+  t.ok("the guide's example for triggers runs as one batch", !r.isError, textOf(r))
+  const triggers = (await slideNow()).triggers
+  t.equal('…the slide has a looping open trigger and a toggle on the card that brings the answer in', triggers.map((x) => [x.on.open ? 'open' : x.on.click, x.loop ?? x.mode, x.items.map((i) => [i.target, i.clip])]), [['open', true, [[arrow, 'pulse']]], [card, 'toggle', [[answer, 'fade-in']]]])
+}
 await call(client, 'run_commands', { label: 'Remove the test clicks', commands: [{ id: 'beats.remove', params: { slideId: firstSlide, click: 2 } }, { id: 'beats.remove', params: { slideId: firstSlide, click: 1 } }] })
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" onload="alert(1)"><script>alert(2)</script><rect width="400" height="300" fill="#1f6feb"/><image href="https://example.com/x.png"/></svg>'
 r = await call(client, 'add_image', { slideId: firstSlide, data: Buffer.from(svg).toString('base64'), mime: 'image/svg+xml', name: 'diagram', box: { x: 100, y: 100, w: 400, h: 300 } })
