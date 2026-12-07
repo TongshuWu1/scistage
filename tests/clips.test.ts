@@ -237,7 +237,7 @@ describe('clips of one\'s own, through the commands', () => {
     expect(values(anim(keyframesFor(item, clipDef(clipId, d)!, box(d), box(d), d), 'top'))).toEqual(['500px', '440px', '500px'])
   })
   it('does not copy the clip that belongs to imported HTML slides', () => {
-    expect(error(deckOf(), 'clips.create', { from: 'classes' })).toMatch(/belongs to imported HTML slides/)
+    expect(error(deckOf(), 'clips.create', { from: 'classes' })).toBe("This change comes from the imported deck's own styles and can't be saved as your own animation.")
   })
 
   it('an enter clip of one\'s own hides the object until its click, as a built-in one does', () => {

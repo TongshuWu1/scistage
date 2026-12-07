@@ -559,7 +559,7 @@ export const commands = {
     run(deck, p) {
       const from = p.from === undefined ? null : (clipDef(p.from, deck) ?? fail(`There is no clip called "${p.from}".`))
       // The importer's own clip (classes of an imported element) has knobs a clip of one's own cannot have.
-      if (from?.importOnly) fail(`"${from.name}" belongs to imported HTML slides and cannot be copied.`)
+      if (from?.importOnly) fail("This change comes from the imported deck's own styles and can't be saved as your own animation.")
       const clip = newClip(deck, from, p.kind ?? 'emphasis', p.name)
       return { deck: { ...deck, clips: [...deck.clips, clip] }, result: { clipId: clip.id } }
     }
