@@ -393,7 +393,9 @@ export const DeckCode = z.object({
   name: z.string().max(200),
   /** The script file: assets/code/<name> (spec I 7.1), or a plain asset. */
   file: z.string().regex(/^assets\/(code\/)?[A-Za-z0-9_-][A-Za-z0-9._-]*$/, 'must be a file in assets/ or assets/code/').optional(),
-  text: z.string().optional()
+  text: z.string().optional(),
+  /** An ES module (<script type="module">); left out: a classic script. */
+  type: z.literal('module').optional()
 })
 
 /** A piece of deck code that drives some elements (spec I 7.2): a canvas names it with props.module. */

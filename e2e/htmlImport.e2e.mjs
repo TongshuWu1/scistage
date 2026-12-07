@@ -117,6 +117,10 @@ try {
   const close = (mapping.pixels ?? []).filter((p) => p.differs <= mapping.pixelLimit)
   c.ok('at least 3 of 4 slides draw like the original', close.length >= 3, JSON.stringify(mapping.pixels))
   c.match('the report shows the pixel check', readFileSync(join(out, '.scistage', 'import-report.html'), 'utf8'), /pixel/i)
+  // ---- the deck's code (spec I3) ----
+  c.equal('the capture lists the ids it left out', d.removedIds, ['counter'])
+  c.equal("the deck's script is kept, and the left-out id is a stub", [sd.code?.map((x) => [x.id, x.name, typeof x.text]), sd.codeStubs], [[['code-1', 'Inline script 1', 'string']], ['counter']])
+  c.match('the report says how many scripts run in the show', readFileSync(join(out, '.scistage', 'import-report.html'), 'utf8'), /1 script runs in the slide show/)
   c.equal('no errors in the app window', app.errors, [])
 } finally {
   await app.close()

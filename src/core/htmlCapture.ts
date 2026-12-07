@@ -134,6 +134,8 @@ export interface CapturedDeck {
   /** The deck's CSS after its scripts ran, with spec I 3.3's rules applied. Addresses point into assets/. */
   css: { slide: string; doc: string }
   scripts: CapturedScript[]
+  /** Ids of the elements outside the slides and their frame chain, which the import leaves out (spec I 7.4: deck.codeStubs). */
+  removedIds?: string[]
   resources: CapturedResource[]
   report: ImportReport
 }
@@ -372,6 +374,9 @@ ${list(why)}
 ${list(x.sections)}
 <h3>Not brought in yet</h3>
 ${list(x.notMapped)}
+<h3>The deck's code</h3>
+<p>${x.code ? `${x.code.kept} ${x.code.kept === 1 ? 'script runs' : 'scripts run'} in the slide show (never in the editor).` : 'Not looked at.'}</p>
+${x.code && x.code.dropped.length > 0 ? `<p>Left out:</p>\n${list(x.code.dropped.map((d) => `${d.name}: ${d.why}`))}` : ''}
 <h2>Check against the original</h2>
 <p>${esc(check)}</p>`
 }
@@ -399,6 +404,8 @@ export interface ReportExtra {
   htmlBecause: Record<string, number>
   sections: string[]
   notMapped: string[]
+  /** The deck's scripts (spec I 7.1): kept to run in the slide show, and left out with why. */
+  code?: { kept: number; dropped: { name: string; why: string }[] }
   /** Per slide: the share of pixels that differ from the original, and a side-by-side picture when it is over the limit. */
   pixels: { slide: number; differs: number; picture?: string }[] | null
   pixelLimit: number

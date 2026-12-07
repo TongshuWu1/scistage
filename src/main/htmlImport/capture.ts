@@ -466,6 +466,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     say('Reading the stylesheets')
     const sheets = (await h.js<{ sheets: { href: string; media: string; text: string | null; owner: string }[]; rem: number; base: string }>('window.__ss.css()')) as { sheets: { href: string; media: string; text: string | null; owner: string }[]; rem: number; base: string }
     const scriptList = await h.js<{ src: string | null; type: string; text: string | null }[]>('window.__ss.scripts()')
+    const removedIds = await h.js<string[]>('window.__ss.removedIds()')
     const pageErrors = [...h.errors]
     h.close()
     h = null
@@ -681,6 +682,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       slides,
       css: { slide: intoAssets(cssParts.join('\n')), doc: intoAssets(docParts.join('\n')) },
       scripts,
+      removedIds,
       resources,
       report
     }
