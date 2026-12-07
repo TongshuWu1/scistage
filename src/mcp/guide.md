@@ -44,9 +44,9 @@ A presentation imported from an HTML deck keeps the deck's own HTML and CSS, so 
 - **Arrange.** A slide with `root.arrange: "flow"` and a group with `props.arrange: "flow"` place their children by CSS (a row, a column, a grid), like auto layout, in the order of the list. In a flow, `layout` is only where the object was last measured: changing x or y does nothing. Reorder with `objects.moveInFlow`, and take an object out of the flow (or put it back) with `objects.setArrange`. `"free"` means placed by x, y as usual.
 
 Commands for these objects (ids may be anywhere on the slide, also deep inside flow groups):
-- `html.setStyle { slideId, ids, set: { "font-size": "48px", "color": null } }`: inline CSS overrides; null removes one, so the class style shows again. Use it, not objects.update, for how an imported object looks.
+- `html.setStyle { slideId, ids, set: { "font-size": "48px", "color": null } }`: inline CSS overrides on these objects only; null removes one, so the class style shows again. This is the default way to change how an imported object looks (not objects.update).
 - `html.setClasses { slideId, ids, add?, remove? }` and `html.setAttrs { slideId, ids, set }`.
-- `css.setRule { selector, set }` changes a rule of the deck stylesheet, for every object with that class on every slide; `css.setVar { name: "--accent", value }` changes a colour variable. Prefer these when the person wants something changed "everywhere".
+- `css.setRule { selector, set }` changes a rule of the deck stylesheet, so it changes **every** object that rule matches, on every slide. Use it only when the person asked to change all of them ("make every heading smaller"). Read the rule with get_styles first (it shows the stylesheet in the author's own units, and which rules match a selector), and keep the author's units (rem, vh, var(--…)). `css.setVar { name: "--accent", value }` changes a colour variable everywhere.
 - `objects.moveInFlow { slideId, id, parent, index }`: move within or between flow groups (parent null = the slide itself).
 - `objects.setArrange { slideId, id, arrange: "free" | "flow", at? }`: "free" keeps it where it shows now and lets you place it by x, y; "flow" puts it back.
 - `html.setCode { slideId, id, html | svg }`: replace the code of an html block or a vector graphic.
