@@ -95,7 +95,21 @@ const ThemeShape = z.object({
   fonts: z.object({ sans: family, serif: family, mono: family }),
   headingFont: z.enum(['sans', 'serif']),
   /** Background of every slide that does not set its own. kind "theme" = the plain background colour. */
-  background: Background
+  background: Background,
+  /**
+   * An imported HTML deck's own colour variables (--accent: #c0392b) as named theme colours (spec I 3.3).
+   * They are written after the deck's stylesheet, so changing one here wins everywhere the deck uses it.
+   */
+  extra: z
+    .array(
+      z.object({
+        name: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]*$/),
+        label: z.string(),
+        value: z.string(),
+        cssVar: z.string().regex(/^--[A-Za-z0-9_-]+$/)
+      })
+    )
+    .optional()
 })
 export type Theme = z.infer<typeof ThemeShape>
 

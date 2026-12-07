@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Flag, Folder, FolderOpen, FolderPlus, House, LayoutGrid, Library, List, Monitor, MoreHorizontal, Pin, Plus, Search, SearchX } from 'lucide-react'
+import { Bot, ChevronDown, ChevronRight, Flag, Folder, FolderOpen, FolderPlus, House, LayoutGrid, Library, List, Monitor, MoreHorizontal, Pin, Plus, Search, SearchX } from 'lucide-react'
 import { matchesQuery, timeAgo, type FolderNode, type FolderView, type HomeData, type HomeItem, type HomeResult } from '@core/library'
 import { sampleDeck } from '@core/sample'
 import { keyOf } from '@core/shortcuts'
@@ -264,6 +264,8 @@ export function Home(props: {
   /** `version`: a version file to look at right away (a milestone). */
   onOpenItem: (path: string, version?: string) => void
   onOpenDropped: (files: File[]) => void
+  /** Help > Connect an AI App…, also offered here (spec M1). */
+  onConnectAi?: () => void
 }): React.JSX.Element {
   const [data, setData] = useState<HomeData | null>(null)
   const [tree, setTree] = useState<FolderNode[]>([])
@@ -482,6 +484,13 @@ export function Home(props: {
           ))}
         </nav>
         <span className="spacer" />
+        {props.onConnectAi && (
+          <button type="button" className="home-nav home-ai" onClick={props.onConnectAi}>
+            <span className="twist" />
+            <Icon of={Bot} />
+            <span className="label">Connect an AI app…</span>
+          </button>
+        )}
         <div className="home-version">Version {props.version}</div>
       </aside>
 

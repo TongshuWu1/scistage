@@ -135,7 +135,7 @@ const Paragraph = Node.create({
 })
 
 /** Colour, size, font and highlight of a stretch of text. */
-const RtStyle = Mark.create<{ theme: Theme }>({
+export const RtStyle = Mark.create<{ theme: Theme }>({
   name: 'rtStyle',
   priority: 50,
   // The theme of the deck being edited, so "theme:accent1" shows its real colour while typing.
@@ -167,7 +167,7 @@ const RtStyle = Mark.create<{ theme: Theme }>({
 })
 
 /** Inline math. Type $...$ to make one; double-click one to get its LaTeX back for editing. */
-const MathNode = Node.create({
+export const MathNode = Node.create({
   name: 'math',
   group: 'inline',
   inline: true,
@@ -213,7 +213,7 @@ const MathNode = Node.create({
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 /** Pasted HTML from outside: reduced to paragraphs, lists, bold, italic and links. */
-function cleanPastedHtml(html: string): string {
+export function cleanPastedHtml(html: string): string {
   // A copy made inside this editor is already in our own form and keeps everything.
   if (html.includes('data-pm-slice')) return html
   const dom = new DOMParser().parseFromString(html, 'text/html')
@@ -234,7 +234,7 @@ function cleanPastedHtml(html: string): string {
     .join('')
 }
 
-const extensionsFor = (theme: Theme) => [
+export const starterKit = (): ReturnType<typeof StarterKit.configure> =>
   StarterKit.configure({
     paragraph: false,
     heading: false,
@@ -250,7 +250,10 @@ const extensionsFor = (theme: Theme) => [
     gapcursor: false,
     trailingNode: false,
     link: { openOnClick: false, autolink: false, HTMLAttributes: { rel: null, target: null } }
-  }),
+  })
+
+const extensionsFor = (theme: Theme) => [
+  starterKit(),
   Paragraph,
   Subscript,
   Superscript,
@@ -269,6 +272,26 @@ const notify = (): void => {
   version++
   listeners.forEach((l) => l())
 }
+
+/**
+ * Make an editor the open one, for the toolbar, autosave and "save before acting on the slide".
+ * The HTML text editor uses this; the call it returns undoes it.
+ */
+export function registerActiveEditor(editor: Editor, commit: () => void, peek: () => Committed | null): () => void {
+  current = editor
+  commitCurrent = commit
+  peekCurrent = peek
+  notify()
+  return () => {
+    if (current === editor) {
+      current = null
+      commitCurrent = null
+      peekCurrent = null
+    }
+    notify()
+  }
+}
+export const notifyEditorChange = (): void => notify()
 
 /** The open text editor, if any. */
 export const activeEditor = (): Editor | null => current

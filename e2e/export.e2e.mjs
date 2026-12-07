@@ -45,7 +45,9 @@ t.ok('file size is between 1 and 5 MB', html.length > 1e6 && html.length < 5e6, 
 t.equal('embedded files (picture, video, poster, background)', [...html.matchAll(/data-mime="([^"]+)"/g)].map((m) => m[1]).sort(), ['image/png', 'image/png', 'image/png', 'video/mp4'])
 t.ok('no asset:// address is left', !html.includes('asset://'))
 t.ok('has the strict content security policy', html.includes("default-src 'none'"))
-t.equal('font rules', (html.match(/@font-face/g) ?? []).length, 38)
+// Count real rules, in the page's style elements; the player's own code also spells "@font-face" in a template.
+const styles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n')
+t.equal('font rules', (styles.match(/@font-face/g) ?? []).length, 38)
 t.ok('notes cannot close the data script early', !html.includes(NOTES))
 t.equal('no errors in the editor', s.errors, [])
 await s.close()

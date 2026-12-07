@@ -69,3 +69,6 @@
    unshifted box as content sticking out to the right and shrinks every page to fit it. Here the stage
    is exactly as large as its page, so it simply sits in the corner. */
 .print-page .stage { left: 0; top: 0; translate: none; transform-origin: 0 0; }
+
+/* Spec I: a slide of an imported HTML deck is drawn in a shadow root (html/HtmlSlide.tsx). */
+.html-host { position: absolute; inset: 0; }

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { FontChoice } from './theme'
+import { HtmlIdentity, SpanMark } from './html'
 
 /**
  * Rich text in text boxes and shapes: a list of paragraphs, each a list of runs.
@@ -24,7 +25,12 @@ const marks = {
   link: z.string().optional()
 }
 
-export const TextRun = z.object({ text: z.string(), ...marks })
+export const TextRun = z.object({
+  text: z.string(),
+  ...marks,
+  /** A styled span from an HTML deck (<span class="hl">). Never merged with a neighbour, even an equal one. */
+  span: SpanMark.optional()
+})
 /** Inline math, written in LaTeX and drawn with KaTeX. */
 export const MathRun = z.object({ math: z.string(), color: marks.color, size: marks.size })
 export const Run = z.union([TextRun, MathRun])
@@ -41,6 +47,8 @@ export const Paragraph = z.object({
   /** Extra space above and below, in slide pixels. */
   spaceBefore: z.number().min(0).optional(),
   spaceAfter: z.number().min(0).optional(),
+  /** The element this paragraph was in an HTML deck, such as li.done. Its classes are kept. */
+  html: HtmlIdentity.optional(),
   runs: z.array(Run).default([])
 })
 
@@ -117,6 +125,8 @@ export function setOnEveryRun(content: RichText, key: 'bold' | 'italic'): RichTe
 }
 
 const sameMarks = (a: Run, b: Run): boolean => {
+  // Styled spans stay apart: the deck's CSS may draw each one as a box of its own.
+  if ('span' in a || 'span' in b) return false
   const { text: _a, ...ma } = a as Record<string, unknown>
   const { text: _b, ...mb } = b as Record<string, unknown>
   const keys = new Set([...Object.keys(ma), ...Object.keys(mb)])
@@ -180,15 +190,18 @@ export function toDoc(content: RichText): PMNode {
         align: p.align ?? null,
         lineSpacing: p.lineSpacing ?? null,
         spaceBefore: p.spaceBefore ?? null,
-        spaceAfter: p.spaceAfter ?? null
+        spaceAfter: p.spaceAfter ?? null,
+        html: p.html ?? null
       },
-      content: mergeRuns(p.runs).map((r): PMNode => {
+      content: mergeRuns(p.runs).map((r, j): PMNode => {
         const style = { color: r.color ?? null, size: r.size ?? null, font: (!isMath(r) && r.font) || null, highlight: (!isMath(r) && r.highlight) || null }
         const styled = Object.values(style).some((v) => v !== null)
         const styleMark: PMMark[] = styled ? [{ type: 'rtStyle', attrs: style }] : []
         if (isMath(r)) return { type: 'math', attrs: { latex: r.math }, marks: styleMark }
         const m: PMMark[] = SIMPLE.filter((k) => r[k]).map((k) => ({ type: k }))
         if (r.link) m.push({ type: 'link', attrs: { href: r.link } })
+        // The key keeps two equal spans side by side apart in the editor, which would otherwise join them.
+        if (r.span) m.push({ type: 'htmlSpan', attrs: { span: r.span, key: j } })
         return { type: 'text', text: r.text, marks: [...m, ...styleMark] }
       })
     }))
@@ -209,6 +222,8 @@ export function fromDoc(doc: PMNode): RichText {
       const v = a[k]
       if (typeof v === 'number') p[k] = v
     }
+    const html = HtmlIdentity.safeParse(a['html'])
+    if (a['html'] && html.success) p.html = html.data
     const runs = (node.content ?? []).flatMap((n): Run[] => {
       const style = n.marks?.find((m) => m.type === 'rtStyle')?.attrs ?? {}
       const color = typeof style['color'] === 'string' ? { color: style['color'] } : {}
@@ -222,6 +237,8 @@ export function fromDoc(doc: PMNode): RichText {
       const font = FontChoice.safeParse(style['font'])
       if (font.success) run.font = font.data
       if (typeof style['highlight'] === 'string') run.highlight = style['highlight']
+      const span = SpanMark.safeParse(n.marks?.find((m) => m.type === 'htmlSpan')?.attrs?.['span'])
+      if (span.success) run.span = span.data
       return [run]
     })
     p.runs = mergeRuns(runs)
