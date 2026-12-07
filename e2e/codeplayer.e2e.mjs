@@ -1,7 +1,7 @@
 // Deck code in the slide show (spec I3 part 1): a deck with code is shown in a sandboxed frame loaded from
 // player://, where its inline scripts and script files run, its fonts load, its own navigation is ignored,
-// and keys, clicks and errors come back to the app. Until the exported page of spec I6 can be built, the
-// page is a fixture (SCISTAGE_PLAYER_FIXTURE), shown for the HTML deck fixture with code added to it.
+// and keys, clicks and errors come back to the app. Here the page is a fixture (SCISTAGE_PLAYER_FIXTURE), shown for
+// the HTML deck fixture with code added to it; showpage.e2e.mjs checks SciStage's own page.
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -147,14 +147,14 @@ await win.waitForSelector('.presenter', { state: 'detached' })
 t.equal('no errors in the app', s.errors.filter((e) => !/Autofill|DevTools|plot\.js failed on purpose/.test(e)), [])
 await s.close()
 
-// ---------- with no show page to play the code (the app as it ships until I6): no frame and no notice
+// ---------- with no fixture: the show builds SciStage's own page (spec I3 part 2, see showpage.e2e), so the code runs and the notice says so
 {
   const n = await launchApp({}, { library, home: true, args: [file] })
   await n.win.waitForSelector('.thumb')
   await n.menu('present')
   await n.win.waitForSelector('.presenter .stage')
   await n.win.waitForTimeout(1500)
-  t.equal('no show page: the slides are drawn, with no code frame and no notice that code runs', [await n.win.locator('iframe.code-frame').count(), await n.win.locator('.code-notice').count()], [0, 0])
+  t.equal('own page: a code frame, and the notice that code runs', [await n.win.locator('iframe.code-frame').count(), await n.win.locator('.code-notice').count()], [1, 1])
   await n.close()
 }
 t.finish()

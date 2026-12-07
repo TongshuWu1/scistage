@@ -1,0 +1,110 @@
+// Deck code in the slide show on the real page (spec I3 part 2, I 7.4): the show builds the exported page of
+// spec I6 from the slides as the window draws them, and the deck's code runs in it, in the sandboxed player://
+// frame. One player: the app says where the show is, the deck runtime runs the deck's enter code, and the page's
+// player draws the click steps and plays the triggers. Keys and clicks the page does not take come back to the app.
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { FORMAT, checker, fixture, launchApp, outputDir } from './helpers.mjs'
+
+const t = checker('showpage')
+const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
+const dir = join(library, 'Page with code')
+mkdirSync(join(dir, 'assets'), { recursive: true })
+const file = join(dir, 'Page with code.scistage')
+const deck = JSON.parse(readFileSync(fixture('html-deck.scistage'), 'utf8'))
+deck.schemaVersion = FORMAT
+// Slide 1: the subtitle comes on click 1; the kicker opens and closes the title (a class change, as an import makes).
+deck.slides[0].beats = [{ id: 'click-1', items: [{ id: 'b1', target: 'sub-1', clip: 'appear' }] }]
+deck.slides[0].triggers = [{ id: 't-kicker', on: { click: 'kicker-1' }, mode: 'toggle', items: [{ id: 'k1', target: 'title-1', clip: 'classes', params: { add: 'opened' } }] }]
+// Slide 2: the caption was made by the deck's code (kept as markup at import); the code makes its own again.
+const caption = deck.slides[1].components.find((c) => c.id === 'html-2')
+caption.html = { ...caption.html, attrs: { ...(caption.html?.attrs ?? {}), 'data-ss-made-by-code': '' } }
+deck.code = [
+  {
+    id: 'code-1',
+    name: 'Inline script 1',
+    text: [
+      'window.entered = [];',
+      'scistage.onEnter(function (i) { window.entered.push(i + 1) });',
+      // A frame element the import removed, looked up the way decks do: $('#progress').
+      "document.querySelector('#progress').style.width = '10%';",
+      "var p = document.createElement('p'); p.id = 'by-code'; p.textContent = 'made by code';",
+      "document.querySelectorAll('[data-ss-root]')[1].appendChild(p);"
+    ].join('\n')
+  }
+]
+deck.codeStubs = ['progress']
+writeFileSync(file, JSON.stringify(deck))
+
+const s = await launchApp({}, { library, home: true, args: [file] })
+const { win } = s
+const until = async (fn, ms = 8000) => {
+  const end = Date.now() + ms
+  for (;;) {
+    try { if (await fn()) return true } catch { /* not yet */ }
+    if (Date.now() > end) return false
+    await new Promise((r) => setTimeout(r, 50))
+  }
+}
+const frame = () => win.frames().find((f) => f.url().startsWith('player://'))
+const inFrame = (fn, arg) => frame().evaluate(fn, arg)
+/** [slide, click], slide counted from 1 as the presenter shows it. */
+const where = () => win.locator('.presenter').evaluate((p) => [Number(p.dataset.slide), Number(p.dataset.step)])
+const pageAt = () => inFrame(() => [Number(document.documentElement.dataset.ssSlide), Number(document.documentElement.dataset.ssStep), document.querySelector('[data-ss-current]')?.dataset.ssSlide])
+const visible = (id) => inFrame((i) => getComputedStyle(document.querySelector(`[data-ss-id="${i}"]`)).visibility === 'visible', id)
+
+await win.waitForSelector('.thumb')
+await win.locator('.thumb').first().click()
+await s.menu('present')
+t.ok('the show runs the deck on its page', await until(() => win.locator('.presenter').evaluate((p) => p.dataset.code === 'running'), 20000))
+t.equal("it is SciStage's exported page, not a fixture", await inFrame(() => [!!document.getElementById('ss-player'), !!document.getElementById('ss-deck'), !!document.getElementById('ss-before-code')]), [true, true, true])
+t.equal('one runtime on the page: the one that talks to the app', await inFrame(() => [document.querySelectorAll('script#ss-runtime').length, [...document.scripts].filter((s) => s.textContent.includes('"__ssRuntime", { value:')).length, document.getElementById('ss-runtime').textContent.includes('listen: true')]), [1, 1, true])
+t.equal('the notice says the code runs', await win.locator('.code-notice').count(), 1)
+t.equal("the page's own controls are not drawn (the app draws them)", await inFrame(() => document.querySelector('ss-ui')?.shadowRoot?.querySelector('.ss-ui-root') ?? null), null)
+t.equal('the code ran: enter code for slide 1, the stub for #progress, its own element', await inFrame(() => [window.entered, document.getElementById('progress')?.hasAttribute('data-ss-stub'), document.querySelectorAll('#by-code').length]), [[1], true, 1])
+t.equal('the kept copy of what the code made is gone (the code makes it)', await inFrame(() => document.querySelectorAll('[data-ss-id="html-2"]').length), 0)
+t.equal('the page shows slide 1, before click 1', await pageAt(), [1, 0, 'slide-1'])
+t.equal('the subtitle waits for click 1', await visible('sub-1'), false)
+
+// A click on the slide that nothing takes is the next click: the app moves, the page's player draws it.
+await frame().locator('[data-ss-id="title-1"]').click()
+t.ok('a click on the page moves the show on', await until(async () => JSON.stringify(await where()) === '[1,1]'))
+t.ok('the page draws click 1: the subtitle shows', await until(() => visible('sub-1')))
+t.equal('page and app agree', await pageAt(), [1, 1, 'slide-1'])
+
+// A trigger is played by the page's player, and never moves the show.
+await frame().locator('[data-ss-id="kicker-1"]').click()
+t.ok('a click on the kicker opens the title', await until(() => inFrame(() => document.querySelector('[data-ss-id="title-1"]').classList.contains('opened'))))
+t.equal('the show stays', await where(), [1, 1])
+await frame().locator('[data-ss-id="kicker-1"]').focus()
+await win.keyboard.press('Enter')
+t.ok('Enter on the kicker closes it again', await until(() => inFrame(() => !document.querySelector('[data-ss-id="title-1"]').classList.contains('opened'))))
+await win.waitForTimeout(200)
+t.equal('Enter on a clickable object does not move the show', await where(), [1, 1])
+await shootFrame('showpage-slide1.png')
+
+// Keys in the frame come back to the app; the runtime runs the enter code, then the page shows the slide.
+await frame().locator('[data-ss-id="title-1"]').evaluate((e) => e.ownerDocument.activeElement?.blur())
+await win.keyboard.press('PageDown')
+t.ok('PageDown in the frame goes to slide 2', await until(async () => (await where())[0] === 2))
+t.ok('the page shows slide 2', await until(async () => JSON.stringify(await pageAt()) === '[2,0,"slide-2"]'))
+t.equal("slide 2's enter code ran once", await inFrame(() => window.entered), [1, 2])
+t.equal("the code's own element shows", await inFrame(() => document.getElementById('by-code').getBoundingClientRect().height > 0), true)
+await shootFrame('showpage-slide2.png')
+await win.keyboard.press('PageUp')
+t.ok('back on slide 1, page and app agree', await until(async () => { const [a, b] = await where(); const p = await pageAt(); return a === 1 && p[0] === 1 && p[1] === b }))
+t.equal('no errors in the app', s.errors, [])
+t.equal('no code problems reported', await win.evaluate(() => window.scistage.presentInfo?.().then((i) => i?.codeErrors ?? []) ?? []), [])
+await s.close()
+t.finish()
+
+async function shootFrame(name) {
+  const cdp = await win.context().newCDPSession(win)
+  const { width, height } = await win.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false })
+  await win.waitForTimeout(400)
+  const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' })
+  await cdp.send('Emulation.clearDeviceMetricsOverride')
+  writeFileSync(join(outputDir, name), Buffer.from(data, 'base64'))
+}

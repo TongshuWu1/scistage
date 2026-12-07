@@ -18,7 +18,8 @@ import { listenAlways } from '@core/deckRuntime'
  * - the real <html> and <body> become the frame (no wrappers), zoomed to fit and centred;
  * - one slide root shows at a time, and objects come and go by click (core/motion, as in the app);
  * - the deck's chosen controls draw in a shadow root on <ss-ui>, so the deck CSS and the player CSS never meet.
- * When the page is framed (the in-app show, spec I 7.4) it also takes { type: 'goto', slide, step } by postMessage.
+ * When the page is framed (the in-app show, spec I 7.4) the app owns navigation: it says where the show is through the
+ * deck runtime (its ss:goto), or with { type: 'goto', slide, step } by postMessage, and the page draws no controls.
  */
 
 const FIX = (w: number, h: number, rem: number): string => `
@@ -26,7 +27,7 @@ html.ss-html.ss-frame { position: relative !important; left: var(--ss-left, 0px)
 .ss-frame { display: block !important; position: relative !important; inset: auto !important; width: ${w}px !important; height: ${h}px !important; min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important; transform: none !important; translate: none !important; scale: none !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; zoom: 1 !important; }
 .ss-html { container: ss / size; --ss-rem: ${rem}px; }
 :root { background: #000 !important; }
-[data-ss-root] { box-sizing: border-box !important; position: absolute !important; left: var(--ss-x) !important; top: var(--ss-y) !important; width: var(--ss-w) !important; height: var(--ss-h) !important; margin: 0 !important; transform: none !important; translate: none !important; scale: none !important; opacity: 1 !important; visibility: visible !important; transition: none !important; }
+[data-ss-root] { box-sizing: border-box !important; position: absolute !important; left: var(--ss-x) !important; top: var(--ss-y) !important; width: var(--ss-w) !important; height: var(--ss-h) !important; margin: 0 !important; transform: none !important; translate: none !important; scale: none !important; opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; transition: none !important; }
 [data-ss-root][data-ss-display] { display: var(--ss-display) !important; }
 [data-ss-root]:not([data-ss-current]) { display: none !important; }
 [data-ss-free] { box-sizing: border-box; margin: 0 !important; }
@@ -153,6 +154,9 @@ function slideFromHash(deck: Deck): number | null {
   return i >= 0 ? i : null
 }
 
+/** Shown inside the app's slide show (spec I 7.4) rather than opened as a file. */
+const framed = window.parent !== window
+
 type Action = Intent | { type: 'at'; slide: number; step: number }
 
 function Player({ deck, show }: { deck: Deck; show: PageShow }): React.JSX.Element {
@@ -187,6 +191,8 @@ function Player({ deck, show }: { deck: Deck; show: PageShow }): React.JSX.Eleme
   }, [])
   // Keys: the slide show's own (arrows, clickers, numbers then Enter), F for full screen.
   useEffect(() => {
+    // Framed, the app owns navigation: the deck runtime passes keys and clicks up to it (spec I 7.4).
+    if (framed) return
     let digits = ''
     const onKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented) return
@@ -200,6 +206,7 @@ function Player({ deck, show }: { deck: Deck; show: PageShow }): React.JSX.Eleme
   }, [])
   // A click on the slide is the next click; a right click goes back. Links inside the deck keep working.
   useEffect(() => {
+    if (framed) return
     const onClick = (e: MouseEvent): void => {
       if (e.defaultPrevented || e.button !== 0) return
       const t = e.target instanceof Element ? e.target : null
@@ -217,7 +224,7 @@ function Player({ deck, show }: { deck: Deck; show: PageShow }): React.JSX.Eleme
   }, [])
   // The address follows the slide; "#7" opens slide 7.
   useEffect(() => {
-    if (window.parent !== window) return
+    if (framed) return
     const want = `#${state.slide + 1}`
     if (location.hash !== want) history.replaceState(null, '', want)
   }, [state.slide])
@@ -229,20 +236,36 @@ function Player({ deck, show }: { deck: Deck; show: PageShow }): React.JSX.Eleme
     addEventListener('hashchange', onHash)
     return () => removeEventListener('hashchange', onHash)
   }, [deck])
-  // Framed by the in-app show (spec I 7.4): it says where the show is.
+  // Framed by the in-app show (spec I 7.4): it says where the show is, as { type: 'goto' } by postMessage, or
+  // through the deck runtime, which gets the app's { type: 'ss:goto' } and tells the page with a window event
+  // after the deck's own enter code. The page is drawn there and then, so the two never disagree.
   useEffect(() => {
-    if (window.parent === window) return
+    if (!framed) return
+    const at = (slide: unknown, step: unknown): void => {
+      if (typeof slide !== 'number') return
+      const to = { slide: Math.max(0, Math.min(deck.slides.length - 1, Math.trunc(slide))), step: typeof step === 'number' ? Math.max(0, Math.trunc(step)) : 0 }
+      show.go(to)
+      dispatch({ type: 'at', ...to })
+    }
     const onMessage = (e: MessageEvent): void => {
       if (e.source !== window.parent) return
       const d = e.data as { type?: unknown; slide?: unknown; step?: unknown }
-      if (d?.type === 'goto' && typeof d.slide === 'number') dispatch({ type: 'at', slide: d.slide, step: typeof d.step === 'number' ? d.step : 0 })
+      if (d?.type === 'goto') at(d.slide, d.step)
+    }
+    const onGoto = (e: Event): void => {
+      const d = (e as CustomEvent<{ slide?: unknown; step?: unknown } | null>).detail
+      at(d?.slide, d?.step)
     }
     addEventListener('message', onMessage)
-    return () => removeEventListener('message', onMessage)
-  }, [])
+    addEventListener('ss:goto', onGoto)
+    return () => {
+      removeEventListener('message', onMessage)
+      removeEventListener('ss:goto', onGoto)
+    }
+  }, [deck, show])
 
   // Framed, the in-app show draws its own controls over the frame.
-  if (window.parent !== window) return <></>
+  if (framed) return <></>
   // Speaker notes stay in the deck JSON; the audience never sees them, so the controls offer no notes button.
   const shownDeck: Deck = { ...deck, controls: { ...deck.controls, buttons: { ...deck.controls.buttons, notes: false } } }
   return (

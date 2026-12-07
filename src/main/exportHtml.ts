@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { parseDeck, type Deck } from '../core/schema'
 import { SINGLE_FILE_CSP, deckAssets, fontFaceCss, mimeOf, playerHtmlParts, selfContainedProblems, type FontFile } from '../core/exportHtml'
 import { ASSETS_MARK, assetDataUrl, buildPlayerDocument } from '../core/playerDoc'
-import { deckPageRuntimeScript } from '../core/deckRuntime'
+import { deckPageRuntimeScript, deckRuntimeScript } from '../core/deckRuntime'
 import { safeFileName } from '../core/print'
 import { assetFile } from './assets'
 
@@ -135,13 +135,32 @@ async function codeFiles(deck: Deck): Promise<{ src: string; file: string }[]> {
   return out
 }
 
-async function docPage(deck: Deck, slides: SlideMarkup[], o: { singleFile: boolean; fontUrl: (f: string) => string; codeText?: Record<string, string>; inlineAsset?: (src: string) => string | null }): Promise<string> {
+async function docPage(deck: Deck, slides: SlideMarkup[], o: { singleFile: boolean; fontUrl: (f: string) => string; codeText?: Record<string, string>; inlineAsset?: (src: string) => string | null; runtime?: string }): Promise<string> {
   const { fonts, katexCss } = await playerResources()
   const player = await fs.readFile(PLAYER_DOC, 'utf8')
   // The deck's code runs as in the app's slide show: the same runtime first (frame stubs, navigation kept by SciStage).
-  const runtime = (deck.code ?? []).length > 0 ? deckPageRuntimeScript(deck.codeStubs ?? []) : undefined
+  // In the app's slide show (showPage) it is the framed one, which also talks to the app: still one runtime per page.
+  const runtime = (deck.code ?? []).length > 0 ? (o.runtime ?? deckPageRuntimeScript(deck.codeStubs ?? [])) : undefined
   return buildPlayerDocument({ deck, slides, fontCss: fontFaceCss(fonts, o.fontUrl), katexCss, player, ...(runtime ? { runtime } : {}), ...(o.codeText ? { codeText: o.codeText } : {}), assetsMark: o.singleFile, ...(o.singleFile ? { csp: SINGLE_FILE_CSP } : {}), ...(o.inlineAsset ? { inlineAsset: o.inlineAsset } : {}) })
 }
+
+/**
+ * The page the in-app slide show runs a deck's code in (spec I 7.4): the same page as the folder export, served
+ * at player://show/<token>/ (see main/player.ts). Its fonts are at fonts/…, the deck's files at assets/….
+ * Null when the page's player was not built (then the show draws the deck itself, and the code does not run).
+ */
+export async function showPage(deck: Deck, slides: SlideMarkup[]): Promise<string | null> {
+  if (!deck.styles || !isSlideMarkup(slides)) return null
+  try {
+    return await docPage(deck, slides, { singleFile: false, fontUrl: (f) => `fonts/${f}`, runtime: deckRuntimeScript(deck.codeStubs ?? []) })
+  } catch (err) {
+    console.error('SciStage: the show page could not be built', err)
+    return null
+  }
+}
+
+/** One of the player's own font files on disk, by name (fonts/<name> on the show page). */
+export const playerFontFile = (name: string): string => join(PLAYER_DIR, 'fonts', name)
 
 async function writeDocSingleFile(target: string, deck: Deck, found: Found[], slides: SlideMarkup[]): Promise<number> {
   const { fonts } = await playerResources()

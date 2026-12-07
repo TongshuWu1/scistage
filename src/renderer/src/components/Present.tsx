@@ -52,9 +52,14 @@ export function useCodeFrame(deck: Deck | null, active: boolean): CodeFrameInfo 
     setUrl(null)
     if (!hasCode) return
     let live = true
-    void window.scistage.presentPlayer().then((u) => {
-      if (live) setUrl(u)
-    })
+    // The page is drawn from the slides as this window draws them (spec I 9), every object showing; the player hides and reveals by click.
+    // Loaded here, not at the top: the exported file's player shares this module and needs none of it.
+    void import('../html/staticSlide')
+      .then(({ staticSlideMarkup }) => (deck?.styles ? deck.slides.map((sl) => ({ id: sl.id, markup: staticSlideMarkup(deck, sl) })) : []))
+      .then((slides) => window.scistage.presentPlayer(slides))
+      .then((u) => {
+        if (live) setUrl(u)
+      })
     return () => {
       live = false
     }

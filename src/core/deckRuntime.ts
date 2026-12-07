@@ -8,7 +8,8 @@
  *   or body (and their on… properties) are kept but never called. Listeners on elements inside slides work,
  *   so a demo's buttons and sliders work. Mouse and pointer moves and up/down stay too: sliders drag with them.
  * - Frame stubs (spike finding 6): a hidden placeholder for an id the import removed from the frame
- *   (#prev, #progress…: deck.codeStubs), made when the deck's code looks it up and the page has none, so the
+ *   (#prev, #progress…: deck.codeStubs), made when the deck's code looks it up (getElementById, or
+ *   querySelector('#id')) and the page has none, so the
  *   code runs without errors. Nothing is invented for other ids, so `if (getElementById('x'))` stays honest;
  *   a missing id the code asks for is reported once.
  * - Keys, wheel turns and clicker presses inside the frame are passed to the app, which owns navigation:
@@ -150,8 +151,9 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
       holder = doc.createElement('ss-stubs')
       holder.setAttribute('hidden', '')
       holder.style.display = 'none'
-      ;(doc.body ?? doc.documentElement).appendChild(holder)
     }
+    // Back in the page if code replaced what held it, so each id gets one placeholder that lookups find again.
+    if (!holder.isConnected) (doc.body ?? doc.documentElement).appendChild(holder)
     const el = doc.createElement('div')
     el.id = id
     el.setAttribute('data-ss-stub', '')
@@ -171,6 +173,14 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
     }
     return null
   }
+  // The same lookup written as a selector: $('#parts') is document.querySelector('#parts').
+  const query = doc.querySelector.bind(doc) as (s: string) => Element | null
+  doc.querySelector = ((sel: string): Element | null => {
+    const el = query(sel)
+    if (el || typeof sel !== 'string') return el
+    const m = /^\s*#([A-Za-z_][\w-]*)\s*$/.exec(sel)
+    return m && stubIds.has(m[1]!) ? stub(m[1]!) : null
+  }) as typeof doc.querySelector
 
   // ---- lifecycle
   const roots = (): HTMLElement[] => Array.from(doc.querySelectorAll<HTMLElement>('[data-ss-root]'))
@@ -214,7 +224,16 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
         fire(all[from], 'ss:leave', from)
         call(leaveFns, from, 'onLeave')
       }
-      all.forEach((r, i) => (i === to ? r.removeAttribute('data-ss-off') : r.setAttribute('data-ss-off', '')))
+      // data-ss-current is the player's mark (src/player/doc.tsx): set here too, so the slide already shows when the deck's enter code measures it.
+      all.forEach((r, i) => {
+        if (i === to) {
+          r.removeAttribute('data-ss-off')
+          r.setAttribute('data-ss-current', '')
+        } else {
+          r.setAttribute('data-ss-off', '')
+          r.removeAttribute('data-ss-current')
+        }
+      })
       api.slide = to
       current = to
       fire(all[to], 'ss:enter', to)
@@ -247,6 +266,9 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
       (e) => {
         const k = e as KeyboardEvent
         if (typing(k.target)) return
+        // Enter or Space on an object with a click trigger plays it (the player's), and does not move the show.
+        const el = k.target as Element | null
+        if ((k.key === 'Enter' || k.key === ' ') && el && typeof el.closest === 'function' && el.closest('[data-ss-trigger]')) return
         k.preventDefault()
         opts.post({ type: 'ss:key', key: k.key, code: k.code, shift: k.shiftKey, ctrl: k.ctrlKey, alt: k.altKey, meta: k.metaKey })
       },
@@ -298,7 +320,8 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
  * The source of `deckRuntime` survives bundling because it uses nothing from outside itself.
  */
 export function deckRuntimeScript(stubs: string[] = []): string {
-  return `;(${deckRuntime.toString()})(window, { listen: true, stubs: ${JSON.stringify(stubs).replace(/</g, '\\u003c')}, post: function (m) { window.parent.postMessage(m, '*') } });`
+  // Kept at window.__ssRuntime too, as on an exported page: the page's player tells it each move (the same goto, so nothing fires twice).
+  return `;Object.defineProperty(window, ${JSON.stringify(PAGE_RUNTIME)}, { value: (${deckRuntime.toString()})(window, { listen: true, stubs: ${JSON.stringify(stubs).replace(/</g, '\\u003c')}, post: function (m) { window.parent.postMessage(m, '*') } }) });`
 }
 
 /** Where the exported page keeps its runtime, for the player on the same page (spec I6). */

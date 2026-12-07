@@ -15,7 +15,7 @@ import { parseCss } from './css'
 import type { CapturedDeck, CapturedElement, CapturedElementNode, CapturedNode, CapturedSlide } from './htmlCapture'
 import { currentFragmentStyler, nameOf, stepsToBeats, type StepPlace } from './htmlSteps'
 import { clicksToTriggers } from './htmlClicks'
-import { deckCodeFrom, type DroppedScript } from './deckCode'
+import { deckCodeFrom, demoAdapter, type DroppedScript } from './deckCode'
 
 // ---- the report -------------------------------------------------------------------
 
@@ -632,6 +632,9 @@ export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingR
   // Data blocks alone run nothing: without any code the show draws the deck as usual.
   if (code.length === data) code.length = 0
   report.code = { kept: code.length - (code.length > 0 ? data : 0), data: code.length > 0 ? data : 0, dropped }
+  // The deck's demos started from its own navigation: started on enter instead (not counted as the deck's code).
+  const adapter = demoAdapter(code, slides.filter((s) => s.root?.html.attrs?.['data-demo']).length)
+  if (adapter) code.push(adapter)
 
   const raw = {
     schemaVersion: SCHEMA_VERSION,
