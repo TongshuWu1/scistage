@@ -2,12 +2,12 @@ import { Plus, Trash2, X } from 'lucide-react'
 import type { ClipDef, ClipParam, ClipTrack, MotionLib } from '@core/clips'
 import { isLockedKey } from '@core/clipEdit'
 import type { ClipUse } from '@core/schema'
-import { amountOf, FORM_NAMES, formOf, formsFor, knobOf, knobsFor, knobValue, LANE_NAMES, newKnob, START_KEY_COLOR, startAmount, usesOfKnob, valueOfForm, valueWords, type ValueForm } from '@core/timeline'
+import { amountOf, FORM_NAMES, formOf, formsFor, knobOf, choiceNeeded, knobsFor, knobValue, LANE_NAMES, newChoiceKnob, newKnob, withChoice, START_KEY_COLOR, startAmount, usesOfKnob, valueOfForm, valueWords, type ValueForm } from '@core/timeline'
 import { ColorField, CurveField, NumberField, SelectField, TextField, type MyCurves } from '../properties/widgets'
 import type { ClipEdit } from './Timeline'
 
 const UNITS: Partial<Record<ClipTrack['prop'], string>> = { x: 'px', y: 'px', w: 'px', h: 'px', rotate: '°' }
-const AMOUNT_LABEL: Partial<Record<ValueForm, string>> = { fromAdd: 'Plus', toAdd: 'Plus', mix: 'Percent of the way', scale: 'Times', number: 'Amount' }
+const AMOUNT_LABEL: Partial<Record<ValueForm, string>> = { fromAdd: 'Plus', toAdd: 'Plus', mix: 'Part', scale: 'Times', number: 'Amount' }
 
 /**
  * The selected key of the open clip (spec A2, 3.1), at the right of the timeline: what its value is, said
@@ -129,9 +129,10 @@ const KNOB_TYPES: Record<ClipParam['type'], string> = { number: 'Number', color:
 /**
  * The knobs of the open clip (spec A2, 3.4): values that each use of the animation sets for itself in the
  * Animation tab, such as the height of a hop. A key follows a knob through "Knob" in the selected key's
- * panel. Number and colour knobs are made here; the choices of a built-in animation are only shown.
+ * panel. A choice knob decides which lanes play: a lane's tag in the drawer says for which choice.
+ * `choiceUses`: how many animations picked a choice of a knob, so that such a choice is not deleted.
  */
-export function KnobsPanel(props: { def: ClipDef; disabled: boolean; onEdit: (edits: ClipEdit[], label: string) => void; onClose: () => void }): React.JSX.Element {
+export function KnobsPanel(props: { def: ClipDef; disabled: boolean; choiceUses: (knob: string, value: string) => number; onEdit: (edits: ClipEdit[], label: string) => void; onClose: () => void }): React.JSX.Element {
   const { def, disabled } = props
   const save = (params: ClipParam[], label: string): void => props.onEdit([{ op: 'params', params }], label)
   const change = (name: string, patch: Partial<ClipParam>): void => save(def.params.map((p) => (p.name === name ? { ...p, ...patch } : p)), 'Change knob')
@@ -155,7 +156,16 @@ export function KnobsPanel(props: { def: ClipDef; disabled: boolean; onEdit: (ed
       {def.params.length === 0 && <p className="tl-kp-note">A knob is a value that each use of this animation sets for itself, such as how high a hop goes. Add one, then pick it under “Knob” for a key.</p>}
       {def.params.map((p) => {
         const needed = neededBy(p)
-        const own = p.type === 'number' || p.type === 'color'
+        const choice = p.type === 'choice'
+        const own = p.type === 'number' || p.type === 'color' || choice
+        const choices = p.choices ?? []
+        /** Why a choice cannot be deleted, or null. */
+        const kept = (value: string): string | null => {
+          const why = choiceNeeded(def, p, value)
+          if (why) return why
+          const n = props.choiceUses(p.name, value)
+          return n > 0 ? `Picked by ${n === 1 ? '1 animation' : `${n} animations`}` : null
+        }
         return (
           <div key={p.name} className="tl-knob" data-knob={p.name}>
             <div className="tl-kp-row">
@@ -167,10 +177,31 @@ export function KnobsPanel(props: { def: ClipDef; disabled: boolean; onEdit: (ed
                 </button>
               )}
             </div>
+            {choice &&
+              choices.map((c, n) => (
+                <div key={c.value} className="tl-kp-row" data-choice={c.value}>
+                  <span className="tl-kp-label">{n === 0 ? 'Choices' : ''}</span>
+                  <TextField label={`Name of the choice ${c.label}`} value={c.label} disabled={disabled} onChange={(label) => label.trim() !== '' && change(p.name, { choices: choices.map((x) => (x.value === c.value ? { ...x, label: label.trim() } : x)) })} />
+                  <button type="button" className="tl-kp-icon" disabled={disabled || kept(c.value) !== null} title={kept(c.value) ? `${kept(c.value)}.` : 'Delete this choice'} aria-label={`Delete the choice ${c.label}`} onClick={() => save(def.params.map((x) => (x.name === p.name ? { ...x, choices: choices.filter((y) => y.value !== c.value) } : x)), 'Delete choice')}>
+                    <X size={13} aria-hidden />
+                  </button>
+                </div>
+              ))}
+            {choice && (
+              <div className="tl-kp-row">
+                <span className="tl-kp-label" />
+                <button type="button" className="tl-kp-delete" disabled={disabled} aria-label={`Add a choice to ${p.label}`} onClick={() => save(def.params.map((x) => (x.name === p.name ? withChoice(x) : x)), 'Add choice')}>
+                  <Plus size={13} aria-hidden />
+                  Choice
+                </button>
+              </div>
+            )}
             {own && (
               <div className="tl-kp-row">
                 <span className="tl-kp-label">Starts as</span>
-                {p.type === 'number' ? (
+                {choice ? (
+                  <SelectField label={`What the knob ${p.label} starts as`} value={String(p.default)} options={choices.map((c) => ({ value: c.value, label: c.label }))} disabled={disabled} onChange={(v) => change(p.name, { default: v })} />
+                ) : p.type === 'number' ? (
                   <NumberField label={`What the knob ${p.label} starts as`} value={Number(p.default)} disabled={disabled} rules={{ step: 1, decimals: 2 }} onChange={(n) => change(p.name, { default: n })} />
                 ) : (
                   <ColorField label={`What the knob ${p.label} starts as`} value={String(p.default)} disabled={disabled} onChange={(c) => change(p.name, { default: c })} />
@@ -189,6 +220,10 @@ export function KnobsPanel(props: { def: ClipDef; disabled: boolean; onEdit: (ed
         <button type="button" className="tl-kp-delete" disabled={disabled} onClick={() => save([...def.params, newKnob(def, 'color')], 'Add knob')}>
           <Plus size={13} aria-hidden />
           Color knob
+        </button>
+        <button type="button" className="tl-kp-delete" disabled={disabled} onClick={() => save([...def.params, newChoiceKnob(def)], 'Add knob')}>
+          <Plus size={13} aria-hidden />
+          Choice knob
         </button>
       </div>
     </aside>

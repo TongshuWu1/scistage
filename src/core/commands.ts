@@ -6,12 +6,12 @@ import { boundsOf, moveBy, rotationOf } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
 import { allIds, ClipUse, Component, CustomClip, Deck, normalizeRotation, SLIDE_LAYOUTS, type ClickTrigger, type OpenTrigger, type Slide, type Trigger } from './schema'
 import { bezierOf, clipDef, clipKind, type MotionLib, type TrackProp, type Value } from './clips'
-import { clipProblem, customClip, newClip, usesInWords, usesOfClip, usesOfEase, withKey, withoutKey } from './clipEdit'
-import { freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
+import { clipNameTaken, clipProblem, customClip, newClip, usesInWords, usesOfClip, usesOfEase, withKey, withoutKey } from './clipEdit'
+import { changeLanes, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
-import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, recordTriggerEdits, triggerProblem, triggersOf, viewWithTrigger, withTrigger } from './triggers'
+import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, recordTriggerEdits, triggerEnds, triggerProblem, triggersOf, viewWithTrigger, withTrigger } from './triggers'
 
 /**
  * Deck commands: every change to a presentation, as a named, checked, pure function.
@@ -112,6 +112,7 @@ const CLIPS_HELP =
   'A clip has kind, ms, ease, params (knobs) and tracks: [{ prop, keys: [{ t, v, ease? }] }], t from 0 to 1. prop is opacity, x, y, w, h, scale, rotate, clip, fill, color or stroke. ' +
   'Write positions, sizes and turns relative, so the clip works on any object: { "$from": true, "add": -40 } (40 less than before the click), { "$to": true, "add": 200 }, { "$mix": 1.1 } (a little past the end of a change), { "$from": true, "scale": 1.2 }. ' +
   'The ends are fixed: an enter clip ends at "$to", an exit clip starts at "$from", a change goes from "$from" to "$to", an emphasis starts and ends at "$from". ' +
+  'In a change clip the lanes shape what they name; anything the change sets but no lane names moves plainly with the curve. ' +
   'Example, a hop: clips.create { kind: "emphasis", name: "Hop" }, then clips.setKey { clipId, prop: "y", t: 0.5, value: { "$from": true, "add": -60 } }. ' +
   'A knob lets each use set a value: clips.update { clipId, patch: { params: [{ name: "height", label: "Height", type: "number", default: 60 }] } }, then the key value { "$from": true, "add": { "$param": "height" }, "times": -1 }, and motion.add or motion.update with params { "height": 90 } on a use. A colour key can be { "$param": "<a color knob>" }.'
 
@@ -727,7 +728,7 @@ export const commands = {
     title: 'Change clip',
     params: z.object({
       clipId: id,
-      patch: z.record(z.string(), z.unknown()).describe('Any of name, ms (its own length), ease, params (its knobs), tracks, repeat, easeEachPart, and kind (only while nothing uses the clip; the clip then gets a new id, given in the answer). Every animation that uses the clip changes with it.')
+      patch: z.record(z.string(), z.unknown()).describe('Any of name (one no other clip has), ms (its own length), ease, params (its knobs), tracks, repeat, easeEachPart, and kind (only while nothing uses the clip; the clip then gets a new id, given in the answer). Every animation that uses the clip changes with it.')
     }),
     run(deck, p) {
       const old = customClip(deck, p.clipId) ?? fail(builtIn(deck, p.clipId))
@@ -736,6 +737,12 @@ export const commands = {
         if (k === 'id' || k === 'custom' || k === 'from') fail(`A clip's ${k} cannot be changed.`)
         if (v === null || v === undefined) delete merged[k]
         else merged[k] = v
+      }
+      if (typeof merged['name'] === 'string' && merged['name'] !== old.name) {
+        const name = merged['name'].trim()
+        if (name === '') fail('A clip needs a name.')
+        if (clipNameTaken(deck, name, old.id)) fail(`Another animation is already called "${name}".`)
+        merged['name'] = name
       }
       let next = deck
       if (merged['kind'] !== old.kind) {
@@ -779,13 +786,23 @@ export const commands = {
 
   'clips.separate': define({
     title: 'Make separate copy',
-    params: z.object({ slideId, itemId: id }).describe('Gives one animation a clip of its own: a copy of the clip it plays (of a built-in one too). Other animations keep the clip they had.'),
+    params: z.object({ slideId, itemId: id }).describe('Gives one animation a clip of its own: a copy of the clip it plays (of a built-in one too). Other animations keep the clip they had. The copy of a plain "change" gets a lane from "$from" to "$to" for each of x, y, w, h, rotate, fill, color and stroke that this animation changes.'),
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
-      const item = slide.beats.flatMap((b) => b.items).find((i) => i.id === p.itemId) ?? fail(`Slide "${p.slideId}" has no animation with the id "${p.itemId}".`)
+      // An animation of a click, or of a trigger (when the slide opens, when an object is clicked).
+      const inTrigger = triggersOf(slide).find((t) => t.items.some((i) => i.id === p.itemId))
+      const item = [...slide.beats.flatMap((b) => b.items), ...(inTrigger?.items ?? [])].find((i) => i.id === p.itemId) ?? fail(`Slide "${p.slideId}" has no animation with the id "${p.itemId}".`)
       const from = clipDef(item.clip, deck) ?? fail(`There is no clip called "${item.clip}".`)
-      const clip = newClip(deck, from, from.kind, undefined)
-      const next = onSlide(deck, p.slideId, (s) => ({ ...s, beats: s.beats.map((b) => ({ ...b, items: b.items.map((i) => (i.id === p.itemId ? { ...i, clip: clip.id } : i)) })) }))
+      let clip = newClip(deck, from, from.kind, undefined)
+      // A plain Change has no lanes of its own. Its copy gets one for each thing this animation changes, from
+      // before to after, so that it plays the same and has keys to shape.
+      if (clip.tracks === 'auto') {
+        const click = slide.beats.findIndex((b) => b.items.some((i) => i.id === p.itemId)) + 1
+        const ends = click > 0 ? { from: objectAt(slide, item.target, click - 1), to: objectAt(slide, item.target, click) } : triggerEnds(slide, 0, item)
+        clip = { ...clip, tracks: changeLanes(ends.from, ends.to) }
+      }
+      const use = (i: ClipUse): ClipUse => (i.id === p.itemId ? { ...i, clip: clip.id } : i)
+      const next = onSlide(deck, p.slideId, (s) => ({ ...s, beats: s.beats.map((b) => ({ ...b, items: b.items.map(use) })), ...(s.triggers ? { triggers: s.triggers.map((t) => ({ ...t, items: t.items.map(use) })) } : {}) }))
       return { deck: { ...next, clips: [...deck.clips, clip] }, result: { clipId: clip.id } }
     }
   }),
