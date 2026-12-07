@@ -62,7 +62,11 @@ await s.menu('present')
 t.ok('the show runs the deck on its page', await until(() => win.locator('.presenter').evaluate((p) => p.dataset.code === 'running'), 20000))
 t.equal("it is SciStage's exported page, not a fixture", await inFrame(() => [!!document.getElementById('ss-player'), !!document.getElementById('ss-deck'), !!document.getElementById('ss-before-code')]), [true, true, true])
 t.equal('one runtime on the page: the one that talks to the app', await inFrame(() => [document.querySelectorAll('script#ss-runtime').length, [...document.scripts].filter((s) => s.textContent.includes('"__ssRuntime", { value:')).length, document.getElementById('ss-runtime').textContent.includes('listen: true')]), [1, 1, true])
-t.equal('the notice says the code runs', await win.locator('.code-notice').count(), 1)
+t.equal('the notice says the code runs, as a chip in the controls', await win.locator('.sc-controls .sc-notice.code-notice').count(), 1)
+const chip = await win.locator('.sc-notice').boundingBox()
+const count = await win.locator('.sc-count').boundingBox()
+t.ok('the chip sits beside the counter, at the bottom right', chip && count && chip.x + chip.width <= count.x + 1 && Math.abs(chip.y + chip.height / 2 - (count.y + count.height / 2)) < 4, JSON.stringify([chip, count]))
+await shootFrame('showpage-notice-chip.png')
 t.equal("the page's own controls are not drawn (the app draws them)", await inFrame(() => document.querySelector('ss-ui')?.shadowRoot?.querySelector('.ss-ui-root') ?? null), null)
 t.equal('the code ran: enter code for slide 1, the stub for #progress, its own element', await inFrame(() => [window.entered, document.getElementById('progress')?.hasAttribute('data-ss-stub'), document.querySelectorAll('#by-code').length]), [[1], true, 1])
 t.equal('the kept copy of what the code made is gone (the code makes it)', await inFrame(() => document.querySelectorAll('[data-ss-id="html-2"]').length), 0)
@@ -105,6 +109,22 @@ t.ok('back on slide 1, page and app agree', await until(async () => { const [a, 
 t.equal('no errors in the app', s.errors, [])
 t.equal('no code problems reported', await win.evaluate(() => window.scistage.presentInfo?.().then((i) => i?.codeErrors ?? []) ?? []), [])
 await s.close()
+
+// With a presenter view open the audience's window never shows the notice (it is said in the presenter view).
+{
+  const p = await launchApp({}, { library, home: true, args: [file] })
+  await p.win.waitForSelector('.thumb')
+  await p.win.locator('.thumb').first().click()
+  await p.menu('present')
+  await until(() => p.win.locator('.presenter').evaluate((e) => e.dataset.code === 'running'), 20000)
+  t.equal('presenter: before it opens, the chip shows', await p.win.locator('.code-notice').count(), 1)
+  await p.win.keyboard.press('Alt+P')
+  let pv = null
+  for (let i = 0; i < 100 && !pv; i++) { pv = p.app.windows().find((w) => w.url().includes('mode=presenter')); if (!pv) await new Promise((r) => setTimeout(r, 100)) }
+  t.ok('presenter: the presenter window opens', !!pv)
+  t.ok('presenter: the audience window no longer shows the notice', await until(async () => (await p.win.locator('.code-notice').count()) === 0, 2000))
+  await p.close()
+}
 t.finish()
 
 async function shootFrame(name) {
