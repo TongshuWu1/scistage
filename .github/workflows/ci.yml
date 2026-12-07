@@ -33,3 +33,18 @@ jobs:
           name: e2e-screenshots
           path: e2e/output
           if-no-files-found: ignore
+
+  # The release workflow runs the unit tests on Windows before it builds the installer,
+  # so Windows-only failures (paths, drive letters, 8.3 short names) must show up here first.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
