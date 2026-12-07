@@ -19,6 +19,7 @@ import {
   type PMNode,
   type RichText
 } from '@core/richtext'
+import { CLEAN_LIGHT, FontChoice, type Theme } from '@core/theme'
 import { fitText, justifyOf, paragraphAttrs, rootStyle, runStyle, styleString, type TextBox } from './RichText'
 
 // ---- the editor's document: our paragraphs and runs, nothing else ----------------
@@ -134,9 +135,13 @@ const Paragraph = Node.create({
 })
 
 /** Colour, size, font and highlight of a stretch of text. */
-const RtStyle = Mark.create({
+const RtStyle = Mark.create<{ theme: Theme }>({
   name: 'rtStyle',
   priority: 50,
+  // The theme of the deck being edited, so "theme:accent1" shows its real colour while typing.
+  addOptions() {
+    return { theme: CLEAN_LIGHT }
+  },
   addAttributes() {
     const one = { default: null, renderHTML: () => ({}) }
     return { color: one, size: one, font: one, highlight: one }
@@ -157,7 +162,7 @@ const RtStyle = Mark.create({
     ]
   },
   renderHTML({ mark }) {
-    return ['span', { style: runStyle(mark.attrs), 'data-rt': JSON.stringify(mark.attrs) }, 0]
+    return ['span', { style: runStyle(mark.attrs, this.options.theme), 'data-rt': JSON.stringify(mark.attrs) }, 0]
   }
 })
 
@@ -229,7 +234,7 @@ function cleanPastedHtml(html: string): string {
     .join('')
 }
 
-const extensions = [
+const extensionsFor = (theme: Theme) => [
   StarterKit.configure({
     paragraph: false,
     heading: false,
@@ -249,7 +254,7 @@ const extensions = [
   Paragraph,
   Subscript,
   Superscript,
-  RtStyle,
+  RtStyle.configure({ theme }),
   MathNode
 ]
 
@@ -292,7 +297,7 @@ export function activeEditorState(ed: Editor): {
   list: 'bullet' | 'number' | null
   align: 'left' | 'center' | 'right' | null
   size: number | null
-  font: 'sans' | 'serif' | 'mono' | null
+  font: FontChoice | null
   color: string | null
   highlight: string | null
 } {
@@ -310,7 +315,7 @@ export function activeEditorState(ed: Editor): {
     list: para['list'] === 'bullet' || para['list'] === 'number' ? para['list'] : null,
     align: para['align'] === 'left' || para['align'] === 'center' || para['align'] === 'right' ? para['align'] : null,
     size: typeof st['size'] === 'number' ? st['size'] : null,
-    font: st['font'] === 'sans' || st['font'] === 'serif' || st['font'] === 'mono' ? st['font'] : null,
+    font: FontChoice.safeParse(st['font']).data ?? null,
     color: typeof st['color'] === 'string' ? st['color'] : null,
     highlight: typeof st['highlight'] === 'string' ? st['highlight'] : null
   }
@@ -328,7 +333,7 @@ export interface Committed {
  * The in-box editor. Mounted only while a text box or shape is being edited, in the same
  * place and with the same styles as the display, so starting and stopping does not move the text.
  */
-export function RichEditor(props: { content: RichText; box: TextBox; seed: string; shrink: boolean; onCommit: (c: Committed) => void }): React.JSX.Element {
+export function RichEditor(props: { content: RichText; box: TextBox; theme: Theme; seed: string; shrink: boolean; onCommit: (c: Committed) => void }): React.JSX.Element {
   const { box } = props
   const boxRef = useRef<HTMLDivElement>(null)
   const mount = useRef<HTMLDivElement>(null)
@@ -344,10 +349,10 @@ export function RichEditor(props: { content: RichText; box: TextBox; seed: strin
     const editingBox = { ...p.box, bold: false, italic: false }
     const editor = new Editor({
       element: mount.current!,
-      extensions,
+      extensions: extensionsFor(p.theme),
       content: toDoc(content),
       editorProps: {
-        attributes: { class: 'rt', style: styleString(rootStyle(editingBox)), spellcheck: 'false' },
+        attributes: { class: 'rt', style: styleString(rootStyle(editingBox, p.theme)), spellcheck: 'false' },
         transformPastedHTML: cleanPastedHtml
       }
     })

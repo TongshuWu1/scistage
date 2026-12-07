@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import type { Component } from '@core/schema'
 import { clearMark, isMath, setParagraphs, toggleListAll, toggleMarkAll, type MarkKey, type RichText } from '@core/richtext'
+import { BUNDLED_FONTS, SYSTEM_FONTS, resolveColor } from '@core/theme'
+import { ColorPicker } from './ColorPicker'
+import { useTheme } from './Theme'
 import { activeEditorState, toggleList, useActiveEditor } from './RichEditor'
 import { IconAlignCenter, IconAlignLeft, IconAlignRight, IconBullets, IconLink, IconNumbers } from './Icons'
 
@@ -33,6 +36,7 @@ const MARK_OF: Record<string, MarkKey> = { fontSize: 'size', font: 'font', color
 export function FormatBar(props: { comps: Component[]; slides: string[]; onChange: (changed: Component[], key: string) => void }): React.JSX.Element {
   const { comps, slides, onChange } = props
   const ed = useActiveEditor()
+  const theme = useTheme()
   const [linkAt, setLinkAt] = useState<{ x: number; y: number; href: string } | null>(null)
   const texts = comps.filter((c): c is TextLike => c.type === 'text' || c.type === 'shape')
   const sized = comps.filter((c): c is Sized => c.type === 'text' || c.type === 'shape' || c.type === 'latex')
@@ -103,9 +107,26 @@ export function FormatBar(props: { comps: Component[]; slides: string[]; onChang
         onChange={(ev) => (ed ? style({ font: ev.target.value }) : setBox(texts, { font: ev.target.value }, 'font'))}
       >
         <option value="" hidden />
-        <option value="sans">Sans serif</option>
-        <option value="serif">Serif</option>
-        <option value="mono">Monospace</option>
+        <optgroup label="Follows the theme">
+          <option value="sans">Body ({theme.fonts.sans})</option>
+          <option value="heading">Heading ({theme.fonts[theme.headingFont]})</option>
+          <option value="serif">Serif ({theme.fonts.serif})</option>
+          <option value="mono">Code ({theme.fonts.mono})</option>
+        </optgroup>
+        <optgroup label="Included with SciStage">
+          {BUNDLED_FONTS.map((f) => (
+            <option key={f} value={f}>
+              {f}
+            </option>
+          ))}
+        </optgroup>
+        <optgroup label="Windows fonts">
+          {SYSTEM_FONTS.map((f) => (
+            <option key={f} value={f}>
+              {f}
+            </option>
+          ))}
+        </optgroup>
       </select>
       <select
         className="size-select"
@@ -144,17 +165,28 @@ export function FormatBar(props: { comps: Component[]; slides: string[]; onChang
           x<sub>2</sub>
         </span>
       </button>
-      <label className={'color-btn' + (off ? ' disabled' : '')} title="Text color">
+      <ColorPicker
+        className="color-btn"
+        title="Text color"
+        disabled={off}
+        value={color}
+        onChange={(v) => (ed ? style({ color: v }) : setBox(sized, { color: v }, 'color'))}
+      >
         <span className="color-a">A</span>
-        <span className="color-swatch" style={{ background: color ?? '#1b1f24' }} />
-        <input type="color" disabled={off} value={color ?? '#1b1f24'} onChange={(ev) => (ed ? style({ color: ev.target.value }) : setBox(sized, { color: ev.target.value }, 'color'))} />
-      </label>
-      <label className={'color-btn' + (!ed ? ' disabled' : '')} title={ed ? 'Highlight color. Right-click to remove.' : 'Highlight: select some text while editing first'} onContextMenu={(ev) => (ev.preventDefault(), style({ highlight: null }))}>
-        <span className="color-a" style={{ background: e?.highlight ?? '#fff3a3', padding: '0 3px', borderRadius: 2 }}>
+        <span className="color-swatch" style={{ background: color ? resolveColor(color, theme) : theme.colors.text }} />
+      </ColorPicker>
+      <ColorPicker
+        className="color-btn"
+        title={ed ? 'Highlight color' : 'Highlight: select some text while editing first'}
+        disabled={!ed}
+        value={e?.highlight ?? null}
+        onChange={(v) => style({ highlight: v })}
+        onClear={() => style({ highlight: null })}
+      >
+        <span className="color-a" style={{ background: e?.highlight ? resolveColor(e.highlight, theme) : '#fff3a3', color: '#1b1f24', padding: '0 3px', borderRadius: 2 }}>
           ab
         </span>
-        <input type="color" disabled={!ed} value={e?.highlight ?? '#fff3a3'} onChange={(ev) => style({ highlight: ev.target.value })} />
-      </label>
+      </ColorPicker>
       <span className="mini-sep" />
       <button className={btn(list === 'bullet')} title="Bulleted list (Ctrl+Shift+8)" aria-label="Bulleted list" aria-pressed={list === 'bullet'} disabled={noText} {...keep} onClick={() => setList('bullet')}>
         <IconBullets />

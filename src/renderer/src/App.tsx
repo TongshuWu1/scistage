@@ -7,6 +7,8 @@ import { boundsOf, moveBy, setBounds } from '@core/geometry'
 import { align, distribute, type AlignMode } from '@core/arrange'
 import { Component as ComponentSchema, SHAPES } from '@core/schema'
 import { cropFromBox, fitInsideSlide, uncroppedFrame } from '@core/assets'
+import { themeRef } from '@core/theme'
+import { ThemeContext } from './components/Theme'
 import {
   addComponent,
   addMedia,
@@ -200,6 +202,14 @@ export function App(): React.JSX.Element {
     return false
   }
 
+  /** Choose a picture for a background. It is copied into the project like any other picture. */
+  const pickBackgroundImage = async (): Promise<string | null> => {
+    const r = await window.scistage.pickMedia('image', false)
+    if (r.ok) return r.assets[0]?.src ?? null
+    if ('error' in r) setStatus({ kind: 'error', text: r.error })
+    return null
+  }
+
   const replaceMedia = async (): Promise<void> => {
     if (selected?.type !== 'image' && selected?.type !== 'video') return
     const target = selected
@@ -343,7 +353,7 @@ export function App(): React.JSX.Element {
   const draw = (d: Drawn): void => {
     setTool(null)
     setStatus(null)
-    const base = d.kind === 'shape' ? { id: newId('shape', deck), type: 'shape', layout: d.box, props: { shape: d.shape } } : { id: newId('line', deck), type: 'line', props: { points: d.points, endCap: d.arrow ? 'arrow' : 'none' } }
+    const base = d.kind === 'shape' ? { id: newId('shape', deck), type: 'shape', layout: d.box, props: { shape: d.shape, fill: themeRef('accent1'), color: themeRef('onAccent'), stroke: { color: themeRef('text'), width: 0 } } } : { id: newId('line', deck), type: 'line', props: { points: d.points, endCap: d.arrow ? 'arrow' : 'none', stroke: { color: themeRef('text') } } }
     const comp = moveBy(ComponentSchema.parse(base), -origin.x, -origin.y)
     commitItems([...items, comp])
     setSelectedId(comp.id)
@@ -725,6 +735,7 @@ export function App(): React.JSX.Element {
   }
 
   return (
+    <ThemeContext.Provider value={deck.theme}>
     <div className="app">
       <header className="toolbar">
         <div className="group">
@@ -796,6 +807,20 @@ export function App(): React.JSX.Element {
           </button>
           <button className={'icon-btn' + (tool?.kind === 'line' && tool.arrow ? ' toggle-on' : '')} title="Draw an arrow" aria-label="Arrow" onClick={actions.addArrow}>
             <IconArrow />
+          </button>
+        </div>
+        <div className="group">
+          <button
+            title="Themes and slide backgrounds. They are in the panel on the right when nothing is selected."
+            onClick={() => {
+              commitActiveEditor()
+              setEditingId(null)
+              setCroppingId(null)
+              setEnteredGroupId(null)
+              setSelectedId(null)
+            }}
+          >
+            Design
           </button>
         </div>
         <FormatBar comps={selectedItems} slides={deck.slides.map((x) => x.id)} onChange={(changed, key) => changeItems(changed, key)} />
@@ -877,7 +902,7 @@ export function App(): React.JSX.Element {
           ) : selectedItems.length > 1 ? (
             <MultiPanel comps={selectedItems} slide={slide} inGroup={entered !== null} onChange={(changed, key) => changeItems(changed, key)} />
           ) : (
-            <DeckPanel deck={deck} onChange={(d, key) => edit(d, key)} />
+            <DeckPanel deck={deck} slide={slide} onChange={(d, key) => edit(d, key)} pickImage={pickBackgroundImage} />
           )}
         </aside>
       </div>
@@ -912,5 +937,6 @@ export function App(): React.JSX.Element {
         />
       )}
     </div>
+    </ThemeContext.Provider>
   )
 }

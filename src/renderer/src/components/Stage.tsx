@@ -7,6 +7,9 @@ import { CropOverlay, ImageView, VideoView, type VideoMode } from './Media'
 import { LineView, ShapeView } from './Shapes'
 import { RichTextView } from './RichText'
 import { RichEditor, type Committed } from './RichEditor'
+import { backgroundCss, resolveColor, resolveFont } from '@core/theme'
+import { assetUrl } from './Media'
+import { ThemeContext, useTheme } from './Theme'
 
 /** A drawing tool picked from Insert > Shape or Line: the next drag on the slide draws it. */
 export type Tool = { kind: 'shape'; shape: (typeof SHAPES)[number] } | { kind: 'line'; arrow: boolean }
@@ -78,6 +81,7 @@ export function Stage(props: {
 }): React.JSX.Element {
   const { deck, slide, step, editing, number } = props
   const { width, height } = deck.canvas
+  const theme = deck.theme
   const outer = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(0.5)
@@ -205,9 +209,9 @@ export function Stage(props: {
         }}
       >
         {isEditingText && c.type === 'text' ? (
-          <RichEditor content={c.props.content} box={c.props} seed={editing.editingSeed} shrink={c.props.autofit === 'shrink'} onCommit={commit} />
+          <RichEditor content={c.props.content} box={c.props} theme={theme} seed={editing.editingSeed} shrink={c.props.autofit === 'shrink'} onCommit={commit} />
         ) : isEditingText && c.type === 'shape' ? (
-          <ShapeView c={c} editor={<RichEditor content={c.props.content} box={c.props} seed={editing.editingSeed} shrink={false} onCommit={commit} />} />
+          <ShapeView c={c} editor={<RichEditor content={c.props.content} box={c.props} theme={theme} seed={editing.editingSeed} shrink={false} onCommit={commit} />} />
         ) : (
           <Node c={c} showPlaceholder videoMode={videoMode(c)} onPreviewEnd={editing.onPreviewEnd} />
         )}
@@ -295,7 +299,24 @@ export function Stage(props: {
       onPointerCancel={() => setMarquee(null)}
       onContextMenu={(e) => editing?.onContextMenu(e, false)}
     >
-      <div ref={stageRef} className="stage" style={{ width, height, transform: `scale(${scale})`, ['--inv' as string]: inv }}>
+      <ThemeContext.Provider value={theme}>
+      <div
+        ref={stageRef}
+        className="stage"
+        style={{
+          width,
+          height,
+          transform: `scale(${scale})`,
+          background: backgroundCss(slide.background, theme, assetUrl),
+          ['--inv' as string]: inv,
+          // A few theme values for the stylesheet (links, code, slide number). They come from this deck, not from the app.
+          ['--sc-link' as string]: theme.colors.link,
+          ['--sc-muted' as string]: theme.colors.muted,
+          ['--sc-text' as string]: theme.colors.text,
+          ['--sc-sans' as string]: resolveFont('sans', theme),
+          ['--sc-mono' as string]: resolveFont('mono', theme)
+        }}
+      >
         {slide.components.map((c) => {
           if (step !== null && !isVisible(c, step)) return null
           if (!editing) return still(c)
@@ -382,12 +403,14 @@ export function Stage(props: {
           </div>
         )}
       </div>
+      </ThemeContext.Provider>
     </div>
   )
 }
 
 /** Draws one object. Groups draw their children, so this is also what thumbnails and the slide show use. */
 function Node({ c, showPlaceholder, videoMode, onPreviewEnd }: { c: Component; showPlaceholder: boolean; videoMode: VideoMode; onPreviewEnd?: () => void }): React.JSX.Element {
+  const theme = useTheme()
   switch (c.type) {
     case 'text':
       return <RichTextView content={c.props.content} box={c.props} shrink={c.props.autofit === 'shrink'} placeholder={showPlaceholder ? 'Double-click to add text' : undefined} />
@@ -402,7 +425,7 @@ function Node({ c, showPlaceholder, videoMode, onPreviewEnd }: { c: Component; s
       return (
         <div
           className="latex"
-          style={{ fontSize: c.props.fontSize, color: c.props.color }}
+          style={{ fontSize: c.props.fontSize, color: resolveColor(c.props.color, theme) }}
           dangerouslySetInnerHTML={{ __html: html }}
         />
       )

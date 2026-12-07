@@ -1,6 +1,8 @@
 import type { LineComponent, ShapeComponent, Stroke } from '@core/schema'
 import { RichTextView } from './RichText'
 import { boundsOf } from '@core/geometry'
+import { resolveColor } from '@core/theme'
+import { useTheme } from './Theme'
 
 /** SVG dash pattern for a stroke of the given width. */
 function dashArray(stroke: Stroke): string | undefined {
@@ -43,6 +45,7 @@ export function shapePath(shape: ShapeComponent['props']['shape'], w: number, h:
 
 /** A shape with optional centred text. While its text is being edited, editor replaces the text. */
 export function ShapeView({ c, editor }: { c: ShapeComponent; editor?: React.ReactNode }): React.JSX.Element {
+  const theme = useTheme()
   const p = c.props
   const { w, h } = c.layout
   const sw = p.stroke.width
@@ -51,8 +54,8 @@ export function ShapeView({ c, editor }: { c: ShapeComponent; editor?: React.Rea
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
         <path
           d={shapePath(p.shape, w, h, sw / 2, p.radius)}
-          fill={p.fill}
-          stroke={sw > 0 ? p.stroke.color : 'none'}
+          fill={resolveColor(p.fill, theme)}
+          stroke={sw > 0 ? resolveColor(p.stroke.color, theme) : 'none'}
           strokeWidth={sw}
           strokeDasharray={dashArray(p.stroke)}
           strokeLinecap={p.stroke.dash === 'dot' ? 'round' : 'butt'}
@@ -66,8 +69,10 @@ export function ShapeView({ c, editor }: { c: ShapeComponent; editor?: React.Rea
 
 /** A line or arrow, drawn relative to the top-left corner of its bounding box. */
 export function LineView({ c }: { c: LineComponent }): React.JSX.Element {
+  const theme = useTheme()
   const b = boundsOf(c)
   const p = c.props
+  const color = resolveColor(p.stroke.color, theme)
   const sw = Math.max(1, p.stroke.width)
   const [a, z] = p.points.map(([x, y]) => [x - b.x, y - b.y] as const) as [readonly [number, number], readonly [number, number]]
   const len = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1
@@ -79,12 +84,12 @@ export function LineView({ c }: { c: LineComponent }): React.JSX.Element {
   const s0 = [a[0] + ux * pull(p.startCap), a[1] + uy * pull(p.startCap)]
   const s1 = [z[0] - ux * pull(p.endCap), z[1] - uy * pull(p.endCap)]
   const cap = (kind: string, tip: readonly [number, number], dir: 1 | -1): React.JSX.Element | null => {
-    if (kind === 'dot') return <circle cx={tip[0]} cy={tip[1]} r={Math.max(5, sw * 1.8)} fill={p.stroke.color} />
+    if (kind === 'dot') return <circle cx={tip[0]} cy={tip[1]} r={Math.max(5, sw * 1.8)} fill={color} />
     if (kind !== 'arrow') return null
     const bx = tip[0] - dir * ux * head
     const by = tip[1] - dir * uy * head
     const hw = head * 0.42
-    return <polygon points={`${tip[0]},${tip[1]} ${bx - uy * hw},${by + ux * hw} ${bx + uy * hw},${by - ux * hw}`} fill={p.stroke.color} />
+    return <polygon points={`${tip[0]},${tip[1]} ${bx - uy * hw},${by + ux * hw} ${bx + uy * hw},${by - ux * hw}`} fill={color} />
   }
   return (
     <svg className="line" width={b.w} height={b.h} style={{ overflow: 'visible' }}>
@@ -95,7 +100,7 @@ export function LineView({ c }: { c: LineComponent }): React.JSX.Element {
         y1={s0[1]}
         x2={s1[0]}
         y2={s1[1]}
-        stroke={p.stroke.color}
+        stroke={color}
         strokeWidth={sw}
         strokeDasharray={dashArray(p.stroke)}
         strokeLinecap={p.stroke.dash === 'dot' ? 'round' : 'butt'}

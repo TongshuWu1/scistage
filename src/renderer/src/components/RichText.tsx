@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import katex from 'katex'
-import { FONT_STACKS } from '@core/schema'
+import { resolveColor, resolveFont, FontChoice, type Theme } from '@core/theme'
+import { useTheme } from './Theme'
 import { isEmpty, isMath, listNumbers, type Paragraph, type RichText, type Run } from '@core/richtext'
 
 /** The box-wide text settings that runs inherit. Text boxes and shapes both have them. */
@@ -8,7 +9,7 @@ export interface TextBox {
   fontSize: number
   bold: boolean
   italic: boolean
-  font: keyof typeof FONT_STACKS
+  font: FontChoice
   color: string
   align: 'left' | 'center' | 'right'
   valign: 'top' | 'middle' | 'bottom'
@@ -20,13 +21,13 @@ const JUSTIFY = { top: 'flex-start', middle: 'center', bottom: 'flex-end' } as c
 export const scaled = (px: number): string => `calc(${px}px * var(--rt-scale, 1))`
 
 /** Inline style of the text root. The display and the editor use the same one, so text does not jump between them. */
-export function rootStyle(box: TextBox): Record<string, string> {
+export function rootStyle(box: TextBox, theme: Theme): Record<string, string> {
   return {
     'font-size': scaled(box.fontSize),
     'font-weight': box.bold ? '700' : '400',
     'font-style': box.italic ? 'italic' : 'normal',
-    'font-family': FONT_STACKS[box.font],
-    color: box.color,
+    'font-family': resolveFont(box.font, theme),
+    color: resolveColor(box.color, theme),
     'text-align': box.align
   }
 }
@@ -45,12 +46,13 @@ export function paragraphAttrs(p: Pick<Paragraph, 'list' | 'level' | 'align' | '
 }
 
 /** Inline style for a run's colour, size, font and highlight. Shared with the editor's style mark. */
-export function runStyle(r: { color?: unknown; size?: unknown; font?: unknown; highlight?: unknown }): string {
+export function runStyle(r: { color?: unknown; size?: unknown; font?: unknown; highlight?: unknown }, theme: Theme): string {
   const s: string[] = []
-  if (typeof r.color === 'string') s.push(`color: ${r.color}`)
+  if (typeof r.color === 'string') s.push(`color: ${resolveColor(r.color, theme)}`)
   if (typeof r.size === 'number') s.push(`font-size: ${scaled(r.size)}`)
-  if (r.font === 'sans' || r.font === 'serif' || r.font === 'mono') s.push(`font-family: ${FONT_STACKS[r.font]}`)
-  if (typeof r.highlight === 'string') s.push(`background-color: ${r.highlight}`)
+  const font = FontChoice.safeParse(r.font)
+  if (font.success) s.push(`font-family: ${resolveFont(font.data, theme)}`)
+  if (typeof r.highlight === 'string') s.push(`background-color: ${resolveColor(r.highlight, theme)}`)
   return s.join('; ')
 }
 
@@ -68,8 +70,8 @@ const cssToReact = (css: string): React.CSSProperties =>
       })
   ) as React.CSSProperties
 
-function RunView({ r }: { r: Run }): React.JSX.Element {
-  const style = runStyle(r)
+function RunView({ r, theme }: { r: Run; theme: Theme }): React.JSX.Element {
+  const style = runStyle(r, theme)
   if (isMath(r)) return <span className="rt-math" style={style ? cssToReact(style) : undefined} dangerouslySetInnerHTML={{ __html: mathHtml(r.math) }} />
   // Nesting order matches what the editor produces, innermost first.
   let el: React.ReactNode = r.text
@@ -114,13 +116,14 @@ export function fitText(box: HTMLElement | null, enabled: boolean): void {
 /** Shows rich text. Plain React and KaTeX only, so it can also be used by an exported player. */
 export function RichTextView(props: { content: RichText; box: TextBox; shrink?: boolean; placeholder?: string }): React.JSX.Element {
   const { content, box, shrink = false, placeholder } = props
+  const theme = useTheme()
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => fitText(ref.current, shrink))
   const numbers = listNumbers(content)
   const showPlaceholder = placeholder !== undefined && isEmpty(content)
   return (
     <div className="rt-box" ref={ref} style={{ justifyContent: JUSTIFY[box.valign] }}>
-      <div className={'rt' + (showPlaceholder ? ' rt-placeholder' : '')} style={cssToReact(styleString(rootStyle(box)))}>
+      <div className={'rt' + (showPlaceholder ? ' rt-placeholder' : '')} style={cssToReact(styleString(rootStyle(box, theme)))}>
         {showPlaceholder ? (
           <p>{placeholder}</p>
         ) : (
@@ -128,7 +131,7 @@ export function RichTextView(props: { content: RichText; box: TextBox; shrink?: 
             const { style, ...attrs } = paragraphAttrs(p)
             return (
               <p key={i} {...attrs} data-n={numbers[i] ?? undefined} style={cssToReact(style ?? '')}>
-                {p.runs.length === 0 ? <br /> : p.runs.map((r, j) => <RunView key={j} r={r} />)}
+                {p.runs.length === 0 ? <br /> : p.runs.map((r, j) => <RunView key={j} r={r} theme={theme} />)}
               </p>
             )
           })

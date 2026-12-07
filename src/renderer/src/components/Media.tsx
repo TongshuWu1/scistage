@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { Crop, ImageComponent, Layout, VideoComponent } from '@core/schema'
 import { clampBoxToFrame, uncroppedFrame } from '@core/assets'
 import { HANDLES, resize, type Handle } from '@core/geometry'
+import { resolveColor } from '@core/theme'
+import { useTheme } from './Theme'
 
 /** Address of a file in the project's assets folder. Served by the main process, and only from that folder. */
 export const assetUrl = (src: string): string => `asset://local/${src}`
@@ -37,6 +39,7 @@ function croppedImageStyle(crop: Crop, fit: ImageComponent['props']['fit']): Rea
 }
 
 export function ImageView({ c }: { c: ImageComponent }): React.JSX.Element {
+  const theme = useTheme()
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const p = c.props
   if (failedSrc === p.src) return <Missing what="image" src={p.src} />
@@ -47,7 +50,7 @@ export function ImageView({ c }: { c: ImageComponent }): React.JSX.Element {
     >
       <img src={assetUrl(p.src)} alt={p.alt} draggable={false} style={croppedImageStyle(p.crop, p.fit)} onError={() => setFailedSrc(p.src)} />
       {/* Drawn above the picture so the border is not hidden by it. */}
-      {p.border.width > 0 && <div className="media-border" style={{ borderRadius: p.radius, boxShadow: `inset 0 0 0 ${p.border.width}px ${p.border.color}` }} />}
+      {p.border.width > 0 && <div className="media-border" style={{ borderRadius: p.radius, boxShadow: `inset 0 0 0 ${p.border.width}px ${resolveColor(p.border.color, theme)}` }} />}
     </div>
   )
 }

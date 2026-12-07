@@ -3,6 +3,8 @@ import { SHAPES, type Component, type Deck, type Slide, type Stroke } from '@cor
 import { maxStep } from '@core/steps'
 import { boundsOf, setBounds } from '@core/geometry'
 import { setParagraphs } from '@core/richtext'
+import { ColorField } from './ColorPicker'
+import { DesignSections } from './DesignPanel'
 
 const num = (v: string, fallback: number): number => {
   const n = Number(v)
@@ -77,10 +79,7 @@ export function Inspector(props: {
             </select>
           </label>
           <div className="grid2">
-            <label>
-              Fill color
-              <input type="color" value={colorValue(comp.props.fill)} onChange={(e) => onChange({ ...comp, props: { ...comp.props, fill: e.target.value } }, `${comp.id}:fill`)} />
-            </label>
+            <ColorField label="Fill color" value={comp.props.fill} onChange={(v) => onChange({ ...comp, props: { ...comp.props, fill: v } }, `${comp.id}:fill`)} />
             <label>
               Opacity (%)
               <input
@@ -205,14 +204,11 @@ export function Inspector(props: {
                 }
               />
             </label>
-            <label>
-              Border color
-              <input
-                type="color"
-                value={comp.props.border.color}
-                onChange={(e) => onChange({ ...comp, props: { ...comp.props, border: { ...comp.props.border, color: e.target.value } } }, `${comp.id}:border-color`)}
-              />
-            </label>
+            <ColorField
+              label="Border color"
+              value={comp.props.border.color}
+              onChange={(v) => onChange({ ...comp, props: { ...comp.props, border: { ...comp.props.border, color: v } } }, `${comp.id}:border-color`)}
+            />
           </div>
           <label>
             Description (alt text)
@@ -403,17 +399,11 @@ function TextFields({ comp, onChange }: { comp: TextLike; onChange: (c: Componen
 
 const SHAPE_NAMES: Record<(typeof SHAPES)[number], string> = { rect: 'Rectangle', roundRect: 'Rounded rectangle', ellipse: 'Ellipse', triangle: 'Triangle', diamond: 'Diamond', chevron: 'Chevron' }
 
-/** A colour picker needs #rrggbb; anything else (such as "transparent") shows as white. */
-const colorValue = (c: string): string => (/^#[0-9a-fA-F]{6}$/.test(c) ? c : '#ffffff')
-
 function StrokeFields(props: { label: string; stroke: Stroke; onChange: (s: Stroke, key: string) => void }): React.JSX.Element {
   const { label, stroke, onChange } = props
   return (
     <div className="grid2">
-      <label>
-        {label} color
-        <input type="color" value={colorValue(stroke.color)} onChange={(e) => onChange({ ...stroke, color: e.target.value }, 'color')} />
-      </label>
+      <ColorField label={`${label} color`} value={stroke.color} onChange={(v) => onChange({ ...stroke, color: v }, 'color')} />
       <label>
         {label} width
         <input type="number" min={0} value={stroke.width} onChange={(e) => onChange({ ...stroke, width: Math.max(0, num(e.target.value, 0)) }, 'width')} />
@@ -461,20 +451,14 @@ export function MultiPanel(props: { comps: Component[]; slide: Slide; inGroup: b
       {shapes.length > 0 && (
         <section>
           <h3>Fill</h3>
-          <label>
-            Fill color{mixed(fill)}
-            <input type="color" value={colorValue(fill ?? '#ffffff')} onChange={(e) => onChange(shapes.map((c) => ({ ...c, props: { ...c.props, fill: e.target.value } })), `${ids}:fill`)} />
-          </label>
+          <ColorField label="Fill color" value={fill} onChange={(v) => onChange(shapes.map((c) => ({ ...c, props: { ...c.props, fill: v } })), `${ids}:fill`)} />
         </section>
       )}
       {stroked.length > 0 && (
         <section>
           <h3>Lines and outlines</h3>
           <div className="grid2">
-            <label>
-              Color{mixed(strokeColor)}
-              <input type="color" value={colorValue(strokeColor ?? '#ffffff')} onChange={(e) => setStroke({ color: e.target.value }, 'color')} />
-            </label>
+            <ColorField label="Color" value={strokeColor} onChange={(v) => setStroke({ color: v }, 'color')} />
             <label>
               Width
               <input type="number" min={0} value={strokeWidth ?? ''} onChange={(e) => e.target.value.trim() !== '' && setStroke({ width: Math.max(0, num(e.target.value, 0)) }, 'width')} />
@@ -531,7 +515,7 @@ export function MultiPanel(props: { comps: Component[]; slide: Slide; inGroup: b
 }
 
 /** Shown when nothing is selected: presentation-wide settings. */
-export function DeckPanel(props: { deck: Deck; onChange: (d: Deck, key: string) => void }): React.JSX.Element {
+export function DeckPanel(props: { deck: Deck; slide: Slide; onChange: (d: Deck, key: string | null) => void; pickImage: () => Promise<string | null> }): React.JSX.Element {
   const { deck, onChange } = props
   return (
     <div className="inspector">
@@ -546,6 +530,7 @@ export function DeckPanel(props: { deck: Deck; onChange: (d: Deck, key: string) 
           Show slide numbers
         </label>
       </section>
+      <DesignSections deck={deck} slide={props.slide} onChange={onChange} pickImage={props.pickImage} />
       <section>
         <h3>Tips</h3>
         <ul className="tips">

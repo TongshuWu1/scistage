@@ -1,6 +1,6 @@
 {
   "name": "scistage",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Desktop studio for interactive scientific presentations",
   "license": "Apache-2.0",
   "private": true,
@@ -20,7 +20,8 @@
     "copyright": "Copyright © 2026 Tongshu Wu",
     "files": [
       "out/**/*",
-      "package.json"
+      "package.json",
+      "licenses/**/*"
     ],
     "directories": {
       "output": "dist",
@@ -69,6 +70,9 @@
     ]
   },
   "devDependencies": {
+    "@fontsource-variable/source-code-pro": "^5.3.2",
+    "@fontsource-variable/source-sans-3": "^5.3.2",
+    "@fontsource-variable/source-serif-4": "^5.3.2",
     "@tiptap/core": "^3.35.1",
     "@tiptap/extension-subscript": "^3.35.1",
     "@tiptap/extension-superscript": "^3.35.1",

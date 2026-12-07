@@ -1,10 +1,13 @@
 import { SCHEMA_VERSION, type Component, type Deck, type Slide } from './schema'
 import type { RichText } from './richtext'
+import { CLEAN_LIGHT, themeRef } from './theme'
 
-const INK = '#1b1f24'
-const MUTED = '#5b6470'
+// New objects point at the theme, so switching themes restyles them.
+const TEXT = themeRef('text')
+const HEADING = themeRef('heading')
+const MUTED = themeRef('muted')
 
-type TextOpts = { fontSize?: number; bold?: boolean; italic?: boolean; color?: string; align?: 'left' | 'center' | 'right'; step?: number }
+type TextOpts = { fontSize?: number; heading?: boolean; italic?: boolean; color?: string; align?: 'left' | 'center' | 'right'; step?: number }
 
 /** One paragraph per line. A line starting with "- " is a bullet; **word** is bold. */
 function rich(value: string): RichText {
@@ -31,10 +34,11 @@ function text(id: string, value: string, x: number, y: number, w: number, h: num
       // Placeholders of a slide layout shrink their text rather than let it run out of the box.
       autofit: value === '' ? 'shrink' : 'none',
       fontSize: o.fontSize ?? 40,
-      bold: o.bold ?? false,
+      bold: o.heading ?? false,
       italic: o.italic ?? false,
-      font: 'sans',
-      color: o.color ?? INK,
+      // Titles use the theme's heading font and colour.
+      font: o.heading ? 'heading' : 'sans',
+      color: o.color ?? (o.heading ? HEADING : TEXT),
       align: o.align ?? 'left'
     }
   }
@@ -47,12 +51,12 @@ export function layoutComponents(layout: SlideLayout, idFor: (prefix: string) =>
   switch (layout) {
     case 'title':
       return [
-        text(idFor('text'), '', 160, 360, 1600, 150, { fontSize: 84, bold: true, align: 'center' }),
+        text(idFor('text'), '', 160, 360, 1600, 150, { fontSize: 84, heading: true, align: 'center' }),
         text(idFor('text'), '', 160, 540, 1600, 80, { fontSize: 40, color: MUTED, align: 'center' })
       ]
     case 'content':
       return [
-        text(idFor('text'), '', 120, 80, 1680, 110, { fontSize: 60, bold: true }),
+        text(idFor('text'), '', 120, 80, 1680, 110, { fontSize: 60, heading: true }),
         text(idFor('text'), '', 120, 240, 1680, 700, { fontSize: 40 })
       ]
     case 'blank':
@@ -66,34 +70,38 @@ export const sampleDeck: Deck = {
   title: 'Example presentation',
   canvas: { width: 1920, height: 1080 },
   slideNumbers: true,
+  theme: CLEAN_LIGHT,
   slides: [
     {
       id: 'slide-1',
+      background: { kind: 'theme' },
       components: [
-        text('text-1', 'Dynamics of a drone–cable system', 160, 340, 1600, 150, { fontSize: 84, bold: true, align: 'center' }),
+        text('text-1', 'Dynamics of a drone–cable system', 160, 340, 1600, 150, { fontSize: 84, heading: true, align: 'center' }),
         text('text-2', 'Author Name · Institution', 160, 520, 1600, 80, { fontSize: 40, color: MUTED, align: 'center' }),
         text('text-3', 'Group meeting, 2026', 160, 610, 1600, 70, { fontSize: 32, color: MUTED, align: 'center' })
       ]
     },
     {
       id: 'slide-2',
+      background: { kind: 'theme' },
       components: [
-        text('text-4', 'Equation of motion', 120, 80, 1680, 110, { fontSize: 60, bold: true }),
+        text('text-4', 'Equation of motion', 120, 80, 1680, 110, { fontSize: 60, heading: true }),
         text('text-5', 'The system is modelled as a second-order mechanical system:', 120, 240, 1680, 70),
         {
           id: 'eq-1',
           type: 'latex',
           layout: { x: 120, y: 360, w: 1680, h: 220 },
           step: 1,
-          props: { latex: 'M\\ddot{q} + C\\dot{q} + Kq = f', fontSize: 80, color: INK }
+          props: { latex: 'M\\ddot{q} + C\\dot{q} + Kq = f', fontSize: 80, color: TEXT }
         },
         text('text-6', '- **M, C, K**: mass, damping and stiffness matrices\n- **q**: generalised coordinates\n- **f**: applied force', 120, 640, 1680, 260, { step: 2 })
       ]
     },
     {
       id: 'slide-3',
+      background: { kind: 'theme' },
       components: [
-        text('text-7', 'How to use this deck', 120, 80, 1680, 110, { fontSize: 60, bold: true }),
+        text('text-7', 'How to use this deck', 120, 80, 1680, 110, { fontSize: 60, heading: true }),
         text(
           'text-8',
           '- Drag objects to move them; drag a corner to resize\n- Double-click text to edit it. Use the toolbar for **bold**, bullets and more\n- Type $…$ in a text box for inline math\n- Set "Appear" to reveal an object on a click\n- Press **F5** to present',
@@ -110,6 +118,6 @@ export const sampleDeck: Deck = {
 /** A new, empty project: one title slide. */
 export function blankDeck(): Deck {
   let n = 0
-  const slide: Slide = { id: 'slide-1', components: layoutComponents('title', (p) => `${p}-${++n}`) }
-  return { schemaVersion: SCHEMA_VERSION, title: 'Untitled presentation', canvas: { width: 1920, height: 1080 }, slideNumbers: true, slides: [slide] }
+  const slide: Slide = { id: 'slide-1', background: { kind: 'theme' }, components: layoutComponents('title', (p) => `${p}-${++n}`) }
+  return { schemaVersion: SCHEMA_VERSION, title: 'Untitled presentation', canvas: { width: 1920, height: 1080 }, slideNumbers: true, theme: CLEAN_LIGHT, slides: [slide] }
 }

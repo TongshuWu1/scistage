@@ -2,6 +2,7 @@ import { allIds, Component as ComponentSchema, type Component, type Deck, type G
 import { groupChildren, makeGroup, refitGroup } from './arrange'
 import { boundsOf, moveBy, setBounds } from './geometry'
 import { layoutComponents, type SlideLayout } from './sample'
+import { themeRef } from './theme'
 
 /** Pure editing helpers: each returns a new deck and never mutates the input. */
 
@@ -65,14 +66,14 @@ export function addComponent(deck: Deck, slideId: string, type: 'text' | 'latex'
           type: 'latex',
           layout: { ...cascade(existing, 460, 440), w: 1000, h: 200 },
           step: 0,
-          props: { latex: 'E = mc^2', fontSize: 72, color: '#1b1f24' }
+          props: { latex: 'E = mc^2', fontSize: 72, color: themeRef('text') }
         }
       : {
           id,
           type: 'text',
           layout: { ...cascade(existing, 460, 480), w: 1000, h: 120 },
           step: 0,
-          props: { content: [], fontSize: 40, bold: false, italic: false, font: 'sans', color: '#1b1f24', align: 'left', valign: 'top', autofit: 'none' }
+          props: { content: [], fontSize: 40, bold: false, italic: false, font: 'sans', color: themeRef('text'), align: 'left', valign: 'top', autofit: 'none' }
         }
   return { deck: mapSlide(deck, slideId, (s) => ({ ...s, components: [...s.components, comp] })), id }
 }
@@ -201,7 +202,7 @@ export function reorderComponent(deck: Deck, slideId: string, compId: string, to
 
 export function addSlide(deck: Deck, afterIndex: number, layout: SlideLayout = 'content'): { deck: Deck; index: number } {
   const make = idMaker(deck)
-  const slide: Slide = { id: make('slide'), components: layoutComponents(layout, make) }
+  const slide: Slide = { id: make('slide'), background: { kind: 'theme' }, components: layoutComponents(layout, make) }
   const slides = [...deck.slides]
   slides.splice(afterIndex + 1, 0, slide)
   return { deck: { ...deck, slides }, index: afterIndex + 1 }
@@ -212,6 +213,7 @@ export function duplicateSlide(deck: Deck, index: number): { deck: Deck; index: 
   if (!source) return { deck, index }
   const make = idMaker(deck)
   const copy: Slide = {
+    ...source,
     id: make('slide'),
     components: source.components.map((c) => ({ ...c, id: make(prefixOf(c)) }) as Component)
   }

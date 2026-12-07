@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { FontChoice } from './theme'
 
 /**
  * Rich text in text boxes and shapes: a list of paragraphs, each a list of runs.
@@ -16,7 +17,7 @@ const marks = {
   subscript: z.boolean().optional(),
   color: z.string().optional(),
   highlight: z.string().optional(),
-  font: z.enum(['sans', 'serif', 'mono']).optional(),
+  font: FontChoice.optional(),
   /** Font size in slide pixels. */
   size: z.number().positive().optional(),
   /** A web address, or "#slide-id" to jump to a slide. */
@@ -218,7 +219,8 @@ export function fromDoc(doc: PMNode): RichText {
       for (const k of SIMPLE) if (n.marks?.some((m) => m.type === k)) run[k] = true
       const href = n.marks?.find((m) => m.type === 'link')?.attrs?.['href']
       if (typeof href === 'string' && href !== '') run.link = href
-      if (style['font'] === 'sans' || style['font'] === 'serif' || style['font'] === 'mono') run.font = style['font']
+      const font = FontChoice.safeParse(style['font'])
+      if (font.success) run.font = font.data
       if (typeof style['highlight'] === 'string') run.highlight = style['highlight']
       return [run]
     })

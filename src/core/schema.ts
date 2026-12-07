@@ -1,5 +1,8 @@
 import { z } from 'zod'
 import { migrateTextProps, RichText } from './richtext'
+import { AssetRef, Background, FontChoice, Theme } from './theme'
+
+export { AssetRef }
 
 /** Current on-disk format version. Bump it and add a migration when the format changes. */
 export const SCHEMA_VERSION = 1
@@ -25,6 +28,7 @@ export const TextComponent = z.object({
   layout: Layout,
   step,
   // fontSize, bold, italic, font, color and align are the box's defaults; runs in content can override them.
+  // Every colour in this file is a CSS colour or a theme reference such as "theme:accent1".
   props: z.preprocess(
     migrateTextProps,
     z.object({
@@ -32,7 +36,7 @@ export const TextComponent = z.object({
       fontSize: z.number().positive().default(40),
       bold: z.boolean().default(false),
       italic: z.boolean().default(false),
-      font: z.enum(['sans', 'serif', 'mono']).default('sans'),
+      font: FontChoice.default('sans'),
       color: z.string().default('#1f2328'),
       align: z.enum(['left', 'center', 'right']).default('left'),
       valign: valign.default('top'),
@@ -53,9 +57,6 @@ export const LatexComponent = z.object({
     color: z.string().default('#1f2328')
   })
 })
-
-/** A file in the project's assets folder, e.g. "assets/3f9a1c2e-robot.png". Never a path outside it. */
-export const AssetRef = z.string().regex(/^assets\/[A-Za-z0-9._-]+$/, 'must be a file directly inside assets/')
 
 /** How media fills its box: cover = fill and trim, contain = fit inside, stretch = distort to fit. */
 const fit = z.enum(['cover', 'contain', 'stretch'])
@@ -130,7 +131,7 @@ export const ShapeComponent = z.object({
     fontSize: z.number().positive().default(32),
     bold: z.boolean().default(false),
     italic: z.boolean().default(false),
-    font: z.enum(['sans', 'serif', 'mono']).default('sans'),
+    font: FontChoice.default('sans'),
     color: z.string().default('#1b1f24'),
     align: z.enum(['left', 'center', 'right']).default('center')
   }))
@@ -178,6 +179,7 @@ export const Component = z.discriminatedUnion('type', [
 
 export const Slide = z.object({
   id,
+  background: Background.default({ kind: 'theme' }),
   components: z.array(Component)
 })
 
@@ -189,6 +191,8 @@ export const Deck = z.object({
     .default({ width: 1920, height: 1080 }),
   /** Show the slide number in the bottom-right corner of every slide. */
   slideNumbers: z.boolean().default(true),
+  /** Named colours, fonts and the default background. Colours anywhere may point at it with "theme:<name>". */
+  theme: Theme,
   slides: z.array(Slide).min(1)
 })
 
@@ -242,10 +246,3 @@ export function parseDeck(text: string): ParseResult {
 export function serializeDeck(deck: Deck): string {
   return JSON.stringify(deck, null, 2) + '\n'
 }
-
-/** CSS font stacks for the three font choices. Only fonts that ship with Windows. */
-export const FONT_STACKS = {
-  sans: "'Segoe UI', 'Helvetica Neue', Arial, sans-serif",
-  serif: "Cambria, Georgia, 'Times New Roman', serif",
-  mono: "'Cascadia Mono', Consolas, 'Courier New', monospace"
-} as const
