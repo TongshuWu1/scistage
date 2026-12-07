@@ -130,3 +130,11 @@ describe('crop maths', () => {
     expect(tiny).toEqual({ x: 880, y: 680, w: 20, h: 20 })
   })
 })
+
+describe('filePathsFromUriList', () => {
+  it('reads Linux, Windows and network file addresses, and skips the rest', async () => {
+    const { filePathsFromUriList } = await import('../src/core/assets')
+    const list = ['# copied files', 'file:///home/me/My%20Talk/a.png', 'file:///C:/Users/Me/b%20c.mp4', 'file://server/share/d.png', 'https://example.org/x.png', ''].join('\r\n')
+    expect(filePathsFromUriList(list)).toEqual(['/home/me/My Talk/a.png', 'C:\\Users\\Me\\b c.mp4', '\\\\server\\share\\d.png'])
+  })
+})

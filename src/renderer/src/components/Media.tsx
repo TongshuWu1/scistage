@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { Crop, ImageComponent, Layout, VideoComponent } from '@core/schema'
 import { clampBoxToFrame, uncroppedFrame } from '@core/assets'
 import { HANDLES, resize, toLocal, type Handle } from '@core/geometry'
@@ -8,6 +8,16 @@ import { useAssetUrl, useTheme } from './Theme'
 const OBJECT_FIT = { cover: 'cover', contain: 'contain', stretch: 'fill' } as const
 
 const fileLabel = (src: string): string => src.replace(/^assets\/[0-9a-f]{8}-/, '')
+
+/**
+ * Media files known to be missing: checked on disk when the presentation opened, and any that fail to load since.
+ * The browser may still hold a picture from before it was deleted, so a failed load alone is not enough.
+ * The editor draws a Relink… button over each one (see Stage); the placeholder itself has none, so the slide
+ * show and exports never show it.
+ */
+export const MissingMediaContext = createContext<ReadonlySet<string>>(new Set())
+/** Told when a picture or video fails to load, so the editor can offer Relink… for it. */
+export const ReportMissingContext = createContext<((src: string) => void) | null>(null)
 
 function Missing({ what, src }: { what: string; src: string }): React.JSX.Element {
   return (
@@ -40,13 +50,15 @@ export function ImageView({ c }: { c: ImageComponent }): React.JSX.Element {
   const assetUrl = useAssetUrl()
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const p = c.props
-  if (failedSrc === p.src) return <Missing what="image" src={p.src} />
+  const missing = useContext(MissingMediaContext)
+  const report = useContext(ReportMissingContext)
+  if (failedSrc === p.src || missing.has(p.src)) return <Missing what="image" src={p.src} />
   return (
     <div
       className="media"
       style={{ borderRadius: p.radius, opacity: p.opacity }}
     >
-      <img src={assetUrl(p.src)} alt={p.alt} draggable={false} style={croppedImageStyle(p.crop, p.fit)} onError={() => setFailedSrc(p.src)} />
+      <img src={assetUrl(p.src)} alt={p.alt} draggable={false} style={croppedImageStyle(p.crop, p.fit)} onError={() => (setFailedSrc(p.src), report?.(p.src))} />
       {/* Drawn above the picture so the border is not hidden by it. */}
       {p.border.width > 0 && <div className="media-border" style={{ borderRadius: p.radius, boxShadow: `inset 0 0 0 ${p.border.width}px ${resolveColor(p.border.color, theme)}` }} />}
     </div>
@@ -114,7 +126,9 @@ export function VideoView({ c, mode, onPreviewEnd }: { c: VideoComponent; mode: 
 
   finishRef.current = finish
 
-  if (failedSrc === p.src) return <Missing what="video" src={p.src} />
+  const missing = useContext(MissingMediaContext)
+  const report = useContext(ReportMissingContext)
+  if (failedSrc === p.src || missing.has(p.src)) return <Missing what="video" src={p.src} />
   return (
     <div className="media" style={{ borderRadius: p.radius }} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
       <video
@@ -126,7 +140,7 @@ export function VideoView({ c, mode, onPreviewEnd }: { c: VideoComponent; mode: 
         muted={p.muted || mode === 'still'}
         controls={showControls}
         style={{ width: '100%', height: '100%', objectFit: OBJECT_FIT[p.fit], cursor: mode === 'present' ? 'pointer' : undefined }}
-        onError={() => setFailedSrc(p.src)}
+        onError={() => (setFailedSrc(p.src), report?.(p.src))}
         onEnded={(e) => finish(e.currentTarget)}
         onPlay={() => setStarted(true)}
         onClick={(e) => {

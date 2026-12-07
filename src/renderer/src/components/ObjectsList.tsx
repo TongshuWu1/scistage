@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, Eye, EyeOff, Lock, LockOpen, type LucideIcon } from 'lucide-react'
 import { toPlain } from '@core/richtext'
 import type { Component } from '@core/schema'
+import { groupPath } from '@core/groups'
 import { Icon } from '../ui'
 import './objects-list.css'
 
@@ -55,13 +56,18 @@ export function ObjectsList(props: ObjectsListProps): React.JSX.Element {
   const anchor = useRef<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
 
-  // Front-most first, as in PowerPoint's Selection Pane and in Figma. Only top-level groups can be worked in,
-  // so only they unfold; a group inside a group is one row.
+  // Front-most first, as in PowerPoint's Selection Pane and in Figma. Groups unfold at any depth; the groups
+  // around the one being worked in are always open.
+  const onPath = new Set(groupPath({ components: items }, enteredGroupId).map((g) => g.id))
+  const isOpen = (id: string): boolean => open.has(id) || onPath.has(id)
   const rows: RowInfo[] = []
-  for (const c of [...items].reverse()) {
-    rows.push({ c, parent: null, depth: 0 })
-    if (c.type === 'group' && (open.has(c.id) || enteredGroupId === c.id)) for (const k of [...c.children].reverse()) rows.push({ c: k, parent: c.id, depth: 1 })
+  const add = (list: Component[], parent: string | null, depth: number): void => {
+    for (const c of [...list].reverse()) {
+      rows.push({ c, parent, depth })
+      if (c.type === 'group' && isOpen(c.id)) add(c.children, c.id, depth + 1)
+    }
   }
+  add(items, null, 0)
   const isSelected = (r: RowInfo): boolean => r.parent === enteredGroupId && selectedIds.includes(r.c.id)
   const siblings = (parent: string | null): RowInfo[] => rows.filter((r) => r.parent === parent)
 
@@ -113,7 +119,7 @@ export function ObjectsList(props: ObjectsListProps): React.JSX.Element {
       }
     } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const r = rows[current]
-      if (r?.c.type === 'group' && r.parent === null) {
+      if (r?.c.type === 'group') {
         stop()
         setOpen((o) => {
           const n = new Set(o)
@@ -158,8 +164,8 @@ export function ObjectsList(props: ObjectsListProps): React.JSX.Element {
         const kind = kindOf(c)
         const words = wordsOf(c)
         const selected = isSelected(r)
-        const isGroup = c.type === 'group' && r.parent === null
-        const unfolded = isGroup && (open.has(c.id) || enteredGroupId === c.id)
+        const isGroup = c.type === 'group'
+        const unfolded = isGroup && isOpen(c.id)
         const editing = renaming?.id === c.id
         return (
           <div
