@@ -66,7 +66,7 @@
 .timeline .tl-key::after { content: ''; position: absolute; inset: -3px; }
 .timeline .tl-key:hover:not(.sel) { background: var(--bg-sunken); }
 .timeline .tl-key.sel:hover { background: var(--accent); }
-.timeline .tl-key.sel { background: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.timeline .tl-key.sel { background: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-text) 35%, transparent); }
 .timeline .tl-key.locked { border-color: var(--text-muted); cursor: default; }
 .timeline .tl-key.locked.sel { background: var(--text-muted); }
 .timeline .tl-key:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
