@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react'
+import { useLayoutEffect, useSyncExternalStore } from 'react'
 import { mapUrls } from '@core/css'
 import type { Deck } from '@core/schema'
 
@@ -107,4 +107,34 @@ export function useDocCss(deck: Deck, assetUrl: (src: string) => string): void {
       writeDocCss()
     }
   }, [text])
+}
+
+// ---- a class style previewed before it is saved (spec I5, "Change all") ---------------------
+// The Class styles panel shows on the slide what saving would do: the deck stylesheet as it would be.
+// Only the slide being edited draws it; thumbnails and the show keep the saved one.
+
+export interface ClassPreview {
+  /** The deck stylesheet with the change, as css.setRule would write it. */
+  css: string
+  /** What the slide says while it shows. */
+  caption: string
+}
+
+let preview: ClassPreview | null = null
+const previewListeners = new Set<() => void>()
+
+export function setClassPreview(p: ClassPreview | null): void {
+  if (preview === p || (p && preview && p.css === preview.css && p.caption === preview.caption)) return
+  preview = p
+  previewListeners.forEach((l) => l())
+}
+
+export function useClassPreview(): ClassPreview | null {
+  return useSyncExternalStore(
+    (l) => {
+      previewListeners.add(l)
+      return () => previewListeners.delete(l)
+    },
+    () => preview
+  )
 }

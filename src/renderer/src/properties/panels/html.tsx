@@ -10,8 +10,8 @@ import { isOverride, useComputed } from '../../html/computed'
  * Properties of an object that came from an HTML deck (spec I 3.1). What is shown is the **computed** value,
  * read from the drawn element, so it is what the deck's stylesheet, the object's classes and its own
  * overrides add up to. Typing a value writes an override on the object (html.setStyle); "Reset to class
- * style" takes the override away, so the class shows again. Nothing here changes the stylesheet: that is
- * "Edit class style", which comes with I5.
+ * style" takes the override away, so the class shows again. Nothing here changes the stylesheet: Class
+ * styles (panels/classes.tsx) can move such values into the class.
  */
 
 const imported = (c: Component): boolean => c.html !== undefined

@@ -3,6 +3,7 @@ import { appearPanel } from './panels/animation'
 import { controlsPanel, customizeThemePanel, presentationPanel, themePanel } from './panels/deck'
 import { equationPanel } from './panels/equation'
 import { canvasPanel, htmlCodePanel, htmlElementPanel, htmlStylePanel } from './panels/html'
+import { classStylesPanel } from './panels/classes'
 import { flowSizePanel, itemsSizePanel, layoutPanel, placementPanel } from './panels/flow'
 import { imagePanel, videoPanel } from './panels/media'
 import { arrangePanel, insideGroupPanel, transformPanel, visibilityPanel } from './panels/object'
@@ -35,6 +36,7 @@ export const PANELS: PanelDef[] = [
   cornersPanel,
   shadowPanel,
   htmlStylePanel,
+  classStylesPanel,
   fontPanel,
   paragraphPanel,
   textBoxPanel,

@@ -6,6 +6,7 @@ import type { Component, Layout, Slide } from '@core/schema'
 import type { StageEditing } from '../components/Stage'
 import { drawnAsHtml, IsolatedObject } from './HtmlSlide'
 import { setEditedHost } from './computed'
+import { useClassPreview } from './sheets'
 
 /**
  * Clicking, selecting and outlining objects of an imported HTML slide (spec I 3.6). The objects are drawn in
@@ -403,6 +404,7 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
   const oneNode = one ? all.find((c) => c.id === one.id) : undefined
   const resizable = one && oneNode && !oneNode.locked && oneNode.type !== 'line' && editing.onCommand
   const t = drag?.target ?? null
+  const preview = useClassPreview()
   const hint = drag?.mode === 'flow' ? (drag.alt ? 'Drop to place it here, outside the layout' : t ? `Drop to move it to place ${t.place}` : 'Move over a layout to put it there') : null
   return (
     <div className="overlay html-overlay">
@@ -453,6 +455,11 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
           )}
           <div className={'flow-line' + (t.vertical ? ' vertical' : '')} style={at(toSlide(t.line))} data-flow-line="" />
         </>
+      )}
+      {preview && !hint && (
+        <div className="flow-hint class-preview" data-class-preview="" style={{ top: height }}>
+          {preview.caption}
+        </div>
       )}
       {hint && (
         <div className="flow-hint" data-flow-hint="" style={{ top: height }}>

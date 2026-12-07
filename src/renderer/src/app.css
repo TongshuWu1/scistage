@@ -455,4 +455,5 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .flow-line:not(.vertical)::before { top: 50%; left: 0; translate: -50% -50%; }
 .flow-line:not(.vertical)::after { top: 50%; right: 0; translate: 50% -50%; }
 .flow-hint { left: calc(24px * var(--inv)); translate: 0 calc(-100% - 20px * var(--inv)); padding: calc(6px * var(--inv)) calc(10px * var(--inv)); border: calc(1px * var(--inv)) solid var(--border); border-radius: calc(6px * var(--inv)); background: color-mix(in srgb, var(--bg-app) 90%, transparent); color: var(--text-muted); font: 500 calc(12px * var(--inv)) var(--font-ui); white-space: nowrap; }
+.flow-hint.class-preview { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 40%, var(--border)); }
 .flow-hint kbd { padding: calc(1px * var(--inv)) calc(5px * var(--inv)); border: calc(1px * var(--inv)) solid var(--border); border-radius: calc(4px * var(--inv)); background: var(--bg-active); color: var(--text); font: 600 calc(11px * var(--inv)) var(--font-code); }
