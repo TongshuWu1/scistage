@@ -4,6 +4,8 @@ import { promises as fs } from 'node:fs'
 import { deckRuntimeScript } from '../core/deckRuntime'
 import { extensionOf } from '../core/assets'
 import { serveAsset } from './assets'
+import { playerFontFile } from './exportHtml'
+import { dirname } from 'node:path'
 
 /**
  * The slide show's frame for decks with code (spec I 7.4).
@@ -15,6 +17,7 @@ import { serveAsset } from './assets'
  * player://show/<token>/              the document, with the deck runtime injected first in <head>
  * player://show/<token>/assets/<name> a file of the current project (pictures, fonts, video)
  * player://show/<token>/assets/code/<name>  a script file the import kept (deck.code[].file)
+ * player://show/<token>/fonts/<name>  SciStage's own fonts (woff2)
  *
  * The CSP lets the deck run its inline scripts and its own script files (eval too: libraries use it, as
  * in any browser), and load pictures, fonts, media and fetch from its own files only. No other network.
@@ -44,6 +47,8 @@ export function playerCsp(token: string): string {
 
 /** The document with the runtime as the very first script, so it is in place before any deck code. */
 export function withRuntime(html: string, stubs: string[]): string {
+  // SciStage's own page (main/exportHtml.ts showPage) carries the runtime already, before the deck's code: one per page.
+  if (/<script id="ss-runtime">/.test(html)) return html
   const tag = `<script>${deckRuntimeScript(stubs)}</script>`
   const head = /<head(\s[^>]*)?>/i.exec(html)
   if (head) return html.slice(0, head.index + head[0].length) + tag + html.slice(head.index + head[0].length)
@@ -90,6 +95,13 @@ export function handlePlayerProtocol(): void {
       path = decodeURIComponent(rest)
     } catch {
       return new Response('Not found', { status: 404 })
+    }
+    // SciStage's own fonts, which the page's @font-face rules ask for (main/exportHtml.ts showPage).
+    const font = /^fonts\/([A-Za-z0-9_-][A-Za-z0-9._-]*\.woff2)$/.exec(path)
+    if (font) {
+      const res = await serveAsset(font[1]!, request, dirname(playerFontFile(font[1]!)))
+      res.headers.set('Access-Control-Allow-Origin', '*')
+      return res
     }
     const file = /^assets\/((?:code\/)?[A-Za-z0-9._-]+)$/.exec(path)
     if (!file || file[1]!.split('/').some((p) => p.startsWith('.'))) return new Response('Not found', { status: 404 })

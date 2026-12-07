@@ -129,7 +129,8 @@ declare global {
       startPresenting(deckJson: string, slide: number): Promise<{ ok: true } | { ok: false; error: string }>
       presentInfo(): Promise<{ deckJson: string; state: PresentState; role: PresentRole; codeErrors: CodeProblem[] } | null>
       presentIntent(intent: Intent): void
-      presentPlayer(): Promise<string | null>
+      /** The page that runs the deck's code (spec I 7.4), from the slides as drawn here. */
+      presentPlayer(slides: { id: string; markup: string }[]): Promise<string | null>
       presentCodeError(problem: CodeProblem): void
       onPresentState(cb: (s: PresentBroadcast | null) => void): () => void
       mcpInfo(): Promise<McpInfo>

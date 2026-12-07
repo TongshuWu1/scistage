@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deckCodeFrom, isSetupOnly } from '../src/core/deckCode'
+import { DEMO_ADAPTER_NAME, deckCodeFrom, demoAdapter, isSetupOnly } from '../src/core/deckCode'
 import type { CapturedScript } from '../src/core/htmlCapture'
 
 const file = (src: string, type = ''): CapturedScript => ({ file: `assets/${src.split('/').pop()}`, src: `file:///deck/${src}`, type })
@@ -80,5 +80,44 @@ describe('setup-only inline scripts', () => {
     expect(isSetupOnly('Reveal.initialize({}); const x = 1')).toBe(false)
     expect(isSetupOnly('Reveal.initialize({}); window.state = 2')).toBe(false)
     expect(isSetupOnly('drawChart()')).toBe(false)
+  })
+})
+
+describe('demos started from the deck’s own navigation (spec I 7.2, known pattern)', () => {
+  const rl = [{ id: 'code-1', name: 'Inline script 1', text: 'const demos={};function go(i){const d=demos[slides[i].dataset.demo];if(d&&d.start)d.start()}\ndemos.title={start(){},stop(){}};' }]
+
+  it('adds an entry that starts and stops each demo with its slide', () => {
+    const a = demoAdapter(rl, 2)
+    expect(a?.name).toBe(DEMO_ADAPTER_NAME)
+    expect(a?.id).toBe('code-2')
+    expect(a?.type).toBeUndefined()
+    expect(a?.text).toContain('scistage.onEnter')
+    expect(a?.text).toContain('scistage.onLeave')
+  })
+
+  it('needs both slides marked data-demo and code that fills `demos`', () => {
+    expect(demoAdapter(rl, 0)).toBeNull()
+    expect(demoAdapter([{ id: 'code-1', name: 'x', text: 'const x = 1; // demos.a = 2' }], 3)).toBeNull()
+    expect(demoAdapter([{ id: 'code-1', name: 'x', text: "demos['a'] = { start() {} }" }], 1)).not.toBeNull()
+    // A data block never counts.
+    expect(demoAdapter([{ id: 'code-1', name: 'Data', type: 'application/json', text: '{"demos.a = 1": 2}' }], 1)).toBeNull()
+  })
+
+  it('runs: stops what the deck started at load, then follows enter and leave', () => {
+    const calls: string[] = []
+    const demos = { a: { start: () => calls.push('a+'), stop: () => calls.push('a-') }, b: { start: () => calls.push('b+'), stop: () => calls.push('b-') } }
+    const enter: ((i: number) => void)[] = []
+    const leave: ((i: number) => void)[] = []
+    const roots = [{ getAttribute: () => 'a' }, { getAttribute: () => null }, { getAttribute: () => 'b' }]
+    const window = { scistage: { onEnter: (f: (i: number) => void) => enter.push(f), onLeave: (f: (i: number) => void) => leave.push(f) } }
+    const document = { querySelectorAll: () => roots }
+    new Function('window', 'document', 'scistage', 'demos', demoAdapter(rl, 2)!.text!)(window, document, window.scistage, demos)
+    expect(calls).toEqual(['a-', 'b-'])
+    enter.forEach((f) => f(0))
+    leave.forEach((f) => f(0))
+    enter.forEach((f) => f(1))
+    leave.forEach((f) => f(1))
+    enter.forEach((f) => f(2))
+    expect(calls).toEqual(['a-', 'b-', 'a+', 'a-', 'b+'])
   })
 })
