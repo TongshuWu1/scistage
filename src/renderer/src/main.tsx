@@ -22,6 +22,18 @@ import { PrintWindow } from './components/Print'
 import { Gallery } from './components/Gallery'
 import { AssetUrlContext } from './components/Theme'
 import { assetUrl } from './mediaTools'
+import katex from 'katex'
+import { setLatexCheck } from '@core/textFind'
+
+// text.replace leaves out a change that would stop an equation from drawing (KaTeX lives here, not in core).
+setLatexCheck((tex) => {
+  try {
+    katex.renderToString(tex, { throwOnError: true, displayMode: true, trust: false })
+    return null
+  } catch (e) {
+    return (e as Error).message
+  }
+})
 
 // Extra slide show windows (the audience screen, the presenter window) load this page with ?mode=…,
 // and so does the unseen window that draws the pages for PDF and PNG export (?mode=print).

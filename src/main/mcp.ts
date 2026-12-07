@@ -15,6 +15,7 @@ import { slideTitle } from './slideTitle'
 import { BUILT_IN_THEMES } from '../core/theme'
 import { checkSlide, describeProblems, limitsInGuide } from '../mcp/check'
 import { staleText, type Stale } from '../mcp/seen'
+import { findText } from '../core/textFind'
 import guide from '../mcp/guide.md?raw'
 import { guideFor, importedOnlyCommand, toolsFor, TOOLS_CHANGED, TOOLS_QUERY } from '../mcp/imported'
 import { BRIDGE_RELAY, bridgeVersion, helloAccepted, LineReader, parseHelloMeta, parseRequest, PROTOCOL_VERSION, type ConnectionInfo, type Content, type DesktopInfo, type McpInfo, type McpState, type ToolAnswer } from '../mcp/protocol'
@@ -66,6 +67,8 @@ function refusal(reply: Extract<RunReply, { ok: false }>): string {
   return parsed.ok ? staleText(parsed.deck, reply.stale) : reply.error
 }
 
+/** find_text lists at most this many hits (and says how many there are). */
+const FIND_LIMIT = 100
 const HELLO_MS = 3000
 /** A stand-in picture under the pointer when the extension file is dragged out and the system has no icon for .mcpb. */
 const DRAG_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
@@ -153,6 +156,18 @@ export function setupMcp(o: {
     })
   }
 
+  /** Wait (briefly) until the page has opened `file`; then its first slide's id (null for none), or undefined if it did not. */
+  async function waitOpen(file: string): Promise<string | null | undefined> {
+    for (let t = 0; t < 40; t++) {
+      await new Promise((r) => setTimeout(r, 250))
+      const snap = await askPage<Snapshot>('snapshot')
+      if (snap?.open && snap.folder === dirname(file)) {
+        const d = parseDeck(snap.deckJson)
+        return (d.ok ? d.deck.slides[0]?.id : undefined) ?? null
+      }
+    }
+    return undefined
+  }
   /** `seen`: the slides this read shows Claude (get_slide), so that it may change them (mcp/seen.ts). */
   async function openDeck(seen?: string[] | 'all'): Promise<{ snap: Extract<Snapshot, { open: true }>; deck: Deck } | string> {
     const snap = await askPage<Snapshot>('snapshot', seen ? { seen } : null)
@@ -401,6 +416,15 @@ export function setupMcp(o: {
         // Inline styles in the author's units (vh, rem); the commands take them back (spec I 9).
         return { content: [text(JSON.stringify(forAgent(r.deck.slides[i])))] }
       }
+      case 'find_text': {
+        const r = await openDeck()
+        if (typeof r === 'string') return fail(r)
+        const query = typeof args['query'] === 'string' ? args['query'] : ''
+        if (!query) return fail('Give a "query": the words to find.')
+        const slideIds = Array.isArray(args['slideIds']) ? args['slideIds'].filter((x): x is string => typeof x === 'string') : undefined
+        const hits = findText(r.deck, { find: query, matchCase: args['matchCase'] === true, wholeWord: args['wholeWord'] === true }, slideIds)
+        return { content: [text(JSON.stringify({ total: hits.length, ...(hits.length > FIND_LIMIT ? { truncated: true } : {}), hits: hits.slice(0, FIND_LIMIT) }))] }
+      }
       case 'get_styles': {
         const r = await openDeck()
         if (typeof r === 'string') return fail(r)
@@ -475,6 +499,21 @@ export function setupMcp(o: {
           }
         }
         return { content: [text(JSON.stringify({ created: made.name, open: false, note: 'SciStage was asked to open it; the user may need to answer a question in SciStage first. Call get_deck in a moment.' }))] }
+      }
+      case 'duplicate_presentation': {
+        const reply = await askPage<{ ok: true; deckJson: string } | { ok: false; error: string }>('duplicate', {})
+        if (!reply) return fail(NOTHING_OPEN)
+        if (!reply.ok) return fail(reply.error)
+        const parsed = parseDeck(reply.deckJson)
+        if (!parsed.ok) return fail(`SciStage could not read its own presentation: ${parsed.error}`)
+        const original = parsed.deck.title
+        const wanted = typeof args['title'] === 'string' && args['title'].trim() ? args['title'].trim().slice(0, 80) : `${original} (copy)`.slice(0, 80)
+        const made = await o.presentations.duplicateAndOpen(reply.deckJson, wanted)
+        if (!made.ok) return fail(made.error)
+        const first = await waitOpen(made.file)
+        if (first === undefined) return { content: [text(JSON.stringify({ created: made.name, title: made.title, open: false, note: 'The copy was made; SciStage was asked to open it, and the user may need to answer a question in SciStage first. Call get_deck in a moment: until the copy is open, do not change anything.' }))] }
+        await askPage('copied', { from: original, title: made.title })
+        return { content: [text(JSON.stringify({ created: made.name, title: made.title, open: true, firstSlideId: first, original, note: `The presentation open now is the COPY "${made.title}". The original "${original}" is unchanged and no longer open. Read the slides you will change (get_slide) before changing them.` }))] }
       }
       case 'add_image':
         return addMedia(args, 'image')

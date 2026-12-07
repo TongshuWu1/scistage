@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { replaceText } from './textFind'
 import { align, distribute, type AlignMode } from './arrange'
 import { addSlide, starterObject, duplicateSlide, groupItems, groupPath, idMaker, setSlideLayout, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceAsset, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
 import { boundsOf, moveBy, rotationOf } from './geometry'
@@ -847,6 +848,24 @@ export const commands = {
     params: z.object({ theme: Theme.unwrap() }),
     run(deck, p) {
       return { deck: { ...deck, theme: p.theme }, result: null }
+    }
+  }),
+
+  'text.replace': define({
+    title: 'Replace text',
+    params: z.object({
+      find: z.string().min(1).describe('The words to find, as written (not a pattern).'),
+      replace: z.string().describe('What to put in their place. Each replacement takes the formatting of the text where its match starts; everything else in the text stays as it is.'),
+      slideIds: z.array(z.string().min(1)).optional().describe('Only on these slides. Left out: the whole presentation.'),
+      ids: z.array(z.string().min(1)).optional().describe('Only in these objects (speaker notes are then left out).'),
+      matchCase: z.boolean().default(false),
+      wholeWord: z.boolean().default(false).describe('Only where the match is not part of a longer word or number: "12" then misses "2012".'),
+      expectCount: z.number().int().min(1).optional().describe('How many matches you expect (find_text tells you). If the number differs, nothing is replaced and the answer lists the matches.')
+    }).describe('Replace words in text boxes, shapes, table cells, speaker notes and equation source, keeping all formatting. Object names are not changed. A replacement that would stop an equation from drawing is left out and reported.'),
+    run(deck, p) {
+      const r = replaceText(deck, p)
+      if (!r.ok) return fail(r.error)
+      return { deck: r.deck, result: { count: r.count, changed: r.changed, ...(r.skipped.length > 0 ? { skipped: r.skipped } : {}) } }
     }
   }),
 

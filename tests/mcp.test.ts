@@ -60,9 +60,9 @@ describe('the request format', () => {
 
 describe('the tool list', () => {
   it('has the tools of spec M1, each with an object schema', () => {
-    expect(TOOLS.map((t) => t.name)).toEqual(['get_guide', 'get_deck', 'get_slide', 'get_styles', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'undo', 'create_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
+    expect(TOOLS.map((t) => t.name)).toEqual(['get_guide', 'get_deck', 'get_slide', 'find_text', 'get_styles', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'undo', 'create_presentation', 'duplicate_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
     for (const t of TOOLS) expect(t.inputSchema.type).toBe('object')
-    expect(TOOLS.filter((t) => !t.readOnly).map((t) => t.name)).toEqual(['run_commands', 'undo', 'create_presentation', 'add_image', 'add_video', 'replace_media', 'select'])
+    expect(TOOLS.filter((t) => !t.readOnly).map((t) => t.name)).toEqual(['run_commands', 'undo', 'create_presentation', 'duplicate_presentation', 'add_image', 'add_video', 'replace_media', 'select'])
   })
 })
 

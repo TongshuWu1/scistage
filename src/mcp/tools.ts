@@ -65,6 +65,22 @@ export const TOOLS: ToolDef[] = [
     readOnly: true
   },
   {
+    name: 'find_text',
+    title: 'Find text',
+    description: 'Find words anywhere in the presentation: text boxes, shapes, table cells, speaker notes, equation source and object names. Each hit has the slide, the object (null for speaker notes), where it is (text, notes, equation, name) and the words around it. Use it before changing something "everywhere", and pass its count to text.replace as expectCount. At most 100 hits; total says how many there are.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', minLength: 1, description: 'The words to find, as written (not a pattern).' },
+        matchCase: { type: 'boolean', description: 'Upper and lower case must match. Default false.' },
+        wholeWord: { type: 'boolean', description: 'Only where the match is not part of a longer word or number: "12" then misses "2012". Default false.' },
+        slideIds: { type: 'array', items: slideId, description: 'Only on these slides. Left out: every slide.' }
+      },
+      required: ['query']
+    },
+    readOnly: true
+  },
+  {
     name: 'get_styles',
     title: 'The deck stylesheet',
     description: 'Imported HTML decks only: the deck\'s own CSS, in the form its author wrote it (:root, body, vh, rem). Give a selector such as ".card" to get only the rules that mention it, each with how many objects it names directly. Read this before css.setRule, so a change fits the rules that are there.',
@@ -147,6 +163,13 @@ export const TOOLS: ToolDef[] = [
       },
       required: ['title']
     },
+    readOnly: false
+  },
+  {
+    name: 'duplicate_presentation',
+    title: 'Copy this presentation',
+    description: 'Copy the open presentation (with its pictures and video, without its version history) into the user\'s SciStage library, and open the copy. The original is not changed. Use it when the user asks for a version, a variant or a shorter cut that keeps the original; never just to be safe before ordinary edits. Afterwards the open presentation is the COPY: read the slides you will change.',
+    inputSchema: { type: 'object', properties: { title: { type: 'string', minLength: 1, maxLength: 80, description: 'The copy\'s title. Left out: "<title> (copy)".' } } },
     readOnly: false
   },
   {

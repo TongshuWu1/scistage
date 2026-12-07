@@ -11,7 +11,13 @@ export interface BatchCommand {
   params: unknown
 }
 
-export type BatchOutcome = { ok: true; deck: Deck; results: unknown[] } | { ok: false; index: number; error: string }
+/** One command of a batch, with the deck before and after it. */
+export interface BatchStep {
+  id: string
+  before: Deck
+  after: Deck
+}
+export type BatchOutcome = { ok: true; deck: Deck; results: unknown[]; steps: BatchStep[] } | { ok: false; index: number; error: string }
 
 /** "$2.ids.0": the result of command 2 (counted from 1), field ids, item 0. */
 const REF = /^\$(\d+)\.([A-Za-z0-9_.]+)$/
@@ -39,6 +45,7 @@ export function runBatch(deck: Deck, commands: BatchCommand[]): BatchOutcome {
   if (!Array.isArray(commands) || commands.length === 0) return { ok: false, index: 0, error: 'There are no commands to run.' }
   let now = deck
   const results: unknown[] = []
+  const steps: BatchStep[] = []
   for (let i = 0; i < commands.length; i++) {
     const c = commands[i]!
     if (typeof c !== 'object' || c === null || typeof c.id !== 'string') return { ok: false, index: i + 1, error: `Command ${i + 1} needs an "id" and "params".` }
@@ -50,10 +57,11 @@ export function runBatch(deck: Deck, commands: BatchCommand[]): BatchOutcome {
     }
     const r = runCommand(now, c.id, params)
     if (!r.ok) return { ok: false, index: i + 1, error: r.error }
+    steps.push({ id: c.id, before: now, after: r.deck })
     now = r.deck
     results.push(r.result)
   }
-  return { ok: true, deck: now, results }
+  return { ok: true, deck: now, results, steps }
 }
 
 /** The ids of the slides that are different in `after`, in slide order. Unchanged slides keep their object identity. */
