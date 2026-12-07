@@ -4,8 +4,9 @@ import { sharedValue } from '@core/paths'
 import { contentAfterBoxChange } from '@core/richtext'
 import type { Component } from '@core/schema'
 import { resolveColor } from '@core/theme'
+import { keyOf as shortcutKey } from '@core/shortcuts'
 import type { PropsCtx } from '../properties/types'
-import { Button, Icon, IconButton } from '../ui'
+import { Button, Icon, IconButton, Tooltip } from '../ui'
 import { ColorPicker } from './ColorPicker'
 import { useTheme } from './Theme'
 
@@ -109,15 +110,17 @@ export function MiniToolbar(props: {
             <Icon of={Type} />
             <span className="mini-swatch" style={swatch(color)} />
           </ColorPicker>
-          <IconButton label="Bold" shortcut="Ctrl+B" selected={bold} aria-pressed={bold} icon={<Icon of={Bold} />} onClick={() => setBox({ bold: !bold }, 'bold')} />
-          <select className="mini-size" title="Font size" aria-label="Font size" value={size ?? ''} onChange={(e) => setBox({ fontSize: Number(e.target.value) }, 'size')} onKeyDown={(e) => e.stopPropagation()}>
-            <option value="" hidden />
-            {sizes.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+          <IconButton label="Bold" shortcut={shortcutKey('bold')} selected={bold} aria-pressed={bold} icon={<Icon of={Bold} />} onClick={() => setBox({ bold: !bold }, 'bold')} />
+          <Tooltip text="Font size">
+            <select className="mini-size" aria-label="Font size" value={size ?? ''} onChange={(e) => setBox({ fontSize: Number(e.target.value) }, 'size')} onKeyDown={(e) => e.stopPropagation()}>
+              <option value="" hidden />
+              {sizes.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </Tooltip>
           {shapes.length === 0 && (
             <IconButton
               label={alignNow ? `Text is ${alignNow === 'left' ? 'left-aligned' : alignNow === 'center' ? 'centered' : 'right-aligned'}. Click to change.` : 'Text alignment'}
@@ -155,16 +158,16 @@ export function MiniToolbar(props: {
       {items.length >= 2 && (
         <>
           <IconButton label="Align and distribute" icon={<Icon of={AlignStartVertical} />} onClick={(e) => props.onAlignMenu(...under(e))} />
-          {!ctx.inGroup && <IconButton label="Group" shortcut="Ctrl+G" icon={<Icon of={Group} />} onClick={ctx.act.group} />}
+          {!ctx.inGroup && <IconButton label="Group" shortcut={shortcutKey('group')} icon={<Icon of={Group} />} onClick={ctx.act.group} />}
         </>
       )}
-      {one?.type === 'group' && !ctx.inGroup && <IconButton label="Ungroup" shortcut="Ctrl+Shift+G" icon={<Icon of={Ungroup} />} onClick={ctx.act.ungroup} />}
+      {one?.type === 'group' && !ctx.inGroup && <IconButton label="Ungroup" shortcut={shortcutKey('ungroup')} icon={<Icon of={Ungroup} />} onClick={ctx.act.ungroup} />}
       <span className="mini-sep" />
-      <IconButton label="Duplicate" shortcut="Ctrl+D" icon={<Icon of={CopyPlus} />} onClick={ctx.act.duplicate} />
+      <IconButton label="Duplicate" shortcut={shortcutKey('duplicate')} icon={<Icon of={CopyPlus} />} onClick={ctx.act.duplicate} />
       {items.every((c) => c.locked) ? (
         <Button tooltip="Locked" aria-label="Delete" disabled className="icon-only danger" icon={<Icon of={Trash2} />} />
       ) : (
-        <IconButton label="Delete" shortcut="Del" className="danger" icon={<Icon of={Trash2} />} onClick={ctx.act.remove} />
+        <IconButton label="Delete" shortcut={shortcutKey('delete')} className="danger" icon={<Icon of={Trash2} />} onClick={ctx.act.remove} />
       )}
       <IconButton label="More" icon={<Icon of={Ellipsis} />} onClick={(e) => props.onMore(...under(e))} />
     </div>

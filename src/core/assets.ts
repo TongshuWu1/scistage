@@ -13,7 +13,12 @@ export const MIME: Record<string, string> = {
   svg: 'image/svg+xml',
   webp: 'image/webp',
   mp4: 'video/mp4',
-  webm: 'video/webm'
+  webm: 'video/webm',
+  // Fonts an imported HTML deck brings with it (deck.fonts, @font-face in deck.styles)
+  woff2: 'font/woff2',
+  woff: 'font/woff',
+  ttf: 'font/ttf',
+  otf: 'font/otf'
 }
 
 export function extensionOf(name: string): string {

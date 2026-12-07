@@ -21,6 +21,7 @@ import { setupAppearance } from './appearance'
 import { deckArg } from '../core/library'
 import { setupPresentations } from './presentation'
 import { setupMcp } from './mcp'
+import { devImportShown, runDevImport } from './htmlImport'
 import { setupHelp } from './help'
 import { acceleratorFor } from '../core/shortcuts'
 import { openLogFolder, setupLogging } from './logging'
@@ -221,14 +222,14 @@ function buildMenu(): void {
     {
       label: '&File',
       submenu: [
-        { label: 'New Presentation', accelerator: 'CmdOrCtrl+N', click: act('new') },
-        { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: act('open') },
+        { label: 'New Presentation', accelerator: acceleratorFor('new'), click: act('new') },
+        { label: 'Open…', accelerator: acceleratorFor('open'), click: act('open') },
         {
           label: 'Open Recent',
           enabled: recent.length > 0,
           submenu: recent.map((r) => ({ label: r.name.replace(/&/g, '&&'), sublabel: r.path, click: () => presentations.requestOpen(r.path) }))
         },
-        { label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', enabled: editing, click: act('home') },
+        { label: 'Home', accelerator: acceleratorFor('home'), enabled: editing, click: act('home') },
         { label: 'Close Presentation', accelerator: 'CmdOrCtrl+W', enabled: editing, click: act('home') },
         { type: 'separator' },
         { ...shown('Save Version', 'saveVersion'), enabled: editing },
@@ -366,6 +367,8 @@ function buildMenu(): void {
         { label: 'Check for Updates…', click: () => updater.check(true) },
         { label: 'SciStage on GitHub', click: () => void shell.openExternal(REPO_URL) },
         { label: 'Open Log Folder', click: () => void openLogFolder() },
+        // Spec I2: the capture half of the HTML deck importer, until the import has a screen of its own.
+        ...(devImportShown() ? ([{ label: 'Import HTML (developer)…', click: () => void runDevImport(mainWindow, { render: printing.renderSlides, open: (f) => presentations.requestOpen(f) }) }] as MenuItemConstructorOptions[]) : []),
         { type: 'separator' },
         { label: 'About SciStage', click: act('about') }
       ]
@@ -568,6 +571,8 @@ if (!app.requestSingleInstanceLock()) {
       lookAt: printing.lookAt,
       setting: () => settings.aiAccess(),
       setSetting: (on) => settings.setAiAccess(on),
+      folders: () => settings.aiFolders(),
+      setFolders: (list) => settings.setAiFolders(list),
       onChange: () => undefined
     })
     mcp.start()

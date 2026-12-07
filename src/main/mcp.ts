@@ -7,11 +7,14 @@ import { dirname, join } from 'node:path'
 import { describeCommands } from '../core/commands'
 import { toPlain } from '../core/richtext'
 import { blankDeck } from '../core/sample'
-import { parseDeck, type Deck, type Slide } from '../core/schema'
+import { fitInsideSlide } from '../core/assets'
+import { parseDeck, type Component, type Deck, type Slide } from '../core/schema'
 import { BUILT_IN_THEMES } from '../core/theme'
 import { checkSlide, describeProblems } from '../mcp/check'
 import guide from '../mcp/guide.md?raw'
 import { helloAccepted, LineReader, parseRequest, PROTOCOL_VERSION, type ConnectionInfo, type Content, type McpInfo, type McpState, type ToolAnswer } from '../mcp/protocol'
+import { checkFile, decodeData, listMedia, realFolder, sameFolder } from '../mcp/media'
+import { importBytes, importFile, type ImportedAsset } from './assets'
 import type { Presentations } from './presentation'
 import type { SlideLook } from './exportPrint'
 
@@ -28,12 +31,18 @@ import type { SlideLook } from './exportPrint'
 /** What the page says about the presentation on screen. */
 type Snapshot =
   | { open: false }
-  | { open: true; folder: string; deckJson: string; slideIndex: number; selectedIds: string[]; groupId: string | null; readOnly: boolean; viewing: string | null }
+  | { open: true; folder: string; deckJson: string; slideIndex: number; selectedIds: string[]; groupId: string | null; readOnly: boolean; viewing: string | null; presenting: boolean }
 
 type RunReply = { ok: true; deckJson: string; results: unknown[]; touched: string[] } | { ok: false; error: string }
 
 const HELLO_MS = 3000
 const PAGE_TIMEOUT_MS = 20_000
+/**
+ * How long the folder question waits for the person (spec M2, 1.2). The spec says 60 s; this is a little less so that the
+ * answer reaches Claude before an AI app gives up on the call itself (the MCP SDK's default wait is 60 s).
+ * Tests set SCISTAGE_AI_CONSENT_MS.
+ */
+const CONSENT_MS = Number(process.env['SCISTAGE_AI_CONSENT_MS']) > 0 ? Number(process.env['SCISTAGE_AI_CONSENT_MS']) : 50_000
 
 const text = (t: string): Content => ({ type: 'text', text: t })
 const fail = (t: string): Omit<ToolAnswer, 'id'> => ({ isError: true, content: [text(t)] })
@@ -52,6 +61,9 @@ export function setupMcp(o: {
   lookAt: (deckJson: string, wanted: { slide: number; step: number | null; width: number | null }[]) => Promise<SlideLook[]>
   setting: () => boolean
   setSetting: (on: boolean) => void
+  /** Folders the person always allows pictures and video from (spec M2). */
+  folders: () => string[]
+  setFolders: (folders: string[]) => void
   /** The menus show whether AI access is on. */
   onChange: () => void
 }): { state: () => McpState; start: () => void; quit: () => void } {
@@ -86,7 +98,7 @@ export function setupMcp(o: {
     if (e.sender !== o.getMain()?.webContents || typeof rid !== 'number') return
     waiting.get(rid)?.(value)
   })
-  function askPage<T>(kind: string, args: unknown = null): Promise<T | null> {
+  function askPage<T>(kind: string, args: unknown = null, wait = PAGE_TIMEOUT_MS): Promise<T | null> {
     const win = o.getMain()
     if (!win || win.webContents.isLoading()) return Promise.resolve(null)
     const rid = nextRid++
@@ -94,7 +106,7 @@ export function setupMcp(o: {
       const timer = setTimeout(() => {
         waiting.delete(rid)
         resolve(null)
-      }, PAGE_TIMEOUT_MS)
+      }, wait)
       waiting.set(rid, (v) => {
         clearTimeout(timer)
         waiting.delete(rid)
@@ -124,6 +136,173 @@ export function setupMcp(o: {
     if (idx.length === 0) return ''
     const looks = await o.lookAt(deckJson, idx.map((slide) => ({ slide, step: null, width: null })))
     return idx.map((i, k) => describeProblems(deck.slides[i]!.id, checkSlide(deck, deck.slides[i]!, looks[k]!.overflow))).join('\n')
+  }
+
+
+  // ---- pictures and video (spec M2) ----
+
+  type Box = { x: number; y: number; w: number; h: number }
+  const boxOf = (v: unknown): Box | null | string => {
+    if (v === undefined || v === null) return null
+    const b = v as Record<string, unknown>
+    const ok = typeof v === 'object' && ['x', 'y', 'w', 'h'].every((k) => typeof b[k] === 'number' && Number.isFinite(b[k]))
+    if (!ok || (b['w'] as number) <= 0 || (b['h'] as number) <= 0) return '"box" must be { x, y, w, h } in slide pixels, with w and h above 0.'
+    return { x: Math.round(b['x'] as number), y: Math.round(b['y'] as number), w: Math.round(b['w'] as number), h: Math.round(b['h'] as number) }
+  }
+  const cleanName = (v: unknown, fallback: string): string => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : fallback)
+  const removedText = (r: Record<string, number | undefined>): string => {
+    const names: [string, string, string][] = [
+      ['script', 'script', 'scripts'],
+      ['handler', 'event handler', 'event handlers'],
+      ['jsUrl', 'javascript: link', 'javascript: links'],
+      ['element', 'element that could load or run something', 'elements that could load or run something'],
+      ['outside', 'outside file or web address', 'outside files or web addresses'],
+      ['import', '@import', '@imports']
+    ]
+    const parts = names.filter(([k]) => (r[k] ?? 0) > 0).map(([k, one, many]) => `${r[k]} ${r[k] === 1 ? one : many}`)
+    return parts.length ? `Removed from the SVG: ${parts.join(', ')}.` : ''
+  }
+
+  /** Ask the person whether Claude may use a file from a folder that is not allowed yet. */
+  async function askForFolder(name: string, folder: string): Promise<'once' | 'always' | string> {
+    const win = o.getMain()
+    if (win && !win.isFocused()) {
+      win.flashFrame(true)
+      win.once('focus', () => win.flashFrame(false))
+    }
+    const answer = await askPage<string>('consent', { name, folder, ms: CONSENT_MS }, CONSENT_MS + 5000)
+    win?.flashFrame(false)
+    if (answer === 'once' || answer === 'always') return answer
+    if (answer === 'no') return 'The person said no to that folder.'
+    if (answer === 'presenting') return 'SciStage is presenting right now. Try again after the slide show.'
+    if (answer === 'busy') return 'SciStage is already asking the person something. Try again in a moment.'
+    return "The person didn't answer. Ask them in the chat first."
+  }
+
+  /** A file Claude names: checked, and allowed by the person, before anything is read. */
+  async function allowedFile(path: unknown, want: 'image' | 'video' | 'any'): Promise<Extract<Awaited<ReturnType<typeof checkFile>>, { ok: true }> | string> {
+    const f = await checkFile(path, want)
+    if (!f.ok) return f.error
+    if (o.folders().some((a) => sameFolder(a, f.folder))) return f
+    const answer = await askForFolder(f.name, f.folder)
+    if (answer === 'always') {
+      if (!o.folders().some((a) => sameFolder(a, f.folder))) o.setFolders([...o.folders(), f.folder])
+      announce()
+    } else if (answer !== 'once') return answer
+    return f
+  }
+
+  /** Bytes or a file into the presentation's assets/, as drag and drop does. SVG is cleaned first. */
+  async function importMedia(args: Record<string, unknown>, want: 'image' | 'video' | 'any'): Promise<{ asset: ImportedAsset; name: string; note: string } | string> {
+    const hasData = args['data'] !== undefined
+    const hasPath = args['path'] !== undefined
+    if (hasData === hasPath) return want === 'video' ? 'Give "path": the full path of the video file.' : 'Give either "data" (with "mime") or "path", not both.'
+    let bytes: Uint8Array | null = null
+    let ext: string
+    let name: string
+    let path: string | null = null
+    if (hasData) {
+      if (want === 'video') return 'Videos can only come from a file: give "path".'
+      const d = decodeData(args['data'], args['mime'])
+      if (!d.ok) return d.error
+      bytes = d.bytes
+      ext = d.ext
+      name = cleanName(args['name'], 'picture')
+    } else {
+      const f = await allowedFile(args['path'], want)
+      if (typeof f === 'string') return f
+      ext = f.ext
+      name = cleanName(args['name'], f.name.replace(/\.[^.]+$/, ''))
+      path = f.real
+    }
+    let note = ''
+    if (ext === 'svg') {
+      const text = new TextDecoder().decode(bytes ?? (await fs.readFile(path!)))
+      const clean = await askPage<{ svg: string | null; removed: Record<string, number> }>('sanitizeSvg', { svg: text })
+      if (!clean) return NOTHING_OPEN
+      if (clean.svg === null) return 'That is not a valid SVG picture.'
+      bytes = new TextEncoder().encode(clean.svg)
+      note = removedText(clean.removed)
+      path = null
+    }
+    const fileName = `${name.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'picture'}.${ext}`
+    const asset = path ? await importFile(path) : await importBytes(fileName, bytes!)
+    return { asset, name, note }
+  }
+
+  /** The page's answer to a change, as the tool's answer, with check_slide's problems for the slide. */
+  async function runAndReport(label: string, commands: unknown[], result: (r: unknown[]) => unknown, note: string): Promise<Omit<ToolAnswer, 'id'>> {
+    const reply = await askPage<RunReply>('run', { label, commands })
+    if (!reply) return fail(NOTHING_OPEN)
+    if (!reply.ok) return fail(reply.error)
+    const parsed = parseDeck(reply.deckJson)
+    const checks = parsed.ok ? await problemsText(parsed.deck, reply.deckJson, reply.touched).catch((e: Error) => `(The check could not run: ${e.message})`) : ''
+    return { content: [text(JSON.stringify(result(reply.results))), ...(note ? [text(note)] : []), ...(checks ? [text(checks)] : [])] }
+  }
+
+  /** Before reading or copying anything: is there a presentation Claude may change? */
+  async function editableDeck(): Promise<{ deck: Deck; snap: Extract<Snapshot, { open: true }> } | string> {
+    const r = await openDeck()
+    if (typeof r === 'string') return r
+    if (r.snap.viewing) return `${r.snap.viewing} (The user is looking at an old version; ask them to go back to the current one.)`
+    if (r.snap.readOnly) return 'This presentation is read-only here, so changes could not be saved. Ask the user to save a copy first (File > Save a Copy).'
+    return r
+  }
+
+  async function addMedia(args: Record<string, unknown>, kind: 'image' | 'video'): Promise<Omit<ToolAnswer, 'id'>> {
+    const r = await editableDeck()
+    if (typeof r === 'string') return fail(r)
+    const i = slideIndexOf(r.deck, args)
+    if (typeof i === 'string') return fail(i)
+    const box = boxOf(args['box'])
+    if (typeof box === 'string') return fail(box)
+    const got = await importMedia(args, kind)
+    if (typeof got === 'string') return fail(got)
+    let layout = box
+    if (!layout) {
+      const size = await askPage<{ width: number; height: number }>('measure', { kind: got.asset.kind, src: got.asset.src })
+      layout = fitInsideSlide(size ?? { width: 1280, height: 720 }, r.deck.canvas)
+    }
+    const object = { type: got.asset.kind, name: got.name, layout, props: { src: got.asset.src } }
+    const label = `add ${got.asset.kind === 'image' ? 'picture' : 'video'} ${got.name}`
+    return runAndReport(label, [{ id: 'objects.add', params: { slideId: r.deck.slides[i]!.id, objects: [object] } }], (res) => ({ done: true, id: (res[0] as { ids: string[] }).ids[0], src: got.asset.src, layout }), got.note)
+  }
+
+  async function replaceMedia(args: Record<string, unknown>): Promise<Omit<ToolAnswer, 'id'>> {
+    const r = await editableDeck()
+    if (typeof r === 'string') return fail(r)
+    const id = args['objectId']
+    if (typeof id !== 'string') return fail('Give "objectId": the picture or video to replace.')
+    // Directly on a slide, or inside a group.
+    let found: { slideId: string; groupId?: string; c: Component } | null = null
+    const visit = (slideId: string, items: Component[], groupId?: string): void => {
+      for (const c of items) {
+        if (found) return
+        if (c.id === id) found = { slideId, ...(groupId ? { groupId } : {}), c }
+        else if (c.type === 'group') visit(slideId, c.children, c.id)
+      }
+    }
+    for (const s of r.deck.slides) visit(s.id, s.components)
+    const hit = found as { slideId: string; groupId?: string; c: Component } | null
+    if (!hit) return fail(`There is no object with the id "${id}".`)
+    if (hit.c.type !== 'image' && hit.c.type !== 'video') return fail(`"${id}" is a ${hit.c.type}, not a picture or video.`)
+    const got = await importMedia(args, hit.c.type)
+    if (typeof got === 'string') return fail(got)
+    if (got.asset.kind !== hit.c.type) return fail(`"${id}" is a ${hit.c.type === 'image' ? 'picture' : 'video'}; replace it with the same kind.`)
+    // Same box and step; a crop made for the old picture no longer applies, nor does an old video's poster.
+    const next =
+      hit.c.type === 'image'
+        ? { ...hit.c, props: { ...hit.c.props, src: got.asset.src, crop: { l: 0, t: 0, r: 0, b: 0 } } }
+        : { ...hit.c, props: { ...hit.c.props, src: got.asset.src, poster: undefined } }
+    const label = `replace ${hit.c.type === 'image' ? 'picture' : 'video'} ${hit.c.name ?? got.name}`
+    return runAndReport(label, [{ id: 'objects.replace', params: { slideId: hit.slideId, ...(hit.groupId ? { groupId: hit.groupId } : {}), objects: [JSON.parse(JSON.stringify(next))] } }], () => ({ done: true, id, src: got.asset.src }), got.note)
+  }
+
+  async function listFolder(args: Record<string, unknown>): Promise<Omit<ToolAnswer, 'id'>> {
+    const f = await realFolder(args['folder'])
+    if (!f.ok) return fail(f.error)
+    if (!o.folders().some((a) => sameFolder(a, f.real))) return fail('The person has not allowed that folder. Ask them in the chat, then add one picture from it with add_image or add_video: SciStage will ask them, and they can choose "Always allow this folder".')
+    return { content: [text(JSON.stringify({ folder: f.real, files: await listMedia(f.real) }))] }
   }
 
   // ---- the tools ----
@@ -218,6 +397,14 @@ export function setupMcp(o: {
         }
         return { content: [text(JSON.stringify({ created: made.name, open: false, note: 'SciStage was asked to open it; the user may need to answer a question in SciStage first. Call get_deck in a moment.' }))] }
       }
+      case 'add_image':
+        return addMedia(args, 'image')
+      case 'add_video':
+        return addMedia(args, 'video')
+      case 'replace_media':
+        return replaceMedia(args)
+      case 'list_media':
+        return listFolder(args)
       default:
         return fail(`SciStage has no tool called "${tool}".`)
     }
@@ -349,6 +536,11 @@ export function setupMcp(o: {
     if (!existsSync(f)) return { ok: false, error: 'The Claude Desktop extension is missing from this installation.' }
     const err = await shell.openPath(f)
     return err ? { ok: false, error: `Could not open the extension file: ${err}. Install Claude Desktop, then try again, or drag ${f} into Claude Desktop.` } : { ok: true }
+  })
+  ipcMain.handle('mcp:folders', () => o.folders())
+  ipcMain.handle('mcp:removeFolder', (_e, folder: unknown) => {
+    if (typeof folder === 'string') o.setFolders(o.folders().filter((f) => f !== folder))
+    return o.folders()
   })
   ipcMain.handle('mcp:copyCommand', () => {
     clipboard.writeText(claudeCode())

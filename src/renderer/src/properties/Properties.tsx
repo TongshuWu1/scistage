@@ -1,18 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, ArrowUpRight, Circle, Diamond, Ellipsis, Group, Image, Layers, MousePointer2, Palette, Presentation, Search, Sigma, Slash, Square, Triangle, Type, Video, X, ChevronRight, GalleryVerticalEnd, Code, PenTool, Table, MonitorPlay, type LucideIcon } from 'lucide-react'
+import { keyOf } from '@core/shortcuts'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { matchesQuery } from '@core/library'
+import { Activity, ArrowUpRight, Circle, Diamond, Ellipsis, Group, Image, Layers, MousePointer2, Palette, Presentation, Search, Sigma, Slash, Square, Triangle, Type, Video, X, ChevronRight, GalleryVerticalEnd, Code, PenTool, Table, MonitorPlay, SwatchBook, type LucideIcon } from 'lucide-react'
 import { toPlain } from '@core/richtext'
 import type { Component } from '@core/schema'
 import { ContextMenu, Icon, IconButton, TabRail, type MenuItem } from '../ui'
 import { PropPanel } from './Panel'
-import { PANELS, panelApplies, tabToShow, tabsFor } from './registry'
+import { PANELS, isPageTab, panelApplies, tabToShow, tabsFor } from './registry'
 import { DataRows } from './rows'
 import { SHAPE_NAMES } from './panels/style'
 import type { PanelDef, PropsCtx, TabId } from './types'
 import { PropsUi } from './widgets'
 import './properties.css'
 
-const TAB_LABELS: Record<TabId, string> = { object: 'Object', style: 'Style', text: 'Text', media: 'Media', equation: 'Equation', animation: 'Animation', slide: 'Slide', deck: 'Presentation' }
-const TAB_ICONS: Record<TabId, LucideIcon> = { object: MousePointer2, style: Palette, text: Type, media: Image, equation: Sigma, animation: Activity, slide: Presentation, deck: GalleryVerticalEnd }
+const TAB_LABELS: Record<TabId, string> = { object: 'Object', style: 'Style', text: 'Text', media: 'Media', equation: 'Equation', animation: 'Animation', slide: 'Slide', theme: 'Theme', show: 'Slide show', deck: 'Presentation' }
+const TAB_ICONS: Record<TabId, LucideIcon> = { object: MousePointer2, style: Palette, text: Type, media: Image, equation: Sigma, animation: Activity, slide: Presentation, theme: SwatchBook, show: MonitorPlay, deck: GalleryVerticalEnd }
 const SHAPE_ICONS: Record<string, LucideIcon> = { rect: Square, roundRect: Square, ellipse: Circle, triangle: Triangle, diamond: Diamond, chevron: ChevronRight }
 
 /** What an object is called when it has no name of its own, and its icon. */
@@ -99,10 +101,10 @@ function Header({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
   const one = n === 1 ? ctx.items[0]! : null
   const where = `slide ${ctx.slideIndex + 1}`
   const items: MenuItem[] = [
-    { label: 'Duplicate', shortcut: 'Ctrl+D', disabled: ctx.disabled, onClick: ctx.act.duplicate },
+    { label: 'Duplicate', shortcut: keyOf('duplicate'), disabled: ctx.disabled, onClick: ctx.act.duplicate },
     { label: 'Bring to front', separatorBefore: true, disabled: ctx.disabled, onClick: () => ctx.act.reorder('front') },
     { label: 'Send to back', disabled: ctx.disabled, onClick: () => ctx.act.reorder('back') },
-    { label: 'Delete', shortcut: 'Del', separatorBefore: true, danger: true, disabled: ctx.disabled, onClick: ctx.act.remove }
+    { label: 'Delete', shortcut: keyOf('delete'), separatorBefore: true, danger: true, disabled: ctx.disabled, onClick: ctx.act.remove }
   ]
   return (
     <div className="props-header">
@@ -141,15 +143,15 @@ export interface Locked {
 export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: { ctx: PropsCtx; locked?: Locked | null; panels?: PanelDef[]; initialTab?: TabId; /** Asks for a tab from outside (the Design button, Trim in the mini toolbar); a new token asks again. */ show?: { tab: TabId; token: number } }): React.JSX.Element {
   const [query, setQuery] = useState('')
   /** The tab the user chose for objects, and a look at Slide or Presentation while something is selected. */
-  const [objectTab, setObjectTab] = useState<TabId | null>(initialTab && initialTab !== 'slide' && initialTab !== 'deck' ? initialTab : null)
-  const [pageTab, setPageTab] = useState<'slide' | 'deck'>(initialTab === 'deck' ? 'deck' : 'slide')
-  const [peek, setPeek] = useState<'slide' | 'deck' | null>(null)
+  const [objectTab, setObjectTab] = useState<TabId | null>(initialTab && !isPageTab(initialTab) ? initialTab : null)
+  const [pageTab, setPageTab] = useState<TabId>(initialTab && isPageTab(initialTab) ? initialTab : 'slide')
+  const [peek, setPeek] = useState<TabId | null>(null)
   const ids = ctx.items.map((c) => c.id).join(',')
   // A new selection ends the look at Slide or Presentation: the panel is about the object again.
   useEffect(() => setPeek(null), [ids])
   useEffect(() => {
     if (!show || show.token === 0) return
-    if (show.tab === 'slide' || show.tab === 'deck') setPageTab(show.tab)
+    if (isPageTab(show.tab)) setPageTab(show.tab)
     else setObjectTab(show.tab)
     setPeek(null)
     // Only when asked again.
@@ -161,7 +163,7 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
   const tab = has ? (peek ?? tabToShow(objectTab, tabs, true)) : tabToShow(pageTab, tabs, false)
   const shown = panels.filter((p) => p.tab === tab && panelApplies(p, ctx))
   const pick = (t: TabId): void => {
-    if (t === 'slide' || t === 'deck') {
+    if (isPageTab(t)) {
       if (has) setPeek(t)
       else setPageTab(t)
     } else {
@@ -170,6 +172,20 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
     }
   }
   const ui = useMemo(() => ({ query, disabled: ctx.disabled }), [query, ctx.disabled])
+  // While searching: how many rows of this tab match, counted from what is drawn (rows hide themselves).
+  const panelsRef = useRef<HTMLDivElement>(null)
+  const [matches, setMatches] = useState<number | null>(null)
+  const q = query.trim()
+  useLayoutEffect(() => {
+    const el = panelsRef.current
+    if (!el || q === '') {
+      setMatches(null)
+      return
+    }
+    const rows = el.querySelectorAll('.prop-row').length
+    const free = [...el.querySelectorAll<HTMLElement>('.prop-free[data-row]')].filter((f) => matchesQuery(f.dataset.row ?? '', q)).length
+    setMatches(rows + free)
+  })
 
   return (
     <div className="props">
@@ -179,6 +195,7 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
         <label className="props-search">
           <Icon of={Search} size={14} />
           <input type="text" aria-label="Search properties" placeholder="Search properties" spellCheck={false} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => (e.stopPropagation(), e.key === 'Escape' && setQuery(''))} />
+          {matches !== null && matches > 0 && <span className="props-count">{matches === 1 ? '1 match' : `${matches} matches`}</span>}
           {query !== '' && (
             <button type="button" aria-label="Clear the search" onClick={() => setQuery('')}>
               <Icon of={X} size={14} />
@@ -188,7 +205,7 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
         <div className="props-tabname">{TAB_LABELS[tab]}</div>
         {locked && <p className="props-locked">{locked.reason}</p>}
         <PropsUi.Provider value={ui}>
-          <div className="props-panels" role="tabpanel" aria-label={TAB_LABELS[tab]}>
+          <div ref={panelsRef} className={'props-panels' + (matches === 0 ? ' no-match' : '')} role="tabpanel" aria-label={TAB_LABELS[tab]}>
             {shown.map((p) => (
               <PropPanel key={p.id} id={p.id} title={typeof p.title === 'function' ? p.title(ctx) : p.title} defaultOpen={p.defaultOpen} siblings={shown.map((s) => s.id)} extra={p.extra?.(ctx)}>
                 {p.frozen?.(ctx) ? (
@@ -204,7 +221,7 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
                 )}
               </PropPanel>
             ))}
-            <p className="props-none">{query.trim() === '' ? 'Nothing to set here.' : `No property on this tab matches “${query.trim()}”.`}</p>
+            <p className="props-none">{query.trim() === '' ? 'Nothing to set here.' : `No property matches “${q}”`}</p>
           </div>
         </PropsUi.Provider>
       </div>

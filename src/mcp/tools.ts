@@ -16,6 +16,12 @@ interface ToolDef {
 }
 
 const slideId = { type: 'string', description: 'The id of a slide, from get_deck.' }
+const box = {
+  type: 'object',
+  description: 'Where it goes, in slide pixels. Left out: its own shape, centred, at most 80% of the slide.',
+  properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
+  required: ['x', 'y', 'w', 'h']
+}
 
 export const TOOLS: ToolDef[] = [
   {
@@ -108,6 +114,59 @@ export const TOOLS: ToolDef[] = [
       required: ['title']
     },
     readOnly: false
+  },
+  {
+    name: 'add_image',
+    title: 'Add a picture',
+    description:
+      'Put a picture on a slide, as one undo step. Either send it as "data" (base64, with "mime": PNG, JPEG, WebP, GIF or SVG, at most 10 MB), for pictures you made such as an SVG diagram, or give the full "path" of a picture file on this PC. For a path, SciStage asks the person the first time for each folder, so tell them in the chat first which file you want. The file is copied into the presentation. Without "box" it is placed like a dropped picture: its own shape, centred. SVG is cleaned: no scripts, no outside links.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slideId,
+        data: { type: 'string', description: 'The picture as base64 (a data: URL also works).' },
+        mime: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml'] },
+        path: { type: 'string', description: 'Full path of a picture file on this PC, such as C:\\Users\\…\\fig3.png.' },
+        box,
+        name: { type: 'string', description: 'A short name for the object and the undo history.', maxLength: 60 }
+      },
+      required: ['slideId']
+    },
+    readOnly: false
+  },
+  {
+    name: 'add_video',
+    title: 'Add a video',
+    description: 'Put a video file from this PC on a slide (MP4 or WebM, at most 500 MB), as one undo step. SciStage asks the person the first time for each folder. The file is copied into the presentation.',
+    inputSchema: {
+      type: 'object',
+      properties: { slideId, path: { type: 'string', description: 'Full path of a video file on this PC.' }, box, name: { type: 'string', maxLength: 60 } },
+      required: ['slideId', 'path']
+    },
+    readOnly: false
+  },
+  {
+    name: 'replace_media',
+    title: 'Replace a picture or video',
+    description: 'Swap the file of a picture or video for another one ("data" + "mime", or "path", as in add_image). It keeps its box and click step; a crop is reset.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        objectId: { type: 'string', description: 'The id of the picture or video.' },
+        data: { type: 'string' },
+        mime: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml'] },
+        path: { type: 'string' }
+      },
+      required: ['objectId']
+    },
+    readOnly: false
+  },
+  {
+    name: 'list_media',
+    title: 'Pictures and videos in a folder',
+    description: 'Names, sizes and dates of the picture and video files directly in a folder the person has always allowed (not in folders inside it).',
+    inputSchema: { type: 'object', properties: { folder: { type: 'string', description: 'Full path of the folder.' } }, required: ['folder'] },
+    readOnly: true
   },
   {
     name: 'select',

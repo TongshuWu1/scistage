@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { searchShortcuts } from '@core/shortcuts'
 import { Button, Dialog } from '../ui'
 import type { AboutInfo } from '../env'
@@ -63,7 +63,9 @@ export function AboutSheet({ onClose }: { onClose: () => void }): React.JSX.Elem
     void window.scistage.aboutInfo().then(setInfo)
   }, [])
   const first = useRef(true)
-  useEffect(() => {
+  // A layout effect, so the keyboard is back in the dialog before anything can be pressed: with a plain effect
+  // there was a moment after the text appeared when the keyboard was on the page, and Esc went to the editor.
+  useLayoutEffect(() => {
     // On opening, the dialog puts the keyboard on Close itself.
     if (first.current) return void (first.current = false)
     // Braces matter: scrollTo returns a promise in current Chromium, and an effect may only return a cleanup function.

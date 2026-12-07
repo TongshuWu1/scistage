@@ -314,9 +314,9 @@ t.equal('no height was fixed on the text', node('p-a').html.style?.height, undef
 
 // ---------- the deck's colour variables as theme colours (spec I5)
 await win.keyboard.press('Escape'); await win.keyboard.press('Escape'); await wait(200)
-await pickTab('Presentation'); await wait(400)
+await pickTab('Theme'); await wait(400)
 const colors = panel("The deck's colours")
-t.ok("the Presentation tab lists the deck's colours", await until(() => colors.isVisible()))
+t.ok("the Theme tab lists the deck's colours, under the theme picker", await until(() => colors.isVisible()))
 t.equal('one row per colour variable, by its name', await colors.locator('.prop-label').allInnerTexts().then((a) => a.map((x) => x.trim()).filter(Boolean)), ['Accent', 'Accent 2'])
 t.equal('the heading uses the deck accent', await style('h3-a', 'color'), 'rgb(56, 189, 248)')
 await colors.locator('.prop-color').first().click()

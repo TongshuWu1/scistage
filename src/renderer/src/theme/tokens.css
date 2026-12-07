@@ -34,6 +34,11 @@
   --danger-soft: color-mix(in srgb, var(--danger) 14%, var(--bg-surface));
   --warning-soft: color-mix(in srgb, var(--warning) 14%, var(--bg-surface));
   --scrim: rgba(0, 0, 0, .55);
+  /* The canvas around the slide (spec V8): a soft lift in the middle that fades to the edges. */
+  --canvas-center: #171a1f;
+  --canvas-edge: #111316;
+  --slide-ring: rgba(255, 255, 255, .08);
+  --selection: color-mix(in srgb, var(--accent) 85%, transparent);
 }
 
 :root {
