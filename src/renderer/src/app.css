@@ -139,7 +139,9 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 /* The box being typed in already has its frame; a second outline around the words would look like a double line. */
 .rt.ProseMirror:focus-visible { outline: none; }
 .rt.ProseMirror .rt-math.ProseMirror-selectednode { outline: calc(1.5px * var(--inv)) solid var(--accent); }
-.step-badge { position: absolute; left: calc(-26px * var(--inv)); top: 0; min-width: calc(20px * var(--inv)); height: calc(20px * var(--inv)); font: 600 calc(11px * var(--inv))/calc(20px * var(--inv)) var(--font-ui); text-align: center; background: var(--step-bg); color: var(--step-text); border: calc(1px * var(--inv)) solid var(--step-border); border-radius: calc(4px * var(--inv)); pointer-events: none; }
+.step-badge { position: absolute; right: calc(100% + 6px * var(--inv)); top: 0; padding: 0 calc(4px * var(--inv)); white-space: nowrap; min-width: calc(20px * var(--inv)); height: calc(20px * var(--inv)); font: 600 calc(11px * var(--inv))/calc(20px * var(--inv)) var(--font-ui); text-align: center; background: var(--step-bg); color: var(--step-text); border: calc(1px * var(--inv)) solid var(--step-border); border-radius: calc(4px * var(--inv)); pointer-events: none; }
+/* A line's box often ends on another object, where the badge would look like that object's. It sits at the middle of the line, above it. */
+.comp.type-line > .step-badge { right: auto; left: 50%; top: 50%; translate: -50% calc(-100% - 8px * var(--inv)); }
 /* The accent outline has a thin white halo, so it shows on a slide of any colour. */
 .selection { position: absolute; outline: calc(1.5px * var(--inv)) solid var(--selection); box-shadow: 0 0 0 calc(2.5px * var(--inv)) color-mix(in srgb, var(--halo) 70%, transparent); pointer-events: none; }
 .selection.multi { outline-width: calc(1px * var(--inv)); }
@@ -458,3 +460,20 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .html-hover { outline: calc(1px * var(--inv)) solid color-mix(in srgb, var(--accent) 70%, transparent); }
 .live-badge { transform: translate(calc(-100% - 6px * var(--inv)), calc(6px * var(--inv))); padding: 0 calc(7px * var(--inv)); height: calc(20px * var(--inv)); font: 600 calc(11px * var(--inv))/calc(20px * var(--inv)) var(--font-ui); white-space: nowrap; color: var(--step-text); background: var(--step-bg); border: calc(1px * var(--inv)) solid var(--step-border); border-radius: calc(10px * var(--inv)); }
 .thumb .html-overlay { display: none; }
+/* The app's accent and lift shadow for the dragged copy inside an imported slide, whose stylesheet may name its own --accent. */
+.html-host { --ss-ui-accent: var(--accent); --ss-ui-lift: var(--shadow-lift); }
+.html-overlay > .selection > .handle { pointer-events: auto; }
+/* Dragging in a flow layout (spec I5, look-mockups/flow-layout-i5.html). */
+.flow-target { outline: calc(1.5px * var(--inv)) solid color-mix(in srgb, var(--accent) 85%, transparent); border-radius: calc(2px * var(--inv)); }
+.flow-tag { translate: calc(-1.5px * var(--inv)) -100%; height: calc(18px * var(--inv)); padding: 0 calc(7px * var(--inv)); border-radius: calc(4px * var(--inv)) calc(4px * var(--inv)) 0 0; background: var(--accent); color: var(--on-accent); font: 600 calc(11px * var(--inv))/calc(18px * var(--inv)) var(--font-ui); white-space: nowrap; }
+.flow-gap { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 22%, transparent) 0 calc(4px * var(--inv)), transparent calc(4px * var(--inv)) calc(8px * var(--inv))); }
+.flow-gap-size { translate: -50% calc(6px * var(--inv)); padding: 0 calc(4px * var(--inv)); border: calc(1px * var(--inv)) solid var(--accent-soft); border-radius: calc(3px * var(--inv)); background: var(--bg-app); color: var(--accent); font: 600 calc(10px * var(--inv))/calc(15px * var(--inv)) var(--font-code); }
+.flow-line { background: var(--accent); border-radius: calc(2px * var(--inv)); box-shadow: 0 0 0 calc(3px * var(--inv)) color-mix(in srgb, var(--accent) 25%, transparent); }
+.flow-line::before, .flow-line::after { content: ''; position: absolute; width: calc(9px * var(--inv)); height: calc(9px * var(--inv)); border-radius: 50%; background: var(--accent); }
+.flow-line.vertical::before { left: 50%; top: 0; translate: -50% -50%; }
+.flow-line.vertical::after { left: 50%; bottom: 0; translate: -50% 50%; }
+.flow-line:not(.vertical)::before { top: 50%; left: 0; translate: -50% -50%; }
+.flow-line:not(.vertical)::after { top: 50%; right: 0; translate: 50% -50%; }
+.flow-hint { left: calc(24px * var(--inv)); translate: 0 calc(-100% - 20px * var(--inv)); padding: calc(6px * var(--inv)) calc(10px * var(--inv)); border: calc(1px * var(--inv)) solid var(--border); border-radius: calc(6px * var(--inv)); background: color-mix(in srgb, var(--bg-app) 90%, transparent); color: var(--text-muted); font: 500 calc(12px * var(--inv)) var(--font-ui); white-space: nowrap; }
+.flow-hint.class-preview { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 40%, var(--border)); }
+.flow-hint kbd { padding: calc(1px * var(--inv)) calc(5px * var(--inv)); border: calc(1px * var(--inv)) solid var(--border); border-radius: calc(4px * var(--inv)); background: var(--bg-active); color: var(--text); font: 600 calc(11px * var(--inv)) var(--font-code); }

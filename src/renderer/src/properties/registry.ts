@@ -1,8 +1,10 @@
 import type { PanelDef, PropsCtx, TabId } from './types'
-import { appearPanel } from './panels/animation'
-import { controlsPanel, customizeThemePanel, exportButtonsPanel, presentationPanel, themePanel } from './panels/deck'
+import { buildOrderPanel, objectMotionPanel } from './panels/animation'
+import { controlsPanel, customizeThemePanel, deckColorsPanel, exportButtonsPanel, presentationPanel, themePanel } from './panels/deck'
 import { equationPanel } from './panels/equation'
-import { canvasPanel, flowPanel, htmlCodePanel, htmlElementPanel, htmlStylePanel } from './panels/html'
+import { canvasPanel, htmlCodePanel, htmlElementPanel, htmlStylePanel } from './panels/html'
+import { classStylesPanel } from './panels/classes'
+import { flowSizePanel, itemsSizePanel, layoutPanel, placementPanel } from './panels/flow'
 import { imagePanel, videoPanel } from './panels/media'
 import { arrangePanel, insideGroupPanel, transformPanel, visibilityPanel } from './panels/object'
 import { slideBackgroundPanel, slideLayoutPanel, slideNotesPanel, slideSectionPanel } from './panels/slide'
@@ -17,7 +19,10 @@ import { fontPanel, paragraphPanel, textBoxPanel } from './panels/text'
 export const PANELS: PanelDef[] = [
   transformPanel,
   htmlElementPanel,
-  flowPanel,
+  layoutPanel,
+  itemsSizePanel,
+  flowSizePanel,
+  placementPanel,
   htmlCodePanel,
   canvasPanel,
   insideGroupPanel,
@@ -31,18 +36,21 @@ export const PANELS: PanelDef[] = [
   cornersPanel,
   shadowPanel,
   htmlStylePanel,
+  classStylesPanel,
   fontPanel,
   paragraphPanel,
   textBoxPanel,
   imagePanel,
   videoPanel,
   equationPanel,
-  appearPanel,
+  objectMotionPanel,
+  buildOrderPanel,
   slideLayoutPanel,
   slideSectionPanel,
   slideBackgroundPanel,
   slideNotesPanel,
   themePanel,
+  deckColorsPanel,
   customizeThemePanel,
   controlsPanel,
   exportButtonsPanel,
@@ -67,6 +75,7 @@ export function tabsFor(ctx: PropsCtx, panels: PanelDef[] = PANELS): TabId[] {
 
 /** The tab to show: the one the user was on if it still applies, else Object for a selection and Slide for none. */
 export function tabToShow(wanted: TabId | null, tabs: TabId[], hasSelection: boolean): TabId {
-  if (wanted && tabs.includes(wanted) && (hasSelection || isPageTab(wanted))) return wanted
+  // Without a selection: the page tabs, and Animation while a click is selected (its build order).
+  if (wanted && tabs.includes(wanted) && (hasSelection || isPageTab(wanted) || wanted === 'animation')) return wanted
   return hasSelection && tabs.includes('object') ? 'object' : 'slide'
 }

@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react'
+import { useLayoutEffect, useSyncExternalStore } from 'react'
 import { mapUrls } from '@core/css'
 import type { Deck } from '@core/schema'
 
@@ -35,7 +35,7 @@ export const withAssetUrls = (css: string, assetUrl: (src: string) => string): s
 export function fixCss(deck: Deck): string {
   const { width, height } = deck.canvas
   const rem = deck.styles?.rem ?? 16
-  return `:host { all: initial; display: block; position: absolute; inset: 0; overflow: hidden; }
+  return `:host { all: initial; display: block; position: absolute; inset: 0; overflow: hidden; isolation: isolate; }
 .ss-frame { display: block !important; position: relative !important; inset: auto !important; width: ${width}px !important; height: ${height}px !important; min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important; transform: none !important; translate: none !important; scale: none !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; zoom: 1 !important; }
 .ss-html { container: ss / size; --ss-rem: ${rem}px; }
 [data-ss-root] { box-sizing: border-box !important; position: absolute !important; left: var(--ss-x) !important; top: var(--ss-y) !important; width: var(--ss-w) !important; height: var(--ss-h) !important; margin: 0 !important; transform: none !important; translate: none !important; scale: none !important; opacity: 1 !important; visibility: visible !important; transition: none !important; }
@@ -43,7 +43,9 @@ export function fixCss(deck: Deck): string {
 [data-ss-free] { box-sizing: border-box; margin: 0 !important; }
 :where([data-ss-freebox]) { position: relative; }
 [data-ss-hidden] { visibility: hidden !important; }
-.ss-paused, .ss-paused * { animation-play-state: paused !important; }`
+.ss-paused, .ss-paused * { animation-play-state: paused !important; }
+[data-ss-lifted] { opacity: .28 !important; transition: none !important; }
+[data-ss-ghost] { position: absolute !important; left: 0 !important; top: 0 !important; margin: 0 !important; box-sizing: border-box !important; max-width: none !important; max-height: none !important; pointer-events: none !important; z-index: 2147483000 !important; opacity: .85 !important; rotate: -1.5deg !important; box-shadow: var(--ss-ui-lift), 0 0 0 1.5px var(--ss-ui-accent) !important; transition: none !important; animation: none !important; }`
 }
 
 /** The deck's own colour variables (theme.extra) after its stylesheet, so a Theme change wins (spike finding 7). */
@@ -105,4 +107,34 @@ export function useDocCss(deck: Deck, assetUrl: (src: string) => string): void {
       writeDocCss()
     }
   }, [text])
+}
+
+// ---- a class style previewed before it is saved (spec I5, "Change all") ---------------------
+// The Class styles panel shows on the slide what saving would do: the deck stylesheet as it would be.
+// Only the slide being edited draws it; thumbnails and the show keep the saved one.
+
+export interface ClassPreview {
+  /** The deck stylesheet with the change, as css.setRule would write it. */
+  css: string
+  /** What the slide says while it shows. */
+  caption: string
+}
+
+let preview: ClassPreview | null = null
+const previewListeners = new Set<() => void>()
+
+export function setClassPreview(p: ClassPreview | null): void {
+  if (preview === p || (p && preview && p.css === preview.css && p.caption === preview.caption)) return
+  preview = p
+  previewListeners.forEach((l) => l())
+}
+
+export function useClassPreview(): ClassPreview | null {
+  return useSyncExternalStore(
+    (l) => {
+      previewListeners.add(l)
+      return () => previewListeners.delete(l)
+    },
+    () => preview
+  )
 }

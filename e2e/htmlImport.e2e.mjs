@@ -92,11 +92,11 @@ try {
 
   c.match('the app said what came out', JSON.stringify(asked), /4 slides, \d+ editable objects/)
 
-  // ---- the mapping (6.4, 6.5): a format 5 deck next to the capture ----
+  // ---- the mapping (6.4, 6.5): a deck in the current format next to the capture ----
   const deckFile = join(out, 'steps-deck.scistage')
   const sd = JSON.parse(readFileSync(deckFile, 'utf8'))
   if (process.env.DUMP_DECK) console.log(JSON.stringify(sd))
-  c.equal('the deck is format 5 with four slides', [sd.schemaVersion, sd.slides.length], [5, 4])
+  c.equal('the deck is in the current format (6) with four slides', [sd.schemaVersion, sd.slides.length], [6, 4])
   c.equal('the frame chain went into the deck', sd.frames[0].chain.map((f) => f.tag), ['html', 'body', 'div'])
   c.equal('every slide keeps its root box', sd.slides.map((s) => [s.root.html.tag, s.root.box.w, s.root.box.h, s.frame]), Array(4).fill(['section', 1600, 900, 'f1']))
   c.equal('notes went across', sd.slides[0].notes, 'Say hello and name the three parts.')

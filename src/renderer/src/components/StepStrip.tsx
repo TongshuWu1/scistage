@@ -1,0 +1,76 @@
+import { Eye, EyeOff, Play, Plus } from 'lucide-react'
+import { clickCount } from '@core/motion'
+import type { Slide } from '@core/schema'
+import { Button, IconButton, Tooltip } from '../ui'
+import './step-strip.css'
+
+/**
+ * The clicks of a slide, under it: Start, 1, 2, 3… Picking one shows the slide as it is after that
+ * click, and what is changed then happens on that click. It knows nothing about how the deck changes.
+ */
+export function StepStrip(props: {
+  slide: Slide
+  /** The click being edited. 0 = Start. */
+  step: number
+  disabled?: boolean
+  hideGhosts: boolean
+  onPick: (step: number) => void
+  /** A new click after the last one. */
+  onAdd: () => void
+  onPlay: (step: number) => void
+  onToggleGhosts: () => void
+  /** The pointer is over a click's chip (or left it: null). */
+  onHover: (step: number | null) => void
+  onMenu: (step: number, at: { x: number; y: number }) => void
+}): React.JSX.Element {
+  const { slide, step, disabled = false } = props
+  const count = clickCount(slide)
+  const chip = (n: number): React.JSX.Element => {
+    const items = n === 0 ? 0 : (slide.beats[n - 1]?.items.length ?? 0)
+    const what = n === 0 ? 'The slide as it opens' : items === 0 ? `Click ${n}: nothing happens yet` : `Click ${n}: ${items} animation${items === 1 ? '' : 's'}`
+    return (
+      <Tooltip key={n} text={what}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={step === n}
+          aria-label={n === 0 ? 'Start' : `Click ${n}`}
+          data-click={n}
+          className={'step-chip' + (step === n ? ' selected' : '')}
+          onClick={() => props.onPick(n)}
+          onPointerEnter={() => n > 0 && props.onHover(n)}
+          onPointerLeave={() => props.onHover(null)}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            if (n > 0 && !disabled) props.onMenu(n, { x: e.clientX, y: e.clientY })
+          }}
+        >
+          {n === 0 ? 'Start' : n}
+          {items > 0 && (
+            <span className="step-dots" aria-hidden="true">
+              {Array.from({ length: Math.min(items, 4) }, (_, i) => (
+                <i key={i} />
+              ))}
+              {items > 4 && <b>+</b>}
+            </span>
+          )}
+        </button>
+      </Tooltip>
+    )
+  }
+  return (
+    <div className="step-strip" role="tablist" aria-label="Clicks of this slide">
+      <div className="step-chips">
+        {Array.from({ length: count + 1 }, (_, n) => chip(n))}
+        <IconButton label="Add a click" icon={<Plus size={14} />} size={28} className="step-add" disabled={disabled} onClick={props.onAdd} />
+      </div>
+      <span className="step-space" />
+      {/* On (the default): what comes on a later click is drawn faintly, so that it can be placed. */}
+      <IconButton label="Show later clicks" icon={props.hideGhosts ? <EyeOff size={14} /> : <Eye size={14} />} selected={!props.hideGhosts} className="step-eye" disabled={step === 0} onClick={props.onToggleGhosts} />
+      <Button className="step-play" icon={<Play size={13} />} tooltip={step === 0 ? 'Pick a click to play it' : 'Play this click on the slide'} disabled={step === 0} onClick={() => props.onPlay(step)}>
+        {step === 0 ? 'Play click' : `Play click ${step}`}
+      </Button>
+    </div>
+  )
+}

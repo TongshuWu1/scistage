@@ -100,8 +100,8 @@ describe('distribute', () => {
 
 describe('groups', () => {
   const a = shape('a', 100, 100, 100, 100)
-  const b = { ...shape('b', 300, 200, 100, 100), step: 2 }
-  const l = { ...line('l', 200, 150, 300, 250), step: 1 }
+  const b = shape('b', 300, 200, 100, 100)
+  const l = line('l', 200, 150, 300, 250)
 
   it('grouping keeps every object where it was, and ungrouping restores it', () => {
     const g = makeGroup('group-1', [a, l, b])
@@ -109,13 +109,6 @@ describe('groups', () => {
     expect(boundsOf(g.children[0]!)).toEqual({ x: 0, y: 0, w: 100, h: 100 })
     const back = groupChildren(g)
     expect(back.map(boundsOf)).toEqual([a, l, b].map(boundsOf))
-  })
-
-  it('a group has one click step, the earliest of its members, and gives it back on ungroup', () => {
-    const g = makeGroup('group-1', [l, b])
-    expect(g.step).toBe(1)
-    expect(g.children.map((c) => c.step)).toEqual([0, 0])
-    expect(groupChildren(g).map((c) => c.step)).toEqual([1, 1])
   })
 
   it('moving a group moves what is inside it', () => {

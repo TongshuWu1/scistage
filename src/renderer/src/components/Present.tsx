@@ -44,6 +44,11 @@ export function usePresentKeys(active: boolean, send: Send): string {
 export function AudienceView({ deck, state, send, digits, player, countTitle = 'Esc ends the show', children }: { deck: Deck; state: PresentState; send: Send; digits: string; player?: PlayerButtons; countTitle?: string; children?: React.ReactNode }): React.JSX.Element {
   const slide = deck.slides[state.slide] ?? deck.slides[0]!
   const { active, hold } = useMouseActivity()
+  // Animations play only when the show moves forward by one click on the same slide. Going back, jumping and a new slide show the result at once.
+  const last = useRef<{ slide: number; step: number; from: number | null }>({ slide: state.slide, step: state.step, from: null })
+  if (last.current.slide !== state.slide || last.current.step !== state.step) {
+    last.current = { slide: state.slide, step: state.step, from: last.current.slide === state.slide && state.step === last.current.step + 1 ? last.current.step : null }
+  }
   return (
     <div
       className={'presenter audience' + (active ? ' pointer-on' : '')}
@@ -67,7 +72,7 @@ export function AudienceView({ deck, state, send, digits, player, countTitle = '
         send({ type: 'prev' })
       }}
     >
-      <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} />
+      <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} fromStep={last.current.from} />
       {/* Things of the player's own, such as the notes panel: under the controls, above the slide. */}
       {children}
       <Controls deck={deck} state={state} send={send} active={active} hold={hold} player={player} countTitle={countTitle} />

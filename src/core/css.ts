@@ -206,6 +206,23 @@ export function rewriteUnits(value: string): string {
   )
 }
 
+const CONTAINER_UNITS: Record<string, string> = { cqw: 'vw', cqh: 'vh', cqmin: 'vmin', cqmax: 'vmax' }
+const CONTAINER_RE = new RegExp(`${NUM}(cqmin|cqmax|cqw|cqh)(?![A-Za-z\\d_-])`, 'g')
+const SS_REM_RE = new RegExp(`calc\\(\\s*${NUM}\\s*\\*\\s*var\\(\\s*--ss-rem\\s*\\)\\s*\\)`, 'g')
+
+/**
+ * The reverse of rule 2, for showing a value to a person or an agent: `cqw`/`cqh` read as `vw`/`vh` and
+ * `calc(N * var(--ss-rem))` as `Nrem`, the units the deck's author wrote. Those rewrites are SciStage's own
+ * internals. What is typed back goes through rewriteUnits again, so `rewriteUnits(originalUnits(v))`
+ * gives back `v` for any value rewriteUnits made. (The dvh/svh/lvh variants all read back as vh: inside a
+ * slide they mean the same size.)
+ */
+export function originalUnits(value: string): string {
+  return outsideStrings(value, (plain) =>
+    plain.replace(SS_REM_RE, (_all, n: string) => `${n}rem`).replace(CONTAINER_RE, (_all, n: string, unit: string) => `${n}${CONTAINER_UNITS[unit.toLowerCase()]}`)
+  )
+}
+
 /** Apply `fn` to every url(…) target in a value. */
 export function mapUrls(value: string, fn: (url: string) => string): string {
   return value.replace(/\burl\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)"']*?))\s*\)/gi, (_all, a?: string, b?: string, c?: string) => `url("${fn(a ?? b ?? c ?? '').replace(/"/g, '\\"')}")`)

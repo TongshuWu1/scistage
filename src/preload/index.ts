@@ -101,6 +101,8 @@ const api = {
   /** Save a video frame, captured by the page as a PNG, into the project. */
   savePoster: (png: Uint8Array) => ipcRenderer.invoke('asset:savePoster', png),
   clearClipboard: () => ipcRenderer.send('clipboard:clear'),
+  /** A drag on the stage starts or ends (Alt+drag must not open the Windows menu bar). */
+  stageDragging: (on: boolean) => ipcRenderer.send('stage:dragging', on),
   // ---- slide show: the main process owns the position and tells every window ----
   startPresenting: (deckJson: string, slide: number) => ipcRenderer.invoke('present:start', deckJson, slide),
   presentInfo: () => ipcRenderer.invoke('present:info'),

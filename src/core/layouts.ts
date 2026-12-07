@@ -90,7 +90,6 @@ function placeholderBox(id: string, p: Placeholder): TextBox {
     id,
     type: 'text',
     layout: { ...p.box },
-    step: 0,
     rotation: 0,
     locked: false,
     hidden: false,
@@ -101,6 +100,7 @@ function placeholderBox(id: string, p: Placeholder): TextBox {
       content: [],
       // Placeholders shrink their text rather than let it run out of the box.
       autofit: 'shrink',
+      reveal: 'all',
       italic: false,
       ...styleOf(p)
     }

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { evaluate, formatNumber, scrub, settle, stepBy, type NumberRules } from '@core/numberField'
+import { EASES, type EaseId } from '@core/clips'
 import { matchesQuery } from '@core/library'
 import { colorLabel, resolveColor } from '@core/theme'
 import { ColorPicker } from '../../components/ColorPicker'
@@ -344,6 +345,39 @@ export function ChoiceField<T extends string>({ value, options, onChange, label,
           {o.label}
         </button>
       ))}
+    </div>
+  )
+}
+
+/** How each curve is drawn in the picker: time runs to the right, the amount of change goes up. */
+const CURVE_PATHS: Record<EaseId, string> = {
+  smooth: 'M2 16 C 9.2 16, 5.6 2, 20 2',
+  slowDown: 'M2 16 C 2 16, 5.6 2, 20 2',
+  speedUp: 'M2 16 C 9.2 16, 20 2, 20 2',
+  linear: 'M2 16 L 20 2',
+  // Drawn with its end a little lower than the others, so that going past the end shows.
+  overshoot: 'M2 16 C 7 -6, 12 0, 20 5',
+  bounce: 'M2 16 Q 5.5 16, 8.5 2 Q 11.5 9, 14 2 Q 16 5.5, 17.5 2 Q 18.8 3.6, 20 2',
+  hold: 'M2 16 H 20 V 2'
+}
+
+/** The curve an animation follows through its time: seven small drawings, one of them picked, with its name beside them. */
+export function CurveField({ value, onChange, label, disabled: off }: { value: EaseId; onChange: (v: EaseId) => void; label: string; disabled?: boolean }): React.JSX.Element {
+  const disabled = useDisabled(off)
+  return (
+    <div className="prop-curves" role="radiogroup" aria-label={label}>
+      <div className="prop-curve-row">
+        {(Object.keys(EASES) as EaseId[]).map((id) => (
+          <Tooltip key={id} text={EASES[id].name}>
+            <button type="button" role="radio" aria-checked={value === id} aria-label={EASES[id].name} className={'prop-curve' + (value === id ? ' on' : '')} disabled={disabled} onClick={() => onChange(id)}>
+              <svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true">
+                <path d={CURVE_PATHS[id]} />
+              </svg>
+            </button>
+          </Tooltip>
+        ))}
+        <span className="prop-curve-name">{EASES[value].name}</span>
+      </div>
     </div>
   )
 }

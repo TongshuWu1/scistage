@@ -1,0 +1,170 @@
+import type { EaseId } from './schema'
+
+export type { EaseId }
+
+// Clips: the animations a click can play on an object. The built-in ones are written as data, in the
+// shape that clips people make themselves will use later, so that those can simply be opened and changed.
+
+export type ClipKind = 'enter' | 'exit' | 'change' | 'emphasis'
+
+/** The CSS timing function of each easing preset. */
+export const EASES: Record<EaseId, { name: string; css: string }> = {
+  smooth: { name: 'Smooth', css: 'cubic-bezier(.4,0,.2,1)' },
+  slowDown: { name: 'Slow down', css: 'cubic-bezier(0,0,.2,1)' },
+  speedUp: { name: 'Speed up', css: 'cubic-bezier(.4,0,1,1)' },
+  linear: { name: 'Even', css: 'linear' },
+  overshoot: { name: 'Overshoot', css: 'cubic-bezier(.34,1.56,.64,1)' },
+  // Falls, then bounces three times, each lower.
+  bounce: {
+    name: 'Bounce',
+    css: 'linear(0, 0.004, 0.016, 0.035, 0.063, 0.098, 0.141 13.6%, 0.25, 0.391, 0.563, 0.765, 1, 0.891 40.9%, 0.848, 0.813, 0.785, 0.766, 0.754, 0.75, 0.754, 0.766, 0.785, 0.813, 0.848, 0.891 68.2%, 1 72.7%, 0.973, 0.953, 0.941, 0.938, 0.941, 0.953, 0.973, 1, 0.988, 0.984, 0.988, 1)'
+  },
+  hold: { name: 'Jump at the end', css: 'steps(1, end)' }
+}
+
+/** What a track animates. Positions and sizes are in slide pixels, rotate in degrees, scale 1 = full size. */
+export type TrackProp = 'opacity' | 'x' | 'y' | 'w' | 'h' | 'scale' | 'rotate' | 'clip' | 'draw' | 'fill' | 'color' | 'stroke'
+
+export type ParamRef = { $param: string }
+/**
+ * A value of a key: a literal, the value before the click ("$from"), the value after it ("$to"),
+ * a knob of the clip, or an offset from the value before or after ("fly in from 200 px to the left").
+ */
+export type Value = number | string | '$from' | '$to' | ParamRef | { $from?: true; $to?: true; add: number | ParamRef; times?: number }
+
+export interface ClipParam {
+  name: string
+  label: string
+  type: 'number' | 'choice' | 'color'
+  default: number | string
+  min?: number
+  max?: number
+  choices?: { value: string; label: string }[]
+}
+
+export interface ClipTrack {
+  prop: TrackProp
+  /** Only when a choice knob has this value, such as { param: 'direction', is: 'left' }. */
+  when?: { param: string; is: string }
+  /** t runs from 0 to 1 over the clip. */
+  keys: { t: number; v: Value; ease?: EaseId }[]
+}
+
+export interface ClipDef {
+  id: string
+  name: string
+  kind: ClipKind
+  /** Its own length in milliseconds. */
+  ms: number
+  ease: EaseId
+  params: ClipParam[]
+  /** "auto" is the Change clip: one track for every property that differs before and after. */
+  tracks: ClipTrack[] | 'auto'
+  /** How many times it plays in a row (a knob's name), each taking `ms`. */
+  repeat?: ParamRef
+  /** Out and back: the curve runs once on each stretch between two keys, so the peak sits in the middle of the time. */
+  easeEachPart?: boolean
+}
+
+const DIRECTIONS = [
+  { value: 'left', label: 'From the left' },
+  { value: 'right', label: 'From the right' },
+  { value: 'top', label: 'From the top' },
+  { value: 'bottom', label: 'From the bottom' }
+]
+const OUT_DIRECTIONS = DIRECTIONS.map((d) => ({ value: d.value, label: d.label.replace('From', 'To') }))
+const direction = (choices = DIRECTIONS): ClipParam => ({ name: 'direction', label: 'Direction', type: 'choice', default: 'left', choices })
+const distance = (d: number, max = 2000): ClipParam => ({ name: 'distance', label: 'Distance', type: 'number', default: d, min: 0, max })
+const D: ParamRef = { $param: 'distance' }
+const fadeIn: ClipTrack = { prop: 'opacity', keys: [{ t: 0, v: 0 }, { t: 1, v: 1 }] }
+const fadeOut: ClipTrack = { prop: 'opacity', keys: [{ t: 0, v: 1 }, { t: 1, v: 0 }] }
+
+/** A track that arrives at the end value from an offset, or leaves the start value towards one, for one direction. */
+const fly = (dir: string, out: boolean): ClipTrack => {
+  const prop = dir === 'left' || dir === 'right' ? 'x' : 'y'
+  const times = dir === 'left' || dir === 'top' ? -1 : 1
+  return out
+    ? { prop, when: { param: 'direction', is: dir }, keys: [{ t: 0, v: '$from' }, { t: 1, v: { $from: true, add: D, times } }] }
+    : { prop, when: { param: 'direction', is: dir }, keys: [{ t: 0, v: { $to: true, add: D, times } }, { t: 1, v: '$to' }] }
+}
+const SHOWN = 'inset(0 0 0 0)'
+const wipe = (dir: string): ClipTrack => ({
+  prop: 'clip',
+  when: { param: 'direction', is: dir },
+  // Coming from the left means the left part shows first: the right side is cut away at the start.
+  keys: [{ t: 0, v: dir === 'left' ? 'inset(0 100% 0 0)' : dir === 'right' ? 'inset(0 0 0 100%)' : dir === 'top' ? 'inset(0 0 100% 0)' : 'inset(100% 0 0 0)' }, { t: 1, v: SHOWN }]
+})
+
+export const CLIPS: ClipDef[] = [
+  // ---- enter
+  { id: 'appear', name: 'Appear', kind: 'enter', ms: 0, ease: 'linear', params: [], tracks: [] },
+  { id: 'fade-in', name: 'Fade in', kind: 'enter', ms: 500, ease: 'smooth', params: [], tracks: [fadeIn] },
+  { id: 'fly-in', name: 'Fly in', kind: 'enter', ms: 500, ease: 'slowDown', params: [direction(), distance(200)], tracks: [...DIRECTIONS.map((d) => fly(d.value, false)), fadeIn] },
+  { id: 'zoom-in', name: 'Zoom in', kind: 'enter', ms: 500, ease: 'slowDown', params: [], tracks: [{ prop: 'scale', keys: [{ t: 0, v: 0.6 }, { t: 1, v: 1 }] }, fadeIn] },
+  { id: 'wipe-in', name: 'Wipe in', kind: 'enter', ms: 500, ease: 'smooth', params: [direction()], tracks: DIRECTIONS.map((d) => wipe(d.value)) },
+  // Lines and shape outlines are drawn along their length. Objects without an outline fade in.
+  { id: 'draw', name: 'Draw', kind: 'enter', ms: 500, ease: 'smooth', params: [], tracks: [{ prop: 'draw', keys: [{ t: 0, v: 1 }, { t: 1, v: 0 }] }] },
+  // ---- exit
+  { id: 'disappear', name: 'Disappear', kind: 'exit', ms: 0, ease: 'linear', params: [], tracks: [] },
+  { id: 'fade-out', name: 'Fade out', kind: 'exit', ms: 500, ease: 'smooth', params: [], tracks: [fadeOut] },
+  { id: 'fly-out', name: 'Fly out', kind: 'exit', ms: 500, ease: 'speedUp', params: [direction(OUT_DIRECTIONS), distance(200)], tracks: [...DIRECTIONS.map((d) => fly(d.value, true)), fadeOut] },
+  { id: 'zoom-out', name: 'Zoom out', kind: 'exit', ms: 500, ease: 'speedUp', params: [], tracks: [{ prop: 'scale', keys: [{ t: 0, v: 1 }, { t: 1, v: 0.6 }] }, fadeOut] },
+  // ---- change
+  { id: 'change', name: 'Change', kind: 'change', ms: 600, ease: 'smooth', params: [], tracks: 'auto' },
+  // ---- emphasis
+  {
+    id: 'pulse',
+    name: 'Pulse',
+    kind: 'emphasis',
+    ms: 500,
+    ease: 'smooth',
+    params: [{ name: 'count', label: 'Times', type: 'number', default: 1, min: 1, max: 3 }],
+    tracks: [{ prop: 'scale', keys: [{ t: 0, v: 1 }, { t: 0.5, v: 1.08 }, { t: 1, v: 1 }] }],
+    repeat: { $param: 'count' },
+    easeEachPart: true
+  },
+  {
+    id: 'flash-color',
+    name: 'Flash color',
+    kind: 'emphasis',
+    ms: 500,
+    ease: 'smooth',
+    params: [{ name: 'color', label: 'Color', type: 'color', default: 'theme:accent3' }],
+    // Whichever of these the object has: a shape's fill, text's colour, a line's colour.
+    tracks: (['fill', 'color', 'stroke'] as const).map((prop) => ({ prop, keys: [{ t: 0, v: '$from' }, { t: 0.5, v: { $param: 'color' } }, { t: 1, v: '$from' }] })),
+    easeEachPart: true
+  },
+  {
+    id: 'spin',
+    name: 'Spin',
+    kind: 'emphasis',
+    ms: 500,
+    ease: 'smooth',
+    params: [{ name: 'direction', label: 'Direction', type: 'choice', default: 'cw', choices: [{ value: 'cw', label: 'Clockwise' }, { value: 'ccw', label: 'Counterclockwise' }] }],
+    tracks: [
+      { prop: 'rotate', when: { param: 'direction', is: 'cw' }, keys: [{ t: 0, v: '$from' }, { t: 1, v: { $from: true, add: 360 } }] },
+      { prop: 'rotate', when: { param: 'direction', is: 'ccw' }, keys: [{ t: 0, v: '$from' }, { t: 1, v: { $from: true, add: -360 } }] }
+    ]
+  },
+  {
+    id: 'shake',
+    name: 'Shake',
+    kind: 'emphasis',
+    ms: 500,
+    ease: 'linear',
+    params: [distance(10, 200)],
+    tracks: [{ prop: 'x', keys: [0, 1, -1, 1, -1, 0].map((times, i) => ({ t: i / 5, v: times === 0 ? ('$from' as const) : { $from: true as const, add: D, times } })) }]
+  }
+]
+
+export const clipDef = (id: string): ClipDef | null => CLIPS.find((c) => c.id === id) ?? null
+export const clipKind = (id: string): ClipKind | null => clipDef(id)?.kind ?? null
+/** A knob's value for one use of a clip: the one given if it is of the right kind and in range, otherwise the clip's own. */
+export function paramOf(def: ClipDef, params: Record<string, number | string | boolean> | undefined, name: string): number | string {
+  const p = def.params.find((x) => x.name === name)
+  if (!p) return 0
+  const v = params?.[name]
+  if (p.type === 'number') return typeof v === 'number' && Number.isFinite(v) ? Math.min(p.max ?? Infinity, Math.max(p.min ?? -Infinity, v)) : p.default
+  if (p.type === 'choice') return typeof v === 'string' && p.choices!.some((c) => c.value === v) ? v : p.default
+  return typeof v === 'string' && v !== '' ? v : p.default
+}
