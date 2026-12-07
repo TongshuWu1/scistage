@@ -8,6 +8,7 @@ import { batchLabel, changedObjects, runBatch, touchedSlides, type BatchCommand 
 import type { DesktopInfo, McpInfo, McpState } from '../../../mcp/protocol'
 import { consentRefusal, waitText } from '../../../mcp/consent'
 import { claudeUndo } from '../../../mcp/undo'
+import { noteOwn, noteSeen, noteShown, staleChanges, type Seen } from '../../../mcp/seen'
 import { trayChanges, trayToast, type TrayChanges } from '@core/tray'
 import { Button, Chip, ContextMenu, Dialog, Icon, Toggle, type MenuItem } from '../ui'
 import { activeEditor } from '../components/RichEditor'
@@ -90,6 +91,13 @@ export function useAi(host: AiHost) {
   const mark = useRef<{ deck: Deck; owner: number | null } | null>(null)
   /** The deck after each change Claude made in this connection, oldest first: what its `undo` tool may take back. */
   const mine = useRef<{ decks: Deck[]; owner: number | null }>({ decks: [], owner: null })
+  /** What Claude has seen of the open presentation in this connection (mcp/seen.ts): it may change only that. */
+  const seen = useRef<{ map: Seen; owner: number | null }>({ map: new Map(), owner: null })
+  /** The seen map of the presentation now open; another presentation starts empty. */
+  const seenOf = (owner: number | null): Seen => {
+    if (seen.current.owner !== owner) seen.current = { map: new Map(), owner }
+    return seen.current.map
+  }
   const editTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const nextKey = useRef(1)
   /** "Claude wants to use a picture from your PC" (spec M2, 1.2), while it waits for the person. */
@@ -111,6 +119,7 @@ export function useAi(host: AiHost) {
         if ((old?.clients ?? 0) === 0 && s.clients > 0) {
           mark.current = null
           mine.current = { decks: [], owner: null }
+          seen.current = { map: new Map(), owner: null }
         }
         return s
       })
@@ -152,6 +161,14 @@ export function useAi(host: AiHost) {
     const touched = touchedSlides(before.present, r.deck)
     // A batch that changed nothing (moving by 0, say) is not worth an undo step.
     if (r.deck === before.present) return { ok: true, deckJson: serializeDeck(r.deck), results: r.results, touched }
+    // Never overwrite what Claude has not seen: the person may have changed it since Claude read it. Refused as a
+    // whole; the answer shows those objects as they are now, so from here on Claude has seen them.
+    const known = seenOf(before.owner)
+    const stale = staleChanges(known, before.present, r.deck)
+    if (stale.length > 0) {
+      noteShown(known, before.present, stale)
+      return { ok: false, stale, deckJson: serializeDeck(before.present), error: 'Nothing was changed: some objects changed since you last read them.' }
+    }
     if (!mark.current || mark.current.owner !== before.owner) mark.current = { deck: before.present, owner: before.owner }
     const label = batchLabel(args.label)
     const next = commit(before, r.deck, null, Date.now(), label)
@@ -159,6 +176,7 @@ export function useAi(host: AiHost) {
     h.setHist(next)
     if (mine.current.owner !== before.owner) mine.current = { decks: [], owner: before.owner }
     mine.current.decks.push(r.deck)
+    noteOwn(known, before.present, r.deck)
     const t = tray.current
     if (t) {
       t.changes = trayChanges(t.changes, { type: 'change' })
@@ -197,6 +215,8 @@ export function useAi(host: AiHost) {
     const r = claudeUndo(before, decks)
     if (!r.ok) return r
     mine.current = { decks: r.mine, owner: before.owner }
+    // Back to the versions Claude saw before its change.
+    noteOwn(seenOf(before.owner), before.present, r.history.present)
     h.histRef.current = r.history
     h.setHist(r.history)
     // In the tray, an undo is one more change by Claude: it goes back through the history, so undoing everything
@@ -222,6 +242,9 @@ export function useAi(host: AiHost) {
         const reply = (v: unknown): void => window.scistage.mcpReply(rid, v)
         if (kind === 'snapshot') {
           if (h.view !== 'editor' || !h.folder) return reply({ open: false })
+          // A read that shows Claude slides (get_slide; a new presentation it made): from now on it has seen them.
+          const want = (args as { seen?: unknown } | null)?.seen
+          if (want === 'all' || Array.isArray(want)) noteSeen(seenOf(h.histRef.current.owner), h.histRef.current.present, want === 'all' ? 'all' : want.filter((x): x is string => typeof x === 'string'))
           return reply({
             open: true,
             folder: h.folder,

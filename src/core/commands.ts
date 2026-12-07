@@ -334,23 +334,25 @@ export const commands = {
         .array(z.object({ path: z
             .string()
             .describe(
-              'Such as "layout.x", "props.fill" or "props.stroke.width". Beside layout and props an object has: "rotation" (degrees, clockwise, around the centre of its box; the box itself stays upright; lines have none and are turned by moving an end), "locked" (the person locked this object to protect it: ask before moving, resizing or deleting it) and "hidden" (not drawn while editing only; it still shows in the slide show and in every export). "props.shadow" is null or { color, opacity 0-1, blur 0-200, x, y -200 to 200 } in slide pixels, on text, shapes, pictures, video and lines; set one part with "props.shadow.blur" and so on once there is a shadow. "props.padding.t|r|b|l" is the room between the box and its text, on text boxes and shapes.'
+              'Such as "layout.x", "props.fill" or "props.stroke.width"; "layout" with { x, y, w, h } (all or some) sets the box in one entry. Beside layout and props an object has: "rotation" (degrees, clockwise, around the centre of its box; the box itself stays upright; lines have none and are turned by moving an end), "locked" (the person locked this object to protect it: ask before moving, resizing or deleting it) and "hidden" (not drawn while editing only; it still shows in the slide show and in every export). "props.shadow" is null or { color, opacity 0-1, blur 0-200, x, y -200 to 200 } in slide pixels, on text, shapes, pictures, video and lines; set one part with "props.shadow.blur" and so on once there is a shadow. "props.padding.t|r|b|l" is the room between the box and its text, on text boxes and shapes.'
             ), value: z.unknown() }))
         .min(1)
         .describe('Properties to set, on every object listed.')
     }),
     run(deck, p) {
       const { items } = scopeOf(deck, p.slideId, p.groupId)
-      for (const { path } of p.patch) {
+      // "layout" as a whole, { x, y, w, h } or some of them: the same as one entry for each.
+      const patch = p.patch.flatMap((e) => (e.path === 'layout' && typeof e.value === 'object' && e.value !== null && !Array.isArray(e.value) ? Object.entries(e.value).map(([k, value]) => ({ path: `layout.${k}`, value })) : [e]))
+      for (const { path } of patch) {
         const problem = pathProblem(path)
         if (problem) fail(problem)
       }
       const changed = pick(items, p.ids).map((c) => {
         let next = c
-        for (const { path, value } of p.patch) next = setPath(next, path, value) ?? fail(`"${c.id}" (${c.type}) has no property "${path}", or ${JSON.stringify(value)} is not a value it can have.`)
+        for (const { path, value } of patch) next = setPath(next, path, value) ?? fail(`"${c.id}" (${c.type}) has no property "${path}", or ${JSON.stringify(value)} is not a value it can have.`)
         const ok = checked(next, `"${c.id}" with these changes`)
         // The format drops what it does not know, so a property that did not arrive was not a real one.
-        for (const { path, value } of p.patch) {
+        for (const { path, value } of patch) {
           if (value !== undefined && getPath(ok, path) === undefined) fail(`"${c.id}" (${c.type}) has no property "${path}".`)
         }
         return ok

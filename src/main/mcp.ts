@@ -14,6 +14,7 @@ import { parseDeck, type Component, type Deck, type Slide } from '../core/schema
 import { slideTitle } from './slideTitle'
 import { BUILT_IN_THEMES } from '../core/theme'
 import { checkSlide, describeProblems, limitsInGuide } from '../mcp/check'
+import { staleText, type Stale } from '../mcp/seen'
 import guide from '../mcp/guide.md?raw'
 import { guideFor, importedOnlyCommand, toolsFor, TOOLS_CHANGED, TOOLS_QUERY } from '../mcp/imported'
 import { BRIDGE_RELAY, bridgeVersion, helloAccepted, LineReader, parseHelloMeta, parseRequest, PROTOCOL_VERSION, type ConnectionInfo, type Content, type DesktopInfo, type McpInfo, type McpState, type ToolAnswer } from '../mcp/protocol'
@@ -57,7 +58,13 @@ type Snapshot =
   | { open: false }
   | { open: true; folder: string; deckJson: string; slideIndex: number; selectedIds: string[]; groupId: string | null; readOnly: boolean; viewing: string | null; presenting: boolean }
 
-type RunReply = { ok: true; deckJson: string; results: unknown[]; touched: string[] } | { ok: false; error: string }
+type RunReply = { ok: true; deckJson: string; results: unknown[]; touched: string[] } | { ok: false; error: string; stale?: Stale[]; deckJson?: string }
+/** A refused change as Claude's answer: a stale-object refusal shows the objects as they are now (mcp/seen.ts). */
+function refusal(reply: Extract<RunReply, { ok: false }>): string {
+  if (!reply.stale || !reply.deckJson) return reply.error
+  const parsed = parseDeck(reply.deckJson)
+  return parsed.ok ? staleText(parsed.deck, reply.stale) : reply.error
+}
 
 const HELLO_MS = 3000
 /** A stand-in picture under the pointer when the extension file is dragged out and the system has no icon for .mcpb. */
@@ -146,8 +153,9 @@ export function setupMcp(o: {
     })
   }
 
-  async function openDeck(): Promise<{ snap: Extract<Snapshot, { open: true }>; deck: Deck } | string> {
-    const snap = await askPage<Snapshot>('snapshot')
+  /** `seen`: the slides this read shows Claude (get_slide), so that it may change them (mcp/seen.ts). */
+  async function openDeck(seen?: string[] | 'all'): Promise<{ snap: Extract<Snapshot, { open: true }>; deck: Deck } | string> {
+    const snap = await askPage<Snapshot>('snapshot', seen ? { seen } : null)
     if (!snap || !snap.open) return NOTHING_OPEN
     const parsed = parseDeck(snap.deckJson)
     if (!parsed.ok) return `SciStage could not read its own presentation: ${parsed.error}`
@@ -278,7 +286,7 @@ export function setupMcp(o: {
   async function runAndReport(label: string, commands: unknown[], result: (r: unknown[]) => unknown, note: string): Promise<Omit<ToolAnswer, 'id'>> {
     const reply = await askPage<RunReply>('run', { label, commands })
     if (!reply) return fail(NOTHING_OPEN)
-    if (!reply.ok) return fail(reply.error)
+    if (!reply.ok) return fail(refusal(reply))
     const parsed = parseDeck(reply.deckJson)
     const checks = parsed.ok ? await problemsText(parsed.deck, reply.deckJson, reply.touched).catch((e: Error) => `(The check could not run: ${e.message})`) : ''
     return { content: [text(JSON.stringify(result(reply.results))), ...(note ? [text(note)] : []), ...(checks ? [text(checks)] : [])] }
@@ -386,7 +394,7 @@ export function setupMcp(o: {
         }
       }
       case 'get_slide': {
-        const r = await openDeck()
+        const r = await openDeck(typeof args['slideId'] === 'string' ? [args['slideId']] : undefined)
         if (typeof r === 'string') return fail(r)
         const i = slideIndexOf(r.deck, args)
         if (typeof i === 'string') return fail(i)
@@ -427,7 +435,7 @@ export function setupMcp(o: {
         if (!Array.isArray(commands) || commands.length === 0) return fail('Give "commands": a list of { id, params } (see list_commands).')
         const reply = await askPage<RunReply>('run', { label: args['label'], commands })
         if (!reply) return fail(NOTHING_OPEN)
-        if (!reply.ok) return fail(reply.error)
+        if (!reply.ok) return fail(refusal(reply))
         const parsed = parseDeck(reply.deckJson)
         const checks = parsed.ok ? await problemsText(parsed.deck, reply.deckJson, reply.touched).catch((e: Error) => `(The check could not run: ${e.message})`) : ''
         return { content: [text(JSON.stringify({ done: true, results: reply.results, slidesChanged: reply.touched })), ...(checks ? [text(checks)] : [])] }
@@ -459,6 +467,8 @@ export function setupMcp(o: {
           await new Promise((r) => setTimeout(r, 250))
           const snap = await askPage<Snapshot>('snapshot')
           if (snap?.open && snap.folder === dirname(made.file)) {
+            // Claude made it, so it has seen all of it (the title slide's boxes): it may fill them in.
+            await askPage<Snapshot>('snapshot', { seen: 'all' })
             const d = parseDeck(snap.deckJson)
             const first = d.ok ? d.deck.slides[0]?.id : undefined
             return { content: [text(JSON.stringify({ created: made.name, open: true, firstSlideId: first ?? null }))] }
