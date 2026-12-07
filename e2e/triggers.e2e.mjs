@@ -37,7 +37,7 @@ const deck = {
         { id: 't-reward', on: { click: 'reward' }, mode: 'replay', items: [{ id: 'r1', target: 'reward', clip: 'pulse' }] }
       ]
     },
-    { id: 'two', components: [shape('x', 100, 100, 400, 200, 'Next slide')], beats: [] }
+    { id: 'two', background: { kind: 'color', color: '#10141c' }, components: [shape('x', 200, 300, 600, 300, 'Click me', { name: 'Demo' })], beats: [], triggers: [{ id: 't-x', on: { click: 'x' }, mode: 'replay', items: [{ id: 'x1', target: 'x', clip: 'pulse' }] }] }
   ]
 }
 const dir = join(library, 'Triggers')
@@ -48,6 +48,12 @@ writeFileSync(file, JSON.stringify(deck))
 const s = await launchApp({}, { library, home: true, args: [file] })
 const { win } = s
 await win.waitForSelector('.thumb')
+const cdp = await win.context().newCDPSession(win)
+/** A screenshot at twice the pixels, straight from Chromium. */
+const shot = async (name, b = { x: 0, y: 0, width: 1440, height: 880 }) => {
+  const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...b, scale: 2 } })
+  writeFileSync(join(outputDir, `a3-${name}.png`), Buffer.from(data, 'base64'))
+}
 
 const comp = (id) => win.locator(`.presenter .stage > .comp[data-id="${id}"]`)
 const stepOf = () => win.locator('.presenter').evaluate((p) => [Number(p.dataset.slide), Number(p.dataset.step)])
@@ -75,6 +81,13 @@ t.equal('open: the show is at the start', await stepOf(), [1, 0])
 t.equal('start: the card and reward can be clicked, by mouse and keyboard', await win.locator('.presenter .stage [data-trigger]').evaluateAll((els) => els.map((e) => [e.dataset.trigger, e.tabIndex, e.getAttribute('role')])), [['card', 0, 'button'], ['reward', 0, 'button']])
 t.equal('start: the detail the card brings in is drawn, hidden', [await comp('detail').count(), await visibility('detail')], [1, 'hidden'])
 t.equal('start: a hand cursor over the card', await comp('card').evaluate((e) => getComputedStyle(e).cursor), 'pointer')
+await comp('card').hover(); await win.waitForTimeout(100)
+// The ring is 2 px and 4 px out on the screen, whatever the slide is scaled to.
+const ring = await comp('card').evaluate((e) => { const c = getComputedStyle(e); const k = e.getBoundingClientRect().width / e.offsetWidth; return [c.outlineStyle, Math.round(parseFloat(c.outlineWidth) * k * 10) / 10, Math.round(parseFloat(c.outlineOffset) * k * 10) / 10, c.borderTopLeftRadius] })
+// Chromium snaps outline widths to device pixels, so within half a pixel.
+t.ok('hover: a 2 px accent ring 4 px out, round like the card', ring[0] === 'solid' && Math.abs(ring[1] - 2) <= 0.5 && Math.abs(ring[2] - 4) <= 0.5 && ring[3] === '24px', JSON.stringify(ring))
+await shot('hover-light')
+await win.mouse.move(5, 5)
 t.equal('start: no hand badges in the audience view', await win.locator('.presenter .hand-badge').count(), 0)
 
 // ---------- toggle: open, then close
@@ -82,7 +95,7 @@ await comp('card').click()
 await win.waitForTimeout(100)
 t.equal('card click: the show does not move on', await stepOf(), [1, 0])
 t.ok('card click: the detail fades in and the card grows', (await animsOn('detail')).some((a) => a.props.includes('opacity')) && (await animsOn('card')).some((a) => a.props.includes('height')))
-await win.screenshot({ path: join(outputDir, 'a3-card-opening.png') })
+await shot('card-opening')
 await finish()
 t.equal('card open: the detail stays shown', await visibility('detail'), 'visible')
 t.equal('card open: the card stays grown', await comp('card').evaluate((e) => getComputedStyle(e).height), '340px')
@@ -134,9 +147,11 @@ await until(async () => (await stepOf())[1] === 1)
 t.equal('a click on the slide: the show moves on', await stepOf(), [1, 1])
 t.equal('moved on: the card closed at once', [(await animsOn('card')).length, await visibility('detail')], [0, 'hidden'])
 t.ok('moved on: the slide loop keeps going', (await animsOn('spinner')).some((a) => a.iterations === Infinity))
-await win.screenshot({ path: join(outputDir, 'a3-show-click-1.png') })
+await shot('show-click-1')
 
 await win.keyboard.press('ArrowRight'); await until(async () => (await stepOf())[0] === 2)
+await comp('x').hover(); await win.waitForTimeout(100)
+await shot('hover-dark')
 t.equal('next slide: no loop is left running', (await win.evaluate(() => document.getAnimations().filter((a) => a.effect.getTiming().iterations === Infinity).length)), 0)
 await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
 

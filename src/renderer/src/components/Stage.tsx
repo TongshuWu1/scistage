@@ -120,6 +120,14 @@ function paperOf(own: Background, theme: Theme): string {
  * Renders one slide on a fixed logical canvas (e.g. 1920x1080), scaled to fit
  * its container. The same component is used for editing, thumbnails and presenting.
  */
+/** The corner of an object, for the ring around it when it can be clicked in the show (spec A3). */
+function ringRadius(c: Component): string {
+  if (c.type === 'shape' && c.props.shape === 'ellipse') return '50%'
+  if (c.type === 'shape' && c.props.shape === 'roundRect') return `${Math.min(c.props.radius, c.layout.w / 2, c.layout.h / 2)}px`
+  if (c.type === 'image' || c.type === 'video') return `${c.props.radius}px`
+  return '0'
+}
+
 /** The small hand next to an object with a click trigger (spec A3): it can be clicked in the show. */
 export function HandBadge(): React.JSX.Element {
   return (
@@ -153,6 +161,8 @@ export function Stage(props: {
   triggers?: boolean
   /** Mark objects with a click trigger with a small hand (the presenter view's current slide). */
   handBadges?: boolean
+  /** Draw objects that only a click trigger brings in hidden, as the audience sees them (the presenter's next-slide preview). */
+  asInShow?: boolean
 }): React.JSX.Element {
   const { deck, slide, editing, number } = props
   const step = editing ? null : (props.step ?? clickCount(slide))
@@ -207,7 +217,7 @@ export function Stage(props: {
   const interactiveTriggers = !editing && !!props.triggers && step !== null
   /** Objects with a click trigger on this click, and objects a trigger brings in (drawn hidden until then). */
   const clickIds = interactiveTriggers || (!editing && props.handBadges && step !== null) ? clickables(slide, step ?? 0).map((c) => c.id) : []
-  const waiting = interactiveTriggers ? enteringByTrigger(slide, step!) : []
+  const waiting = interactiveTriggers || (!editing && props.asInShow && step !== null) ? enteringByTrigger(slide, step!) : []
   const runs = useRef(new Map<string, { run: TriggerRun; open: boolean }>())
   const reduced = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
   // Another click, or another slide: every click trigger closes at once, with no animation.
@@ -534,7 +544,7 @@ export function Stage(props: {
         key={c.id}
         data-id={c.id}
         className={`comp type-${c.type}${extra}`}
-        style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c) }}
+        style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c), ...(clickable ? { ['--trigger-radius' as string]: ringRadius(c) } : {}) }}
         {...(clickable ? { 'data-trigger': c.id, tabIndex: 0, role: 'button', 'aria-label': `${c.name ?? c.type}: click to ${clickTrigger(slide, c.id)?.mode === 'toggle' ? 'open or close' : 'play'}` } : {})}
       >
         {trigger && props.handBadges && <HandBadge />}
@@ -698,7 +708,8 @@ export function Stage(props: {
           ['--sc-sans' as string]: resolveFont('sans', theme),
           ['--sc-mono' as string]: resolveFont('mono', theme),
           // The ring around a clickable object on hover and keyboard focus (spec A3). Inherited by an imported slide's page.
-          ['--ss-trigger-ring' as string]: 'color-mix(in srgb, var(--accent) 35%, transparent)'
+          ['--ss-trigger-ring' as string]: 'var(--accent)',
+          ['--ss-trigger-glow' as string]: 'color-mix(in srgb, var(--accent) 25%, transparent)'
         }}
       >
         {htmlMode && (

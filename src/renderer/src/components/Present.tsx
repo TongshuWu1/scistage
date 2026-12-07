@@ -127,7 +127,7 @@ export function PresenterView({ deck, state, send, digits }: { deck: Deck; state
         <div className="pv-side">
           <div className="pv-next">
             <div className="pv-label">{atEnd ? 'Next' : after.slide === state.slide ? 'Next click' : 'Next slide'}</div>
-            <div className="pv-stage">{atEnd ? <div className="pv-end">End of the presentation</div> : <Stage deck={deck} slide={nextSlide} number={after.slide + 1} step={after.step} stillVideos />}</div>
+            <div className="pv-stage">{atEnd ? <div className="pv-end">End of the presentation</div> : <Stage deck={deck} slide={nextSlide} number={after.slide + 1} step={after.step} stillVideos asInShow />}</div>
           </div>
           <div className="pv-notes">
             <div className="pv-label">Notes</div>
