@@ -352,6 +352,9 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .home-content .home-first > h2 { margin: 0; font: 600 17px/1.3 var(--font-ui); letter-spacing: 0; text-transform: none; color: var(--text); }
 .home-first > p { margin: 6px 0 var(--sp-6); font-size: 13px; color: var(--text-muted); }
 .home-first > .home-grid { grid-template-columns: repeat(2, 280px); text-align: left; }
+.home-first-import { height: auto; margin-top: var(--sp-6); padding: 4px 8px; border: 0; background: transparent; color: var(--text-muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.home-first-import:hover:not(:disabled) { background: transparent; color: var(--text); }
+.home-first-import:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .home-header h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-header .crumb { height: auto; padding: 2px 6px; margin: 0 -6px; border-radius: var(--r-sm); font: inherit; color: var(--text-muted); }
 .home-header .crumb:hover { color: var(--text); }

@@ -55,6 +55,8 @@ import type { VersionEntry } from '@core/versions'
 import { autosaveStopped, setBeforeClose } from './session'
 import { keyOf, matchShortcut } from '@core/shortcuts'
 import { AboutSheet, ShortcutsSheet } from './components/HelpSheets'
+import { ImportHtml } from './components/ImportHtml'
+import type { ImportPicked } from './env'
 import { IconArrange, IconArrow, IconChevron, IconEquation, IconImage, IconLine, IconOpen, IconPlay, IconRedo, IconShape, IconSlide, IconText, IconUndo, IconVideo } from './components/Icons'
 import { Banner, Button, Chip, Dialog, Icon, IconButton, Thumbnail, Toast, Toasts, Tooltip } from './ui'
 
@@ -148,6 +150,11 @@ export function App(): React.JSX.Element {
   const [missingBar, setMissingBar] = useState(true)
   /** Help > Keyboard Shortcuts (F1) or Help > About. */
   const [sheet, setSheet] = useState<'shortcuts' | 'about' | null>(null)
+  // The HTML import dialog (spec I2), from Home or File > Import HTML…
+  const [importing, setImporting] = useState<ImportPicked | null>(null)
+  const importHtml = (): void => {
+    void window.scistage.importPick().then((p) => p && setImporting(p))
+  }
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [enteredGroupId, setEnteredGroupId] = useState<string | null>(null)
   const [tool, setTool] = useState<Tool | null>(null)
@@ -1182,6 +1189,7 @@ export function App(): React.JSX.Element {
     about: () => setSheet('about'),
     new: () => newPresentation(),
     open: () => open(),
+    importHtml: () => importHtml(),
     home: () => goHome(),
     saveCopy: () => saveCopy('ask'),
     saveVersion: () => saveVersion(),
@@ -1290,7 +1298,7 @@ export function App(): React.JSX.Element {
     () =>
       window.scistage.onMenuAction((a) => {
         // On the Home screen only New and Open mean anything.
-        if (!live.current.presenting && (live.current.view === 'editor' || a === 'new' || a === 'open' || a === 'shortcuts' || a === 'about' || a === 'aiConnect')) actionsRef.current[a]?.()
+        if (!live.current.presenting && (live.current.view === 'editor' || a === 'new' || a === 'open' || a === 'importHtml' || a === 'shortcuts' || a === 'about' || a === 'aiConnect')) actionsRef.current[a]?.()
       }),
     []
   )
@@ -1727,6 +1735,7 @@ export function App(): React.JSX.Element {
     onCommand: (id, params, opts) => execute(id, params as never, opts ?? {}).ok
   }
 
+  const importDialog = importing && <ImportHtml key={importing.id} job={importing} onClose={() => setImporting(null)} />
   const sheets = sheet === 'shortcuts' ? <ShortcutsSheet onClose={() => setSheet(null)} /> : sheet === 'about' ? <AboutSheet onClose={() => setSheet(null)} /> : null
   const dialogs = ask && (
     <Dialog
@@ -1810,10 +1819,11 @@ export function App(): React.JSX.Element {
     return (
       <>
         <UpdateBanner status={update} onDismiss={() => setUpdate({ state: 'idle' })} />
-        <Home version={version} busy={opening} error={homeError} onNew={newPresentation} onOpen={open} onOpenItem={openListed} onOpenDropped={openDropped} onConnectAi={() => setAiDialog('connect')} />
+        <Home version={version} busy={opening} error={homeError} onNew={newPresentation} onOpen={open} onImport={importHtml} onOpenItem={openListed} onOpenDropped={openDropped} onConnectAi={() => setAiDialog('connect')} />
         {dialogs}
         {sheets}
         {aiDialogs}
+        {importDialog}
       </>
     )
 
@@ -2224,6 +2234,7 @@ export function App(): React.JSX.Element {
       {dialogs}
       {sheets}
       {aiDialogs}
+      {importDialog}
 
       {miniOn && !wheel && selectedItems.length > 0 && !stageBusy && editingId === null && croppingId === null && tool === null && !preview && (
         <MiniToolbar

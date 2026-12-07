@@ -2,6 +2,7 @@ import type { Deck } from '@core/schema'
 import type { Intent, PresentState } from '@core/present'
 import type { PrintSteps } from '@core/print'
 import type { SaveVersionResult, VersionEntry, VersionList } from '@core/versions'
+import type { ImportEvent, ImportSummary } from '@core/htmlCapture'
 import type { CopyResult, HomeData, HomeOps, OpenResult, PresInfo, WriteResult } from '@core/library'
 import type { McpInfo, McpState } from '../../mcp/protocol'
 
@@ -33,6 +34,18 @@ export interface AboutInfo {
   chromiumNotices: boolean
 }
 
+/** The HTML import dialog (spec I2). */
+export interface ImportPicked {
+  id: string
+  name: string
+  folder: string
+  bytes: number
+}
+export type ImportProbe =
+  | { ok: true; title: string; slides: number; how: string; clicks: boolean; canvases: number; videos: number; responsive: boolean; size: { width: number; height: number }; previews: { width: number; height: number; png: string; overflow: number }[] }
+  | { ok: false; error: string }
+export type ImportStartResult = { ok: true; summary: ImportSummary } | { ok: false; canceled: boolean; error: string }
+
 export type UpdateStatus =
   | { state: 'idle' }
   | { state: 'checking' }
@@ -51,7 +64,7 @@ export type MenuAction =
   | 'addText' | 'addEquation' | 'addImage' | 'addVideo'
   | 'addSlide' | 'duplicateSlide' | 'deleteSlide' | 'slideUp' | 'slideDown'
   | 'present' | 'presentCurrent'
-  | 'shortcuts' | 'about'
+  | 'shortcuts' | 'about' | 'importHtml'
   | 'aiConnect' | 'aiActivity'
 
 declare global {
@@ -95,6 +108,14 @@ declare global {
       importPasted(files: File[]): Promise<AssetResult>
       relinkMedia(src: string): Promise<AssetResult>
       missingMedia(srcs: string[]): Promise<string[]>
+      importPick(): Promise<ImportPicked | null>
+      importProbe(id: string): Promise<ImportProbe>
+      importStart(id: string, size: { width: number; height: number } | null): Promise<ImportStartResult>
+      importCancel(id: string): Promise<boolean>
+      importOpenReport(id: string): Promise<void>
+      importEdit(id: string): Promise<void>
+      importClose(id: string): Promise<void>
+      onImportEvent(cb: (id: string, ev: ImportEvent) => void): () => void
       aboutInfo(): Promise<AboutInfo>
       aboutLicence(which: string): Promise<string>
       openChromiumNotices(): void
