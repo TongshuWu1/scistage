@@ -1,6 +1,6 @@
 // Versions and milestones (spec T5): Ctrl+S saves a numbered version, the Versions panel,
 // read-only preview, restore, milestones on Home, and a lost index.
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checker, launchApp, outputDir } from './helpers.mjs'
@@ -122,6 +122,8 @@ await win.getByRole('button', { name: 'Back to current' }).click()
 // ---------- a lost index is rebuilt from the files
 const before = manual().map((v) => v.n)
 await s.clickMenu(['File', 'Home']); await win.waitForSelector('.home'); await win.waitForTimeout(1500)
+// This write failed once on GitHub (v0.17.1) because the folder was not there. If it happens again, say what is there instead.
+if (!existsSync(versions)) console.log('  the versions folder is missing; the library holds:', JSON.stringify(readdirSync(library, { recursive: true }).slice(0, 120)), 'recent:', existsSync(join(userData, 'recent.json')) ? readFileSync(join(userData, 'recent.json'), 'utf8') : 'none')
 writeFileSync(join(versions, 'index.json'), '{ this is not json')
 await win.locator('.home-card[data-name="Example presentation"]').click(); await win.waitForSelector('.thumb')
 await s.clickMenu(['File', 'Versions…']); await win.waitForSelector('.versions')
