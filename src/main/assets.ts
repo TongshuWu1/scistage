@@ -68,6 +68,11 @@ async function hashFile(path: string): Promise<string> {
   return hash.digest('hex')
 }
 
+/**
+ * Rule: SciStage never deletes a file in assets/ by itself. Saved versions are copies of the deck
+ * JSON only, so an old version may still point at any file here. A future "clean up unused media"
+ * command must keep every asset that any version refers to.
+ */
 async function store(hashHex: string, originalName: string, write: (dest: string) => Promise<void>): Promise<ImportedAsset> {
   const kind = kindOf(originalName)
   if (!kind) throw new Error(`"${originalName}" is not a supported image or video (png, jpg, gif, svg, webp, mp4, webm).`)

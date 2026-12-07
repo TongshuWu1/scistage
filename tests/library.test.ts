@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { autoVersionName, changedOutside, isInside, matchesQuery, rebase, MAX_RECENT, moveRecent, parseRecent, pinRecent, removeRecent, retryDelayMs, safeFileName, timeAgo, touchRecent, uniqueName, type RecentEntry } from '../src/core/library'
+import { autoVersionName, deckArg, changedOutside, isInside, matchesQuery, rebase, MAX_RECENT, moveRecent, parseRecent, pinRecent, removeRecent, retryDelayMs, safeFileName, timeAgo, touchRecent, uniqueName, type RecentEntry } from '../src/core/library'
 
 describe('names on disk', () => {
   it('removes what Windows does not allow', () => {
@@ -104,5 +104,13 @@ describe('the library folder', () => {
     expect(rebase('/lib/Old/Talk/Talk.scistage', '/lib/Old', '/lib/New', '/')).toBe('/lib/New/Talk/Talk.scistage')
     expect(rebase('/lib/Older/Talk/Talk.scistage', '/lib/Old', '/lib/New', '/')).toBe(null)
     expect(rebase('/lib/Old', '/lib/Old', '/lib/New', '/')).toBe(null)
+  })
+  it('finds the presentation on a command line', () => {
+    expect(deckArg(['C:\\Program Files\\SciStage\\SciStage.exe', 'C:\\Talks\\RL\\RL.scistage'])).toBe('C:\\Talks\\RL\\RL.scistage')
+    expect(deckArg(['electron', '/repo/scistage', '--no-sandbox', '--user-data-dir=/tmp/x.scistage', '/t/A.SciStage', '--allow-file-access-from-files'])).toBe('/t/A.SciStage')
+    expect(deckArg(['SciStage.exe'])).toBe(null)
+    expect(deckArg(['SciStage.exe', '--flag', 'notes.txt', '.scistage'])).toBe(null)
+    // The program itself is never taken for a file.
+    expect(deckArg(['/apps/my.scistage'])).toBe(null)
   })
 })

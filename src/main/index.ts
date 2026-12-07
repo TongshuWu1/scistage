@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, extensionForMime, kindOf } from '../core/assets'
 import {
   cleanupTempAssets,
@@ -16,6 +16,7 @@ import { setupHtmlExport } from './exportHtml'
 import { setupPrintExport } from './exportPrint'
 import { setupAppearance } from './appearance'
 import { APPEARANCES } from '../core/appearance'
+import { deckArg } from '../core/library'
 import { setupPresentations } from './presentation'
 
 const REPO_URL = 'https://github.com/TongshuWu1/scistage'
@@ -426,10 +427,16 @@ ipcMain.on('update:install', () => {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
+  // A second start (a file double-clicked in Explorer, the jump list) only hands its file to this one.
+  app.on('second-instance', (_e, argv, cwd) => {
     if (!mainWindow) return
     if (mainWindow.isMinimized()) mainWindow.restore()
     mainWindow.focus()
+    const file = deckArg(argv)
+    if (!file) return
+    // The page switches to it after writing its last changes. A page that is still starting picks it up when it asks.
+    if (mainWindow.webContents.isLoading()) presentations.openAtStart(resolve(cwd, file))
+    else presentations.requestOpen(resolve(cwd, file))
   })
 
   void app.whenReady().then(() => {
@@ -442,6 +449,8 @@ if (!app.requestSingleInstanceLock()) {
       if (bg && mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(bg)
     })
     buildMenu()
+    const file = deckArg(process.argv)
+    if (file) presentations.openAtStart(resolve(file))
     mainWindow = createWindow()
     // Quiet background check a few seconds after launch.
     setTimeout(() => updater.check(false), 5000)

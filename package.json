@@ -1,6 +1,6 @@
 {
   "name": "scistage",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Desktop studio for interactive scientific presentations",
   "license": "Apache-2.0",
   "private": true,
@@ -19,7 +19,7 @@
   "build": {
     "appId": "io.github.tongshuwu1.scistage",
     "productName": "SciStage",
-    "copyright": "Copyright © 2026 Tongshu Wu",
+    "copyright": "Copyright \u00a9 2026 Tongshu Wu",
     "files": [
       "out/**/*",
       "package.json",
@@ -30,6 +30,15 @@
       "buildResources": "build"
     },
     "artifactName": "SciStage-${version}-win-${arch}.${ext}",
+    "fileAssociations": [
+      {
+        "ext": "scistage",
+        "name": "SciStage presentation",
+        "description": "SciStage presentation",
+        "role": "Editor",
+        "icon": "build/file-icon.ico"
+      }
+    ],
     "win": {
       "icon": "build/icon.ico",
       "target": [

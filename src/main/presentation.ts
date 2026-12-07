@@ -105,6 +105,8 @@ export interface Presentations {
   closeCurrent(): Promise<void>
   /** Ask the page to open this file, as if the user had picked it. */
   requestOpen(path: string): void
+  /** Open this file when the page first asks what is open: the app was started with a file. */
+  openAtStart(path: string): void
   recent(): RecentEntry[]
 }
 
@@ -118,6 +120,8 @@ export function setupPresentations(o: {
   let recent: RecentEntry[] | null = null
   /** Paths the page may ask to open: the recent list, plus files the main process itself offered. */
   const offered = new Set<string>()
+  /** A file the app was started with, until the page has asked for it. */
+  let atStart: string | null = null
 
   // One file operation at a time, so a rename can never run in the middle of a write.
   let chain: Promise<unknown> = Promise.resolve()
@@ -481,6 +485,12 @@ export function setupPresentations(o: {
   /** The presentation that is open, read again from disk: used when the page starts or reloads. */
   ipcMain.handle('pres:current', (): Promise<OpenResult | null> =>
     serial(async () => {
+      if (atStart) {
+        // Started by double-clicking a file: it opens instead of the Home screen.
+        const path = atStart
+        atStart = null
+        return openPath(path)
+      }
       const p = current
       if (!p) return null
       // The name is matched first, so that the path we open is the final one.
@@ -734,6 +744,9 @@ export function setupPresentations(o: {
     requestOpen: (path) => {
       offered.add(path)
       o.getMain()?.webContents.send('pres:openRequest', path)
+    },
+    openAtStart: (path) => {
+      atStart = path
     },
     recent: () => recent ?? []
   }

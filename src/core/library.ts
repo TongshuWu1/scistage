@@ -176,6 +176,18 @@ export interface HomeData {
 /** The file name of an automatic version: a-20261207T190000.json (UTC). */
 export const autoVersionName = (at: Date, n = 0): string => `a-${at.toISOString().replace(/[-:]/g, '').slice(0, 15)}${n ? `-${n}` : ''}.json`
 
+/**
+ * The presentation named on a command line, if any: the last argument that is a `.scistage` file and
+ * not a switch. Windows passes it when a file is double-clicked in Explorer or picked from the jump list.
+ */
+export function deckArg(argv: readonly string[]): string | null {
+  for (let i = argv.length - 1; i >= 1; i--) {
+    const a = argv[i] ?? ''
+    if (!a.startsWith('-') && a.toLowerCase().endsWith(DECK_EXT) && a.length > DECK_EXT.length) return a
+  }
+  return null
+}
+
 // ---- the library folder on the Home screen ----------------------------------
 
 /** Is `path` the folder `root` itself or something inside it? Both must be absolute and already normalised. */

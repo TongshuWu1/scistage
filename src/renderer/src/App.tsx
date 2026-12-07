@@ -75,6 +75,8 @@ export function App(): React.JSX.Element {
   const [homeError, setHomeError] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  /** Until the main process has said what is open, so that Home does not flash before a presentation. */
+  const [starting, setStarting] = useState(true)
   // ---- versions: the newest numbered one, the deck it holds (while known), the panel, and a version being looked at ----
   const [latest, setLatest] = useState<number | null>(null)
   /** The deck object that equals the newest version, or null when the working copy is known to differ. */
@@ -514,7 +516,14 @@ export function App(): React.JSX.Element {
 
   // When the page starts (or reloads after an error), pick up the presentation that is open, if any.
   useEffect(() => {
-    void window.scistage.currentPresentation().then((r) => r?.ok && load(r))
+    // A file the app was started with comes the same way; if it cannot be opened, Home says why.
+    void window.scistage
+      .currentPresentation()
+      .then((r) => {
+        if (r?.ok) load(r)
+        else if (r && 'error' in r) setHomeError(r.error)
+      })
+      .finally(() => setStarting(false))
     return window.scistage.onOpenRequest((path) => openListedRef.current(path))
   }, [])
   const openListedRef = useRef(openListed)
@@ -1201,6 +1210,8 @@ export function App(): React.JSX.Element {
       )}
     </Dialog>
   )
+
+  if (starting) return <div className="app" />
 
   if (view === 'home')
     return (
