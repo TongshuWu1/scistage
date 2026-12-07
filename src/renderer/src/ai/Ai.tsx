@@ -7,6 +7,7 @@ import { measureMedia } from '../mediaTools'
 import { batchLabel, changedObjects, runBatch, touchedSlides, type BatchCommand } from '../../../mcp/batch'
 import type { DesktopInfo, McpInfo, McpState } from '../../../mcp/protocol'
 import { consentRefusal, waitText } from '../../../mcp/consent'
+import { trayChanges, trayToast, type TrayChanges } from '@core/tray'
 import { Button, Chip, ContextMenu, Dialog, Icon, Toggle, type MenuItem } from '../ui'
 import { activeEditor } from '../components/RichEditor'
 import './ai.css'
@@ -89,6 +90,13 @@ export function useAi(host: AiHost) {
   /** "Claude wants to use a picture from your PC" (spec M2, 1.2), while it waits for the person. */
   const [consent, setConsent] = useState<{ name: string; folder: string; total: number; deadline: number; answer: (a: 'once' | 'always' | 'no') => void } | null>(null)
   const consentOpen = useRef(false)
+  /**
+   * Spec M4, R9: the deck when the window went to the tray, and the changes AI apps made since. A second mark beside
+   * "since Claude connected", which it never touches. `titles` names every presentation that changed.
+   */
+  const tray = useRef<{ deck: Deck; owner: number | null; changes: TrayChanges; titles: string[] } | null>(null)
+  /** Shown on return from the tray when something changed: "Claude made N changes while SciStage was in the tray". */
+  const [trayReturn, setTrayReturn] = useState<{ count: number; deck: Deck; owner: number | null; titles: string[]; after: Deck } | null>(null)
 
   useEffect(() => {
     void window.scistage.mcpInfo().then(setState)
@@ -100,6 +108,24 @@ export function useAi(host: AiHost) {
       })
     })
   }, [])
+
+  useEffect(
+    () =>
+      window.scistage.onTray((e) => {
+        const h = hostRef.current
+        if (e === 'hidden') {
+          tray.current = { deck: h.histRef.current.present, owner: h.histRef.current.owner, changes: trayChanges({ hidden: false, count: 0 }, { type: 'hide' }), titles: [] }
+          setTrayReturn(null)
+          return
+        }
+        const t = tray.current
+        tray.current = null
+        window.scistage.trayChanges(0)
+        if (!t || t.changes.count === 0) return
+        setTrayReturn({ count: t.changes.count, deck: t.deck, owner: t.owner, titles: t.titles, after: h.histRef.current.present })
+      }),
+    []
+  )
 
   const run = useCallback(async (args: { label?: unknown; commands?: unknown }): Promise<unknown> => {
     // Never fight the user: wait while they type or drag, then give up.
@@ -123,6 +149,14 @@ export function useAi(host: AiHost) {
     const next = commit(before, r.deck, null, Date.now(), label)
     h.histRef.current = next
     h.setHist(next)
+    const t = tray.current
+    if (t) {
+      t.changes = trayChanges(t.changes, { type: 'change' })
+      if (!t.titles.includes(r.deck.title)) t.titles.push(r.deck.title)
+      window.scistage.trayChanges(t.changes.count)
+    }
+    // Back from the tray with the note still up: Claude's next change joins it (Undo all takes that back too).
+    setTrayReturn((n) => (n && n.owner === before.owner && n.after === before.present ? { ...n, count: n.count + 1, after: r.deck } : n))
     const numbers = touched.map((id) => r.deck.slides.findIndex((s) => s.id === id) + 1)
     setActivity((a) => [{ key: nextKey.current++, time: new Date(), label, slides: numbers, after: r.deck, owner: before.owner }, ...a].slice(0, 100))
     // The view follows Claude to the slide it changed, unless the user turned that off.
@@ -239,7 +273,28 @@ export function useAi(host: AiHost) {
     h.histRef.current = next
     h.setHist(next)
   }
-  return { consent, state, setState, activity: activity.filter((e) => e.owner === h.histRef.current.owner), editing, follow, setFollow, canUndoLatest, undoLatest, canUndoAll, undoAll, ownChanges }
+  /**
+   * R9 "Undo all": back to the deck from when the window went to the tray, in ONE history step (so Redo brings the
+   * changes back). Only for the same presentation, and only while nothing changed since the return.
+   */
+  const canUndoTray = !!trayReturn && trayReturn.owner === h.histRef.current.owner && trayReturn.after === h.histRef.current.present && trayReturn.deck !== trayReturn.after
+  const undoTray = (): void => {
+    if (!trayReturn || !canUndoTray) return
+    const next = commit(h.histRef.current, trayReturn.deck, null, Date.now(), 'Undo all changes made while SciStage was in the tray')
+    h.histRef.current = next
+    h.setHist(next)
+    setTrayReturn(null)
+  }
+  const keepTray = (): void => setTrayReturn(null)
+  const trayReturnSame = !!trayReturn && trayReturn.owner === h.histRef.current.owner && trayReturn.deck === trayReturn.after
+  // The person's own first change to the same presentation closes the note: from then on "Undo all" would also take
+  // back their work. Claude's changes stay listed in Activity. (Claude's own changes move `after` along in run().)
+  const present = h.histRef.current.present
+  const owner = h.histRef.current.owner
+  useEffect(() => {
+    if (trayReturn && trayReturn.owner === owner && trayReturn.after !== present) setTrayReturn(null)
+  }, [trayReturn, owner, present])
+  return { consent, trayReturn, canUndoTray, trayReturnSame, undoTray, keepTray, state, setState, activity: activity.filter((e) => e.owner === h.histRef.current.owner), editing, follow, setFollow, canUndoLatest, undoLatest, canUndoAll, undoAll, ownChanges }
 }
 
 export type Ai = ReturnType<typeof useAi>
@@ -415,6 +470,34 @@ export function AiActivityDialog({ ai, onClose }: { ai: Ai; onClose: () => void 
   )
 }
 
+// ---------------------------------------------------------------- back from the tray (spec M4, R9)
+
+/** "Claude made N changes while SciStage was in the tray", with Undo all and Keep. */
+export function AiTrayReturn({ ai }: { ai: Ai }): React.JSX.Element | null {
+  const r = ai.trayReturn
+  if (!r) return null
+  // Undo all works on the presentation that is open now, as it was at the hide. Otherwise say which ones changed, or,
+  // when Claude ended where it started (it undid its own changes), that nothing is different.
+  const where = ai.canUndoTray ? '' : ai.trayReturnSame ? '. The presentation is as it was before.' : r.titles.length > 0 ? ` (in ${r.titles.map((t) => `“${t}”`).join(', ')})` : ''
+  return (
+    <div className="ai-tray-return" role="status">
+      <Icon of={Bot} size={16} />
+      <span>
+        {trayToast(r.count, 'Claude')}
+        {where}
+      </span>
+      {ai.canUndoTray && (
+        <Button size={28} variant="outline" icon={<Icon of={Undo2} />} onClick={ai.undoTray}>
+          Undo all
+        </Button>
+      )}
+      <Button size={28} variant="default" onClick={ai.keepTray}>
+        {ai.canUndoTray ? 'Keep' : 'OK'}
+      </Button>
+    </div>
+  )
+}
+
 // ---------------------------------------------------------------- Help > Connect an AI App…
 
 export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onState: (s: McpState) => void }): React.JSX.Element {
@@ -453,6 +536,22 @@ export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onS
         >
           Allow AI apps on this PC to edit my presentations
         </Toggle>
+        {on && (
+          <div className="ai-tray">
+            <Toggle
+              checked={info?.keepInTray ?? true}
+              onChange={(v) =>
+                void window.scistage.mcpSetKeepInTray(v).then((s) => {
+                  onState(s)
+                  setInfo((i) => (i ? { ...i, ...s } : i))
+                })
+              }
+            >
+              Keep SciStage in the tray when I close the window
+            </Toggle>
+            <p className="ai-hint">So Claude can keep working. Quit from the tray icon.</p>
+          </div>
+        )}
         <p className="ai-what">
           Claude can read and change the presentation you have open, look at its slides, and start new presentations. It can copy a picture or video from your PC into the presentation only after you allow its folder. It cannot open other files, use the internet through SciStage, or run code. Every change is one step you can undo.
         </p>

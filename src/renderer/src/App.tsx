@@ -45,7 +45,7 @@ import { playTrigger, type TriggerRun } from './motion/play'
 import { MiniToolbar } from './components/MiniToolbar'
 import { QuickWheel, type WheelColor, type WheelSlot } from './components/QuickWheel'
 import { captureVideoFrame, measureMedia } from './mediaTools'
-import { AiActivityDialog, AiChip, AiConnectDialog, AiConsentDialog, useAi } from './ai/Ai'
+import { AiActivityDialog, AiChip, AiConnectDialog, AiConsentDialog, AiTrayReturn, useAi } from './ai/Ai'
 import { activeEditor, commitActiveEditor, onEditorChange, peekActiveEditor, RichEditor, type Committed } from './components/RichEditor'
 import { HtmlTextEditor } from './html/HtmlTextEditor'
 import { isHtmlSlide } from './html/HtmlSlide'
@@ -484,6 +484,8 @@ export function App(): React.JSX.Element {
           setSaveState('saved')
         } else {
           // Keep the work in memory and try again after 1, 2, 5, then every 10 seconds.
+          // A save problem needs the person: a window in the tray comes back (spec M4, R8). Once, not at every retry.
+          if (!a.retrying) window.scistage.needPerson()
           setSaveState('failed')
           setSaveError(r.error)
           a.retrying = true
@@ -2042,6 +2044,7 @@ export function App(): React.JSX.Element {
         <AiActivityDialog ai={ai} onClose={() => setAiDialog(null)} />
       ) : null}
       <AiConsentDialog ai={ai} />
+      <AiTrayReturn ai={ai} />
     </>
   )
 

@@ -98,6 +98,9 @@ declare global {
       onOpenRequest(cb: (path: string) => void): () => void
       onCloseRequest(cb: () => void): () => void
       closeReady(ok: boolean): void
+      onTray(cb: (e: 'hidden' | 'shown') => void): () => void
+      trayChanges(n: number): void
+      needPerson(): void
       reload(): void
       exportHtml(deckJson: string, slides?: { id: string; markup: string; hashes?: Record<string, string> }[]): Promise<{ ok: true; path: string; kind: 'file' | 'folder'; bytes: number; missing: string[] } | Fail>
       exportPdf(deckJson: string): Promise<{ ok: true; path: string; pages: number; bytes: number } | Fail>
@@ -137,6 +140,7 @@ declare global {
       onPresentState(cb: (s: PresentBroadcast | null) => void): () => void
       mcpInfo(): Promise<McpInfo>
       mcpSetEnabled(on: boolean): Promise<McpState>
+      mcpSetKeepInTray(on: boolean): Promise<McpState>
       mcpStop(): Promise<McpState>
       mcpReconnect(): Promise<McpState>
       mcpDesktop(): Promise<DesktopInfo>
