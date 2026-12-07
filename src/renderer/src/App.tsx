@@ -1006,6 +1006,16 @@ export function App(): React.JSX.Element {
     inGroup: entered !== null,
     disabled: preview !== null,
     editingText: editingId !== null,
+    click: editStep,
+    select: (ids) => {
+      if (editingId !== null) commitText()
+      setCroppingId(null)
+      setEnteredGroupId(null)
+      setSelectedIds(ids)
+    },
+    // Declared further down; this runs only on a click, long after.
+    playClick: (n) => playClickNow(n),
+    kind: kindOf,
     update: (targets, patch, key, label) => {
       if (targets.length > 0) execute('objects.update', { ...scope, ids: targets.map((c) => c.id), patch }, label ? { key, label } : { key })
     },

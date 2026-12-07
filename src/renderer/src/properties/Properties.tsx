@@ -142,7 +142,7 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
   const [query, setQuery] = useState('')
   /** The tab the user chose for objects, and a look at Slide or Presentation while something is selected. */
   const [objectTab, setObjectTab] = useState<TabId | null>(initialTab && initialTab !== 'slide' && initialTab !== 'deck' ? initialTab : null)
-  const [pageTab, setPageTab] = useState<'slide' | 'deck'>(initialTab === 'deck' ? 'deck' : 'slide')
+  const [pageTab, setPageTab] = useState<'slide' | 'deck' | 'animation'>(initialTab === 'deck' ? 'deck' : 'slide')
   const [peek, setPeek] = useState<'slide' | 'deck' | null>(null)
   const ids = ctx.items.map((c) => c.id).join(',')
   // A new selection ends the look at Slide or Presentation: the panel is about the object again.
@@ -167,6 +167,8 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
     } else {
       setPeek(null)
       setObjectTab(t)
+      // With nothing selected the Animation tab shows the build order of the selected click.
+      if (!has && t === 'animation') setPageTab(t)
     }
   }
   const ui = useMemo(() => ({ query, disabled: ctx.disabled }), [query, ctx.disabled])

@@ -184,3 +184,38 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 /* Colour rows of the HTML style panel (spec I): a swatch in front of the value, struck through for "None". */
 .prop-field .html-swatch { flex: none; width: 14px; height: 14px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--border-control); }
 .prop-field .html-swatch.clear { background: linear-gradient(to top right, transparent calc(50% - 0.75px), var(--text-muted) calc(50% - 0.75px), var(--text-muted) calc(50% + 0.75px), transparent calc(50% + 0.75px)); }
+
+/* ---- Animation tab: the build order of a click (look: design/look-mockups/timeline-a1-a2.html) ---- */
+.ord-count { font: 400 11px var(--font-code); color: var(--text-muted); }
+.ord-list { display: flex; flex-direction: column; gap: 4px; }
+.ord-item { display: flex; flex-direction: column; gap: 4px; }
+.ord { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 4px 0 2px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-sunken); font-size: 12px; }
+.ord.sel { border-color: var(--accent); background: var(--accent-soft); color: var(--on-accent-soft); }
+.ord.dragging { opacity: .55; }
+.ord.drop { box-shadow: 0 -2px 0 var(--accent); }
+.ord button { height: 24px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: 4px; }
+.ord button:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.ord-grip { flex: none; width: 16px; display: flex; align-items: center; justify-content: center; color: var(--text-muted); cursor: grab; touch-action: none; }
+.ord-grip:active { cursor: grabbing; }
+.ord-n { flex: none; width: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ord .ord-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; text-align: left; }
+.ord-name svg { flex: none; color: var(--text-muted); }
+.ord-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ord-name:hover span { text-decoration: underline; }
+.ord-time { flex: none; font: 400 11px var(--font-code); color: var(--text-muted); }
+.ord.sel .ord-time, .ord.sel .ord-n, .ord.sel .ord-grip, .ord.sel .ord-name svg { color: inherit; opacity: .8; }
+.ord .ord-more { flex: none; width: 22px; display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
+.ord .ord-more:hover { background: var(--bg-hover); color: var(--text); }
+.ord-detail { display: flex; flex-direction: column; gap: var(--sp-2); margin: 2px 0 6px 8px; padding-left: 8px; border-left: 2px solid var(--border); }
+.ord-actions { display: flex; gap: 6px; margin-top: 4px; }
+
+/* The curve picker: small drawn curves, the picked one in the accent colour, and its name. */
+.prop-curves { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.prop-curve-row { display: flex; flex-wrap: wrap; gap: 3px; }
+.prop-curve { width: 28px; height: 24px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 5px; background: transparent; cursor: pointer; }
+.prop-curve path { fill: none; stroke: var(--text-muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.prop-curve:hover:not(:disabled) { background: var(--bg-hover); }
+.prop-curve.on { border-color: var(--accent); background: var(--accent-soft); }
+.prop-curve.on path { stroke: var(--accent); }
+.prop-curve:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.prop-curve-name { font-size: 11px; color: var(--text-muted); }

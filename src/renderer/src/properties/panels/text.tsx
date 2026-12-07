@@ -1,12 +1,13 @@
 import { AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, Italic, List, ListOrdered, TextAlignCenter, TextAlignEnd, TextAlignStart } from 'lucide-react'
 import { contentAfterBoxChange, setParagraphs, sharedParagraph, toggleListAll, type RichText } from '@core/richtext'
+import { appearsOn } from '@core/motion'
 import { sharedValue } from '@core/paths'
 import type { Component } from '@core/schema'
 import { BUNDLED_FONTS, SYSTEM_FONTS } from '@core/theme'
 import { useTheme } from '../../components/Theme'
 import type { PanelDef, PropsCtx } from '../types'
 import { DataRows } from '../rows'
-import { ActionsField, ColorField, Half, Hint, NumberField, Row, SegmentedField, SelectField } from '../widgets'
+import { ActionsField, ColorField, Half, Hint, NumberField, Row, SegmentedField, SelectField, SwitchField } from '../widgets'
 
 type TextLike = Extract<Component, { type: 'text' | 'shape' }>
 const textsOf = (ctx: PropsCtx): TextLike[] => ctx.items.filter((c): c is TextLike => c.type === 'text' || c.type === 'shape')
@@ -92,6 +93,8 @@ export const paragraphPanel: PanelDef = {
     if (ctx.editingText) return <WhileEditing />
     const texts = textsOf(ctx)
     const written = texts.filter((c) => c.props.content.length > 0)
+    /** Text boxes only: a shape's text comes with its shape. */
+    const boxes = ctx.items.filter((c): c is Extract<Component, { type: 'text' }> => c.type === 'text')
     const same = (key: 'lineSpacing' | 'spaceAfter', fallback: number): number | null => {
       const values = written.map((c) => sharedParagraph(c.props.content, key, fallback))
       return values.length === 0 ? fallback : values.every((v) => v !== null && v === values[0]) ? values[0]! : null
@@ -138,6 +141,26 @@ export const paragraphPanel: PanelDef = {
           <Half />
         </Row>
         {written.length === 0 && <Hint>Line height, spacing and lists apply once the box has text.</Hint>}
+        {boxes.length > 0 && !ctx.inGroup && (
+          <>
+            <Row label="One by one" keywords="bullets paragraphs reveal build click by click animation appear">
+              <SwitchField
+                label="One by one"
+                value={boxes.every((c) => c.props.reveal === boxes[0]!.props.reveal) ? boxes[0]!.props.reveal === 'paragraphs' : null}
+                on="A click per paragraph"
+                off="All at once"
+                onChange={(v) => ctx.update(boxes, [{ path: 'props.reveal', value: v ? 'paragraphs' : 'all' }], 'reveal', v ? 'Show paragraphs one by one' : 'Show paragraphs all at once')}
+              />
+            </Row>
+            {boxes.length === 1 && boxes[0]!.props.reveal === 'paragraphs' && (
+              <Hint>
+                {boxes[0]!.props.content.length < 2
+                  ? 'With more than one paragraph, each comes on a click of its own.'
+                  : `The first paragraph comes on click ${appearsOn(ctx.slide, boxes[0]!.id)}, then one more on each click, the way the box comes in (Animation tab).`}
+              </Hint>
+            )}
+          </>
+        )}
       </>
     )
   }

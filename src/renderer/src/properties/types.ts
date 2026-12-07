@@ -38,6 +38,14 @@ export interface PropsCtx {
   disabled: boolean
   /** A text box is open for typing. Its words belong to the editor until it closes. */
   editingText: boolean
+  /** The click being edited under the slide. 0 = Start. */
+  click: number
+  /** Select these objects of the slide (top level), as a click on them would. */
+  select(ids: string[]): void
+  /** Play one click on the slide in the editor. */
+  playClick(click: number): void
+  /** What kind of object this is, in words and as an icon. */
+  kind(c: Component): { label: string; icon: LucideIcon }
   /** Set properties by path on these objects (the `objects.update` command). One undo step per key. */
   update(targets: Component[], patch: { path: string; value: unknown }[], key: string, label?: string): void
   /** Swap in changed objects, for changes a path cannot say (the `objects.replace` command). */
