@@ -640,7 +640,13 @@
     const posters = []
     const boxes = []
     for (const { el, path } of walk(slide)) {
-      if (inNote(slide, el)) continue
+      if (inNote(slide, el)) {
+        // Not an object, but still the file's own: it uses up its place, or an element the deck's code adds
+        // (RL's footer) would be taken for it and counted as the file's.
+        const depth = path === '' ? 0 : path.split('/').length
+        if (source && source.paths[path] === el.tagName) source.left[el.tagName + '@' + depth] = (source.left[el.tagName + '@' + depth] || 1) - 1
+        continue
+      }
       const c = getComputedStyle(el)
       const r = el.getBoundingClientRect()
       const item = {
