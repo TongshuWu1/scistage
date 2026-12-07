@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { findInTree, flowKind, sizeStyle, walkTree, type FlowKind } from '@core/html'
 import type { CommandId } from '@core/commands'
 import { badgeOf } from '@core/motion'
@@ -100,6 +100,8 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
   const latest = useRef({ slide, editing, level, scale })
   latest.current = { slide, editing, level, scale }
   const gesture = useRef<Gesture | null>(null)
+  /** Ends a drag or resize as Esc does (set while the host's pointer handling is in place). */
+  const cancel = useRef<() => void>(() => undefined)
 
   // The Properties panel reads computed styles from the slide being edited.
   useEffect(() => {
@@ -137,11 +139,33 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
       gesture.current = null
       window.removeEventListener('pointermove', move, true)
       window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', interrupted, true)
       window.removeEventListener('keydown', key, true)
+      window.removeEventListener('blur', interrupted)
+      document.removeEventListener('visibilitychange', interrupted)
       if (g) unshow(g)
       setDrag(null)
       if (g?.started) latest.current.editing.onBusy?.(false)
     }
+    /**
+     * Anything that takes the pointer away mid-drag ends it as Esc does, with nothing changed: the pointer
+     * cancelled, the window losing focus (a screenshot tool, Alt+Tab), the window hidden. Without it the
+     * pointer's release never arrives here, and the lifted copy stays on the slide.
+     */
+    const interrupted = (e: Event): void => {
+      if (e.type === 'visibilitychange' && document.visibilityState !== 'hidden') return
+      if (gesture.current) end()
+    }
+    /** Follow the pointer for a drag or a resize, until it is released or the gesture is interrupted. */
+    const follow = (): void => {
+      window.addEventListener('pointermove', move, true)
+      window.addEventListener('pointerup', up, true)
+      window.addEventListener('pointercancel', interrupted, true)
+      window.addEventListener('keydown', key, true)
+      window.addEventListener('blur', interrupted)
+      document.addEventListener('visibilitychange', interrupted)
+    }
+    cancel.current = end
     const run = (id: CommandId, params: unknown, label: string): void => {
       latest.current.editing.onCommand?.(id, params, { label })
     }
@@ -158,10 +182,10 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
       const parent = found.ancestors.at(-1)
       const arrange = parent ? (parent.type === 'group' ? (parent.props?.arrange ?? 'free') : 'free') : (slide.root?.arrange ?? 'free')
       const mode: Gesture['mode'] = c.html?.style?.['position'] === 'absolute' ? 'abs' : arrange === 'free' ? 'layout' : 'flow'
+      // A gesture still open (its release never came) ends first, so its copy does not stay behind.
+      if (gesture.current) end()
       gesture.current = { kind: 'drag', id, x0: e.clientX, y0: e.clientY, started: false, mode, el, r0: el.getBoundingClientRect() }
-      window.addEventListener('pointermove', move, true)
-      window.addEventListener('pointerup', up, true)
-      window.addEventListener('keydown', key, true)
+      follow()
     }
 
     const move = (e: PointerEvent): void => {
@@ -352,10 +376,9 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
           parentKind = flowKind(cs.display, cs.flexDirection)
         }
       }
+      if (gesture.current) end()
       gesture.current = { kind: 'resize', id: c.id, x0: pe.detail.x, y0: pe.detail.y, started: false, mode, el, r0: el.getBoundingClientRect(), handle: pe.detail.handle, ...(parentKind ? { parentKind } : {}) }
-      window.addEventListener('pointermove', move, true)
-      window.addEventListener('pointerup', up, true)
-      window.addEventListener('keydown', key, true)
+      follow()
     }
     // In the capture phase, and on the host: an event from inside a shadow root does not reach the
     // elements around it, so the stage never sees these presses, and nothing has to be stopped here.
@@ -368,6 +391,7 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
     host.addEventListener('ss-resize', handleDown)
     return () => {
       end()
+      cancel.current = () => undefined
       host.removeEventListener('pointerdown', down, cap)
       host.removeEventListener('dblclick', dbl, cap)
       host.removeEventListener('pointermove', hoverMove, cap)
@@ -376,6 +400,18 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
       host.removeEventListener('ss-resize', handleDown)
     }
   }, [host])
+
+  // Another slide (or another deck) ends a drag in progress: what it lifted belongs to the slide it started on.
+  useEffect(() => () => cancel.current(), [slide.id])
+  // Safety net: with no drag going on, no lifted copy and no faint original are left in the slide. (The slide's
+  // elements are React's and are kept from slide to slide; a copy added by hand would stay on every slide.)
+  useLayoutEffect(() => {
+    if (gesture.current) return
+    const sh = host?.shadowRoot
+    if (!sh) return
+    for (const el of sh.querySelectorAll('[data-ss-ghost]')) el.remove()
+    for (const el of sh.querySelectorAll('[data-ss-lifted]')) el.removeAttribute('data-ss-lifted')
+  })
 
   // Rectangles follow the layout every frame: fonts arrive, text reflows, a style edit moves things.
   const all = walkTree(slide.components)

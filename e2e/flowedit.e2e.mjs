@@ -113,6 +113,45 @@ t.ok('and the cards are drawn in the new order', await until(async () => (await 
 await s.menu('undo')
 t.ok('undo puts it back in one step', await until(() => kids('grid-2').join() === 'card-a,card-b,card-c'))
 
+// ---------- a drag that is interrupted (Tony, Windows: a screenshot tool took the pointer mid-drag)
+/** Press on card B and carry it a little, without releasing. */
+const pressAndCarry = async () => {
+  const bb = await rectOf('card-b')
+  await win.mouse.move(bb.x + bb.w / 2, bb.y + 20); await win.mouse.down()
+  for (let i = 1; i <= 6; i++) { await win.mouse.move(bb.x + bb.w / 2 - i * 20, bb.y + 20 + i * 4); await wait(16) }
+  await wait(120)
+}
+const leftOver = () => rawInSlide((root) => root.querySelectorAll('[data-ss-ghost], [data-ss-lifted]').length)
+for (const [what, fire] of [['the window loses focus', () => win.evaluate(() => window.dispatchEvent(new Event('blur')))], ['the pointer is cancelled', () => win.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1 })))]]) {
+  await pick('h3-b', 1)
+  await pressAndCarry()
+  const lifted = await leftOver()
+  await fire(); await wait(150)
+  const left = await leftOver()
+  await win.mouse.up(); await wait(250)
+  t.equal(`interrupted (${what}): the drag ends as Esc does, nothing is left and nothing moved`, [lifted, left, kids('grid-2').join()], [2, 0, 'card-a,card-b,card-c'])
+}
+// Another slide mid-drag: the lifted copy belongs to the slide it started on, and never shows on another.
+await pick('h3-b', 1)
+await pressAndCarry()
+await win.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true })))
+await win.locator('.thumb').first().evaluate((e) => e.click()); await wait(300)
+t.equal('another slide mid-drag: nothing of the drag shows there', await leftOver(), 0)
+await win.mouse.up(); await wait(200)
+await win.locator('.thumb').nth(1).click(); await wait(400)
+t.equal('and nothing is left on the slide it started on', [await leftOver(), kids('grid-2').join()], [0, 'card-a,card-b,card-c'])
+// Safety net: a lifted copy left in the slide by anything else goes at the next drawing when no drag is on.
+await rawInSlide((root) => { const c = root.querySelector('[data-ss-id="card-a"]'); const g = c.cloneNode(true); g.removeAttribute('data-ss-id'); g.setAttribute('data-ss-ghost', ''); c.after(g); c.setAttribute('data-ss-lifted', '') })
+await pick('h3-b', 1)
+t.equal('a stray lifted copy is taken away at the next drawing', await leftOver(), 0)
+// The next drag works as before.
+const a2 = await rectOf('card-a')
+const b2 = await rectOf('card-b')
+await dragFrom([b2.x + b2.w / 2, b2.y + 20], [a2.x + 30, a2.y + a2.h / 2])
+t.ok('after an interrupted drag, the next one works', await until(() => kids('grid-2').join() === 'card-b,card-a,card-c'))
+await s.menu('undo')
+await until(() => kids('grid-2').join() === 'card-a,card-b,card-c')
+
 // ---------- between groups: a heading from one card into another
 await pick('h3-a', 2)
 t.equal('two double clicks reach the heading in the first card', await selected(), ['h3-a'])
