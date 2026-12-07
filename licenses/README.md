@@ -20,3 +20,10 @@ The app's own interface (not the slides) uses:
 | Lucide icons | ISC | [lucide-ISC.txt](lucide-ISC.txt) |
 
 They come from the `@fontsource-variable/inter`, `@fontsource/space-grotesk` and `lucide-react` npm packages.
+
+## Libraries
+
+Every npm package whose code ships inside SciStage is listed in [libraries.json](libraries.json), with all their
+licence texts in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Help > About shows both. They are written by
+`node scripts/collect-licenses.mjs`: run it after adding or updating a dependency. Chromium's own notices ship with
+Electron as `LICENSES.chromium.html` in the install folder.

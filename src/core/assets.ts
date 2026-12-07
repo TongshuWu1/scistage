@@ -124,3 +124,31 @@ export function clampBoxToFrame(box: Box, frame: Box, min = 20): Box {
   const y2 = Math.max(Math.min(box.y + box.h, frame.y + frame.h), y1 + min)
   return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 }
 }
+
+/**
+ * The local files in a text/uri-list (one address per line, "#" lines are comments), as paths.
+ * Windows addresses become Windows paths: file:///C:/My%20Talk/a.png → C:\My Talk\a.png. Other addresses are skipped.
+ */
+export function filePathsFromUriList(text: string): string[] {
+  const out: string[] = []
+  for (const line of text.split(/\r?\n/)) {
+    const t = line.trim()
+    if (!t || t.startsWith('#') || !/^file:\/\//i.test(t)) continue
+    let url: URL
+    try {
+      url = new URL(t)
+    } catch {
+      continue
+    }
+    let p: string
+    try {
+      p = decodeURIComponent(url.pathname)
+    } catch {
+      continue
+    }
+    if (/^\/[A-Za-z]:\//.test(p)) out.push(p.slice(1).replace(/\//g, '\\'))
+    else if (url.host && url.host !== 'localhost') out.push(`\\\\${url.host}${p.replace(/\//g, '\\')}`)
+    else out.push(p)
+  }
+  return out
+}

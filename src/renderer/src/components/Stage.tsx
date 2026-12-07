@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import katex from 'katex'
 import { normalizeRotation, SHAPES, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 import { isVisible } from '@core/steps'
-import { boundsOf, contains, HANDLES, hasMedia, hasRotation, intersects, moveBy, outOfGroup, resizeRotated, rotationOf, setBounds, snapAngle, snapMove, toLocal, unionBox, visualBounds, type Handle } from '@core/geometry'
+import { groupPath } from '@core/groups'
+import { boundsOf, contains, HANDLES, hasMedia, hasRotation, intersects, moveBy, outOfGroup, resize, resizeRotated, resizeTogether, rotationOf, setBounds, snapAngle, snapMove, toLocal, unionBox, visualBounds, type Handle } from '@core/geometry'
 import { CropOverlay, ImageView, VideoView, type VideoMode } from './Media'
 import { LineView, ShapeView } from './Shapes'
 import { RichTextView } from './RichText'
@@ -63,10 +64,15 @@ interface Drag {
   pivot?: { x: number; y: number; angle: number }
   /** While rotating: the angle shown next to the pointer. */
   label?: { x: number; y: number; text: string }
+  /** Resizing several objects at once: the box around them when the drag began. */
+  together?: Layout
 }
 
 /** The CSS for an object's turn. A property of its own, so it does not fight with translate or scale. */
 const turned = (c: Component): React.CSSProperties => (rotationOf(c) === 0 ? {} : { rotate: `${rotationOf(c)}deg` })
+
+/** The right button inside a text box being typed in belongs to the text. */
+const inEditedText = (t: EventTarget): boolean => t instanceof Element && t.closest('[contenteditable=true]') !== null
 
 /** Which way each resize handle points, clockwise from straight up. */
 const HANDLE_ANGLE: Record<Handle, number> = { n: 0, ne: 45, e: 90, se: 135, s: 180, sw: 225, w: 270, nw: 315 }
@@ -126,13 +132,14 @@ export function Stage(props: {
   }, [width, height])
 
   // Inside a group, positions are relative to the group's corner: "origin" converts to slide positions.
-  const found = editing?.enteredGroupId ? slide.components.find((c) => c.id === editing.enteredGroupId) : undefined
-  const scope = found?.type === 'group' ? found : null
-  const origin = scope ? { x: scope.layout.x, y: scope.layout.y } : { x: 0, y: 0 }
+  // Groups can sit inside groups; `path` is the chain from the slide down to the group being edited.
+  const path = editing?.enteredGroupId ? groupPath(slide, editing.enteredGroupId) : []
+  const scope = path.length > 0 ? path[path.length - 1]! : null
+  const origin = path.reduce((o, g) => ({ x: o.x + g.layout.x, y: o.y + g.layout.y }), { x: 0, y: 0 })
   /** Inside a turned group everything is drawn and dragged in the group's own, turned frame. */
-  const scopeTurn = scope ? scope.rotation : 0
+  const scopeTurn = path.reduce((r, g) => r + g.rotation, 0)
   /** An object of the current scope as it sits on the slide. */
-  const onSlide = (c: Component): Component => (scope ? outOfGroup(scope, c) : c)
+  const onSlide = (c: Component): Component => path.reduceRight<Component>((k, g) => outOfGroup(g, k), c)
   const items = scope ? scope.children : slide.components
   const selectedIds = editing?.selectedIds ?? []
 
@@ -218,6 +225,12 @@ export function Stage(props: {
       if (e.shiftKey) p = snapAngle(fixed, p)
       const points: [[number, number], [number, number]] = i === 0 ? [p, fixed] : [fixed, p]
       setDrag({ ...drag, moved: true, cur: [{ ...first, props: { ...first.props, points } }] })
+    } else if (drag.together) {
+      // Several objects: the box around them is resized and everything in it scales along, as in a group.
+      // Turned objects only scale in proportion (corners only); pictures and video keep their shape unless Shift is held.
+      const keep = drag.origs.some(hasRotation) ? true : drag.origs.some(hasMedia) ? !e.shiftKey : e.shiftKey
+      const to = resize(drag.together, drag.mode as Handle, dx, dy, keep)
+      setDrag({ ...drag, moved: true, cur: resizeTogether(drag.origs, drag.together, to), guidesX: [], guidesY: [] })
     } else {
       // Pictures and video keep their shape unless Shift is held; for everything else Shift keeps it.
       // A group with anything turned in it always keeps its shape: stretching it one way would skew what is inside.
@@ -226,9 +239,17 @@ export function Stage(props: {
     }
   }
 
+  /** A handle of the box around several selected objects was pressed. */
+  const beginTogether = (e: React.PointerEvent, handle: Handle, origs: Component[]): void => {
+    if (!editing || e.button !== 0) return
+    e.stopPropagation()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    setDrag({ mode: handle, startX: e.clientX, startY: e.clientY, origs, cur: origs, moved: false, guidesX: [], guidesY: [], together: unionBox(origs.map(visualBounds)) })
+  }
+
   const end = (): void => {
     if (!drag) return
-    if (drag.moved) editing?.onChange(drag.cur, drag.mode === 'rotate' ? 'Rotate' : undefined)
+    if (drag.moved) editing?.onChange(drag.cur, drag.mode === 'rotate' ? 'Rotate' : drag.together ? 'Resize' : undefined)
     setDrag(null)
   }
 
@@ -262,14 +283,16 @@ export function Stage(props: {
         onPointerCancel={end}
         onDoubleClick={(e) => {
           e.stopPropagation()
-          if (c.type === 'group' && !scope) {
-            // Double-click goes into the group and picks the child under the pointer.
+          if (c.type === 'group') {
+            // Double-click goes into the group (inside a group, into the group within it) and picks the child under the pointer.
             const p = slidePoint(e)
-            const hit = [...c.children].reverse().find((k) => contains(visualBounds(outOfGroup(c, k)), p.x, p.y))
+            const hit = [...c.children].reverse().find((k) => contains(visualBounds(onSlide(outOfGroup(c, k))), p.x, p.y))
             editing.onEnterGroup(c.id, hit ? [hit.id] : [])
-          } else if (c.type !== 'group') editing.onStartEdit(c.id)
+          } else editing.onStartEdit(c.id)
         }}
         onContextMenu={(e) => {
+          // In text that is being typed, the right button is the browser's: spelling suggestions, cut, copy and paste.
+          if (inEditedText(e.target)) return
           e.stopPropagation()
           if (!selectedIds.includes(c.id)) editing.onSelect([c.id])
           editing.onContextMenu(e, true)
@@ -290,14 +313,41 @@ export function Stage(props: {
     )
   }
 
-  /** An object that is only shown. */
-  const still = (c: Component, extra = ''): React.JSX.Element => {
+  /** An object that is only shown. `base`: how far the groups around it are turned. */
+  const still = (c: Component, extra = '', base = 0): React.JSX.Element => {
     const l = boundsOf(c)
     return (
       <div key={c.id} className={`comp type-${c.type}${extra}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c) }}>
-        <Node c={c} turn={rotationOf(c)} showPlaceholder={false} videoMode={videoMode(c)} />
+        <Node c={c} turn={base + rotationOf(c)} showPlaceholder={false} videoMode={videoMode(c)} />
       </div>
     )
+  }
+
+  /**
+   * One object while editing, `depth` groups down the path. Inside a group its children are editable, and the rest
+   * of the slide (and of each group around it) is faded and inert. `base`: how far the groups around it are turned.
+   */
+  const inScope = (c: Component, depth: number, base: number): React.JSX.Element | null => {
+    if (depth === path.length) return interactive(c)
+    const g = path[depth]!
+    if (c.id !== g.id) return still(c, ' outside-group', base)
+    return (
+      <div key={c.id} className="comp entered-group" data-group={g.id} style={{ left: g.layout.x, top: g.layout.y, width: g.layout.w, height: g.layout.h, ...turned(g) }}>
+        {g.children.map((k) => inScope(k, depth + 1, base + g.rotation))}
+      </div>
+    )
+  }
+  /** The frame the overlay is drawn in: the innermost group's own box, inside every group around it. */
+  const framed = (inner: React.ReactNode): React.JSX.Element => {
+    if (path.length === 0) return <div className="overlay">{inner}</div>
+    return path.reduceRight<React.ReactNode>(
+      (child, g, i) => (
+        <div className={i === 0 ? 'overlay' : 'overlay-frame'} style={{ left: g.layout.x, top: g.layout.y, width: g.layout.w, height: g.layout.h, ...turned(g) }}>
+          {child}
+        </div>
+      ),
+      inner
+    ) as React.JSX.Element
   }
 
   const selected = items.filter((c) => selectedIds.includes(c.id)).map(live)
@@ -305,6 +355,10 @@ export function Stage(props: {
   /** Handles are for objects that can be moved: not for locked ones, and not for hidden ones, which only show where they are. */
   const handled = single && !single.locked && !single.hidden ? single : null
   const orig = (id: string): Component => items.find((c) => c.id === id)!
+  /** Several objects selected, none locked or hidden: one box with resize handles around them all. */
+  const together = selected.length > 1 && !selected.some((c) => c.locked || c.hidden || c.id === editing?.editingId || c.id === cropping?.id) ? selected : null
+  const togetherBox = together ? unionBox(together.map(visualBounds)) : null
+  const togetherTurned = together ? together.some(hasRotation) : false
   const dragHandlers = { onPointerMove: move, onPointerUp: end, onPointerCancel: end }
 
   // ---- dragging on empty space: select with a box, or draw a new shape or line ----
@@ -335,8 +389,8 @@ export function Stage(props: {
       return
     }
     if (Math.hypot(box.w, box.h) * scale < 4) {
-      // A plain click on empty space: leave the group if inside one, otherwise clear the selection.
-      if (scope) editing.onEnterGroup(null, [scope.id])
+      // A plain click on empty space: leave the group (one level) if inside one, otherwise clear the selection.
+      if (scope) editing.onEnterGroup(path.length > 1 ? path[path.length - 2]!.id : null, [scope.id])
       else editing.onSelect([])
       return
     }
@@ -378,7 +432,7 @@ export function Stage(props: {
       onPointerMove={(e) => rubberMove(e, marquee, setMarquee)}
       onPointerUp={finishMarquee}
       onPointerCancel={() => setMarquee(null)}
-      onContextMenu={(e) => editing?.onContextMenu(e, false)}
+      onContextMenu={(e) => !inEditedText(e.target) && editing?.onContextMenu(e, false)}
     >
       <ThemeContext.Provider value={theme}>
       <div
@@ -401,22 +455,13 @@ export function Stage(props: {
         {slide.components.map((c) => {
           if (step !== null && !isVisible(c, step)) return null
           if (!editing) return still(c)
-          if (scope) {
-            // Inside a group: its children are editable, and the rest of the slide is faded and inert.
-            if (c.id !== scope.id) return still(c, ' outside-group')
-            return (
-              <div key={c.id} className="comp entered-group" style={{ left: scope.layout.x, top: scope.layout.y, width: scope.layout.w, height: scope.layout.h, ...turned(scope) }}>
-                {scope.children.map(interactive)}
-              </div>
-            )
-          }
-          return interactive(c)
+          return inScope(c, 0, 0)
         })}
 
         {deck.slideNumbers && <div className="slide-number">{number}</div>}
 
         {editing && (
-          <div className="overlay" style={scope && scopeTurn !== 0 ? { left: origin.x, top: origin.y, width: scope.layout.w, height: scope.layout.h, ...turned(scope) } : { left: origin.x, top: origin.y }}>
+          framed(<>
             {scope && <div className="group-frame" style={{ left: 0, top: 0, width: scope.layout.w, height: scope.layout.h }} />}
 
             {cropping?.type === 'image' && (
@@ -463,6 +508,15 @@ export function Stage(props: {
               </div>
             )}
 
+            {together && togetherBox && (
+              <div className="selection handles together" data-testid="together-box" style={{ left: togetherBox.x, top: togetherBox.y, width: togetherBox.w, height: togetherBox.h }}>
+                {/* With anything turned in the selection, corners only: it resizes in proportion. */}
+                {HANDLES.filter((h) => h.length === 2 || !togetherTurned).map((h) => (
+                  <span key={h} className={`handle h-${h}`} style={{ cursor: handleCursor(h, scopeTurn) }} onPointerDown={(e) => beginTogether(e, h, together.map((c) => orig(c.id)))} {...dragHandlers} />
+                ))}
+              </div>
+            )}
+
             {handled?.type === 'line' &&
               handled.props.points.map(([x, y], i) => (
                 <span
@@ -473,7 +527,7 @@ export function Stage(props: {
                   {...dragHandlers}
                 />
               ))}
-          </div>
+          </>)
         )}
 
         {drag?.label && (

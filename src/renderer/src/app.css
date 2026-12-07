@@ -142,6 +142,7 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 /* The accent outline has a thin white halo, so it shows on a slide of any colour. */
 .selection { position: absolute; outline: calc(1.5px * var(--inv)) solid var(--accent); box-shadow: 0 0 0 calc(2.5px * var(--inv)) color-mix(in srgb, var(--halo) 70%, transparent); pointer-events: none; }
 .selection.multi { outline-width: calc(1px * var(--inv)); }
+.selection.together { outline: calc(1px * var(--inv)) dashed var(--accent); box-shadow: none; }
 /* Locked: selectable, but nothing to drag. Hidden while editing: only an outline that shows where it is. */
 .comp.editable.locked { cursor: default; }
 .selection.locked, .selection.hidden-object { outline: calc(1.5px * var(--inv)) dashed var(--text-muted); }
@@ -394,3 +395,12 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 /* Milestone flag on a Home card */
 .home-flag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; margin-top: 6px; padding: 2px 8px; border-radius: var(--r-pill); background: var(--accent-soft); color: var(--on-accent-soft); font: 500 11px var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-flag svg { flex: none; }
+/* Status bar: where you are while working inside groups ("Slide 4 › Group 2 › Group 1"). */
+.status .breadcrumb { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.status .breadcrumb .crumb { display: inline-flex; align-items: center; gap: 2px; }
+.status .breadcrumb .crumb-sep { padding: 0 2px; color: var(--text-disabled); }
+.status .breadcrumb button { height: 20px; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--text-muted); font: inherit; cursor: pointer; }
+.status .breadcrumb button:hover { background: var(--bg-hover); color: var(--text); }
+.status .breadcrumb button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.status .breadcrumb [aria-current] { color: var(--text); font-weight: 600; }
+.overlay-frame { position: absolute; pointer-events: none; }

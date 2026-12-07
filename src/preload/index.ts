@@ -87,6 +87,19 @@ const api = {
       files.map((f) => webUtils.getPathForFile(f)).filter((p) => p !== '')
     ),
   pasteMedia: () => ipcRenderer.invoke('asset:paste'),
+  /** Files that came with a paste event (copied in Explorer). Files with no place on disk, such as a pasted screenshot, are left to pasteMedia. */
+  importPasted: (files: File[]) => {
+    const paths = files.map((f) => webUtils.getPathForFile(f)).filter((p) => p !== '')
+    return paths.length === 0 ? Promise.resolve({ ok: false, canceled: true }) : ipcRenderer.invoke('asset:importPaths', paths)
+  },
+  /** Pick the file of a missing picture or video again. */
+  relinkMedia: (src: string) => ipcRenderer.invoke('asset:relink', src),
+  missingMedia: (srcs: string[]) => ipcRenderer.invoke('asset:missing', srcs),
+  // ---- Help ----
+  aboutInfo: () => ipcRenderer.invoke('about:info'),
+  aboutLicence: (which: string) => ipcRenderer.invoke('about:licence', which),
+  openChromiumNotices: () => ipcRenderer.send('about:chromium'),
+  openLogFolder: () => ipcRenderer.send('log:openFolder'),
   /** Save a video frame, captured by the page as a PNG, into the project. */
   savePoster: (png: Uint8Array) => ipcRenderer.invoke('asset:savePoster', png),
   clearClipboard: () => ipcRenderer.send('clipboard:clear'),

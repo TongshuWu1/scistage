@@ -1,10 +1,10 @@
 import { z } from 'zod'
 import { align, distribute, type AlignMode } from './arrange'
-import { addSlide, duplicateSlide, groupItems, idMaker, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
+import { addSlide, duplicateSlide, groupItems, groupPath, idMaker, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceAsset, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
 import { boundsOf, moveBy } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
 import { allIds, Component, Deck, type Slide } from './schema'
-import { Background, Theme } from './theme'
+import { AssetRef, Background, Theme } from './theme'
 
 /**
  * Deck commands: every change to a presentation, as a named, checked, pure function.
@@ -35,7 +35,7 @@ const define = <P extends z.ZodType, R>(def: CommandDef<P, R>): CommandDef<P, R>
 
 const id = z.string().min(1)
 const slideId = id.describe('The id of a slide.')
-const groupId = id.optional().describe('Work inside this group on the slide instead of on the slide itself. Positions are then relative to the group.')
+const groupId = id.optional().describe('Work inside this group on the slide instead of on the slide itself; it may be a group inside another group. Positions are then relative to that group.')
 const ids = z.array(id).min(1).describe('The ids of the objects to change.')
 
 function slideOf(deck: Deck, slideId: string): Slide {
@@ -46,9 +46,11 @@ function slideOf(deck: Deck, slideId: string): Slide {
 function scopeOf(deck: Deck, slideId: string, groupId: string | undefined): { slide: Slide; items: Component[]; origin: { x: number; y: number } } {
   const slide = slideOf(deck, slideId)
   if (groupId === undefined) return { slide, items: slide.components, origin: { x: 0, y: 0 } }
-  const g = slide.components.find((c) => c.id === groupId)
-  if (g?.type !== 'group') return fail(`There is no group with the id "${groupId}" on slide "${slideId}".`)
-  return { slide, items: g.children, origin: { x: g.layout.x, y: g.layout.y } }
+  // The group may sit inside other groups: positions are relative to the innermost one.
+  const path = groupPath(slide, groupId)
+  if (path.length === 0) return fail(`There is no group with the id "${groupId}" on slide "${slideId}".`)
+  const origin = path.reduce((o, g) => ({ x: o.x + g.layout.x, y: o.y + g.layout.y }), { x: 0, y: 0 })
+  return { slide, items: path[path.length - 1]!.children, origin }
 }
 
 /** The objects with these ids, in the order they are stacked. Every id must be there. */
@@ -315,6 +317,19 @@ export const commands = {
     params: z.object({ title: z.string().min(1).optional(), slideNumbers: z.boolean().optional() }),
     run(deck, p) {
       return { deck: { ...deck, ...(p.title !== undefined ? { title: p.title } : {}), ...(p.slideNumbers !== undefined ? { slideNumbers: p.slideNumbers } : {}) }, result: null }
+    }
+  }),
+
+  'assets.relink': define({
+    title: 'Relink media',
+    params: z.object({
+      from: AssetRef.describe('The media file as the presentation names it now, such as "assets/1a2b3c4d-robot.png".'),
+      to: AssetRef.describe('The file to use instead. It must already be in assets/.')
+    }),
+    run(deck, p) {
+      const r = replaceAsset(deck, p.from, p.to)
+      if (r.count === 0) fail(`Nothing in this presentation uses "${p.from}".`)
+      return { deck: r.deck, result: { count: r.count } }
     }
   })
 }

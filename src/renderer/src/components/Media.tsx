@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { Crop, ImageComponent, Layout, VideoComponent } from '@core/schema'
 import { clampBoxToFrame, uncroppedFrame } from '@core/assets'
 import { HANDLES, resize, toLocal, type Handle } from '@core/geometry'
@@ -9,13 +9,40 @@ const OBJECT_FIT = { cover: 'cover', contain: 'contain', stretch: 'fill' } as co
 
 const fileLabel = (src: string): string => src.replace(/^assets\/[0-9a-f]{8}-/, '')
 
+/**
+ * Relink… on a missing picture or video. Only the slide being edited provides it, so thumbnails, the slide show
+ * and exports show the placeholder without a button.
+ */
+export const RelinkContext = createContext<((src: string) => void) | null>(null)
+/**
+ * Media files known to be missing (checked on disk when the presentation opened). The browser may still hold a
+ * picture from before it was deleted, so a failed load alone is not enough to show the placeholder.
+ */
+export const MissingMediaContext = createContext<ReadonlySet<string>>(new Set())
+
 function Missing({ what, src }: { what: string; src: string }): React.JSX.Element {
+  const relink = useContext(RelinkContext)
   return (
     <div className="media-missing">
       <span>
         Missing {what}
         <br />
         {fileLabel(src)}
+        {relink && (
+          <>
+            <br />
+            <button
+              type="button"
+              className="relink-button"
+              // A press here must not start dragging the object.
+              onPointerDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onClick={() => relink(src)}
+            >
+              Relink…
+            </button>
+          </>
+        )}
       </span>
     </div>
   )
@@ -40,7 +67,8 @@ export function ImageView({ c }: { c: ImageComponent }): React.JSX.Element {
   const assetUrl = useAssetUrl()
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const p = c.props
-  if (failedSrc === p.src) return <Missing what="image" src={p.src} />
+  const missing = useContext(MissingMediaContext)
+  if (failedSrc === p.src || missing.has(p.src)) return <Missing what="image" src={p.src} />
   return (
     <div
       className="media"
@@ -114,7 +142,8 @@ export function VideoView({ c, mode, onPreviewEnd }: { c: VideoComponent; mode: 
 
   finishRef.current = finish
 
-  if (failedSrc === p.src) return <Missing what="video" src={p.src} />
+  const missing = useContext(MissingMediaContext)
+  if (failedSrc === p.src || missing.has(p.src)) return <Missing what="video" src={p.src} />
   return (
     <div className="media" style={{ borderRadius: p.radius }} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
       <video
