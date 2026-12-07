@@ -50,10 +50,27 @@ export interface StepDiff {
   moved: string[]
 }
 
+/**
+ * The slide as a plain tree, for turning it into objects where there is no DOM (the main process, tests).
+ * A text node is a string. `path` is the element's place in the live slide (the key of `elements`).
+ */
+export type CapturedNode = string | CapturedElementNode
+export interface CapturedElementNode {
+  tag: string
+  path: string
+  /** Every attribute as captured; addresses already point into assets/ where the file was copied. */
+  attrs: Record<string, string>
+  children: CapturedNode[]
+  /** An <svg> is kept whole, as markup: its children are not listed. */
+  outer?: string
+}
+
 export interface CapturedSlide {
   index: number
   /** The slide element at its last step, with posters for canvases and videos, scripts and notes taken out. Addresses point into assets/. */
   html: string
+  /** The same, as a tree. Absent in captures made before the mapping half. */
+  tree?: CapturedElementNode
   tag: string
   /** The slide's own id in the page, if any. */
   id?: string
@@ -71,7 +88,7 @@ export interface CapturedSlide {
   /** Screenshot of the original at the last step, under .scistage/import/. */
   screenshot: string
   /** Pictures standing in for canvases and videos, by element path. */
-  posters: { path: string; kind: 'canvas' | 'video'; file: string }[]
+  posters: { path: string; kind: 'canvas' | 'video' | 'frame'; file: string }[]
 }
 
 export interface CapturedResource {
@@ -260,6 +277,37 @@ export function resourceKind(url: string): CapturedResource['kind'] {
 
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
+const percent = (f: number): string => `${(f * 100).toFixed(f < 0.01 ? 2 : 1)} %`
+function pixelCell(x: ReportExtra, i: number): string {
+  const p = x.pixels?.find((q) => q.slide === i)
+  if (!p) return '<td>not checked</td>'
+  return `<td${p.differs > x.pixelLimit ? ' class="bad"' : ''}>${percent(p.differs)}${p.differs > x.pixelLimit ? ' — differs' : ''}</td>`
+}
+function pixelPictures(x: ReportExtra): string {
+  const bad = (x.pixels ?? []).filter((p) => p.picture)
+  if (bad.length === 0) return ''
+  return `<h2>Slides that do not match (original left, SciStage right, differences outlined)</h2>\n${bad.map((p) => `<h3>Slide ${p.slide + 1}: ${percent(p.differs)}</h3><img class="cmp" src="${esc(p.picture!.replace(/^\.scistage\//, ''))}" alt="Slide ${p.slide + 1}">`).join('\n')}`
+}
+function extraHtml(x: ReportExtra, list: (items: string[]) => string): string {
+  const kinds = Object.entries(x.objects).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}: ${v}`)
+  const why = Object.entries(x.htmlBecause).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}: ${v}`)
+  const over = (x.pixels ?? []).filter((p) => p.differs > x.pixelLimit).length
+  const check = x.pixels === null ? `Not done${x.pixelError ? `: ${x.pixelError}` : ''}.` : `${(x.pixels.length - over)} of ${x.pixels.length} slides match the original within ${percent(x.pixelLimit)} of their pixels.`
+  return `<h2>The SciStage deck</h2>
+<p>${esc(x.deckFile)}</p>
+<p>${x.editable} objects you can click and edit, ${x.keptAsHtml} kept as HTML or code.</p>
+<h3>Objects by kind</h3>
+${list(kinds)}
+<h3>Kept as HTML, and why</h3>
+${list(why)}
+<h3>Sections</h3>
+${list(x.sections)}
+<h3>Not brought in yet</h3>
+${list(x.notMapped)}
+<h2>Check against the original</h2>
+<p>${esc(check)}</p>`
+}
+
 /** The elements flagged as made by code, by slide, at most 300 lines. */
 function madeList(d: CapturedDeck): string {
   const lines: string[] = []
@@ -274,13 +322,28 @@ function madeList(d: CapturedDeck): string {
 }
 
 /** The import report as a small HTML page, saved next to the capture. */
-export function reportHtml(d: CapturedDeck): string {
+/** What the mapping half adds to the report: the objects made, and the pixel check (6.3 steps 5 to 9). */
+export interface ReportExtra {
+  deckFile: string
+  objects: Record<string, number>
+  editable: number
+  keptAsHtml: number
+  htmlBecause: Record<string, number>
+  sections: string[]
+  notMapped: string[]
+  /** Per slide: the share of pixels that differ from the original, and a side-by-side picture when it is over the limit. */
+  pixels: { slide: number; differs: number; picture?: string }[] | null
+  pixelLimit: number
+  pixelError?: string
+}
+
+export function reportHtml(d: CapturedDeck, x?: ReportExtra): string {
   const r = d.report
   const row = (k: string, v: string | number): string => `<tr><th>${esc(k)}</th><td>${typeof v === 'number' ? v : esc(v)}</td></tr>`
   const list = (items: string[]): string => (items.length === 0 ? '<p class="none">None.</p>' : `<ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`)
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Import report: ${esc(d.source.title)}</title>
-<style>body{font:14px/1.5 system-ui,sans-serif;max-width:900px;margin:32px auto;padding:0 16px;color:#1a1d23}th{text-align:left;padding-right:24px;font-weight:600}td,th{padding:3px 0}h2{margin-top:28px}.none{color:#59616d}table.slides td{padding-right:16px}</style>
+<style>body{font:14px/1.5 system-ui,sans-serif;max-width:900px;margin:32px auto;padding:0 16px;color:#1a1d23}th{text-align:left;padding-right:24px;font-weight:600}td,th{padding:3px 0}h2{margin-top:28px}.none{color:#59616d}table.slides td{padding-right:16px}td.bad{color:#b42318;font-weight:600}img.cmp{max-width:100%;border:1px solid #c9ced6;margin:8px 0 20px}</style>
 </head><body>
 <h1>Import report: ${esc(d.source.title)}</h1>
 <p>${esc(d.source.file)}</p>
@@ -301,10 +364,12 @@ ${row('Resources copied', r.resources.copied)}
 ${row('Stylesheets read', r.stylesheets.read)}
 ${row('Time', `${r.seconds.toFixed(1)} s`)}
 </table>
+${x ? extraHtml(x, list) : ''}
 <h2>Slides</h2>
-<table class="slides"><tr><th>#</th><th>Steps</th><th>Elements</th><th>Notes</th></tr>
-${d.slides.map((s) => `<tr><td>${s.index + 1}</td><td>${s.steps === null ? 'not recorded' : s.steps.length}</td><td>${s.elements.length}</td><td>${s.notes ? 'yes' : ''}</td></tr>`).join('\n')}
+<table class="slides"><tr><th>#</th><th>Steps</th><th>Elements</th><th>Notes</th>${x?.pixels ? '<th>Differs from the original</th>' : ''}</tr>
+${d.slides.map((s) => `<tr><td>${s.index + 1}</td><td>${s.steps === null ? 'not recorded' : s.steps.length}</td><td>${s.elements.length}</td><td>${s.notes ? 'yes' : ''}</td>${x?.pixels ? pixelCell(x, s.index) : ''}</tr>`).join('\n')}
 </table>
+${x?.pixels ? pixelPictures(x) : ''}
 <h2>Resources that could not be copied</h2>
 ${list(r.resources.failed.map((f) => `${f.url}: ${f.error}`))}
 <h2>Stylesheets fetched by SciStage (the page could not read them)</h2>

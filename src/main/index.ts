@@ -352,7 +352,7 @@ function buildMenu(): void {
         { label: 'SciStage on GitHub', click: () => void shell.openExternal(REPO_URL) },
         { label: 'Open Log Folder', click: () => void openLogFolder() },
         // Spec I2: the capture half of the HTML deck importer, until the import has a screen of its own.
-        ...(devImportShown() ? ([{ label: 'Import HTML (developer)…', click: () => void runDevImport(mainWindow) }] as MenuItemConstructorOptions[]) : []),
+        ...(devImportShown() ? ([{ label: 'Import HTML (developer)…', click: () => void runDevImport(mainWindow, { render: printing.renderSlides, open: (f) => presentations.requestOpen(f) }) }] as MenuItemConstructorOptions[]) : []),
         { type: 'separator' },
         { label: 'About SciStage', click: act('about') }
       ]

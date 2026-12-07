@@ -1,4 +1,5 @@
-import { BrowserWindow, dialog, ipcMain, nativeImage, type WebContents } from 'electron'
+import { BrowserWindow, dialog, ipcMain, nativeImage, session, type Session, type WebContents } from 'electron'
+import { assetResponse } from './assets'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { parseDeck, type Deck } from '../core/schema'
@@ -28,7 +29,16 @@ const READY_TIMEOUT_MS = 60_000
  * same Stage as everywhere else) and then print or capture it. The page is given the slide's exact
  * size at a scale of 1, so neither the screen size nor Windows display scaling (125 %, 150 %) can change the result.
  */
-export function setupPrintExport(): { thumbnail: (deckJson: string, width: number) => Promise<Buffer> } {
+export interface PrintExport {
+  thumbnail: (deckJson: string, width: number) => Promise<Buffer>
+  /**
+   * Every slide of a deck that is not the open one, as PNGs at the deck's size, its pictures read from
+   * `assetsDir`. Used by the HTML import to check each slide against the original (spec I 6.3 step 8).
+   */
+  renderSlides: (deckJson: string, assetsDir: string) => Promise<Buffer[]>
+}
+
+export function setupPrintExport(): PrintExport {
   const jobs = new Map<WebContents, Job>()
 
   ipcMain.handle('print:info', async (e) => {
@@ -41,7 +51,7 @@ export function setupPrintExport(): { thumbnail: (deckJson: string, width: numbe
   })
 
   /** Open the unseen window for a deck, run `work` with it, and always close it again. */
-  async function withPrintWindow<T>(deck: Deck, deckJson: string, steps: PrintSteps, single: boolean, work: (win: BrowserWindow, ready: (index: number) => Promise<void>) => Promise<T>): Promise<T> {
+  async function withPrintWindow<T>(deck: Deck, deckJson: string, steps: PrintSteps, single: boolean, work: (win: BrowserWindow, ready: (index: number) => Promise<void>) => Promise<T>, own?: Session): Promise<T> {
     const { width, height } = deck.canvas
     const win = new BrowserWindow({
       width,
@@ -56,7 +66,8 @@ export function setupPrintExport(): { thumbnail: (deckJson: string, width: numbe
         sandbox: true,
         nodeIntegration: false,
         backgroundThrottling: false,
-        offscreen: { deviceScaleFactor: 1 }
+        offscreen: { deviceScaleFactor: 1 },
+        ...(own ? { session: own } : {})
       }
     })
     const contents = win.webContents
@@ -238,5 +249,36 @@ export function setupPrintExport(): { thumbnail: (deckJson: string, width: numbe
     thumbQueue = next.catch(() => undefined)
     return next
   }
-  return { thumbnail }
+  const renderSlides = async (deckJson: string, assetsDir: string): Promise<Buffer[]> => {
+    const parsed = parseDeck(deckJson)
+    if (!parsed.ok) throw new Error(parsed.error)
+    const deck = parsed.deck
+    const { width, height } = deck.canvas
+    // A session of its own, whose asset: addresses read from this deck's folder and not the open presentation's.
+    const own = session.fromPartition(`scistage-check-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    own.protocol.handle('asset', (request) => assetResponse(request, assetsDir))
+    try {
+      return await withPrintWindow(
+        deck,
+        deckJson,
+        'final',
+        true,
+        async (win, ready) => {
+          const out: Buffer[] = []
+          for (let i = 0; i < deck.slides.length; i++) {
+            win.webContents.send('print:show', i)
+            await ready(i)
+            const shot = (await win.webContents.debugger.sendCommand('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width, height, scale: 1 }, captureBeyondViewport: true })) as { data: string }
+            out.push(Buffer.from(shot.data, 'base64'))
+          }
+          return out
+        },
+        own
+      )
+    } finally {
+      own.protocol.unhandle('asset')
+      void own.clearStorageData().catch(() => undefined)
+    }
+  }
+  return { thumbnail, renderSlides }
 }
