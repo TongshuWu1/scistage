@@ -38,7 +38,11 @@ const TEXT_PAIRS: [string, string][] = [
   // Hints on the canvas around the slide (spec V8), at its lightest point.
   ['--text-muted', '--canvas-center'],
   ['--on-accent', '--accent'],
-  ['--accent', '--bg-surface'],
+  // --accent is a fill (spec V9); lines and text on the panels use --accent-text.
+  ['--accent-text', '--bg-surface'],
+  ['--accent-text', '--bg-app'],
+  ['--accent-text', '--bg-sunken'],
+  ['--accent-text', '--bg-hover'],
   ['--on-accent-soft', '--accent-soft'],
   ['--danger', '--bg-surface'],
   ['--success', '--bg-surface'],
@@ -53,14 +57,30 @@ const OUTLINE_PAIRS: [string, string][] = [
   ['--accent', '--bg-app'],
   // A selection that pokes past the slide must still show on the canvas.
   ['--accent', '--canvas-center'],
-  ['--accent', '--canvas-edge']
+  ['--accent', '--canvas-edge'],
+  ['--accent-text', '--canvas-center'],
+  ['--accent-text', '--canvas-edge'],
+  // The selected row and the pressed chip: an outline on the soft accent fill, and on the pressed grey.
+  ['--accent-text', '--accent-soft'],
+  ['--accent-text', '--bg-active']
 ]
 
 describe('colour tokens', () => {
   const t = tokens()
 
+  it('keeps the greys neutral, R = G = B (spec V9)', () => {
+    for (const name of ['--bg-app', '--bg-surface', '--bg-sunken', '--bg-hover', '--bg-active', '--border', '--border-control', '--text', '--text-muted', '--text-disabled', '--canvas-center', '--canvas-edge']) {
+      const h = t[name]!
+      expect(h.slice(1, 3) === h.slice(3, 5) && h.slice(3, 5) === h.slice(5, 7), name).toBe(true)
+    }
+  })
+
+  it('white reads on the accent fill (spec V9)', () => {
+    expect(contrast('#ffffff', t['--accent']!)).toBeGreaterThanOrEqual(4.5)
+  })
+
   it('defines every colour token', () => {
-    for (const name of ['--bg-app', '--bg-surface', '--bg-sunken', '--bg-hover', '--bg-active', '--border', '--border-control', '--text', '--text-muted', '--text-disabled', '--accent', '--on-accent', '--accent-soft', '--on-accent-soft', '--danger', '--success', '--warning', '--canvas-center', '--canvas-edge']) {
+    for (const name of ['--bg-app', '--bg-surface', '--bg-sunken', '--bg-hover', '--bg-active', '--border', '--border-control', '--text', '--text-muted', '--text-disabled', '--accent', '--on-accent', '--accent-text', '--accent-soft', '--on-accent-soft', '--danger', '--success', '--warning', '--canvas-center', '--canvas-edge']) {
       expect(t[name], name).toMatch(/^#[0-9a-f]{6}$/)
     }
   })
@@ -81,7 +101,7 @@ describe('canvas', () => {
   })
   it('keeps the slide ring and selection as tokens, not colour values in app.css', () => {
     expect(css).toMatch(/--slide-ring:\s*rgba\(255, 255, 255, \.08\)/)
-    expect(css).toMatch(/--selection:\s*color-mix\(in srgb, var\(--accent\) 85%, transparent\)/)
+    expect(css).toMatch(/--selection:\s*color-mix\(in srgb, var\(--accent-text\) 85%, transparent\)/)
   })
 })
 

@@ -25,9 +25,34 @@ for (const file of files) {
     for (const m of line.matchAll(COLOR)) if (line[m.index - 1] !== '&') found.push(`${rel}:${i + 1}  ${m[0]}  ${line.trim().slice(0, 100)}`)
   })
 }
+// Spec V9: --accent is a FILL. Lines and text on the panels use --accent-text, because the fill blue
+// is too dark to read on the panels (2.7 to 1). So var(--accent) may only fill an area.
+const FILL = new Set(['background', 'background-color', 'fill', 'accent-color'])
+const ACCENT = /([A-Za-z-]+)['"]?\s*:\s*['"]?([^;{}\n]*?)var\(--accent\)/g
+const accentFound = []
+const hexChecked = files.length
+walk(join(root, 'src', 'player')) // the player shares tokens.css, so the same rule holds there
+for (const file of files) {
+  if (!/\.(css|tsx?)$/.test(file) || file.endsWith(join('theme', 'tokens.css'))) continue
+  const rel = relative(root, file).replaceAll('\\', '/')
+  readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+    if (/^\s*(\/\/|\*|\/\*)/.test(line)) return
+    for (const m of line.matchAll(ACCENT)) {
+      const prop = m[1].replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())
+      // An inset box-shadow bar is a fill too.
+      if (FILL.has(prop) || (prop === 'box-shadow' && /\binset\b/.test(m[2]))) continue
+      accentFound.push(`${rel}:${i + 1}  ${prop}  ${line.trim().slice(0, 100)}`)
+    }
+  })
+}
+if (accentFound.length > 0) {
+  console.error(`var(--accent) used as a line or text (${accentFound.length}); use var(--accent-text) there (spec V9):\n` + accentFound.join('\n'))
+  process.exit(1)
+}
+
 if (found.length > 0) {
   console.error(`Colour values outside theme/tokens.css and theme/deck.css (${found.length}):\n` + found.join('\n'))
   console.error('\nUse a token (var(--…)) instead, or add one to tokens.css.')
   process.exit(1)
 }
-console.log(`No colour values outside the token files (${files.length} files checked).`)
+console.log(`No colour values outside the token files (${hexChecked} files checked); var(--accent) only as a fill.`)
