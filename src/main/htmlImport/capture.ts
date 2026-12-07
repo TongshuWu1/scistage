@@ -17,6 +17,7 @@ import {
   assetName,
   chooseSize,
   diffStates,
+  isEmptyDiff,
   isStep,
   reportHtml,
   resourceKind,
@@ -34,7 +35,9 @@ import {
   type ElementState,
   type FrameElement,
   type ImportReport,
-  type StepDiff
+  type ClickInteraction,
+  type StepDiff,
+  type TransitionRan
 } from '../../core/htmlCapture'
 import { mapUrls, rewriteDeckCss, rewriteUnits } from '../../core/css'
 import PAGE_SCRIPT from './page.js?raw'
@@ -187,6 +190,46 @@ async function press(h: Hidden, name: string): Promise<void> {
   const k = KEYS[name]!
   await h.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k.key, code: k.code, windowsVirtualKeyCode: k.vk, nativeVirtualKeyCode: k.vk, ...(k.text ? { text: k.text } : {}) })
   await h.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k.key, code: k.code, windowsVirtualKeyCode: k.vk, nativeVirtualKeyCode: k.vk })
+}
+
+/** Elements a deck's code reacts to by themselves; clicking them would run demos, not open or close things. */
+const NOT_POKED = new Set(['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A', 'CANVAS', 'VIDEO', 'AUDIO', 'IFRAME', 'LABEL'])
+/** At most this many elements are clicked per slide, to keep the import quick. */
+const MAX_CLICKS = 12
+
+/**
+ * Spec I4: the elements of slide i that listen for clicks, each clicked once (and once more, to see if it
+ * toggles back). Found through the debugger's list of event listeners, so a card whose code added its
+ * listener is found too. A click does not bubble, so a deck that moves on when clicked stays.
+ */
+async function clickInteractions(h: Hidden, i: number, states: () => Promise<ElementState[]>, quiet: () => Promise<number>): Promise<ClickInteraction[]> {
+  const slide = (await h.cdp('Runtime.evaluate', { expression: `window.__ss.els[${i}]` })) as { result: { objectId?: string } }
+  if (!slide.result.objectId) return []
+  await h.cdp('DOM.getDocument', { depth: 0 })
+  const found = (await h.cdp('DOMDebugger.getEventListeners', { objectId: slide.result.objectId, depth: -1 })) as { listeners: { type: string; backendNodeId?: number }[] }
+  const nodes = [...new Set(found.listeners.filter((l) => l.type === 'click' && l.backendNodeId).map((l) => l.backendNodeId!))]
+  const paths: string[] = []
+  for (const backendNodeId of nodes) {
+    const node = (await h.cdp('DOM.resolveNode', { backendNodeId })) as { object: { objectId?: string } }
+    if (!node.object.objectId) continue
+    const r = (await h.cdp('Runtime.callFunctionOn', { objectId: node.object.objectId, functionDeclaration: `function () { return ${JSON.stringify([...NOT_POKED])}.includes(this.tagName) ? null : window.__ss.pathIn(${i}, this) }`, returnByValue: true })) as { result: { value?: string | null } }
+    const p = r.result.value
+    if (typeof p === 'string' && p !== '') paths.push(p)
+  }
+  const out: ClickInteraction[] = []
+  for (const path of paths.slice(0, MAX_CLICKS)) {
+    const before = await states()
+    if (!(await h.js<boolean>(`window.__ss.poke(${i}, ${JSON.stringify(path)})`))) continue
+    await quiet()
+    const after = await states()
+    const diff = diffStates(before, after)
+    if (!isStep(diff)) continue
+    await h.js<boolean>(`window.__ss.poke(${i}, ${JSON.stringify(path)})`)
+    await quiet()
+    const back = diffStates(before, await states())
+    out.push({ path, diff, toggles: isEmptyDiff(back) || !isStep(back) })
+  }
+  return out
 }
 
 interface PageSlide {
@@ -366,7 +409,11 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       let dead = 0
       for (let p = 0; p < MAX_PRESSES * n; p++) {
         await press(h, driven)
-        await quiet()
+        // How things came in (spec I 8), read while the transitions run, alongside the wait for them to end.
+        const [ran] = await Promise.all([
+          h.js<string>(`window.__ss.transitions(${at}).then((r) => JSON.stringify(r))`).then((t) => JSON.parse(t) as Record<string, TransitionRan>).catch((): Record<string, TransitionRan> => ({})),
+          quiet()
+        ])
         const now = await current()
         if (now !== at && now >= 0) {
           at = now
@@ -379,20 +426,24 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
         const d = diffStates(before, after)
         before = after
         if (isStep(d)) {
+          // Only for what the press showed or hid: a transition elsewhere (a hover, a clock) says nothing.
+          const mine = Object.fromEntries(Object.entries(ran).filter(([path]) => d.shown.includes(path) || d.hidden.includes(path)))
+          if (Object.keys(mine).length > 0) d.ran = mine
           steps[at]!.push(d)
           dead = 0
         } else if (++dead >= DEAD_PRESSES) break
         stopped()
       }
     }
-    const clicks = steps.reduce((t, s) => t + (s?.length ?? 0), 0)
-    done('clicks', `${clicks} ${clicks === 1 ? 'click' : 'clicks'}`)
+    const pressCount = steps.reduce((t, s) => t + (s?.length ?? 0), 0)
+    done('clicks', `${pressCount} ${pressCount === 1 ? 'click' : 'clicks'}`)
 
     begin('capturing slides')
     start('capture')
     // ---- step 4: capture every slide at its last step, walking the deck again from the start ----
     const pageSlides: PageSlide[] = []
     const shots: Buffer[] = []
+    const clicks: ClickInteraction[][] = []
     const noSteps: number[] = []
     if (driven !== 'direct') {
       await restart()
@@ -449,6 +500,8 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
         const small = nativeImage.createFromBuffer(shots[shots.length - 1]!).resize({ width: 192, quality: 'good' })
         emit({ kind: 'thumb', index: i, total: n, png: small.toDataURL() })
       }
+      // Spec I4: what clicking things on the slide does (recorded for A3 triggers), after its picture is taken.
+      clicks[i] = await clickInteractions(h, i, () => states(i), quiet).catch(() => [])
       // One more press moves on to the next slide, as a presenter would.
       if (driven !== 'direct' && i < n - 1) {
         for (let p = 0; p < 3 && (await current()) === i; p++) {
@@ -644,6 +697,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
         box: p.box,
         frame: frameKey.get(key)!,
         steps: steps[i] ?? null,
+        ...(clicks[i] && clicks[i]!.length > 0 ? { clicks: clicks[i] } : {}),
         elements: p.elements,
         notes: p.notes,
         screenshot: posix.join('.scistage', 'import', shotName),

@@ -47,6 +47,11 @@ try {
   c.ok('each click shows exactly one thing', second.every((s) => s.shown.length >= 1), JSON.stringify(second.map((s) => s.shown)))
   c.ok('the last click shows the list item and the pill', second[2].shown.length === 2, JSON.stringify(second[2].shown))
   c.ok('the class that showed it is recorded', second[0].classes.some((x) => x.added.includes('shown')), JSON.stringify(second[0].classes))
+  const pillRan = second[2].ran?.['2']
+  c.ok('the transition that showed the pill is recorded (spec I4)', pillRan && pillRan.props.includes('opacity') && pillRan.props.includes('transform') && Math.round(pillRan.ms) === 400, JSON.stringify(second[2].ran))
+  c.equal('clicking the pill was recorded, as a toggle', (d.slides[1].clicks ?? []).map((k) => [k.path, k.diff.classes.map((x) => x.added).flat(), k.toggles]), [['2', ['picked'], true]])
+  c.equal('no other slide has click interactions', d.slides.filter((s, i) => i !== 1 && s.clicks).length, 0)
+  c.match('with where it rose from', pillRan?.from?.transform ?? '', /translateY\(20px\)|matrix\(1, 0, 0, 1, 0, 20\)/)
 
   // ---- what is on the slides ----
   c.equal('the slide box is the whole slide', [d.slides[0].box.w, d.slides[0].box.h], [1600, 900])
@@ -96,7 +101,7 @@ try {
   const deckFile = join(out, 'steps-deck.scistage')
   const sd = JSON.parse(readFileSync(deckFile, 'utf8'))
   if (process.env.DUMP_DECK) console.log(JSON.stringify(sd))
-  c.equal('the deck is in the current format (7) with four slides', [sd.schemaVersion, sd.slides.length], [7, 4])
+  c.equal('the deck is in the current format (8) with four slides', [sd.schemaVersion, sd.slides.length], [8, 4])
   c.equal('the frame chain went into the deck', sd.frames[0].chain.map((f) => f.tag), ['html', 'body', 'div'])
   c.equal('every slide keeps its root box', sd.slides.map((s) => [s.root.html.tag, s.root.box.w, s.root.box.h, s.frame]), Array(4).fill(['section', 1600, 900, 'f1']))
   c.equal('notes went across', sd.slides[0].notes, 'Say hello and name the three parts.')
@@ -109,6 +114,19 @@ try {
   ])
   c.equal('the title text is editable text', sd.slides[0].components[0].props.content[0].runs[0].text, 'Steps Deck')
   c.equal('the list kept its three items', sd.slides[1].components[1].props.content.length, 3)
+  // ---- the clicks (spec I4) ----
+  const [title, list, pill] = sd.slides[1].components
+  c.equal('the list shows its items one by one', list.props.reveal, 'paragraphs')
+  c.equal('the clicks of slide 2', sd.slides[1].beats.map((b) => b.items.map((i) => [i.target === list.id ? 'list' : i.target === pill.id ? 'pill' : i.target === title.id ? 'title' : i.target, i.clip, i.params ?? null])), [
+    [['list', 'appear', null]],
+    [['title', 'classes', { add: 'lit', remove: '' }]],
+    [['pill', 'fly-in', { direction: 'bottom', distance: 20 }]]
+  ])
+  c.equal('the pill rises with the deck’s own timing', [sd.slides[1].beats[2].items[0].ms, sd.slides[1].beats[2].items[0].ease], [400, 'slowDown'])
+  c.equal('the pill keeps the classes it has while it shows', pill.html.classes, ['pill', 'later', 'shown'])
+  c.equal('the title starts without the class it gets on click 2', title.html.classes ?? [], [])
+  const mappingNow = JSON.parse(readFileSync(doneFile, 'utf8'))
+  c.match('the report keeps the click on the pill for later', mappingNow.mapping.clicks.interactions.join('\n'), /Slide 2, the paragraph “All three shown”: adds the class picked \(and back on a second click\) when clicked; kept for later/)
   c.equal('the picture points at the copy', sd.slides[2].components[1].props.src, 'assets/mark.svg')
   c.ok('the canvas keeps its poster', existsSync(join(out, sd.slides[3].components[1].props.poster)), sd.slides[3].components[1].props.poster)
   c.equal('what code made stays HTML (with its classes)', sd.slides[0].components[2].html.classes, ['by-code'])
