@@ -137,16 +137,18 @@ export function passPress(e: React.PointerEvent, target: () => Element | null, o
 export function StatePill({ id, pill, onHover, target }: { id: string; pill: StatePillProps; onHover?: (id: string | null) => void; target?: () => Element | null }): React.JSX.Element {
   const open = pill.openId === id
   const ref = useRef<HTMLSpanElement>(null)
-  const full = useRef(0)
-  const [small, setSmall] = useState(false)
+  /** 0: hand, Closed and Open; 1: the hand and the state it is in; 2: the state alone. The widths seen for each. */
+  const [level, setLevel] = useState(0)
+  const widths = useRef<number[]>([])
   useLayoutEffect(() => {
     const el = ref.current
-    const room = el?.parentElement?.getBoundingClientRect().width ?? 0
-    if (!el || room === 0) return
-    if (!small) full.current = el.getBoundingClientRect().width
-    const next = full.current > room - 8
-    if (next !== small) setSmall(next)
+    const room = (el?.parentElement?.getBoundingClientRect().width ?? 0) - 8
+    if (!el || room <= 0) return
+    widths.current[level] = el.getBoundingClientRect().width
+    if (widths.current[level]! > room && level < 2) setLevel(level + 1)
+    else if (level > 0 && (widths.current[level - 1] ?? Infinity) <= room) setLevel(level - 1)
   })
+  const small = level > 0
   const stop = (e: React.SyntheticEvent): void => e.stopPropagation()
   const choose = (want: boolean) => (e: React.MouseEvent) => {
     // The pointer is handled by passPress; this is the keyboard's Enter or Space.
@@ -159,9 +161,11 @@ export function StatePill({ id, pill, onHover, target }: { id: string; pill: Sta
   }
   return (
     <span ref={ref} className={'state-pill' + (open ? ' is-open' : '') + (small ? ' small' : '')} role="group" aria-label="Show as" onPointerDown={(e) => passPress(e, target ?? (() => ref.current?.parentElement ?? null), pressed)} onPointerUp={stop} onDoubleClick={stop} onContextMenu={stop}>
-      <span className="sp-hand" title="Clickable in the show. Point here to see what it plays." onPointerEnter={() => onHover?.(id)} onPointerLeave={() => onHover?.(null)}>
-        <HandIcon />
-      </span>
+      {level < 2 && (
+        <span className="sp-hand" title="Clickable in the show. Point here to see what it plays." onPointerEnter={() => onHover?.(id)} onPointerLeave={() => onHover?.(null)}>
+          <HandIcon />
+        </span>
+      )}
       {small ? (
         <button type="button" className="on" data-show={open ? 'open' : 'closed'} title={open ? 'Shown open: click to show it closed' : 'Shown closed: click to show it open'} onClick={(e) => e.detail === 0 && pill.onShow(id, !open)}>
           {open ? 'Open' : 'Closed'}

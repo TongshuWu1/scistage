@@ -25,9 +25,9 @@ const deck = {
   slides: [
     {
       id: 's',
-      components: [shape('card', 200, 200, 600, 400, 'Vacuum', { name: 'Vacuum card' }), shape('answer', 240, 420, 520, 140, 'It may learn to dump dirt'), shape('other', 1000, 200, 400, 200, 'Plain')],
+      components: [shape('card', 200, 200, 600, 400, 'Vacuum', { name: 'Vacuum card' }), shape('answer', 240, 420, 520, 140, 'It may learn to dump dirt'), shape('other', 1000, 200, 400, 200, 'Plain'), shape('tiny', 1000, 700, 160, 90, 'Tiny')],
       beats: [],
-      triggers: [{ id: 'tc', on: { click: 'card' }, mode: 'toggle', items: [{ id: 'i1', target: 'answer', clip: 'fade-in', at: 0 }] }]
+      triggers: [{ id: 'tc', on: { click: 'card' }, mode: 'toggle', items: [{ id: 'i1', target: 'answer', clip: 'fade-in', at: 0 }] }, { id: 'tt', on: { click: 'tiny' }, mode: 'toggle', items: [{ id: 'i2', target: 'tiny', clip: 'change', at: 0, set: { 'layout.y': 760 } }] }]
     },
     { id: 's2', components: [shape('two', 200, 200, 400, 200, 'Slide two')], beats: [] }
   ]
@@ -90,6 +90,29 @@ await win.locator('.thumb').nth(1).click(); await win.waitForTimeout(250)
 await win.locator('.thumb').first().click(); await win.waitForTimeout(250)
 await at(300, 260); await win.waitForTimeout(250)
 t.equal('another slide and back: shown closed again, no banner; selecting the card shows Closed', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.mode-banner').count(), await win.locator('.state-pill button.on').innerText()], [0, 0, 'Closed'])
+// A press on the pill that moves drags the object, and does not switch (design, after RL's small cards).
+await at(300, 260); await win.waitForTimeout(250)
+{
+  const p = await win.locator('.state-pill').getByRole('button', { name: 'Closed' }).boundingBox()
+  await win.mouse.move(p.x + p.width / 2, p.y + p.height / 2); await win.mouse.down()
+  await win.mouse.move(p.x + p.width / 2 + 40, p.y + p.height / 2 + 30, { steps: 6 }); await win.mouse.up()
+  t.ok('a drag that starts on the pill moves the card', await until(() => read().slides[0].components.find((c) => c.id === 'card').layout.x > 230), JSON.stringify(read().slides[0].components.find((c) => c.id === 'card').layout))
+  t.equal('and does not switch it', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.state-pill button.on').innerText()], [0, 'Closed'])
+  await win.keyboard.press('Control+z')
+  t.ok('one undo step puts it back', await until(() => read().slides[0].components.find((c) => c.id === 'card').layout.x === 200))
+}
+// An object narrower than the pill: the hand and its state only, and a click switches it.
+await at(1080, 745); await win.waitForTimeout(300)
+const small = win.locator('main.canvas [data-id="tiny"] > .state-pill')
+t.equal('narrow object: a small pill with the state it is in', [await small.evaluate((e) => e.classList.contains('small')), await small.locator('button').allInnerTexts()], [true, ['Closed']])
+const [sp, tiny] = [await small.boundingBox(), await win.locator('main.canvas [data-id="tiny"]').boundingBox()]
+t.ok('it is no wider than the object', sp.width <= tiny.width, JSON.stringify([sp, tiny]))
+await win.screenshot({ path: join(outputDir, 'c21-small.png') })
+await small.locator('button').click(); await win.waitForTimeout(250)
+t.equal('a click on it shows the object open', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('main.canvas [data-id="tiny"] > .state-pill button').allInnerTexts()], [1, ['Open']])
+await win.locator('main.canvas [data-id="tiny"] > .state-pill button').click(); await win.waitForTimeout(250)
+t.equal('and again closed', await win.locator('.canvas-stage.at-trigger').count(), 0)
+await win.keyboard.press('Escape'); await win.waitForTimeout(150)
 t.equal('the pill changes no file: Show as is a view', read().slides[0].triggers, deck.slides[0].triggers)
 t.equal('no errors', s.errors, [])
 await s.close()
