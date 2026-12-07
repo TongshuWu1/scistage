@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import katex from 'katex'
 import { normalizeRotation, SHAPES, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 import { isVisible } from '@core/steps'
 import { groupPath } from '@core/groups'
 import { boundsOf, contains, HANDLES, hasMedia, hasRotation, intersects, moveBy, outOfGroup, resize, resizeRotated, resizeTogether, rotationOf, setBounds, snapAngle, snapMove, toLocal, unionBox, visualBounds, type Handle } from '@core/geometry'
-import { CropOverlay, ImageView, VideoView, type VideoMode } from './Media'
+import { CropOverlay, ImageView, MissingMediaContext, VideoView, type VideoMode } from './Media'
 import { LineView, ShapeView } from './Shapes'
 import { RichTextView } from './RichText'
 import type { Committed, RichEditor } from './RichEditor'
@@ -47,6 +47,8 @@ export interface StageEditing {
   onCropCancel: () => void
   /** Video playing as a preview in the editor, if any. */
   previewId: string | null
+  /** Relink… on a missing picture or video. Missing files come from MissingMediaContext. */
+  onRelink?: (src: string) => void
   onPreviewEnd: () => void
 }
 
@@ -117,6 +119,7 @@ export function Stage(props: {
   const [drawing, setDrawing] = useState<Rubber | null>(null)
   /** A locked object was pressed: a click selects it, a drag from it draws a selection box as if the slide were empty there. */
   const pressedLocked = useRef<string | null>(null)
+  const missingMedia = useContext(MissingMediaContext)
   const busy = drag !== null || marquee !== null || drawing !== null
   const onBusy = editing?.onBusy
   useEffect(() => onBusy?.(busy), [busy, onBusy])
@@ -516,6 +519,28 @@ export function Stage(props: {
                 ))}
               </div>
             )}
+
+            {editing.onRelink &&
+              // One button per missing file, on the front-most object that uses it: relinking fixes every use at once.
+              [...items].reverse().filter((c, i, list) => (c.type === 'image' || c.type === 'video') && list.findIndex((o) => (o.type === 'image' || o.type === 'video') && !o.hidden && o.props.src === c.props.src) === i).map((c) => {
+                // A missing picture or video: a Relink… button at screen size, centred on its placeholder. Part of the editor, never of the slide.
+                if ((c.type !== 'image' && c.type !== 'video') || c.hidden || !missingMedia.has(c.props.src) || c.id === cropping?.id) return null
+                const b = boundsOf(live(c))
+                const src = c.props.src
+                return (
+                  <button
+                    key={`relink-${c.id}`}
+                    type="button"
+                    className="ui-btn outline relink-overlay"
+                    style={{ left: b.x + b.w / 2, top: b.y + b.h / 2 }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    onClick={() => editing.onRelink?.(src)}
+                  >
+                    Relink…
+                  </button>
+                )
+              })}
 
             {handled?.type === 'line' &&
               handled.props.points.map(([x, y], i) => (

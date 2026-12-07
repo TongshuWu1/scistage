@@ -10,39 +10,22 @@ const OBJECT_FIT = { cover: 'cover', contain: 'contain', stretch: 'fill' } as co
 const fileLabel = (src: string): string => src.replace(/^assets\/[0-9a-f]{8}-/, '')
 
 /**
- * Relink… on a missing picture or video. Only the slide being edited provides it, so thumbnails, the slide show
- * and exports show the placeholder without a button.
- */
-export const RelinkContext = createContext<((src: string) => void) | null>(null)
-/**
- * Media files known to be missing (checked on disk when the presentation opened). The browser may still hold a
- * picture from before it was deleted, so a failed load alone is not enough to show the placeholder.
+ * Media files known to be missing: checked on disk when the presentation opened, and any that fail to load since.
+ * The browser may still hold a picture from before it was deleted, so a failed load alone is not enough.
+ * The editor draws a Relink… button over each one (see Stage); the placeholder itself has none, so the slide
+ * show and exports never show it.
  */
 export const MissingMediaContext = createContext<ReadonlySet<string>>(new Set())
+/** Told when a picture or video fails to load, so the editor can offer Relink… for it. */
+export const ReportMissingContext = createContext<((src: string) => void) | null>(null)
 
 function Missing({ what, src }: { what: string; src: string }): React.JSX.Element {
-  const relink = useContext(RelinkContext)
   return (
     <div className="media-missing">
       <span>
         Missing {what}
         <br />
         {fileLabel(src)}
-        {relink && (
-          <>
-            <br />
-            <button
-              type="button"
-              className="relink-button"
-              // A press here must not start dragging the object.
-              onPointerDown={(e) => e.stopPropagation()}
-              onDoubleClick={(e) => e.stopPropagation()}
-              onClick={() => relink(src)}
-            >
-              Relink…
-            </button>
-          </>
-        )}
       </span>
     </div>
   )
@@ -68,13 +51,14 @@ export function ImageView({ c }: { c: ImageComponent }): React.JSX.Element {
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const p = c.props
   const missing = useContext(MissingMediaContext)
+  const report = useContext(ReportMissingContext)
   if (failedSrc === p.src || missing.has(p.src)) return <Missing what="image" src={p.src} />
   return (
     <div
       className="media"
       style={{ borderRadius: p.radius, opacity: p.opacity }}
     >
-      <img src={assetUrl(p.src)} alt={p.alt} draggable={false} style={croppedImageStyle(p.crop, p.fit)} onError={() => setFailedSrc(p.src)} />
+      <img src={assetUrl(p.src)} alt={p.alt} draggable={false} style={croppedImageStyle(p.crop, p.fit)} onError={() => (setFailedSrc(p.src), report?.(p.src))} />
       {/* Drawn above the picture so the border is not hidden by it. */}
       {p.border.width > 0 && <div className="media-border" style={{ borderRadius: p.radius, boxShadow: `inset 0 0 0 ${p.border.width}px ${resolveColor(p.border.color, theme)}` }} />}
     </div>
@@ -143,6 +127,7 @@ export function VideoView({ c, mode, onPreviewEnd }: { c: VideoComponent; mode: 
   finishRef.current = finish
 
   const missing = useContext(MissingMediaContext)
+  const report = useContext(ReportMissingContext)
   if (failedSrc === p.src || missing.has(p.src)) return <Missing what="video" src={p.src} />
   return (
     <div className="media" style={{ borderRadius: p.radius }} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
@@ -155,7 +140,7 @@ export function VideoView({ c, mode, onPreviewEnd }: { c: VideoComponent; mode: 
         muted={p.muted || mode === 'still'}
         controls={showControls}
         style={{ width: '100%', height: '100%', objectFit: OBJECT_FIT[p.fit], cursor: mode === 'present' ? 'pointer' : undefined }}
-        onError={() => setFailedSrc(p.src)}
+        onError={() => (setFailedSrc(p.src), report?.(p.src))}
         onEnded={(e) => finish(e.currentTarget)}
         onPlay={() => setStarted(true)}
         onClick={(e) => {

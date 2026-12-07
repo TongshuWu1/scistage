@@ -16,7 +16,7 @@ import { distinctColors } from '@core/color'
 import { ThemeContext } from './components/Theme'
 import { groupPath, replaceItems, scopeItems, setScopeItems, slidesUsing, starterObject } from '@core/edit'
 import { deckAssets } from '@core/exportHtml'
-import { MissingMediaContext, RelinkContext } from './components/Media'
+import { MissingMediaContext, ReportMissingContext } from './components/Media'
 import type { ImportedAsset, MenuAction, PresentBroadcast, UpdateStatus } from './env'
 import type { Intent } from '@core/present'
 import { NotesPane } from './components/Notes'
@@ -124,6 +124,8 @@ export function App(): React.JSX.Element {
   /** Media files of the open presentation that were not on disk when it opened (and have not been relinked since). */
   const [missing, setMissing] = useState<string[]>([])
   const missingSet = useMemo(() => new Set(missing), [missing])
+  /** A picture or video failed to load while editing: it gets Relink… too (the bar is only for what was missing on open). */
+  const reportMissing = useCallback((src: string) => setMissing((m) => (m.includes(src) ? m : [...m, src])), [])
   /** The bar was dismissed: the placeholders stay, the bar does not come back until the next open. */
   const [missingBar, setMissingBar] = useState(true)
   /** Help > Keyboard Shortcuts (F1) or Help > About. */
@@ -428,7 +430,7 @@ export function App(): React.JSX.Element {
     setMissingBar(true)
     const owner = a.owner
     void window.scistage.missingMedia(deckAssets(r.deck)).then((m) => {
-      if (auto.current.owner === owner) setMissing(m)
+      if (auto.current.owner === owner) setMissing((prev) => [...new Set([...prev, ...m])])
     })
   }
 
@@ -1519,7 +1521,8 @@ export function App(): React.JSX.Element {
     onCropApply: applyCrop,
     onCropCancel: () => setCroppingId(null),
     previewId,
-    onPreviewEnd: () => setPreviewId(null)
+    onPreviewEnd: () => setPreviewId(null),
+    onRelink: preview ? undefined : (src) => void relink(src)
   }
 
   const sheets = sheet === 'shortcuts' ? <ShortcutsSheet onClose={() => setSheet(null)} /> : sheet === 'about' ? <AboutSheet onClose={() => setSheet(null)} /> : null
@@ -1604,6 +1607,7 @@ export function App(): React.JSX.Element {
   return (
     <ThemeContext.Provider value={deck.theme}>
     <MissingMediaContext.Provider value={missingSet}>
+    <ReportMissingContext.Provider value={reportMissing}>
     <div className="app">
       <div className="topbar">
         <button type="button" className="home-link" title="Home" aria-label="Home" onClick={goHome}>
@@ -1874,9 +1878,7 @@ export function App(): React.JSX.Element {
             </div>
           )}
           <div className="canvas-stage">
-            <RelinkContext.Provider value={preview ? null : (src) => void relink(src)}>
-              <Stage deck={deck} slide={slide} number={index + 1} step={null} editing={editing} />
-            </RelinkContext.Provider>
+            <Stage deck={deck} slide={slide} number={index + 1} step={null} editing={editing} />
             {hiddenHere.length > 0 && !preview && (
               <div className="hidden-chip" role="status">
                 {hiddenHere.length} hidden
@@ -2002,6 +2004,7 @@ export function App(): React.JSX.Element {
         />
       )}
     </div>
+    </ReportMissingContext.Provider>
     </MissingMediaContext.Provider>
     </ThemeContext.Provider>
   )

@@ -62,11 +62,14 @@ export function AboutSheet({ onClose }: { onClose: () => void }): React.JSX.Elem
   useEffect(() => {
     void window.scistage.aboutInfo().then(setInfo)
   }, [])
+  const first = useRef(true)
   useEffect(() => {
+    // On opening, the dialog puts the keyboard on Close itself.
+    if (first.current) return void (first.current = false)
     // Braces matter: scrollTo returns a promise in current Chromium, and an effect may only return a cleanup function.
     textRef.current?.scrollTo(0, 0)
-    // The button that was clicked is gone: keep the keyboard in the dialog, so that Esc still closes it.
-    ;(textRef.current ?? document.querySelector<HTMLElement>('.about-sheet'))?.focus()
+    // The button that was clicked is gone: keep the keyboard in the dialog (on the text, or on Close), so that Esc still closes it.
+    ;(textRef.current ?? document.querySelector<HTMLElement>('.about-sheet .ui-dialog-actions button:last-child'))?.focus()
   }, [text])
   const show = async (title: string, which: string): Promise<void> => setText({ title, body: await window.scistage.aboutLicence(which) })
   return (
@@ -91,7 +94,7 @@ export function AboutSheet({ onClose }: { onClose: () => void }): React.JSX.Elem
       ) : (
         <>
           <div className="about-head">
-            <AppMark />
+            <AppMark size={40} />
             <div>
               <p className="about-version">Version {info?.version ?? '…'}</p>
               <p>A desktop studio for interactive scientific presentations. Free and open source under the Apache 2.0 licence.</p>

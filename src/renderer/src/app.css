@@ -404,3 +404,7 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .status .breadcrumb button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .status .breadcrumb [aria-current] { color: var(--text); font-weight: 600; }
 .overlay-frame { position: absolute; pointer-events: none; }
+/* Relink… over a missing picture or video: an editor button at screen size, never part of the slide. */
+/* It sits just under the centred "Missing image" words, which are drawn at slide size. */
+.overlay .relink-overlay { position: absolute; transform: translate(-50%, -50%) scale(var(--inv)) translateY(44px); transform-origin: center; pointer-events: auto; white-space: nowrap; background: var(--bg-surface); box-shadow: var(--shadow-pop); }
+.overlay .relink-overlay:hover { background: var(--bg-hover); }
