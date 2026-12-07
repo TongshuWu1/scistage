@@ -3,7 +3,8 @@ import katex from 'katex'
 import { allIds, normalizeRotation, SHAPES, type ClipUse, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 import { clipKind } from '@core/clips'
 import { badgeOf, clickCount, isVisibleAt, itemLength, leavesOn, objectAt, stateAt, viewAt } from '@core/motion'
-import { playClick, type Playing } from '../motion/play'
+import { playClick, playTrigger, type Playing, type TriggerRun } from '../motion/play'
+import { clickables, clickTrigger, enteringByTrigger, openTrigger } from '@core/triggers'
 import { MotionPaths } from './MotionPaths'
 import { groupPath } from '@core/groups'
 import { boundsOf, contains, HANDLES, hasMedia, hasRotation, intersects, moveBy, outOfGroup, resize, resizeRotated, resizeTogether, rotationOf, setBounds, snapAngle, snapMove, toLocal, unionBox, visualBounds, type Handle } from '@core/geometry'
@@ -76,6 +77,8 @@ export interface StageEditing {
    * Commands with the same key in one gesture are one undo step. Returns whether it worked.
    */
   onCommand?: (id: CommandId, params: unknown, opts?: { label?: string; key?: string }) => boolean
+  /** The pointer is over (or left: null) the hand badge of an object with a click trigger (spec A3). */
+  onHandHover?: (id: string | null) => void
 }
 
 interface Drag {
@@ -128,6 +131,36 @@ function paperOf(own: Background, theme: Theme): string {
  * Renders one slide on a fixed logical canvas (e.g. 1920x1080), scaled to fit
  * its container. The same component is used for editing, thumbnails and presenting.
  */
+/** The corner of an object, for the ring around it when it can be clicked in the show (spec A3). */
+function ringRadius(c: Component): string {
+  if (c.type === 'shape' && c.props.shape === 'ellipse') return '50%'
+  if (c.type === 'shape' && c.props.shape === 'roundRect') return `${Math.min(c.props.radius, c.layout.w / 2, c.layout.h / 2)}px`
+  if (c.type === 'image' || c.type === 'video') return `${c.props.radius}px`
+  return '0'
+}
+
+/** The small hand next to an object with a click trigger (spec A3): it can be clicked in the show. */
+export function HandBadge(): React.JSX.Element {
+  return (
+    <span className="hand-badge" title="Clickable in the show" aria-hidden="true">
+      <HandIcon />
+    </span>
+  )
+}
+
+/** The hand drawn in the badge. */
+export function HandIcon(): React.JSX.Element {
+  return (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M22 14a8 8 0 0 1-8 8" />
+        <path d="M18 11v-1a2 2 0 0 0-2-2a2 2 0 0 0-2 2" />
+        <path d="M14 10V9a2 2 0 0 0-2-2a2 2 0 0 0-2 2v1" />
+        <path d="M10 9.5V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v10" />
+        <path d="M18 11a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+      </svg>
+  )
+}
+
 export function Stage(props: {
   deck: Deck
   slide: Slide
@@ -149,6 +182,12 @@ export function Stage(props: {
   editing?: StageEditing
   /** Show videos as a still picture even in a slide show. Used by the presenter view; only the audience screen plays them. */
   stillVideos?: boolean
+  /** The audience's slide in a show (spec A3): objects with a click trigger can be clicked, and the slide's open trigger plays. */
+  triggers?: boolean
+  /** Mark objects with a click trigger with a small hand (the presenter view's current slide). */
+  handBadges?: boolean
+  /** Draw objects that only a click trigger brings in hidden, as the audience sees them (the presenter's next-slide preview). */
+  asInShow?: boolean
 }): React.JSX.Element {
   const { deck, slide, editing, number } = props
   const step = editing ? null : (props.step ?? clickCount(slide))
@@ -216,6 +255,155 @@ export function Stage(props: {
     if (m && playingRef.current) (m.run ? playingRef.current.runFrom : playingRef.current.hold)(m.ms)
   }, [props.moment?.ms, props.moment?.run, props.moment?.token])
 
+  const [htmlHost, setHtmlHost] = useState<HTMLDivElement | null>(null)
+
+  // ---- triggers in the show (spec A3)
+  const interactiveTriggers = !editing && !!props.triggers && step !== null
+  /** Objects with a click trigger on this click, and objects a trigger brings in (drawn hidden until then). */
+  const clickIds = interactiveTriggers || (!editing && props.handBadges && step !== null) ? clickables(slide, step ?? 0).map((c) => c.id) : []
+  const clickKey = clickIds.join(' ')
+  const waiting = interactiveTriggers || (!editing && props.asInShow && step !== null) ? enteringByTrigger(slide, step!) : []
+  const runs = useRef(new Map<string, { run: TriggerRun; open: boolean }>())
+  const reduced = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  // Another click, or another slide: every click trigger closes at once, with no animation.
+  useLayoutEffect(() => {
+    const all = runs.current
+    return () => {
+      for (const r of all.values()) r.run.cancel()
+      all.clear()
+    }
+  }, [playKey])
+  // The slide's open trigger plays when the slide opens, and loops across its clicks until the slide is left.
+  const opener = interactiveTriggers ? openTrigger(slide) : null
+  useLayoutEffect(() => {
+    if (!opener || !stageRef.current || (pageMode && !pageDrawn)) return
+    const loops = reduced() || opener.loop === false ? 1 : opener.loop === true ? Infinity : opener.loop
+    const run = playTrigger(stageRef.current, slideRef.current, step ?? 0, opener.items, themeRef.current, libRef.current, loops)
+    return () => run.cancel()
+    // Keyed on the slide, not the click: a loop keeps going while the presenter clicks through the slide.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opener?.id, slide.id, pageMode, pageDrawn])
+  /** The presenter clicked (or pressed Enter on) an object with a click trigger. */
+  const pressTrigger = (id: string): void => {
+    const t = clickTrigger(slide, id)
+    const stageEl = stageRef.current
+    if (!t || !stageEl || step === null) return
+    const had = runs.current.get(id)
+    if (t.mode === 'toggle' && had) {
+      // Open → close, closing → open again: from wherever it is now, never queued.
+      had.open = !had.open
+      if (reduced()) {
+        if (had.open) had.run.finishNow()
+        else {
+          had.run.cancel()
+          runs.current.delete(id)
+        }
+        return
+      }
+      followRing()
+      void had.run.reverse().then(() => {
+        if (runs.current.get(id) === had && !had.open) {
+          had.run.cancel()
+          runs.current.delete(id)
+          measureRing()
+        }
+      })
+      return
+    }
+    had?.run.cancel()
+    const run = playTrigger(stageEl, slide, step, t.items, theme, deck)
+    if (reduced()) run.finishNow()
+    runs.current.set(id, { run, open: true })
+    followRing()
+  }
+  /** The trigger object under a click or key press, in SciStage's layer or in an imported slide's page. */
+  const triggerOf = (e: React.SyntheticEvent): string | null => {
+    for (const n of e.nativeEvent.composedPath()) {
+      if (!(n instanceof Element)) continue
+      const id = n.getAttribute('data-trigger') ?? (n.hasAttribute('data-ss-trigger') ? n.getAttribute('data-ss-id') : null)
+      if (id && clickIds.includes(id)) return id
+      if (n === stageRef.current) break
+    }
+    return null
+  }
+  /**
+   * The ring around a clickable object of an imported slide's page, under the pointer or with keyboard focus.
+   * Drawn over the page, never on the deck's own element, so the deck's shadow and outline stay its own.
+   */
+  const [pageRing, setPageRing] = useState<{ x: number; y: number; w: number; h: number; r: string } | null>(null)
+  /** The page element the ring is around. Only one at a time, so following it is cheap. */
+  const ringEl = useRef<Element | null>(null)
+  const measureRing = useCallback((): void => {
+    const el = ringEl.current
+    const stageEl = stageRef.current
+    if (!el || !stageEl || !el.isConnected) return
+    const a = el.getBoundingClientRect()
+    const b = stageEl.getBoundingClientRect()
+    const k = width / b.width
+    const next = { x: (a.left - b.left) * k, y: (a.top - b.top) * k, w: a.width * k, h: a.height * k, r: getComputedStyle(el).borderRadius }
+    setPageRing((p) => (p && p.x === next.x && p.y === next.y && p.w === next.w && p.h === next.h && p.r === next.r ? p : next))
+  }, [width])
+  /** Follow the element frame by frame while something animates it (a transform fires no ResizeObserver). */
+  const ringLoop = useRef(0)
+  const followRing = useCallback((): void => {
+    if (ringLoop.current) return
+    const step = (): void => {
+      measureRing()
+      const el = ringEl.current
+      const moving = !!el && el.isConnected && el.getAnimations().some((a) => a.playState === 'running')
+      ringLoop.current = moving ? requestAnimationFrame(step) : 0
+    }
+    ringLoop.current = requestAnimationFrame(step)
+  }, [measureRing])
+  const ringFor = (e: React.SyntheticEvent): void => {
+    if (!pageMode || !interactiveTriggers) return
+    const el = e.nativeEvent.composedPath().find((n): n is Element => n instanceof Element && n.hasAttribute('data-ss-trigger')) ?? null
+    if (el === ringEl.current) return
+    ringEl.current = el
+    if (!el) return setPageRing(null)
+    measureRing()
+    followRing()
+  }
+  const dropRing = (): void => {
+    ringEl.current = null
+    setPageRing(null)
+  }
+  const ringShown = pageRing !== null
+  // While the ring shows, its element may change size (a card that opens under the pointer).
+  useEffect(() => {
+    const el = ringEl.current
+    if (!ringShown || !el) return
+    const ro = new ResizeObserver(() => {
+      measureRing()
+      followRing()
+    })
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      cancelAnimationFrame(ringLoop.current)
+      ringLoop.current = 0
+    }
+  }, [ringShown, measureRing, followRing])
+  // Objects of an imported slide are drawn by the page: mark the clickable ones there.
+  useLayoutEffect(() => {
+    const root = htmlHost?.shadowRoot
+    if (!root || clickIds.length === 0 || !interactiveTriggers) return
+    const marked: Element[] = []
+    for (const id of clickIds) {
+      const el = root.querySelector(`[data-ss-id="${CSS.escape(id)}"]`)
+      if (!el) continue
+      el.setAttribute('data-ss-trigger', '')
+      el.setAttribute('tabindex', '0')
+      el.setAttribute('role', 'button')
+      marked.push(el)
+    }
+    return () => {
+      for (const el of marked) for (const a of ['data-ss-trigger', 'tabindex', 'role']) el.removeAttribute(a)
+    }
+    // Only when what can be clicked changes: taking tabindex off for a moment would take keyboard focus away.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [htmlHost, clickKey, interactiveTriggers, pageDrawn, slide.id, step])
+
   /** Is this object on its way out: it leaves on the click being played, and its leaving is not over yet? */
   const leaving = (id: string): boolean => playing && step !== null && leavesOn(slide, id) === step && isVisibleAt(slide, id, step - 1) && !(left.key === playKey && left.ids.includes(id))
   /** What a display-only stage draws: the objects after the click, and while a click plays also those that are leaving. */
@@ -229,10 +417,19 @@ export function Stage(props: {
             return leaving(c.id) ? [objectAt(slide, c.id, step - 1)!] : []
           })
 
+  /** With triggers: objects a trigger brings in are drawn too (hidden), in the slide's order, as they will be once in. */
+  const drawnList: Component[] =
+    waiting.length === 0
+      ? shown
+      : slide.components.flatMap((c) => {
+          const s = shown.find((x) => x.id === c.id)
+          if (s) return [s]
+          return waiting.includes(c.id) ? [objectAt(slide, c.id, step!) ?? c] : []
+        })
+
   // Inside a group, positions are relative to the group's corner: "origin" converts to slide positions.
   /** Slides of an imported HTML deck are drawn in a shadow root (spec I); SciStage's own objects on them are drawn on top. */
   const htmlMode = pageMode
-  const [htmlHost, setHtmlHost] = useState<HTMLDivElement | null>(null)
   /** The slide as the HTML layer draws it: every object as it is after the click, also those not on the slide then (they keep their room). */
   const htmlView = step === null ? slide : viewAt(slide, step)
   /** How far a click has moved each object from where the saved slide has it. The HTML layer shifts objects in the page flow by this much. */
@@ -389,6 +586,8 @@ export function Stage(props: {
     const ghost = !scope && (editing.ghostIds?.includes(orig.id) ?? false)
     if (ghost && editing.hideGhosts) return null
     const badge = scope ? null : badgeOf(slide, orig.id)
+    /** It can be clicked in the show (spec A3): a hand next to its click badge. */
+    const hand = !scope && clickTrigger(slide, orig.id) !== null
     const c = live(orig)
     const l = boundsOf(c)
     const isEditingText = editing.editingId === c.id && (c.type === 'text' || c.type === 'shape')
@@ -397,7 +596,7 @@ export function Stage(props: {
       <div
         key={c.id}
         data-id={c.id}
-        className={`comp editable type-${c.type}` + (c.locked ? ' locked' : '') + (ghost ? ' ghost' : '') + (!scope && editing.markIds?.includes(orig.id) ? ' marked' : '') + (drag?.mode === 'move' && drag.moved && drag.cur.some((d) => d.id === c.id) ? ' dragging' : '')}
+        className={`comp editable type-${c.type}` + (hand ? ' has-trigger' : '') + (c.locked ? ' locked' : '') + (ghost ? ' ghost' : '') + (!scope && editing.markIds?.includes(orig.id) ? ' marked' : '') + (drag?.mode === 'move' && drag.moved && drag.cur.some((d) => d.id === c.id) ? ' dragging' : '')}
         style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c) }}
         onPointerDown={(e) => !isEditingText && begin(e, orig, 'move')}
         onPointerMove={move}
@@ -430,6 +629,16 @@ export function Stage(props: {
         ) : (
           <Node c={c} turn={scopeTurn + rotationOf(c)} showPlaceholder videoMode={videoMode(c)} onPreviewEnd={editing.onPreviewEnd} />
         )}
+        {hand && (
+          <span
+            className="hand-badge editor"
+            title="Clickable in the show. Point here to see what it plays."
+            onPointerEnter={() => editing.onHandHover?.(orig.id)}
+            onPointerLeave={() => editing.onHandHover?.(null)}
+          >
+            <HandIcon />
+          </span>
+        )}
         {badge && (
           <span className="step-badge" title={badge.title}>
             {badge.appears > 0 ? badge.appears : ''}
@@ -447,10 +656,18 @@ export function Stage(props: {
     return enter ? enter.at + itemLength(enter, deck) : 0
   }
   /** An object that is only shown. `base`: how far the groups around it are turned. */
-  const still = (c: Component, extra = '', base = 0): React.JSX.Element => {
+  const still = (c: Component, extra = '', base = 0, trigger = false): React.JSX.Element => {
     const l = boundsOf(c)
+    const clickable = trigger && interactiveTriggers
     return (
-      <div key={c.id} data-id={c.id} className={`comp type-${c.type}${extra}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c) }}>
+      <div
+        key={c.id}
+        data-id={c.id}
+        className={`comp type-${c.type}${extra}`}
+        style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c), ...(clickable ? { ['--trigger-radius' as string]: ringRadius(c) } : {}) }}
+        {...(clickable ? { 'data-trigger': c.id, tabIndex: 0, role: 'button', 'aria-label': `${c.name ?? c.type}: click to ${clickTrigger(slide, c.id)?.mode === 'toggle' ? 'open or close' : 'play'}` } : {})}
+      >
+        {trigger && props.handBadges && <HandBadge />}
         <VideoWaitContext.Provider value={videoWait(c)}>
           <Node c={c} turn={base + rotationOf(c)} showPlaceholder={false} videoMode={videoMode(c)} />
         </VideoWaitContext.Provider>
@@ -573,6 +790,33 @@ export function Stage(props: {
       <div
         ref={stageRef}
         className="stage"
+        onClickCapture={
+          interactiveTriggers && clickIds.length > 0
+            ? (e) => {
+                const id = triggerOf(e)
+                if (!id) return
+                // A click on a trigger object plays it, and never moves the show on.
+                e.stopPropagation()
+                pressTrigger(id)
+              }
+            : undefined
+        }
+        onPointerOver={pageMode && interactiveTriggers && clickIds.length > 0 ? ringFor : undefined}
+        onPointerLeave={pageRing ? dropRing : undefined}
+        onFocusCapture={pageMode && interactiveTriggers && clickIds.length > 0 ? ringFor : undefined}
+        onBlurCapture={pageRing ? dropRing : undefined}
+        onKeyDownCapture={
+          interactiveTriggers && clickIds.length > 0
+            ? (e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return
+                const id = triggerOf(e)
+                if (!id) return
+                e.preventDefault()
+                e.stopPropagation()
+                pressTrigger(id)
+              }
+            : undefined
+        }
         style={{
           width,
           height,
@@ -586,7 +830,10 @@ export function Stage(props: {
           ['--sc-muted' as string]: theme.colors.muted,
           ['--sc-text' as string]: theme.colors.text,
           ['--sc-sans' as string]: resolveFont('sans', theme),
-          ['--sc-mono' as string]: resolveFont('mono', theme)
+          ['--sc-mono' as string]: resolveFont('mono', theme),
+          // The ring around a clickable object on hover and keyboard focus (spec A3). Inherited by an imported slide's page.
+          ['--ss-trigger-ring' as string]: 'var(--accent)',
+          ['--ss-trigger-glow' as string]: 'color-mix(in srgb, var(--accent) 25%, transparent)'
         }}
       >
         {htmlMode && (
@@ -600,7 +847,8 @@ export function Stage(props: {
             state={{
               step,
               // At any depth: an imported object inside a group can appear and leave on its own (spec I 8).
-              hidden: step === null ? [] : allIds(slide.components).filter((id) => !isVisibleAt(slide, id, step) && !leaving(id)),
+              hidden: step === null ? [] : allIds(slide.components).filter((id) => !isVisibleAt(slide, id, step) && !leaving(id) && !waiting.includes(id)),
+              waiting,
               ghosts: editing?.ghostIds && editing.ghostIds.length > 0 ? { ids: editing.ghostIds, hide: !!editing.hideGhosts } : undefined,
               offsets: htmlOffsets,
               paragraphs: htmlParagraphs,
@@ -613,9 +861,12 @@ export function Stage(props: {
             }}
           />
         )}
-        {shown.map((c) => {
+        {pageRing && interactiveTriggers && (
+          <div className="trigger-ring" aria-hidden="true" style={{ left: pageRing.x, top: pageRing.y, width: pageRing.w, height: pageRing.h, ['--ring-radius' as string]: /^[\d.]+px$/.test(pageRing.r) ? `calc(${pageRing.r} + 4px * var(--inv, 1))` : pageRing.r }} />
+        )}
+        {drawnList.map((c) => {
           if (htmlMode && drawnAsHtml(c)) return null
-          if (!editing) return still(c)
+          if (!editing) return still(c, (waiting.includes(c.id) ? ' trigger-waiting' : '') + (clickIds.includes(c.id) ? ' has-trigger' : ''), 0, clickIds.includes(c.id))
           return inScope(c, 0, 0)
         })}
 

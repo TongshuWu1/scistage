@@ -7,7 +7,7 @@ import { Arrange, HtmlIdentity } from './html'
 export { AssetRef }
 
 /** Current on-disk format version. Bump it and add a migration when the format changes. */
-export const SCHEMA_VERSION = 9
+export const SCHEMA_VERSION = 10
 /**
  * The format in which clicks may animate objects of imported HTML slides inside groups, and the "classes"
  * clip came in (spec I 8). Nothing changes in a file below it, but an older SciStage must refuse such a
@@ -433,6 +433,27 @@ export const ClipUse = z.object({
 /** One click of a slide: everything that happens when the presenter clicks once. */
 export const Beat = z.object({ id, items: z.array(ClipUse) })
 
+/**
+ * Something that plays at another moment than the presenter's next click (spec A3). Its items are clips
+ * like a click's. The slide as it looks after each click (stateAt) never includes them.
+ * - open: plays when the slide opens; loop true = forever, a number = that many times.
+ * - click: plays when the object `on.click` is clicked in the show, without moving to the next click.
+ *   toggle: the first click plays the items, the next plays them back to the start. replay: each click plays them again.
+ */
+export const OpenTrigger = z.object({
+  id,
+  on: z.object({ open: z.literal(true) }),
+  loop: z.union([z.boolean(), z.number().int().min(1).max(1000)]).default(false),
+  items: z.array(ClipUse)
+})
+export const ClickTrigger = z.object({
+  id,
+  on: z.object({ click: id }),
+  mode: z.enum(['toggle', 'replay']),
+  items: z.array(ClipUse)
+})
+export const Trigger = z.union([OpenTrigger, ClickTrigger])
+
 /** The original slide element: its identity, how its children are placed, and where it sat in the frame, measured at import. */
 export const SlideRoot = z.object({
   html: HtmlIdentity.default({}),
@@ -506,7 +527,9 @@ export const Slide = z.object({
   frame: z.string().optional(),
   components: z.array(Component),
   /** The clicks of the slide: beats[0] is click 1. What shows before the first click is the objects as they are, minus those that enter later. */
-  beats: z.array(Beat).default([])
+  beats: z.array(Beat).default([]),
+  /** What plays when the slide opens, and when objects are clicked in the show (spec A3). */
+  triggers: z.array(Trigger).optional()
 })
 
 export const Deck = z.object({
@@ -564,6 +587,9 @@ export type ClipUse = z.infer<typeof ClipUse>
 export type CustomClip = z.infer<typeof CustomClip>
 export type SavedEase = z.infer<typeof SavedEase>
 export type Beat = z.infer<typeof Beat>
+export type Trigger = z.infer<typeof Trigger>
+export type OpenTrigger = z.infer<typeof OpenTrigger>
+export type ClickTrigger = z.infer<typeof ClickTrigger>
 export type Slide = z.infer<typeof Slide>
 export type Deck = z.infer<typeof Deck>
 
@@ -614,7 +640,9 @@ export function parseDeck(text: string): ParseResult {
     // deck with code instead of opening it and autosaving it without the code.
     // Format 9 (clips and curves of your own, curved paths) only added fields that may be left out.
     // Format 5 (HTML decks) only added optional fields to 3 and still had `step` numbers, and 4 was never used,
-    // so the step to clicks runs for every file below 6. 8 (nested targets, spec I 8) only allows more; 7 is the code of HTML decks (I3).
+    // so the step to clicks runs for every file below 6.
+    // Above 6 every format only adds optional fields or allows more (8: nested targets, spec I 8; 7: deck code, I3; triggers, spec A3, among them): the number
+    // goes up so that an older SciStage refuses such a file instead of opening it and autosaving it without them.
     if (typeof v === 'number' && v >= 1 && v < SCHEMA_VERSION) {
       let r = raw as Record<string, unknown>
       if (v < 3) r = migrateTo3(r)
