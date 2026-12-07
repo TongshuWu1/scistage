@@ -170,11 +170,23 @@ await win.waitForTimeout(300)
 // ---------- AI activity and "Undo everything since Claude connected"
 r = await call(client, 'run_commands', { label: 'Rename the talk', commands: [{ id: 'deck.set', params: { title: 'Renamed by Claude' } }] })
 t.ok('rename', !r.isError, textOf(r))
+await s.menu('addSlide') // one change of the user's own, after Claude's
+await win.waitForTimeout(300)
 await s.menu('aiActivity')
 await win.waitForSelector('.ai-activity li')
+t.ok('activity: the first focus is on Close, so Enter undoes nothing', await until(() => win.evaluate(() => document.activeElement?.textContent === 'Close')))
 t.equal('activity: lists each batch, newest first', await win.locator('.ai-activity li .ai-label').allInnerTexts(), ['Rename the talk', 'Crowd the slide', 'New slide with a title', 'Add three boxes'])
 await win.screenshot({ path: join(outputDir, 'mcp-activity.png') })
 await win.getByRole('button', { name: 'Undo everything since Claude connected' }).click()
+await win.waitForSelector('.ai-confirm')
+t.equal('undo everything: asks first, because it also takes back the user\'s own change', await win.locator('.ai-confirm p').first().innerText(), 'This also takes back 1 change you made yourself since then.')
+t.ok('the question: first focus on Cancel', await until(() => win.evaluate(() => document.activeElement?.textContent === 'Cancel')))
+await win.screenshot({ path: join(outputDir, 'mcp-activity-confirm.png') })
+await win.getByRole('button', { name: 'Cancel', exact: true }).click()
+await win.waitForTimeout(600)
+t.equal('Cancel: nothing changed', read().title, 'Renamed by Claude')
+await win.getByRole('button', { name: 'Undo everything since Claude connected' }).click()
+await win.getByRole('button', { name: 'Undo everything', exact: true }).click()
 t.ok('undo everything: back to how it was before Claude', await until(() => { const d = read(); return d.title === before.title && d.slides.length === before.slides.length && d.slides[1].components.length === before.slides[1].components.length }))
 await win.getByRole('button', { name: 'Close', exact: true }).click()
 await s.menu('undo')
@@ -182,7 +194,7 @@ t.ok('…and that is one step: undo brings Claude\'s work back', await until(() 
 
 // ---------- select
 r = await call(client, 'select', { slideId, ids: [added[1]] })
-t.ok('select: shows the slide and selects the object', !r.isError && (await until(async () => (await win.locator('.status span').first().innerText()) === 'Slide 2 of 4')))
+t.ok('select: shows the slide and selects the object', !r.isError && (await until(async () => /^Slide 2 of \d$/.test(await win.locator('.status span').first().innerText()))))
 
 // ---------- create_presentation
 r = await call(client, 'create_presentation', { title: 'Q-learning intro', theme: 'Clean Dark' })

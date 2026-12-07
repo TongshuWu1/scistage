@@ -175,6 +175,18 @@ export function useAi(host: AiHost) {
     h.setHist(next)
   }
   const canUndoAll = !!mark.current && mark.current.owner === h.histRef.current.owner && mark.current.deck !== h.histRef.current.present
+  /**
+   * How many of the user's own changes "Undo everything" would also take back: the undo steps since Claude's first
+   * change that are not Claude's. null when that cannot be counted (the history no longer reaches back that far).
+   */
+  const ownChanges = (): number | null => {
+    const m = mark.current
+    if (!m) return 0
+    const hist = h.histRef.current
+    const at = hist.past.lastIndexOf(m.deck)
+    if (at < 0) return null
+    return hist.pastLabels.slice(at).filter((l) => !(l ?? '').startsWith('Claude: ')).length
+  }
   /** One step back to the deck from before Claude's first change, itself one undo step. */
   const undoAll = (): void => {
     const m = mark.current
@@ -183,7 +195,7 @@ export function useAi(host: AiHost) {
     h.histRef.current = next
     h.setHist(next)
   }
-  return { state, setState, activity: activity.filter((e) => e.owner === h.histRef.current.owner), editing, follow, setFollow, canUndoLatest, undoLatest, canUndoAll, undoAll }
+  return { state, setState, activity: activity.filter((e) => e.owner === h.histRef.current.owner), editing, follow, setFollow, canUndoLatest, undoLatest, canUndoAll, undoAll, ownChanges }
 }
 
 export type Ai = ReturnType<typeof useAi>
@@ -231,21 +243,62 @@ export function AiChip({ ai, onActivity, onSettings }: { ai: Ai; onActivity: () 
 const timeOf = (d: Date): string => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 export function AiActivityDialog({ ai, onClose }: { ai: Ai; onClose: () => void }): React.JSX.Element {
+  /** Set while asking whether to go on: "Undo everything" would also take back the user's own edits. */
+  const [confirm, setConfirm] = useState<number | null | false>(false)
+  const body = useRef<HTMLDivElement>(null)
+  // The safe button gets the first focus, so that Enter never undoes anything by accident. After the dialog's own
+  // focus (a parent's effect runs after its children's), hence the timeout.
+  useEffect(() => {
+    const t = setTimeout(() => body.current?.closest('.ui-dialog')?.querySelector<HTMLElement>('[data-safe]')?.focus(), 0)
+    return () => clearTimeout(t)
+  }, [confirm])
+  const undoAll = (): void => {
+    const own = ai.ownChanges()
+    if (own === 0) return ai.undoAll()
+    setConfirm(own)
+  }
+  if (confirm !== false)
+    return (
+      <Dialog
+        title="Undo everything since Claude connected?"
+        onClose={() => setConfirm(false)}
+        actions={
+          <>
+            <Button variant="danger" onClick={() => (ai.undoAll(), setConfirm(false))}>
+              Undo everything
+            </Button>
+            <Button variant="primary" data-safe onClick={() => setConfirm(false)}>
+              Cancel
+            </Button>
+          </>
+        }
+      >
+        <div ref={body} className="ai-confirm">
+          <p>
+            {confirm === null
+              ? 'This also takes back changes you made yourself since then.'
+              : `This also takes back ${confirm === 1 ? '1 change' : `${confirm} changes`} you made yourself since then.`}
+          </p>
+          <p className="ai-hint">It is one step: Ctrl+Z brings everything back.</p>
+        </div>
+      </Dialog>
+    )
   return (
     <Dialog
       title="AI activity"
       onClose={onClose}
       actions={
         <>
-          <Button icon={<Icon of={Undo2} />} disabled={!ai.canUndoAll} onClick={ai.undoAll} tooltip="Goes back to how the presentation was before Claude’s first change since it connected, including your own edits since then. This is one step: Ctrl+Z brings it all back.">
+          <Button icon={<Icon of={Undo2} />} disabled={!ai.canUndoAll} onClick={undoAll} tooltip="Goes back to how the presentation was before Claude’s first change since it connected. This is one step: Ctrl+Z brings it all back.">
             Undo everything since Claude connected
           </Button>
-          <Button variant="primary" onClick={onClose}>
+          <Button variant="primary" data-safe onClick={onClose}>
             Close
           </Button>
         </>
       }
     >
+      <div ref={body}>
       {ai.activity.length === 0 ? (
         <p className="ai-empty">Claude has not changed this presentation yet. Each change it makes shows here, and is one step you can undo with Ctrl+Z.</p>
       ) : (
@@ -264,6 +317,7 @@ export function AiActivityDialog({ ai, onClose }: { ai: Ai; onClose: () => void 
           ))}
         </ol>
       )}
+      </div>
     </Dialog>
   )
 }

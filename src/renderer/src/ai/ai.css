@@ -33,3 +33,6 @@
 
 /* "Connect an AI app…" at the bottom of the Home sidebar. */
 .home-side .home-ai { width: 100%; border: 0; background: none; text-align: left; margin-bottom: var(--sp-2); }
+
+.ai-confirm p { margin: 0 0 var(--sp-2); color: var(--text); line-height: 1.5; }
+.ai-confirm p.ai-hint { color: var(--text-muted); }
