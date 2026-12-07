@@ -11,7 +11,8 @@ import type { Component, Deck, Slide } from '../core/schema'
  *
  * Objects Claude never saw: moving or resizing them is fine (layouts, align), but changing what they hold (text,
  * style, any prop) or deleting them is refused the same way. Adding objects is always fine. A slide's speaker notes
- * count as one more object of the slide (key NOTES), so typed notes are kept too.
+ * count as one more object of the slide (key NOTES), and so do its click steps and triggers together (key MOTION), so
+ * typed notes and steps made by hand are kept too. Notes or steps nobody has read may be written only while empty.
  *
  * A version is the object itself: decks are never changed in place, so an object nobody touched is the very same
  * object. When it is not (the presentation was read again from its file, say), the two are compared by value, so the
@@ -21,6 +22,12 @@ import type { Component, Deck, Slide } from '../core/schema'
 
 /** The key of a slide's speaker notes in a Seen map. */
 export const NOTES = '#notes'
+/** The key of a slide's click animations and triggers (beats, triggers) in a Seen map. */
+export const MOTION = '#motion'
+/** What a slide plays: its clicks and its triggers, as one value. */
+const motionOf = (slide: Slide): unknown => ({ beats: slide.beats, triggers: slide.triggers ?? [] })
+const motionEmpty = (slide: Slide): boolean => slide.beats.length === 0 && (slide.triggers ?? []).length === 0
+const sameMotion = (a: Slide, b: Slide): boolean => (a.beats === b.beats && a.triggers === b.triggers) || same(motionOf(a), motionOf(b))
 /** For each slide and object (`slideId \u0000 objectId`): the version Claude last saw. */
 export type Seen = Map<string, unknown>
 
@@ -57,6 +64,7 @@ export function noteSeen(seen: Seen, deck: Deck, slideIds: readonly string[] | '
     if (slideIds !== 'all' && !slideIds.includes(slide.id)) continue
     for (const [id, c] of itemsOf(slide)) seen.set(keyOf(slide.id, id), selfOf(c))
     seen.set(keyOf(slide.id, NOTES), slide.notes)
+    seen.set(keyOf(slide.id, MOTION), motionOf(slide))
   }
 }
 
@@ -71,6 +79,7 @@ export function noteShown(seen: Seen, deck: Deck, stale: readonly Stale[]): void
       else seen.delete(keyOf(s.slideId, id))
     }
     if (s.notes && slide) seen.set(keyOf(s.slideId, NOTES), slide.notes)
+    if (s.motion && slide) seen.set(keyOf(s.slideId, MOTION), motionOf(slide))
   }
 }
 
@@ -96,6 +105,8 @@ export function noteOwn(seen: Seen, before: Deck, after: Deck): void {
     for (const id of a.keys()) if (!b.has(id)) seen.delete(keyOf(slide.id, id))
     const nk = keyOf(slide.id, NOTES)
     if (!was || (was.notes !== slide.notes && seen.has(nk))) seen.set(nk, slide.notes)
+    const mk = keyOf(slide.id, MOTION)
+    if (!was || (!sameMotion(was, slide) && seen.has(mk))) seen.set(mk, motionOf(slide))
   }
   // Slides that are gone: nothing of them is left to see.
   for (const id of old.keys()) for (const k of [...seen.keys()]) if (k.startsWith(`${id}\u0000`)) seen.delete(k)
@@ -110,6 +121,8 @@ export interface Stale {
   unseen: string[]
   /** The speaker notes are among them. */
   notes: boolean
+  /** The slide's click steps and triggers are among them. */
+  motion: boolean
 }
 
 /** What a batch from `before` to `after` would overwrite that Claude has not seen. Empty: the batch may go ahead. */
@@ -141,7 +154,13 @@ export function staleChanges(seen: Seen, before: Deck, after: Deck): Stale[] {
       const saw = seen.get(keyOf(slide.id, NOTES))
       notes = saw === undefined ? slide.notes.trim() !== '' : saw !== slide.notes
     }
-    if (ids.length > 0 || notes) out.push({ slideId: slide.id, ids, unseen, notes })
+    // Click steps and triggers: deleting the slide, or changing them, needs the version Claude saw (or none to lose).
+    let motion = false
+    if (!now || !sameMotion(slide, now)) {
+      const saw = seen.get(keyOf(slide.id, MOTION))
+      motion = saw === undefined ? !motionEmpty(slide) : !same(saw, motionOf(slide))
+    }
+    if (ids.length > 0 || notes || motion) out.push({ slideId: slide.id, ids, unseen, notes, motion })
   }
   return out
 }
@@ -157,7 +176,8 @@ export function staleText(deck: Deck, stale: readonly Stale[]): string {
     const parts = [
       ...(changed.length > 0 ? [`${changed.join(', ')} changed since you read ${changed.length === 1 ? 'it' : 'them'}`] : []),
       ...(s.unseen.length > 0 ? [`${s.unseen.join(', ')} not read yet`] : []),
-      ...(s.notes ? ['the speaker notes changed since you read them'] : [])
+      ...(s.notes ? ['the speaker notes changed since you read them'] : []),
+      ...(s.motion ? ['the click steps or triggers changed since you read them'] : [])
     ]
     return `- Slide ${n} (${s.slideId}): ${parts.join('; ')}.`
   })
@@ -165,7 +185,7 @@ export function staleText(deck: Deck, stale: readonly Stale[]): string {
     const slide = deck.slides.find((x) => x.id === s.slideId)
     const items = itemsOf(slide)
     const objects = s.ids.map((id) => items.get(id)).filter((c): c is Component => c !== undefined)
-    return { slideId: s.slideId, objects: forAgent(objects), ...(s.notes ? { notes: slide?.notes ?? '' } : {}) }
+    return { slideId: s.slideId, objects: forAgent(objects), ...(s.notes ? { notes: slide?.notes ?? '' } : {}), ...(s.motion && slide ? { beats: slide.beats, triggers: slide.triggers ?? [] } : {}) }
   })
   return [
     'Nothing was changed. This batch would overwrite objects you have not seen as they are now (the person may have edited them):',

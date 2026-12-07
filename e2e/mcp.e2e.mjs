@@ -409,6 +409,18 @@ await call(client, 'run_commands', { label: 'Remove the test clicks', commands: 
   t.ok('guard: a box never read can be moved ("layout" as one value works)', !r.isError && (await until(() => objectsNow().find((c) => c.id === boxC)?.layout.y === 820)), textOf(r))
   r = await call(client, 'run_commands', { label: 'Rewrite it', commands: [{ id: 'objects.update', params: { slideId: firstSlide, ids: [boxC], patch: [{ path: 'props.content', value: [para('Claude')] }] } }] })
   t.ok('…but not rewritten before it is read', r.isError && textOf(r).includes(`${boxC} not read yet`) && textIn(boxC) === 'typed by hand', textOf(r))
+  // A click step made by hand is kept like an object: Claude's batch built on an older read is refused.
+  await call(client, 'get_slide', { slideId: firstSlide })
+  const beatsNow = () => deckNow().slides[0].beats ?? []
+  const beats0 = beatsNow().length
+  await win.getByRole('button', { name: 'Add a click', exact: true }).click()
+  t.ok('guard: the person adds a click step by hand', await until(() => beatsNow().length === beats0 + 1))
+  r = await call(client, 'run_commands', { label: 'Box A on a click', commands: [{ id: 'motion.appearOn', params: { slideId: firstSlide, ids: [boxA], click: beats0 + 1 } }] })
+  t.ok('guard: a click change on top of the hand-made step is refused, with the steps as they are now', r.isError && textOf(r).includes('the click steps or triggers changed since you read them') && textOf(r).includes('"beats":[') && beatsNow().length === beats0 + 1, textOf(r))
+  r = await call(client, 'run_commands', { label: 'Box A on a click', commands: [{ id: 'motion.appearOn', params: { slideId: firstSlide, ids: [boxA], click: beats0 + 1 } }] })
+  t.ok('…sent again after that answer, it goes ahead on the person\'s step', !r.isError && (await until(() => beatsNow()[beats0]?.items?.length > 0)), textOf(r))
+  r = await call(client, 'run_commands', { label: 'Remove the step', commands: [{ id: 'beats.remove', params: { slideId: firstSlide, click: beats0 + 1 } }] })
+  t.ok('…and Claude\'s own next change needs no read', !r.isError && (await until(() => beatsNow().length === beats0)), textOf(r))
   // A drag by hand is a "Move" in the history (and in Claude's undo refusal).
   await win.locator(`.stage > .comp.editable[data-id="${boxB}"]`).click()
   const bb = await win.locator(`.stage > .comp.editable[data-id="${boxB}"]`).boundingBox()
