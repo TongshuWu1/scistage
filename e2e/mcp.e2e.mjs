@@ -362,6 +362,12 @@ await call(client, 'run_commands', { label: 'Remove the test clicks', commands: 
   t.ok('once the person undoes their own change, Claude\'s is on top again', await until(() => deckNow().slides.length === slides))
   r = await call(client, 'undo')
   t.ok('…and Claude can take it back', !r.isError && json(r).undone === 'Name it C' && (await until(() => titleNow() === t0)), textOf(r))
+  // The person sees it where they see Claude's changes: an entry in AI activity, with nothing more to take back.
+  await win.locator('.ai-chip').click()
+  await win.getByRole('menuitem', { name: /^AI activity/ }).click()
+  const first = win.locator('ol.ai-activity li').first()
+  t.equal('AI activity: the undo is the latest entry, and "Undo this" is off for it', [await first.locator('.ai-label').innerText(), await first.getByRole('button', { name: 'Undo this' }).isDisabled()], ['Undid: Name it C', true])
+  await win.getByRole('button', { name: 'Close', exact: true }).click()
 }
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" onload="alert(1)"><script>alert(2)</script><rect width="400" height="300" fill="#1f6feb"/><image href="https://example.com/x.png"/></svg>'
 r = await call(client, 'add_image', { slideId: firstSlide, data: Buffer.from(svg).toString('base64'), mime: 'image/svg+xml', name: 'diagram', box: { x: 100, y: 100, w: 400, h: 300 } })

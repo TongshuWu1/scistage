@@ -48,6 +48,8 @@ export interface ActivityEntry {
   /** The deck right after the batch: "Undo this" works while this is still what is showing. */
   after: Deck
   owner: number | null
+  /** Claude's undo of an earlier change: shown, but nothing to take back ("Undo this" stays off). */
+  undid?: true
 }
 
 /** Writes wait this long for the user to finish typing or dragging, then give up (spec M1, section 3). */
@@ -164,6 +166,9 @@ export function useAi(host: AiHost) {
     h.histRef.current = r.history
     h.setHist(r.history)
     const touched = touchedSlides(before.present, r.history.present)
+    const numbers = touched.map((id) => r.history.present.slides.findIndex((s) => s.id === id) + 1 || before.present.slides.findIndex((s) => s.id === id) + 1)
+    // In the Activity list, where the person sees Claude's changes: the undo is a change of its own.
+    setActivity((a) => [{ key: nextKey.current++, time: new Date(), label: `Undid: ${r.label}`, slides: numbers, after: r.history.present, owner: before.owner, undid: true as const }, ...a].slice(0, 100))
     h.notify(`Claude undid: ${r.label}`)
     return { ok: true, undone: r.label, deckJson: serializeDeck(r.history.present), touched }
   }, [])
@@ -243,7 +248,8 @@ export function useAi(host: AiHost) {
 
   const h = host
   const latest = activity[0]
-  const canUndoLatest = !!latest && h.histRef.current.present === latest.after
+  // An entry for Claude's own undo has nothing to take back: Ctrl+Y (redo) brings the change back.
+  const canUndoLatest = !!latest && !latest.undid && h.histRef.current.present === latest.after
   const undoLatest = (): void => {
     if (!canUndoLatest) return
     const next = undo(h.histRef.current)
@@ -434,7 +440,7 @@ export function AiActivityDialog({ ai, onClose }: { ai: Ai; onClose: () => void 
               <span className="ai-label">{e.label.replace(/^Claude: /, '')}</span>
               <span className="ai-slides">{e.slides.length === 0 ? 'Presentation' : e.slides.length === 1 ? `Slide ${e.slides[0]}` : `Slides ${e.slides.join(', ')}`}</span>
               {i === 0 && (
-                <Button variant="outline" size={28} disabled={!ai.canUndoLatest} onClick={ai.undoLatest} tooltip={ai.canUndoLatest ? 'Take back this change' : 'Something changed after this, so use Ctrl+Z instead'}>
+                <Button variant="outline" size={28} disabled={!ai.canUndoLatest} onClick={ai.undoLatest} tooltip={ai.canUndoLatest ? 'Take back this change' : e.undid ? 'Claude already took this change back; Ctrl+Y brings it back' : 'Something changed after this, so use Ctrl+Z instead'}>
                   Undo this
                 </Button>
               )}
