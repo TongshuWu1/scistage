@@ -175,9 +175,10 @@ t.equal('editor: the strip has the Opens chip before Start, looping', await win.
 await win.mouse.click(...(await at(400, 150))); await win.waitForTimeout(150)
 await win.getByRole('tab', { name: 'Animation', exact: true }).click(); await win.waitForTimeout(150)
 t.equal('card selected: When clicked says Opens and closes', await field('When clicked in the show').inputValue(), 'toggle')
-t.equal('card selected: its build list names objects by name or first words', await panel('When Q-table card is clicked').locator('.ord-name').evaluateAll((els) => els.map((e) => e.textContent.trim())), ['Only the square you… · Fade in', 'Q-table card · Change'])
+t.equal('card selected: its build list names objects by name or first words', await panel('When Q-table card is clicked').locator('.ord-name').evaluateAll((els) => els.map((e) => e.textContent.trim())), ['Only the square you just… · Fade in', 'Q-table card · Change'])
 t.equal('shown closed: what only the card brings in is drawn as a ghost', await win.locator('main.canvas .stage > .comp.ghost').evaluateAll((els) => els.map((e) => e.dataset.id)), ['detail'])
 t.equal('shown closed: and faint', await win.locator('main.canvas .stage > .comp.ghost > .shape').evaluate((e) => getComputedStyle(e).filter), 'opacity(0.25)')
+t.equal('shown closed: the strip plays the trigger', await win.locator('.step-play').innerText(), 'Play “when clicked”')
 await shot('editor-shown-closed')
 
 // Show as: Open

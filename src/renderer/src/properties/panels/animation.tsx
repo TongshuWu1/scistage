@@ -368,7 +368,7 @@ export const openTriggerPanel: PanelDef = {
 }
 
 /** The first words of an object's text, for naming an object that has no name ("Only the square you…"). */
-function firstWords(c: Component | undefined, max = 24): string | null {
+function firstWords(c: Component | undefined, max = 28): string | null {
   if (!c || !('props' in c)) return null
   const content = (c.props as { content?: unknown }).content
   if (!Array.isArray(content)) return null
@@ -384,7 +384,7 @@ function firstWords(c: Component | undefined, max = 24): string | null {
 }
 
 /** What a row of a build list calls its object: its name, its first words, or what it is (spec A3, as I4's rows). */
-function clipLabel(ctx: PropsCtx, c: Component | undefined, id: string): string {
+function objectLabel(ctx: PropsCtx, c: Component | undefined, id: string): string {
   return c?.name ?? firstWords(c) ?? (c ? ctx.kind(c).label : id)
 }
 
@@ -436,7 +436,7 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
         const c = objectOf(item)
         const def = clipDef(item.clip)
         const kind = c ? ctx.kind(c) : null
-        const name = clipLabel(ctx, c, item.target)
+        const name = objectLabel(ctx, c, item.target)
         const isOpen = open === item.id
         const starts = startsOf(beat, index)
         const timed = !!def && (def.tracks === 'auto' || def.tracks.length > 0)
@@ -477,10 +477,8 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
                 {/* Two lines: the object, and what it does in muted text. The " · " is for screen readers and copying. */}
                 <span className="ord-lines">
                   <span className="ord-obj">{name}</span>
-                  <span className="ord-clip">
-                    <span className="ord-sep"> · </span>
-                    {clipName(item)}
-                  </span>
+                  <span className="ord-sep"> · </span>
+                  <span className="ord-clip">{clipName(item)}</span>
                 </span>
               </button>
               <span className="ord-time">{timeOf(item)}</span>

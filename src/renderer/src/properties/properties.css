@@ -196,7 +196,7 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .ord-count { font: 400 11px var(--font-code); color: var(--text-muted); }
 .ord-list { display: flex; flex-direction: column; gap: 4px; }
 .ord-item { display: flex; flex-direction: column; gap: 4px; }
-.ord { display: flex; align-items: center; gap: 4px; min-height: 38px; padding: 0 2px 0 2px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-sunken); font-size: 12px; }
+.ord { display: flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 2px 0 2px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-sunken); font-size: 12px; }
 .ord.sel { border-color: var(--accent); background: var(--accent-soft); color: var(--on-accent-soft); }
 .ord.dragging { opacity: .55; }
 .ord.drop { box-shadow: 0 -2px 0 var(--accent); }
@@ -211,7 +211,8 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .ord-name svg { margin-right: 4px; }
 .ord-obj { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ord-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; padding: 3px 0; }
-.ord-clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-muted); }
+.ord-clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+.ord-detail .prop-label { width: 84px; }
 .ord-sep { display: none; }
 .ord.sel .ord-clip { color: inherit; opacity: .75; }
 .ord-name:hover .ord-obj { text-decoration: underline; }

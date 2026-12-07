@@ -2241,8 +2241,8 @@ export function App(): React.JSX.Element {
             play={
               trigView?.kind === 'open'
                 ? { label: 'Play “when the slide opens”', disabled: !openTrigger(realSlide)?.items.length, onPlay: () => { const t = openTrigger(realSlide); if (t) playTriggerNow(t.id) } }
-                : shownOpen
-                  ? { label: 'Play “when clicked”', disabled: shownOpen.items.length === 0, onPlay: () => playTriggerNow(shownOpen.id) }
+                : shownOpen ?? closedTrigger
+                  ? { label: 'Play “when clicked”', disabled: (shownOpen ?? closedTrigger)!.items.length === 0, onPlay: () => playTriggerNow((shownOpen ?? closedTrigger)!.id) }
                   : undefined
             }
             onAdd={() => {
