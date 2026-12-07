@@ -89,7 +89,11 @@ export function noteShown(seen: Seen, deck: Deck, stale: readonly Stale[]): void
  * seen as they are. An object it had never seen stays unseen, even when the change moved it: Claude still does not
  * know what it holds.
  */
-export function noteOwn(seen: Seen, before: Deck, after: Deck): void {
+export function noteOwn(seen: Seen, before: Deck, after: Deck, onlyIfCurrent = false): void {
+  // onlyIfCurrent (a step that worked on the deck as it is now, text.replace): an object Claude had seen counts as
+  // seen afterwards only if it was still the version Claude saw. Otherwise the person's edit in between would be
+  // laundered into "seen", and Claude could rewrite it from an old read.
+  const current = (k: string, prev: unknown): boolean => !onlyIfCurrent || same(seen.get(k), prev)
   const old = new Map(before.slides.map((s) => [s.id, s]))
   for (const slide of after.slides) {
     const was = old.get(slide.id)
@@ -101,14 +105,14 @@ export function noteOwn(seen: Seen, before: Deck, after: Deck): void {
       const prev = a.get(id)
       if (prev === c) continue
       const k = keyOf(slide.id, id)
-      if (!prev || seen.has(k)) seen.set(k, selfOf(c))
+      if (!prev || (seen.has(k) && current(k, selfOf(prev)))) seen.set(k, selfOf(c))
     }
     for (const id of a.keys()) if (!b.has(id)) seen.delete(keyOf(slide.id, id))
     const nk = keyOf(slide.id, NOTES)
     // Notes and steps Claude wrote where there were none: it knows all of them.
-    if (!was || (was.notes !== slide.notes && (seen.has(nk) || was.notes.trim() === ''))) seen.set(nk, slide.notes)
+    if (!was || (was.notes !== slide.notes && ((seen.has(nk) && current(nk, was.notes)) || was.notes.trim() === ''))) seen.set(nk, slide.notes)
     const mk = keyOf(slide.id, MOTION)
-    if (!was || (!sameMotion(was, slide) && (seen.has(mk) || motionEmpty(was)))) seen.set(mk, motionOf(slide))
+    if (!was || (!sameMotion(was, slide) && ((seen.has(mk) && current(mk, motionOf(was))) || motionEmpty(was)))) seen.set(mk, motionOf(slide))
   }
   // Slides that are gone: nothing of them is left to see.
   for (const id of old.keys()) for (const k of [...seen.keys()]) if (k.startsWith(`${id}\u0000`)) seen.delete(k)
@@ -229,7 +233,7 @@ export function guardBatch(seen: Seen, steps: readonly BatchStep[]): { stale: St
         }
       }
     }
-    noteOwn(next, step.before, step.after)
+    noteOwn(next, step.before, step.after, WORKS_ON_NOW.has(step.id))
   }
   return { stale: [...found.values()], next }
 }

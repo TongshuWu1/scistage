@@ -512,8 +512,10 @@ export function setupMcp(o: {
         if (!made.ok) return fail(made.error)
         const first = await waitOpen(made.file)
         if (first === undefined) return { content: [text(JSON.stringify({ created: made.name, title: made.title, open: false, note: 'The copy was made; SciStage was asked to open it, and the user may need to answer a question in SciStage first. Call get_deck in a moment: until the copy is open, do not change anything.' }))] }
+        // Claude made the copy, and all of it is still untouched in the original: it counts as seen (design, PR 68).
+        await askPage<Snapshot>('snapshot', { seen: 'all' })
         await askPage('copied', { from: original, title: made.title })
-        return { content: [text(JSON.stringify({ created: made.name, title: made.title, open: true, firstSlideId: first, original, note: `The presentation open now is the COPY "${made.title}". The original "${original}" is unchanged and no longer open. Read the slides you will change (get_slide) before changing them.` }))] }
+        return { content: [text(JSON.stringify({ created: made.name, title: made.title, open: true, firstSlideId: first, original, note: `The presentation open now is the COPY "${made.title}". The original "${original}" is unchanged and no longer open. Before you rewrite an object, read its slide (get_slide): the user may edit the copy too.` }))] }
       }
       case 'add_image':
         return addMedia(args, 'image')

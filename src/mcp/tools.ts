@@ -168,7 +168,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'duplicate_presentation',
     title: 'Copy this presentation',
-    description: 'Copy the open presentation (with its pictures and video, without its version history) into the user\'s SciStage library, and open the copy. The original is not changed. Use it when the user asks for a version, a variant or a shorter cut that keeps the original; never just to be safe before ordinary edits. Afterwards the open presentation is the COPY: read the slides you will change.',
+    description: 'Copy the open presentation (with its pictures and video, without its version history) into the user\'s SciStage library, and open the copy. The original is not changed. Use it when the user asks for a version, a variant or a shorter cut that keeps the original; never just to be safe before ordinary edits. Afterwards the open presentation is the COPY.',
     inputSchema: { type: 'object', properties: { title: { type: 'string', minLength: 1, maxLength: 80, description: 'The copy\'s title. Left out: "<title> (copy)".' } } },
     readOnly: false
   },

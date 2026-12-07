@@ -574,6 +574,9 @@ r = await call(later, 'get_styles', { selector: '.card' })
 t.ok('get_styles reads the deck stylesheet', !r.isError && /card/.test(textOf(r)))
 // ---------- duplicate_presentation: a copy, opened; the original stays as it was
 {
+  const firstId = json(await call(later, 'get_deck')).slides[0].id
+  r = await call(later, 'run_commands', { label: 'A box', commands: [{ id: 'objects.add', params: { slideId: firstId, objects: [{ type: 'text', layout: { x: 100, y: 900, w: 900, h: 100 }, props: { fontSize: 40, content: [{ type: 'p', list: null, level: 0, runs: [{ text: 'in the copy' }] }] } }] } }] })
+  const boxId = json(r).results[0].ids[0]
   const before = json(await call(later, 'get_deck'))
   r = await call(later, 'duplicate_presentation', { title: 'Q-learning: lightning' })
   t.ok('duplicate: made and opened, and the answer says the open one is the copy', !r.isError && json(r).open === true && json(r).title === 'Q-learning: lightning' && json(r).original === before.title && /open now is the COPY/.test(json(r).note), textOf(r))
@@ -586,6 +589,20 @@ t.ok('get_styles reads the deck stylesheet', !r.isError && /card/.test(textOf(r)
   const first = win.locator('ol.ai-activity li').first()
   t.equal('duplicate: an AI activity entry, with nothing to take back', [await first.locator('.ai-label').innerText(), await first.getByRole('button', { name: 'Undo this' }).isDisabled()], [`Made this copy of “${before.title}”`, true])
   await win.getByRole('button', { name: 'Close', exact: true }).click()
+  // The copy counts as seen: Claude may delete its slides without reading them first.
+  const lastId = now.slides.at(-1).id
+  r = await call(later, 'run_commands', { label: 'Cut a slide', commands: [{ id: 'slides.delete', params: { slideId: lastId } }] })
+  t.ok('duplicate: a slide of the copy can be deleted unread', !r.isError && json(await call(later, 'get_deck')).slides.length === now.slides.length - 1, textOf(r))
+  // …but what the person changes in the copy afterwards is guarded as usual.
+  const copyFile = join(library, 'Q-learning lightning', 'Q-learning lightning.scistage')
+  const boxText = () => JSON.parse(readFileSync(copyFile, 'utf8')).slides[0].components.find((c) => c.id === boxId)?.props.content.map((p) => p.runs.map((x) => x.text).join('')).join('\n')
+  await win.locator(`.stage > .comp.editable[data-id="${boxId}"]`).dblclick()
+  await win.keyboard.press('Control+End')
+  await win.keyboard.type(', typed by hand')
+  await win.keyboard.press('Escape')
+  t.ok('duplicate: the person types in the copy', await until(() => boxText() === 'in the copy, typed by hand'), boxText())
+  r = await call(later, 'run_commands', { label: 'Rewrite', commands: [{ id: 'objects.update', params: { slideId: firstId, ids: [boxId], patch: [{ path: 'props.content', value: [{ type: 'p', list: null, level: 0, runs: [{ text: 'Claude' }] }] }] } }] })
+  t.ok('duplicate: Claude\'s rewrite of that box is refused, and the typed words stay', r.isError && textOf(r).includes(`${boxId} changed since you read it`) && boxText() === 'in the copy, typed by hand', textOf(r))
   r = await call(later, 'run_commands', { label: 'Cut', commands: [{ id: 'deck.set', params: { title: 'Q-learning: lightning (5 slides)' } }] })
   t.ok('duplicate: changes go to the copy', !r.isError && (await until(() => JSON.parse(readFileSync(join(library, 'Q-learning lightning', 'Q-learning lightning.scistage'), 'utf8')).title === 'Q-learning: lightning (5 slides)')), textOf(r))
 }

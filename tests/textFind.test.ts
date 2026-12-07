@@ -113,6 +113,49 @@ describe('the guard, step by step through a batch', () => {
   })
 })
 
+describe('text.replace never launders a person\'s edit into "seen"', () => {
+  const rewrite = (text: string): BatchCommand => ({ id: 'objects.update', params: { slideId: 's1', ids: ['card'], patch: [{ path: 'props.content', value: [p({ text })] }] } })
+  const typed = (d: Deck): Deck => {
+    const r = run(d, [{ id: 'objects.update', params: { slideId: 's1', ids: ['card'], patch: [{ path: 'props.content', value: [p({ text: '3 % typed by the person' })] }] } }])
+    if (!r.ok) throw new Error(r.error)
+    return r.deck
+  }
+  it('in one batch: replace, then a full rewrite of the object the person edited, is refused', () => {
+    const d0 = deck()
+    const seen: Seen = new Map()
+    noteSeen(seen, d0, ['s1'])
+    const d1 = typed(d0)
+    const r = run(d1, [replace({ find: '3 %', replace: '4 %', ids: ['card'] }), rewrite('from an old read')])
+    if (!r.ok) throw new Error(r.error)
+    expect(guardBatch(seen, r.steps).stale.map((s) => s.ids)).toEqual([['card']])
+  })
+  it('across two batches: the replace goes ahead and keeps the words, the rewrite after it is refused', () => {
+    const d0 = deck()
+    let seen: Seen = new Map()
+    noteSeen(seen, d0, ['s1'])
+    const d1 = typed(d0)
+    const one = run(d1, [replace({ find: '3 %', replace: '4 %', ids: ['card'] })])
+    if (!one.ok) throw new Error(one.error)
+    const g = guardBatch(seen, one.steps)
+    expect(g.stale).toEqual([])
+    seen = g.next
+    expect(JSON.stringify(one.deck.slides[0]!.components[0])).toContain('4 % typed by the person')
+    const two = run(one.deck, [rewrite('from an old read')])
+    if (!two.ok) throw new Error(two.error)
+    expect(guardBatch(seen, two.steps).stale.map((s) => s.ids)).toEqual([['card']])
+  })
+  it('an object still as Claude saw it stays seen after a replace', () => {
+    const d0 = deck()
+    let seen: Seen = new Map()
+    noteSeen(seen, d0, ['s1'])
+    const one = run(d0, [replace({ find: '3 %', replace: '4 %', ids: ['card'] })])
+    if (!one.ok) throw new Error(one.error)
+    seen = guardBatch(seen, one.steps).next
+    const two = run(one.deck, [rewrite('fine')])
+    expect(two.ok && guardBatch(seen, two.steps).stale).toEqual([])
+  })
+})
+
 describe('the guard lets text.replace through', () => {
   it('needs no read, keeps what it changed unseen, and other commands in the batch are still guarded', () => {
     const d0 = deck()
