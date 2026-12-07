@@ -361,7 +361,11 @@ export function App(): React.JSX.Element {
     const a = auto.current
     if (a.timer) clearTimeout(a.timer)
     Object.assign(a, { saved: r.deck, draft: null, timer: null, since: 0, attempt: 0, retrying: false, blocked: false })
-    setHist(initHistory(r.deck))
+    // The ref is set here too, not only at the next draw: a milestone opened from Home starts its preview right
+    // after this, and "Back to current" must return to this presentation, never to the empty one Home left behind.
+    const opened = initHistory(r.deck)
+    histRef.current = opened
+    setHist(opened)
     setPres(r.info)
     setView('editor')
     setSaveState('saved')
@@ -472,7 +476,8 @@ export function App(): React.JSX.Element {
     void flush().then(() =>
       window.scistage.readVersion(file).then((r) => {
         if (!r.ok) return setStatus({ kind: 'error', text: r.error })
-        setPreview((p) => ({ entry: r.entry, back: p?.back ?? histRef.current, backSlide: p?.backSlide ?? live.current.index }))
+        const back = histRef.current
+        setPreview((p) => ({ entry: r.entry, back: p?.back ?? back, backSlide: p?.backSlide ?? Math.min(live.current.index, back.present.slides.length - 1) }))
         setHist(initHistory(r.deck))
         setSlideIndex(0)
         setSelectedIds([])

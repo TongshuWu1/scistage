@@ -118,6 +118,10 @@ await win.locator('.home-card[data-name="Example presentation"]').click({ button
 await win.getByRole('menuitem', { name: /Open milestone “Sent to advisor”/ }).click()
 t.ok('home: a milestone opens as a read-only preview', await until(async () => /^Viewing V1 from/.test(await win.locator('.ui-banner').innerText()), 8000))
 await win.getByRole('button', { name: 'Back to current' }).click()
+// Up to v0.18.0 this could come back to an empty presentation, which autosave then wrote over the real one.
+t.ok('home: back from that preview is the presentation itself', await until(async () => (await win.locator('.thumb').count()) === 3 && (await win.locator('.topbar .deck-title').innerText()).trim() === 'Example presentation'))
+await win.waitForTimeout(1500)
+t.equal('home: and the file on disk is untouched by it', [existsSync(file), existsSync(file) && JSON.parse(readFileSync(file, 'utf8')).slides.length], [true, 3])
 
 // ---------- a lost index is rebuilt from the files
 const before = manual().map((v) => v.n)
