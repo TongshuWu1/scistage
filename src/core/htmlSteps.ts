@@ -27,8 +27,16 @@ export interface StepsResult {
   classes: Map<string, string[]>
   /** Text boxes that show their paragraphs one by one. */
   oneByOne: Set<string>
-  /** What could not become an animation, by reason, with how often. */
-  left: Record<string, number>
+  /** What could not become an animation: why, and which element (its path, to name it in the report). */
+  left: { why: string; path: string }[]
+}
+
+/** Options from the deck as a whole. */
+export interface StepsOptions {
+  /** A reveal.js deck: its fragment styles say how things come in. */
+  reveal: boolean
+  /** Whether the deck's CSS draws an element with these classes differently while it is reveal's current item. */
+  styledCurrent?: (classes: string[]) => boolean
 }
 
 /** reveal.js marks the newest fragment with this; it means nothing to the deck's look. */
@@ -129,10 +137,13 @@ const parentPath = (p: string): string | null => (p === '' ? null : p.includes('
  * Turn one slide's recorded presses into beats. `places` says what each element path became; a path
  * with no place of its own is inside the nearest ancestor that has one (text inside a text box, say).
  */
-export function stepsToBeats(slide: CapturedSlide, slideId: string, places: Map<string, StepPlace>, reveal: boolean): StepsResult {
+export function stepsToBeats(slide: CapturedSlide, slideId: string, places: Map<string, StepPlace>, opts: StepsOptions): StepsResult {
+  const { reveal } = opts
   const steps: StepDiff[] = slide.steps ?? []
-  const left: Record<string, number> = {}
-  const leave = (why: string, n = 1): void => { left[why] = (left[why] ?? 0) + n }
+  const left: StepsResult['left'] = []
+  const leave = (why: string, path: string): void => {
+    if (!left.some((l) => l.why === why && l.path === path)) left.push({ why, path })
+  }
   const result: StepsResult = { beats: [], classes: new Map(), oneByOne: new Set(), left }
   if (steps.length === 0) return result
   const ignored = (c: string): boolean => reveal && REVEAL_BOOKKEEPING.has(c)
@@ -164,7 +175,7 @@ export function stepsToBeats(slide: CapturedSlide, slideId: string, places: Map<
     }
   })
   for (const p of problems) { enters.delete(p); exits.delete(p) }
-  if (problems.size > 0) leave('something that shows and hides more than once (it stays as it was at the end)', problems.size)
+  for (const p of problems) leave(SHOWS_TWICE, p)
 
   // Class changes, by object: the states before and after each press.
   type Change = { press: number; added: string[]; removed: string[] }
@@ -218,13 +229,13 @@ export function stepsToBeats(slide: CapturedSlide, slideId: string, places: Map<
     const inOrder = first !== undefined && shownAt.every((s, i) => s === first + i) && paths.every((p) => !exits.has(p))
     const ownerEnter = [...places].find(([, pl]) => pl.kind === 'object' && pl.id === owner)?.[0]
     if (!inOrder || (ownerEnter !== undefined && (enters.has(ownerEnter) || exits.has(ownerEnter)))) {
-      leave('list items that come in out of order or not all one by one (the list shows whole from the start)', shownAt.filter((s) => s !== undefined).length)
+      leave(LIST_ORDER, paths[0]!.slice(0, paths[0]!.lastIndexOf('/')))
       paths.forEach((p) => handledParagraph.add(p))
       continue
     }
     const choices = paths.map((p, i) => enterChoice(classesAtEnd(slide, p), steps[first + i - 1]!.ran?.[p], reveal))
     add(first, owner, choices[0]!)
-    if (choices.some((c) => JSON.stringify(c) !== JSON.stringify(choices[0]))) leave('list items that came in with different effects (all now use the first item’s)')
+    if (choices.some((c) => JSON.stringify(c) !== JSON.stringify(choices[0]))) leave(LIST_EFFECTS, paths[0]!.slice(0, paths[0]!.lastIndexOf('/')))
     result.oneByOne.add(owner)
     paths.forEach((p) => handledParagraph.add(p))
   }
@@ -235,14 +246,14 @@ export function stepsToBeats(slide: CapturedSlide, slideId: string, places: Map<
   for (const [path, press] of enters) {
     if (handledParagraph.has(path)) continue
     const { place, own } = placeOf(path)
-    if (!place || !own || place.kind !== 'object') { leave(whyNot(place, own)); continue }
+    if (!place || !own || place.kind !== 'object') { leave(whyNot(place, own), path); continue }
     add(press, place.id, enterChoice(place.classes, steps[press - 1]!.ran?.[path], reveal))
     objectEnter.set(path, press)
   }
   for (const [path, press] of exits) {
-    if (handledParagraph.has(path)) { leave('a list item that leaves (it stays)'); continue }
+    if (handledParagraph.has(path)) { leave(ITEM_LEAVES, path); continue }
     const { place, own } = placeOf(path)
-    if (!place || !own || place.kind !== 'object') { leave(whyNot(place, own)); continue }
+    if (!place || !own || place.kind !== 'object') { leave(whyNot(place, own), path); continue }
     add(press, place.id, exitChoice(place.classes, steps[press - 1]!.ran?.[path], reveal))
     objectExit.set(path, press)
   }
@@ -265,7 +276,7 @@ export function stepsToBeats(slide: CapturedSlide, slideId: string, places: Map<
       return now
     }
     if (place?.kind !== 'object' || !own || place.fixedClasses) {
-      if (between.length > 0 && !handledParagraph.has(path)) leave(whyNot(place, own), between.length)
+      if (between.length > 0 && !handledParagraph.has(path)) leave(place?.kind === 'object' && own ? KEPT_WHOLE : whyNot(place, own), path)
       continue
     }
     const keep = at(enter === 0 ? 0 : enter).filter((c) => !ignored(c))
@@ -279,17 +290,75 @@ export function stepsToBeats(slide: CapturedSlide, slideId: string, places: Map<
     if (keep.length !== place.classes.length) result.classes.set(place.id, keep)
   }
 
-  const moved = steps.reduce((n, d) => n + d.moved.length, 0)
-  if (moved > 0) leave('things that moved on a press (in a flow layout they follow what appears)', moved)
+  // Moves: in a flow layout they follow from what appears, so they need nothing. A placed element (absolute
+  // or fixed) that moved with no class change on it or around it was moved by the deck's code (inline style).
+  const byPath = new Map(slide.elements.map((e) => [e.path, e]))
+  steps.forEach((d) => {
+    const changed = d.classes.filter((c) => c.added.some((x) => !ignored(x)) || c.removed.some((x) => !ignored(x))).map((c) => c.path)
+    for (const p of d.moved) {
+      const pos = byPath.get(p)?.position
+      if (pos !== 'absolute' && pos !== 'fixed') continue
+      const covered = changed.some((c) => c === p || c === '' || p.startsWith(c + '/'))
+      if (!covered) leave(MOVED_BY_CODE, p)
+    }
+  })
+  // reveal marks the newest item; where the deck's CSS styles that mark, the highlight is lost.
+  if (reveal && opts.styledCurrent) {
+    for (const d of steps) for (const c of d.classes) if (c.added.includes('current-fragment') && opts.styledCurrent(classesAtEnd(slide, c.path))) leave(CURRENT_HIGHLIGHT, c.path)
+  }
 
+  // In the order they sit on the slide.
+  const key = (p: string): number[] => (p === '' ? [] : p.split('/').map(Number))
+  left.sort((a, b) => {
+    const x = key(a.path)
+    const y = key(b.path)
+    for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i]! - y[i]!
+    return x.length - y.length
+  })
   result.beats = items.map((list, i) => ({ id: `${slideId}-click-${i + 1}`, items: list }))
   return result
 }
 
+/**
+ * From the deck's CSS: does a rule style reveal's current item for an element with these classes? Only the
+ * part of a selector that names .current-fragment counts, and all its other classes must be on the element.
+ */
+export function currentFragmentStyler(css: string): (classes: string[]) => boolean {
+  const compounds = [...css.matchAll(/[^\s{},>+~()]*\.current-fragment\b[^\s{},>+~()]*/g)].map((m) => [...m[0].matchAll(/\.([\w-]+)/g)].map((c) => c[1]!).filter((c) => c !== 'current-fragment'))
+  return (classes) => compounds.some((need) => need.every((c) => classes.includes(c)))
+}
+
+export const SHOWS_TWICE = 'shows and hides more than once, so it stays as it is at the end'
+export const LIST_ORDER = 'its items come in out of order or not all one by one, so the list shows whole from the start'
+export const LIST_EFFECTS = 'its items came in with different effects; all now use the first item’s'
+export const ITEM_LEAVES = 'a list item leaves on a click; it stays'
+export const KEPT_WHOLE = 'its classes change on a click, but it is kept whole as HTML, so the change is not shown'
+export const INSIDE = 'changes on a click inside a text box or HTML block; it shows as it is at the end'
+export const ON_SLIDE = 'the slide itself changes on a click; not kept'
+export const MOVED_BY_CODE = 'the deck’s code moves it on a click; it stays where it ends'
+export const CURRENT_HIGHLIGHT = 'highlight of the current item not kept'
+
 function whyNot(place: StepPlace | null, own: boolean): string {
-  if (!place) return 'a change on the slide itself'
-  if (place.kind === 'paragraph') return 'a change inside a list item'
-  return own ? 'a change SciStage cannot show yet' : 'a change inside a text box or HTML block (it shows as at the end)'
+  if (!place) return ON_SLIDE
+  if (place.kind === 'paragraph') return INSIDE
+  return own ? KEPT_WHOLE : INSIDE
+}
+
+/** A short name for an element in the report: its tag and the start of its text ("the li “Two robots…”"). */
+export function nameOf(slide: CapturedSlide, path: string): string {
+  type N = NonNullable<CapturedSlide['tree']>
+  const find = (n: N): N | null => {
+    if (n.path === path) return n
+    for (const c of n.children) if (typeof c !== 'string') { const f = find(c); if (f) return f }
+    return null
+  }
+  const n = slide.tree ? find(slide.tree) : null
+  if (!n) return 'an element'
+  const text = (x: N | string): string => (typeof x === 'string' ? x : x.children.map(text).join(' '))
+  const t = text(n).replace(/\s+/g, ' ').trim()
+  const words = t.length > 28 ? t.slice(0, 27).trimEnd() + '…' : t
+  const what = n.tag === 'ul' || n.tag === 'ol' ? 'list' : n.tag === 'li' ? 'list item' : n.tag === 'img' ? 'picture' : /^h[1-6]$/.test(n.tag) ? 'heading' : n.tag === 'p' ? 'paragraph' : `<${n.tag}>`
+  return words ? `the ${what} “${words}”` : `the ${what}`
 }
 
 /** The classes of an element at the last step, from the captured tree (each node carries its path). */

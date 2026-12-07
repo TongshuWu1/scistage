@@ -13,7 +13,7 @@ import { CLEAN_LIGHT } from './theme'
 import { DEFAULT_CONTROLS, DEFAULT_FOOTER } from './controls'
 import { parseCss } from './css'
 import type { CapturedDeck, CapturedElement, CapturedElementNode, CapturedNode, CapturedSlide } from './htmlCapture'
-import { stepsToBeats, type StepPlace } from './htmlSteps'
+import { currentFragmentStyler, nameOf, stepsToBeats, type StepPlace } from './htmlSteps'
 
 // ---- the report -------------------------------------------------------------------
 
@@ -32,7 +32,7 @@ export interface MappingReport {
   /** What 6.4 says to map and this importer leaves for later, with a reason. */
   notMapped: string[]
   /** The recorded presses of Next as clicks (spec I 8): how many clicks and animations, and what was left out, by reason. */
-  clicks: { beats: number; animations: number; left: Record<string, number> }
+  clicks: { beats: number; animations: number; left: string[] }
 }
 
 // ---- small pieces -------------------------------------------------------------------
@@ -541,7 +541,8 @@ const shortName = (s: string): string => (s.length > 80 ? s.slice(0, 79) + '…'
 
 /** Turn a captured deck into a format 5 deck. Throws only if the result fails the model, which would be a bug here. */
 export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingReport } {
-  const report: MappingReport = { objects: {}, editable: 0, keptAsHtml: 0, htmlBecause: {}, madeByCode: 0, sections: [], notMapped: [], clicks: { beats: 0, animations: 0, left: {} } }
+  const report: MappingReport = { objects: {}, editable: 0, keptAsHtml: 0, htmlBecause: {}, madeByCode: 0, sections: [], notMapped: [], clicks: { beats: 0, animations: 0, left: [] } }
+  const styledCurrent = /\.current-fragment\b/.test(d.css.slide) ? currentFragmentStyler(d.css.slide) : undefined
   const reveal = d.source.how.startsWith('reveal')
   const frames = d.frames.map((chain, i) => ({ id: `f${i + 1}`, chain: chain.map((f) => identityOf({ tag: f.tag, attrs: { ...f.attrs, ...(f.classes.length ? { class: f.classes.join(' ') } : {}), ...(f.id ? { id: f.id } : {}), ...(f.style ? { style: f.style } : {}) } })) }))
   const sections = sectionsOf(d)
@@ -553,11 +554,11 @@ export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingR
     const tree = s.tree
     let components = tree ? elementsOf(tree).map((k) => classify(ctx, k, { x: 0, y: 0 })).filter((c): c is Component => c !== null) : []
     // The presses of Next become clicks (spec I 8).
-    const steps = stepsToBeats(s, `slide-${i + 1}`, ctx.places, reveal)
+    const steps = stepsToBeats(s, `slide-${i + 1}`, ctx.places, { reveal, styledCurrent })
     if (steps.classes.size > 0 || steps.oneByOne.size > 0) components = components.map((c) => withStepState(c, steps.classes, steps.oneByOne))
     report.clicks.beats += steps.beats.length
     report.clicks.animations += steps.beats.reduce((k, b) => k + b.items.length, 0)
-    for (const [why, k] of Object.entries(steps.left)) report.clicks.left[why] = (report.clicks.left[why] ?? 0) + k
+    for (const l of steps.left) report.clicks.left.push(`Slide ${i + 1}, ${nameOf(s, l.path)}: ${l.why}.`)
     const bg = tree?.attrs['data-background-color']
     if (tree?.attrs['data-background-image']) report.notMapped.push(`Slide ${i + 1}: a reveal background picture (data-background-image) is not brought in yet.`)
     if (tree && elementsOf(tree).some((k) => hasClass(k, 'foot') || hasClass(k, 'footer'))) footerSeen = true
@@ -583,8 +584,8 @@ export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingR
   })
   if (footerSeen) report.notMapped.push('The deck draws its own footer on each slide; it is kept as it is on every slide, not turned into the SciStage footer yet.')
   report.notMapped.push('Navigation bars, counters and progress bars outside the slides are not brought in: the deck gets SciStage’s own controls.')
-  const left = Object.entries(report.clicks.left)
-  if (left.length > 0) report.notMapped.push(`Some changes on clicks were left out: ${left.map(([why, k]) => `${k} × ${why}`).join('; ')}.`)
+  // Each one named, so the person can fix it by hand.
+  report.notMapped.push(...report.clicks.left)
 
   // Count what came out.
   const count = (c: Component): void => {

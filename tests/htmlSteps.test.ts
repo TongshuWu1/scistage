@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { easeOf, enterChoice, exitChoice, stepsToBeats, translateOf, type StepPlace } from '../src/core/htmlSteps'
+import { easeOf, enterChoice, exitChoice, INSIDE, LIST_ORDER, MOVED_BY_CODE, SHOWS_TWICE, CURRENT_HIGHLIGHT, currentFragmentStyler, nameOf, stepsToBeats, translateOf, type StepPlace } from '../src/core/htmlSteps'
 import { mapCapturedDeck } from '../src/core/htmlImport'
 import type { CapturedDeck, CapturedElementNode, CapturedSlide, StepDiff, TransitionRan } from '../src/core/htmlCapture'
 
@@ -94,23 +94,23 @@ describe('stepsToBeats', () => {
       step({ shown: ['1/1'], hidden: ['0'] })
     ])
     const p = places([['0', { kind: 'object', id: 'h', classes: [] }], ['1', { kind: 'object', id: 'row', classes: ['row'] }], ['1/0', { kind: 'object', id: 'a', classes: ['card', 'a'] }], ['1/1', { kind: 'object', id: 'b', classes: ['card', 'b'] }]])
-    const r = stepsToBeats(slide, 'slide-1', p, false)
+    const r = stepsToBeats(slide, 'slide-1', p, { reveal: false })
     expect(r.beats.map((b) => b.id)).toEqual(['slide-1-click-1', 'slide-1-click-2'])
     expect(summary(r)).toEqual([['a:fade-in'], ['b:appear', 'h:disappear']])
     expect(r.beats[0]!.items[0]).toMatchObject({ ms: 400, ease: 'slowDown', at: 0 })
-    expect(r.left).toEqual({})
+    expect(r.left).toEqual([])
   })
 
   it('folds the class change that shows an element into its enter clip, and keeps its shown classes', () => {
     const slide = slideOf([el('p', 'later shown', 'x')], [step({ shown: ['0'], classes: [{ path: '0', added: ['shown'], removed: [] }] })])
-    const r = stepsToBeats(slide, 's', places([['0', { kind: 'object', id: 'p', classes: ['later', 'shown'] }]]), false)
+    const r = stepsToBeats(slide, 's', places([['0', { kind: 'object', id: 'p', classes: ['later', 'shown'] }]]), { reveal: false })
     expect(summary(r)).toEqual([['p:appear']])
     expect(r.classes.has('p')).toBe(false)
   })
 
   it('keeps the classes an element had before the press that hides it', () => {
     const slide = slideOf([el('p', 'note gone', 'x')], [step({ hidden: ['0'], classes: [{ path: '0', added: ['gone'], removed: [] }] })])
-    const r = stepsToBeats(slide, 's', places([['0', { kind: 'object', id: 'p', classes: ['note', 'gone'] }]]), false)
+    const r = stepsToBeats(slide, 's', places([['0', { kind: 'object', id: 'p', classes: ['note', 'gone'] }]]), { reveal: false })
     expect(summary(r)).toEqual([['p:disappear']])
     expect(r.classes.get('p')).toEqual(['note'])
   })
@@ -120,7 +120,7 @@ describe('stepsToBeats', () => {
       step({ classes: [{ path: '0', added: ['on'], removed: ['off'] }] }),
       step({ classes: [{ path: '0', added: ['big'], removed: [] }] })
     ])
-    const r = stepsToBeats(slide, 's', places([['0', { kind: 'object', id: 'box', classes: ['box', 'on', 'big'] }]]), false)
+    const r = stepsToBeats(slide, 's', places([['0', { kind: 'object', id: 'box', classes: ['box', 'on', 'big'] }]]), { reveal: false })
     expect(summary(r)).toEqual([['box:classes {"add":"on","remove":"off"}'], ['box:classes {"add":"big","remove":""}']])
     expect(r.classes.get('box')).toEqual(['box', 'off'])
   })
@@ -128,37 +128,54 @@ describe('stepsToBeats', () => {
   it('makes a list whose items come in one per press show its paragraphs one by one', () => {
     const slide = slideOf([el('ul', undefined, el('li', undefined, '1'), el('li', undefined, '2'), el('li', undefined, '3'))], [step({ shown: ['0/0'] }), step({ shown: ['0/1'] }), step({ shown: ['0/2'] })])
     const p = places([['0', { kind: 'object', id: 'list', classes: [] }], ...[0, 1, 2].map((index): [string, StepPlace] => [`0/${index}`, { kind: 'paragraph', owner: 'list', index, of: 3 }])])
-    const r = stepsToBeats(slide, 's', p, false)
+    const r = stepsToBeats(slide, 's', p, { reveal: false })
     expect(summary(r)).toEqual([['list:appear'], [], []])
     expect([...r.oneByOne]).toEqual(['list'])
   })
 
-  it('leaves out, and counts, what it cannot show', () => {
+  it('leaves out, and names, what it cannot show; moves in a flow layout need nothing', () => {
     const slide = slideOf([el('p', undefined, 'a ', el('span', 'hl', 'b')), el('ul', undefined, el('li', undefined, '1'), el('li', undefined, '2'))], [
       step({ shown: ['0/0'], moved: ['1'] }),
       step({ shown: ['1/1'] }),
       step({ shown: ['1/0'] })
     ])
     const p = places([['0', { kind: 'object', id: 'p', classes: [] }], ['1', { kind: 'object', id: 'list', classes: [] }], ['1/0', { kind: 'paragraph', owner: 'list', index: 0, of: 2 }], ['1/1', { kind: 'paragraph', owner: 'list', index: 1, of: 2 }]])
-    const r = stepsToBeats(slide, 's', p, false)
+    const r = stepsToBeats(slide, 's', p, { reveal: false })
     expect(summary(r)).toEqual([[], [], []])
-    expect(r.left).toEqual({
-      'a change inside a text box or HTML block (it shows as at the end)': 1,
-      'list items that come in out of order or not all one by one (the list shows whole from the start)': 2,
-      'things that moved on a press (in a flow layout they follow what appears)': 1
-    })
+    expect(r.left).toEqual([{ why: INSIDE, path: '0/0' }, { why: LIST_ORDER, path: '1' }])
+    expect(nameOf(slide, '1')).toBe('the list “1 2”')
+    expect(nameOf(slide, '0/0')).toBe('the <span> “b”')
+  })
+
+  it('names a placed element that the deck’s code moved, unless a class change moved it', () => {
+    const slide = slideOf([el('div', 'dot'), el('div', 'wrap', el('div', 'arrow'))], [step({ moved: ['0'] }), step({ moved: ['1/0'], classes: [{ path: '1', added: ['go'], removed: [] }] })])
+    slide.elements.forEach((e) => { e.position = 'absolute' })
+    const p = places([['0', { kind: 'object', id: 'dot', classes: ['dot'] }], ['1', { kind: 'object', id: 'wrap', classes: ['wrap', 'go'] }], ['1/0', { kind: 'object', id: 'arrow', classes: ['arrow'] }]])
+    const r = stepsToBeats(slide, 's', p, { reveal: false })
+    expect(summary(r)).toEqual([[], ['wrap:classes {"add":"go","remove":""}']])
+    expect(r.left).toEqual([{ why: MOVED_BY_CODE, path: '0' }])
+  })
+
+  it('reports reveal’s current-item highlight only when the deck styles it', () => {
+    const slide = slideOf([el('p', 'fragment visible current-fragment', 'x')], [step({ shown: ['0'], classes: [{ path: '0', added: ['visible', 'current-fragment'], removed: [] }] })])
+    const p = places([['0', { kind: 'object', id: 'p', classes: ['fragment', 'visible', 'current-fragment'] }]])
+    expect(stepsToBeats(slide, 's', p, { reveal: true }).left).toEqual([])
+    expect(stepsToBeats(slide, 's', p, { reveal: true, styledCurrent: currentFragmentStyler('.fragment.highlight-current-red.current-fragment { color: red }') }).left).toEqual([])
+    const r = stepsToBeats(slide, 's', p, { reveal: true, styledCurrent: currentFragmentStyler('.reveal .slides .fragment.current-fragment { outline: 2px solid }') })
+    expect(r.left).toEqual([{ why: CURRENT_HIGHLIGHT, path: '0' }])
+    expect(r.classes.get('p')).toEqual(['fragment', 'visible'])
   })
 
   it('leaves alone an element that shows and hides more than once', () => {
     const slide = slideOf([el('p', undefined, 'x')], [step({ shown: ['0'] }), step({ hidden: ['0'] }), step({ shown: ['0'] })])
-    const r = stepsToBeats(slide, 's', places([['0', { kind: 'object', id: 'p', classes: [] }]]), false)
+    const r = stepsToBeats(slide, 's', places([['0', { kind: 'object', id: 'p', classes: [] }]]), { reveal: false })
     expect(summary(r)).toEqual([[], [], []])
-    expect(Object.values(r.left)).toEqual([1])
+    expect(r.left).toEqual([{ why: SHOWS_TWICE, path: '0' }])
   })
 
   it('has no beats for a slide without steps', () => {
-    expect(stepsToBeats(slideOf([el('p', undefined, 'x')], []), 's', new Map(), false).beats).toEqual([])
-    expect(stepsToBeats({ ...slideOf([], []), steps: null }, 's', new Map(), false).beats).toEqual([])
+    expect(stepsToBeats(slideOf([el('p', undefined, 'x')], []), 's', new Map(), { reveal: false }).beats).toEqual([])
+    expect(stepsToBeats({ ...slideOf([], []), steps: null }, 's', new Map(), { reveal: false }).beats).toEqual([])
   })
 })
 
@@ -181,7 +198,8 @@ describe('mapCapturedDeck with recorded presses', () => {
     expect(list).toMatchObject({ type: 'text', props: { reveal: 'paragraphs' } })
     expect(callout!.html?.classes).toEqual(['callout', 'fragment', 'highlight-red'])
     expect(summary(s)).toEqual([[`${list!.id}:fade-in`], [], [], [`${callout!.id}:classes {"add":"visible","remove":""}`]])
-    expect(report.clicks).toEqual({ beats: 4, animations: 2, left: { 'list items that came in with different effects (all now use the first item’s)': 1 } })
+    expect(report.clicks).toEqual({ beats: 4, animations: 2, left: ['Slide 1, the list “one two three”: its items came in with different effects; all now use the first item’s.'] })
+    expect(report.notMapped).toContain(report.clicks.left[0])
   })
 
   it('maps a generic deck and says nothing is left out when everything fits', () => {
