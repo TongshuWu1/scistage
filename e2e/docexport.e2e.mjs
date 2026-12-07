@@ -41,7 +41,10 @@ const canon = (html) => {
     const attrs = [...n.attributes].filter((a) => !SKIP.test(a.name)).map((a) => {
       let v = a.value
       if (a.name === 'style') { const d = document.createElement('div'); d.style.cssText = v; v = d.style.cssText }
-      if (/^(src|poster|href)$/.test(a.name)) v = v.replace(/^.*\//, '')
+      if (/^(src|poster|href)$/.test(a.name)) {
+        const named = /^data:[^;,]*;name=([^;,]+);base64,/.exec(v)
+        v = (named ? decodeURIComponent(named[1]) : v).replace(/^.*\//, '')
+      }
       return `${a.name}="${v}"`
     }).sort()
     const tag = n.tagName.toLowerCase()
@@ -96,7 +99,7 @@ const { browser, context } = await launchBrowser()
 const tab = await context.newPage()
 await tab.setViewportSize({ width: 1440, height: 900 })
 const errors = []
-tab.on('console', (m) => { if (m.type() === 'error' && !/Content Security Policy|Failed to load resource/.test(m.text())) errors.push(m.text()) })
+tab.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
 tab.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
 await tab.goto(pathToFileURL(one).href)
 await tab.waitForFunction(() => document.querySelector('ss-ui')?.shadowRoot?.querySelector('.sc-controls, .sc-line') !== null, null, { timeout: 10000 }).catch(() => undefined)

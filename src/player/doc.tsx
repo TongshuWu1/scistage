@@ -61,6 +61,13 @@ function pointAtEmbeddedFiles(): Map<string, string> {
     if (name) urls.set(name, toBlobUrl(el.textContent ?? '', el.dataset['mime'] ?? 'application/octet-stream'))
     el.textContent = ''
   }
+  // Files a one-file export wrote straight into the markup, as data: URLs that carry their name.
+  for (const el of document.querySelectorAll('[src^="data:"], [poster^="data:"], [data-ss-poster^="data:"]')) {
+    for (const a of ['src', 'poster', 'data-ss-poster']) {
+      const m = /^data:[^;,]*;name=([^;,]+);base64,/.exec(el.getAttribute(a) ?? '')
+      if (m) urls.set(decodeURIComponent(m[1]!), el.getAttribute(a)!)
+    }
+  }
   if (urls.size === 0) return urls
   const swap = (v: string): string => urls.get(v) ?? v
   const inCss = (css: string): string => css.replace(/url\(\s*(["']?)(assets\/[^"')]+)\1\s*\)/g, (all, _q: string, src: string) => (urls.has(src) ? `url("${urls.get(src)!}")` : all))

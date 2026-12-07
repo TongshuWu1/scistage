@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildPlayerDocument, embeddedDeckJson, identityAttrs, unchangedExport } from '@core/playerDoc'
 import { parseDeck, type Deck } from '@core/schema'
 import { htmlDeck } from './htmlFixture'
+import { authorCss } from '@core/css'
 
 const slides = (deck: Deck): { id: string; markup: string }[] =>
   deck.slides.map((s, i) => ({ id: s.id, markup: `<section class="slide" data-ss-root=""><h2 data-ss-id="t${i}">Slide ${i + 1}</h2><p data-ss-id="p${i}">a <b>b</b></p></section>` }))
@@ -102,5 +103,53 @@ describe('element hashes (ss-hashes, spec I 9)', () => {
     expect(Object.keys(JSON.parse(m![1]!))).toContain('x0')
     expect(unchangedExport(page)).toBe(true)
     expect(unchangedExport(page.replace('"abc"', '"abd"'))).toBe(false)
+  })
+})
+
+describe('what the page writes as it is (round trip, spec I 9)', () => {
+  it('never indents inside pre, svg, style or script: they survive byte for byte', () => {
+    const pre = '<pre data-ss-id="code">def f(x):\n    return x\n</pre>'
+    const svg = '<svg data-ss-id="pic" viewBox="0 0 10 10">\n<g>\n<rect width="1" height="1"></rect>\n</g>\n</svg>'
+    const script = 'const t = `line one\n  line two\nline three`\nconsole.log(t)'
+    const deck: Deck = { ...htmlDeck, code: [{ id: 'c1', name: 'inline.js', text: script }] }
+    const page = buildPlayerDocument({ deck, slides: deck.slides.map((s, i) => ({ id: s.id, markup: `<section data-ss-root="" data-ss-slide="${s.id}"><div><p>a</p>${i === 0 ? pre + svg : ''}</div></section>` })) })
+    expect(page).toContain(pre)
+    expect(page).toContain(svg)
+    expect(page).toContain(`>${script}</script>`)
+    // The deck CSS too: its lines are not shifted.
+    expect(page).toContain(`<style id="ss-deck-css">\n${authorCss(htmlDeck.styles!.css)}\n</style>`)
+  })
+})
+
+describe('what the deck code made (spec I 9)', () => {
+  const page = (code: Deck['code']) => buildPlayerDocument({ deck: { ...htmlDeck, code }, slides: htmlDeck.slides.map((s) => ({ id: s.id, markup: `<section data-ss-root="" data-ss-slide="${s.id}"><p data-ss-id="m" data-ss-made-by-code>made</p></section>` })) })
+  it('is in the page, and taken away right before the code runs (so the code makes the only copy)', () => {
+    const p = page([{ id: 'c1', name: 'a.js', text: 'make()' }])
+    expect(p).toContain('<p data-ss-id="m" data-ss-made-by-code>made</p>')
+    const drop = p.indexOf('id="ss-before-code"')
+    expect(drop).toBeGreaterThan(p.indexOf('id="ss-player"'))
+    expect(drop).toBeLessThan(p.indexOf('>make()</script>'))
+  })
+  it('stays when the deck has no code', () => {
+    expect(page([])).not.toContain('ss-before-code')
+  })
+})
+
+describe('one-file pages: files written in place as named data: URLs', () => {
+  it('in markup and CSS, with the hash taken over the addresses', async () => {
+    const { assetDataUrl, canonicalAssets } = await import('@core/playerDoc')
+    const deck: Deck = { ...htmlDeck, styles: { ...htmlDeck.styles!, css: `${htmlDeck.styles!.css}\n.bg { background: url("assets/bg.png") }` } }
+    const markup = (id: string) => `<section data-ss-root="" data-ss-slide="${id}"><img data-ss-id="i" src="assets/mark.svg" alt=""><div data-ss-id="d" style="background:url(&quot;assets/bg.png&quot;)"></div></section>`
+    const used: string[] = []
+    const page = buildPlayerDocument({ deck, slides: deck.slides.map((s) => ({ id: s.id, markup: markup(s.id) })), inlineAsset: (src) => (used.push(src), assetDataUrl(src, src.endsWith('.svg') ? 'image/svg+xml' : 'image/png', 'QUJD')) })
+    expect(page).toContain('src="data:image/svg+xml;name=assets%2Fmark.svg;base64,QUJD"')
+    expect(page).toContain('url(&quot;data:image/png;name=assets%2Fbg.png;base64,QUJD&quot;)')
+    expect(page).toContain('url("data:image/png;name=assets%2Fbg.png;base64,QUJD")')
+    expect(page).not.toMatch(/(src="|url\(&quot;|url\(")assets\//)
+    expect(new Set(used)).toEqual(new Set(['assets/mark.svg', 'assets/bg.png']))
+    expect(canonicalAssets(page)).toContain('src="assets/mark.svg"')
+    expect(unchangedExport(page)).toBe(true)
+    expect(unchangedExport(page.replace('base64,QUJD"', 'base64,QUJE"'))).toBe(true) // the file's bytes are not part of the hash
+    expect(unchangedExport(page.replace('alt=""', 'alt="x"'))).toBe(false)
   })
 })

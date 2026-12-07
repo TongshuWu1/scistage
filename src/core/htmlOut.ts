@@ -103,15 +103,16 @@ function write(nodes: Node[], depth: number, pad: string, out: string[]): void {
 }
 
 /**
- * Markup with one element per line, indented. Only whitespace between elements of an element that holds no
+ * Markup with one element per line, indented (`depth` levels to start with). Only the start of a line is
+ * indented: nothing inside pre, textarea, script, style, svg, math or code changes. Only whitespace between elements of an element that holds no
  * text changes; `stripBetween(indentHtml(x))` equals `stripBetween(x)` (see the tests).
  */
-export function indentHtml(html: string, pad = '  '): string {
+export function indentHtml(html: string, pad = '  ', depth = 0): string {
   const nodes = parse(html)
   // At the top level only whitespace-only text may be dropped; anything else is kept in order.
   if (nodes.some((n) => typeof n === 'string' && n.trim() !== '' && !n.startsWith('<!--'))) return html
   const out: string[] = []
-  write(nodes, 0, pad, out)
+  write(nodes, depth, pad, out)
   return out.join('\n')
 }
 
@@ -124,10 +125,6 @@ export function stripBetween(html: string): string {
   }).join('')
 }
 
-/**
- * A short fingerprint of a text: two 32-bit FNV-1a hashes with different seeds, as 16 hex digits. Not for
- * security; it only tells whether the exported markup is still exactly what SciStage wrote.
- */
 /**
  * A hash for each element that carries a SciStage identity (data-ss-id), over its whole subtree:
  * contentHash(stripBetween(el.outerHTML)). Written into the exported page (script#ss-hashes) from the DOM
@@ -143,6 +140,10 @@ export function elementHashes(root: ParentNode): Record<string, string> {
   return out
 }
 
+/**
+ * A short fingerprint of a text: two 32-bit FNV-1a hashes with different seeds, as 16 hex digits. Not for
+ * security; it only tells whether the exported markup is still exactly what SciStage wrote.
+ */
 export function contentHash(text: string): string {
   const s = text.replace(/\r\n?/g, '\n')
   let a = 0x811c9dc5
