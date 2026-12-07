@@ -317,7 +317,14 @@ await chip(2).click(); await wait(200)
   const topKey = () => hopCopy().tracks.find((k) => k.prop === 'y').keys.find((k) => k.t === top.t)
   t.ok('pick the knob: the key is the start minus the knob (it went up, so the knob counts −1 times)', await until(() => JSON.stringify(topKey().v) === JSON.stringify({ $from: true, add: { $param: 'amount' }, times: -1 })), JSON.stringify(topKey()))
   t.equal('the key says so', await key('y', top.t).getAttribute('aria-label'), `Position Y key at ${Math.round(top.t * 100)}%: Start − knob Height`)
-  await wait(200); await win.screenshot({ path: join(outputDir, 'a2c-knob-key.png') })
+  await wait(200)
+  t.equal('the panel says in one short line what the key follows', await keyPanel.locator('.tl-kp-note').first().innerText(), 'Start − Height (set per use in the Animation tab)')
+  {
+    // The curves of the stretch to the next key are in view without scrolling (the Delete button below them may need it).
+    const [whole, row] = [await keyPanel.boundingBox(), await keyPanel.getByRole('radiogroup', { name: 'Curve from the Position Y key to the next' }).locator('.prop-curve').first().boundingBox()]
+    t.ok('and the curve row is still in view without scrolling', row.y + row.height <= whole.y + whole.height, JSON.stringify([whole, row]))
+  }
+  await win.screenshot({ path: join(outputDir, 'a2c-knob-key.png') })
   await knobsButton.click(); await wait(150)
   const del = knobs.getByRole('button', { name: 'Delete the knob Height' })
   t.equal('a knob that a key follows cannot be deleted, and says why', [await del.isDisabled(), await knobs.locator('.tl-knob .tl-kp-note').innerText()], [true, 'Used by 1 key.'])

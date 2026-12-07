@@ -97,7 +97,7 @@ export function KeyPanel(props: {
               <NumberField label={`Times the knob, for the ${lane} key`} value={knob.times} unit="×" disabled={disabled} rules={{ step: 0.1, decimals: 2 }} onChange={(n) => props.onEdit([{ op: 'set', ...where, value: knobValue({ ...knob, times: n }) }], 'Change key')} />
             </div>
           )}
-          {knob && <p className="tl-kp-note">{valueWords(k.v, def)}. Each use of the animation sets this knob in the Animation tab.</p>}
+          {knob && <p className="tl-kp-note">{valueWords(k.v, def).replace('knob ', '')} (set per use in the Animation tab)</p>}
           {form === 'other' && <p className="tl-kp-note">{valueWords(k.v, def)}</p>}
         </>
       )}
