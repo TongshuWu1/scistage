@@ -25,6 +25,11 @@ export function StepStrip(props: {
   /** The pointer is over a click's chip (or left it: null). */
   onHover: (step: number | null) => void
   onMenu: (step: number, at: { x: number; y: number }) => void
+  /** The slide's open trigger (spec A3): the "Opens" chip before Start. */
+  opens?: { selected: boolean; count: number; /** false = plays once, true = loops, a number = plays that many times. */ loop: boolean | number }
+  onPickOpens?: () => void
+  /** What the Play button plays instead of the selected click (a trigger). */
+  play?: { label: string; disabled: boolean; onPlay: () => void }
 }): React.JSX.Element {
   const { slide, step, disabled = false } = props
   const count = clickCount(slide)
@@ -36,10 +41,10 @@ export function StepStrip(props: {
         <button
           type="button"
           role="tab"
-          aria-selected={step === n}
+          aria-selected={step === n && !props.opens?.selected}
           aria-label={n === 0 ? 'Start' : `Click ${n}`}
           data-click={n}
-          className={'step-chip' + (step === n ? ' selected' : '')}
+          className={'step-chip' + (step === n && !props.opens?.selected ? ' selected' : '')}
           onClick={() => props.onPick(n)}
           onPointerEnter={() => n > 0 && props.onHover(n)}
           onPointerLeave={() => props.onHover(null)}
@@ -65,6 +70,22 @@ export function StepStrip(props: {
   return (
     <div className="step-strip" role="tablist" aria-label="Clicks of this slide">
       <div className="step-chips">
+        {props.opens && (
+          <Tooltip text={props.opens.count === 0 ? 'When the slide opens: nothing yet. Pick this, then add objects to it.' : `When the slide opens: ${props.opens.count} animation${props.opens.count === 1 ? '' : 's'}, ${props.opens.loop === true ? 'loops' : props.opens.loop === false || props.opens.loop === 1 ? 'plays once' : `plays ${props.opens.loop} times`}`}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={props.opens.selected}
+              aria-label="When the slide opens"
+              data-click="opens"
+              className={'step-chip opens' + (props.opens.selected ? ' selected' : '') + (props.opens.count === 0 ? ' empty' : '')}
+              onClick={props.onPickOpens}
+            >
+              {props.opens.loop !== false && props.opens.loop !== 1 && <span aria-hidden="true">⟳</span>}
+              Opens
+            </button>
+          </Tooltip>
+        )}
         {Array.from({ length: count + 1 }, (_, n) => chip(n))}
         <IconButton label="Add a click" icon={<Plus size={14} />} size={28} className="step-add" disabled={disabled} onClick={props.onAdd} />
       </div>
@@ -74,9 +95,15 @@ export function StepStrip(props: {
       <Button className="step-timeline" icon={<GanttChart size={13} />} selected={props.timeline} tooltip={props.timeline ? 'Close the timeline' : 'Show when each animation of the click starts and ends'} shortcut="T" onClick={props.onTimeline}>
         Timeline
       </Button>
-      <Button className="step-play" icon={<Play size={13} />} tooltip={step === 0 ? 'Pick a click to play it' : 'Play this click on the slide'} disabled={step === 0} onClick={() => props.onPlay(step)}>
-        {step === 0 ? 'Play click' : `Play click ${step}`}
-      </Button>
+      {props.play ? (
+        <Button className="step-play" icon={<Play size={13} />} tooltip="Play it on the slide" disabled={props.play.disabled} onClick={props.play.onPlay}>
+          {props.play.label}
+        </Button>
+      ) : (
+        <Button className="step-play" icon={<Play size={13} />} tooltip={step === 0 ? 'Pick a click to play it' : 'Play this click on the slide'} disabled={step === 0} onClick={() => props.onPlay(step)}>
+          {step === 0 ? 'Play click' : `Play click ${step}`}
+        </Button>
+      )}
     </div>
   )
 }

@@ -95,12 +95,16 @@ export function newClip(deck: Deck, from: ClipDef | null, kind: ClipKind, name: 
 export interface ClipUseAt {
   slide: number
   slideId: string
+  /** The click it plays on; 0 for a trigger (spec A3: when the slide opens, or an object is clicked). */
   click: number
   itemId: string
 }
 /** Every animation in the deck that plays this clip, with its slide (1 = the first) and click. */
 export function usesOfClip(deck: Deck, clipId: string): ClipUseAt[] {
-  return deck.slides.flatMap((s, i) => s.beats.flatMap((b, j) => b.items.filter((x) => x.clip === clipId).map((x) => ({ slide: i + 1, slideId: s.id, click: j + 1, itemId: x.id }))))
+  return deck.slides.flatMap((s, i) => [
+    ...s.beats.flatMap((b, j) => b.items.filter((x) => x.clip === clipId).map((x) => ({ slide: i + 1, slideId: s.id, click: j + 1, itemId: x.id }))),
+    ...(s.triggers ?? []).flatMap((t) => t.items.filter((x) => x.clip === clipId).map((x) => ({ slide: i + 1, slideId: s.id, click: 0, itemId: x.id })))
+  ])
 }
 /** "Used 4 times · on slides 3, 5, 9", or "Not used yet". */
 export function usesInWords(uses: ClipUseAt[]): string {
@@ -111,7 +115,7 @@ export function usesInWords(uses: ClipUseAt[]): string {
 
 /** How many times a saved curve is used: by animations, by clips, and by keys inside clips. */
 export function usesOfEase(deck: Deck, easeId: string): number {
-  const inUses = deck.slides.flatMap((s) => s.beats.flatMap((b) => b.items)).filter((i) => i.ease === easeId).length
+  const inUses = deck.slides.flatMap((s) => [...s.beats.flatMap((b) => b.items), ...(s.triggers ?? []).flatMap((t) => t.items)]).filter((i) => i.ease === easeId).length
   const inClips = deck.clips.filter((c) => c.ease === easeId).length
   const inKeys = deck.clips.flatMap((c) => (c.tracks === 'auto' ? [] : c.tracks.flatMap((t) => t.keys))).filter((k) => k.ease === easeId).length
   return inUses + inClips + inKeys
