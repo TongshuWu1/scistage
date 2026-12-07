@@ -29,6 +29,13 @@
     ],
     "extraResources": [
       {
+        "from": "resources/tray",
+        "to": "tray",
+        "filter": [
+          "tray-*.png"
+        ]
+      },
+      {
         "from": "resources/mcp",
         "to": "mcp",
         "filter": [

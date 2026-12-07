@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, shell, type MenuItemConstructorOptions } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -26,6 +26,8 @@ import { devImportShown, runDevImport, setupHtmlImport } from './htmlImport'
 import { setupHelp } from './help'
 import { acceleratorFor } from '../core/shortcuts'
 import { openLogFolder, setupLogging } from './logging'
+import { setupTray } from './tray'
+import { closeAction, FIRST_HIDE_NOTICE, trayModeActive } from '../core/tray'
 
 // First, so that anything that fails from here on is written to the log.
 const log = setupLogging()
@@ -36,7 +38,11 @@ let mainWindow: BrowserWindow | null = null
 /** True while the page shows a presentation (not the Home screen): the editing menus follow it. */
 let editing = false
 
-const updater = setupUpdater(() => mainWindow)
+const updater = setupUpdater(
+  () => mainWindow,
+  // An update that is ready needs the person (spec M4, R8).
+  () => needPerson()
+)
 let appearance: ReturnType<typeof setupAppearance> | null = null
 const presenting = setupPresenting(
   () => mainWindow,
@@ -69,16 +75,81 @@ let mcp: ReturnType<typeof setupMcp> | null = null
 let allowClose = false
 let closeTimer: ReturnType<typeof setTimeout> | null = null
 let afterClose: (() => void) | null = null
+/**
+ * Spec M4: set by every way of really quitting (R6), so the window's X never just hides then. Windows' shutdown and
+ * sign-out send no before-quit, so the window's session-end events set it too.
+ */
+let quitting = false
+/** The page is writing its last changes because the window goes to the tray, not away (R4). */
+let hiding = false
 
 function requestClose(): void {
   if (closeTimer || !mainWindow) return
+  hiding = false
   mainWindow.webContents.send('app:closeRequest')
   // A page that no longer answers must not keep the window open. Everything up to the last autosave is on disk.
   closeTimer = setTimeout(() => void finishClose(), 5000)
 }
+/** R4: the same handshake as closing (open text committed, autosave flushed), then the window hides; the deck stays open. */
+function requestHide(): void {
+  if (closeTimer || !mainWindow) return
+  if (!presentations.isOpen()) return hideNow()
+  hiding = true
+  mainWindow.webContents.send('app:closeRequest')
+  closeTimer = setTimeout(() => hideNow(), 5000)
+}
+function hideNow(): void {
+  if (closeTimer) clearTimeout(closeTimer)
+  closeTimer = null
+  hiding = false
+  const win = mainWindow
+  if (!win || !win.isVisible()) return
+  win.hide()
+  win.webContents.send('tray:event', 'hidden')
+  trayView.hidden = true
+  trayView.changes = 0
+  tray.refresh()
+  // R10: once per install, say where SciStage went.
+  if (appearance && !appearance.trayNoticeShown()) {
+    appearance.setTrayNoticeShown()
+    trayTest.notices.push(FIRST_HIDE_NOTICE)
+    if (Notification.isSupported()) new Notification({ title: 'SciStage', body: FIRST_HIDE_NOTICE }).show()
+  }
+}
+/** R5: every way back shows and focuses the same window. */
+function showMain(): void {
+  const win = mainWindow
+  if (!win) return
+  const wasHidden = !win.isVisible()
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+  if (wasHidden) {
+    trayView.hidden = false
+    trayView.changes = 0
+    win.webContents.send('tray:event', 'shown')
+    tray.refresh()
+  }
+}
+/** R8: something needs the person. A window in the tray comes back; one that is not in front flashes. */
+function needPerson(): void {
+  const win = mainWindow
+  if (!win) return
+  if (!win.isVisible()) showMain()
+  if (!win.isFocused()) {
+    win.flashFrame(true)
+    win.once('focus', () => win.flashFrame(false))
+  }
+}
+/** R6: a real quit, from anywhere (the tray menu, File > Exit, an update). */
+function quitApp(): void {
+  quitting = true
+  app.quit()
+}
 async function finishClose(): Promise<void> {
   if (closeTimer) clearTimeout(closeTimer)
   closeTimer = null
+  if (hiding) return hideNow()
   // The window goes away at once; drawing the last thumbnail may take a second.
   if (!afterClose) mainWindow?.hide()
   await presentations.closeCurrent().catch(() => undefined)
@@ -89,10 +160,38 @@ async function finishClose(): Promise<void> {
 ipcMain.on('app:closeReady', (_e, ok: unknown) => {
   if (ok === true) return void finishClose()
   // The page is asking the user; it answers again if they choose to close anyway.
+  // The window stays in view for that question, also when it was going to the tray (R4), and nothing quits yet.
   if (closeTimer) clearTimeout(closeTimer)
   closeTimer = null
   afterClose = null
+  quitting = false
+  if (hiding) showMain()
 })
+ipcMain.on('app:needPerson', () => needPerson())
+ipcMain.on('tray:changes', (_e, n: unknown) => {
+  trayView.changes = typeof n === 'number' && n >= 0 ? n : 0
+  tray.refresh()
+})
+
+// ---- the tray (spec M4) ------------------------------------------------------
+
+const trayView: { hidden: boolean; changes: number } = { hidden: false, changes: 0 }
+const trayActive = (): boolean => !!appearance && trayModeActive({ aiAccess: appearance.aiAccess(), keepInTray: appearance.keepInTray() })
+const tray = setupTray({
+  active: trayActive,
+  view: () => ({ kinds: mcp?.state().apps ?? [], ...trayView }),
+  open: () => showMain(),
+  quit: () => quitApp()
+})
+/** For the end-to-end tests, which have no tray to click under Xvfb: the same functions the tray calls. */
+const trayTest = {
+  notices: [] as string[],
+  labels: () => tray.labels(),
+  open: () => showMain(),
+  quit: () => quitApp(),
+  hidden: () => trayView.hidden
+}
+;(globalThis as { __scistageTray?: typeof trayTest }).__scistageTray = trayTest
 
 registerAssetScheme()
 // Videos set to autoplay must start when their slide appears, without a click on the video itself.
@@ -188,9 +287,25 @@ function createWindow(): BrowserWindow {
 
   win.on('close', (e) => {
     saveBounds(win)
+    // Spec M4: in tray mode the X hides the window and SciStage keeps running for the AI app (R2), unless this is a
+    // real quit (R6) or a slide show is running (R7).
+    if (!allowClose && closeAction({ trayMode: trayActive(), quitting, presenting: presenting.active() }) === 'hide') {
+      e.preventDefault()
+      requestHide()
+      return
+    }
     if (allowClose || !presentations.isOpen()) return
     e.preventDefault()
     requestClose()
+  })
+  // Windows' shutdown and sign-out: no before-quit comes, so this is the only sign that the close is for real (R6).
+  win.on('query-session-end', () => {
+    quitting = true
+  })
+  win.on('session-end', () => {
+    quitting = true
+    mcp?.quit()
+    tray.destroy()
   })
   win.on('closed', () => {
     // The slide show's other windows go with the editor window.
@@ -547,6 +662,8 @@ ipcMain.on('update:download', () => updater.download())
 ipcMain.on('update:install', () => {
   // Write the last changes first, then let the installer take over.
   afterClose = () => updater.install()
+  // A real quit: the tray must not keep SciStage running instead (spec M4, R6).
+  quitting = true
   requestClose()
 })
 
@@ -558,8 +675,8 @@ if (!app.requestSingleInstanceLock()) {
   // A second start (a file double-clicked in Explorer, the jump list) only hands its file to this one.
   app.on('second-instance', (_e, argv, cwd) => {
     if (!mainWindow) return
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.focus()
+    // Also from the tray (spec M4, R5): the same window, the same presentation.
+    showMain()
     const file = deckArg(argv)
     if (!file) return
     // The page switches to it after writing its last changes. A page that is still starting picks it up when it asks.
@@ -581,9 +698,14 @@ if (!app.requestSingleInstanceLock()) {
       setSetting: (on) => settings.setAiAccess(on),
       folders: () => settings.aiFolders(),
       setFolders: (list) => settings.setAiFolders(list),
-      onChange: () => undefined
+      keepInTray: () => settings.keepInTray(),
+      setKeepInTray: (on) => settings.setKeepInTray(on),
+      needPerson: () => needPerson(),
+      // R1 is read live: turning AI access or the tray setting off removes the icon at once.
+      onChange: () => tray.refresh()
     })
     mcp.start()
+    tray.refresh()
     buildMenu()
     const file = deckArg(process.argv)
     if (file) presentations.openAtStart(resolve(file))
@@ -593,7 +715,11 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('window-all-closed', () => app.quit())
+  app.on('before-quit', () => {
+    quitting = true
+  })
   app.on('will-quit', () => {
+    tray.destroy()
     mcp?.quit()
     void cleanupTempAssets()
   })

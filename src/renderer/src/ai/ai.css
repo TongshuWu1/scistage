@@ -105,3 +105,10 @@
 .ai-alt > span:first-child { flex-basis: 100%; }
 .ai-where { margin: var(--sp-1) 0 0; color: var(--text-muted); font-size: 12px; }
 .ai-alt .ai-where { flex-basis: 100%; margin: 0; }
+/* Spec M4: the tray switch sits under the main switch, smaller, with its hint lined up under its words. */
+.ai-tray { display: flex; flex-direction: column; gap: 2px; margin: calc(-1 * var(--sp-1)) 0 0 var(--sp-6); }
+.ai-tray .ui-toggle { font-size: 12px; }
+.ai-tray .ai-hint { padding-left: calc(32px + var(--sp-2)); font-size: 12px; }
+/* Back from the tray (R9): like a toast, bottom left, with buttons, so it takes clicks. */
+.ai-tray-return { position: fixed; left: var(--sp-4); bottom: 42px; z-index: 251; display: flex; align-items: center; gap: var(--sp-2); max-width: 560px; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); color: var(--text); font: 13px var(--font-ui); box-shadow: var(--shadow-pop); }
+.ai-tray-return > span { flex: 1; min-width: 0; }
