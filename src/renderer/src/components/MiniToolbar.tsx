@@ -40,6 +40,7 @@ export function MiniToolbar(props: {
   const bar = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   const [, redraw] = useState(0)
+  const selectedIds = ctx.items.map((c) => c.id)
 
   // Above the selection, or below it when there is no room. Measured after every draw, because the selection moves with the deck.
   useLayoutEffect(() => {
@@ -52,9 +53,15 @@ export function MiniToolbar(props: {
     const top = Math.min(...boxes.map((b) => b.top))
     const bottom = Math.max(...boxes.map((b) => b.bottom))
     const { width: w, height: h } = el.getBoundingClientRect()
-    const above = top - GAP - h
-    const y = above >= area.top + 4 ? above : bottom + GAP + h <= area.bottom - 4 ? bottom + GAP : Math.max(area.top + 4, above)
     const x = Math.min(Math.max((left + right) / 2 - w / 2, area.left + 4), area.right - w - 4)
+    const above = top - GAP - h
+    const below = bottom + GAP
+    const fits = (y: number): boolean => y >= area.top + 4 && y + h <= area.bottom - 4
+    // Other objects the bar would lie on. It goes below the selection when that keeps them free.
+    const ids = new Set(selectedIds)
+    const others = [...document.querySelectorAll<HTMLElement>('main.canvas .comp.editable')].filter((c) => !ids.has(c.dataset['id'] ?? '')).map((c) => c.getBoundingClientRect())
+    const covers = (y: number): boolean => others.some((o) => o.left < x + w && o.right > x && o.top < y + h && o.bottom > y)
+    const y = fits(above) && !(covers(above) && fits(below) && !covers(below)) ? above : fits(below) ? below : Math.max(area.top + 4, above)
     const next = { left: Math.round(x), top: Math.round(y) }
     setPos((old) => (old && old.left === next.left && old.top === next.top ? old : next))
   })

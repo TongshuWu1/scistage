@@ -50,7 +50,12 @@ const mini = win.locator('.mini-toolbar')
 t.ok('mini toolbar: shown for the selected shape', await until(() => mini.isVisible()))
 {
   const bar = await mini.boundingBox(); const sel = await win.locator('main.canvas .overlay .selection').first().boundingBox()
-  t.ok('mini toolbar: about 12 px above the selection', Math.abs(sel.y - (bar.y + bar.height) - 12) <= 2, `gap ${sel.y - (bar.y + bar.height)}`)
+  // A text box lies just above this shape, so the bar goes below, where it covers nothing.
+  t.ok('mini toolbar: 12 px below the selection when another object is above', Math.abs(bar.y - (sel.y + sel.height) - 12) <= 2, `gap ${bar.y - (sel.y + sel.height)}`)
+  await win.locator('main.canvas .comp.editable').first().click(); await wait(200)
+  const bar2 = await mini.boundingBox(); const sel2 = await win.locator('main.canvas .overlay .selection').first().boundingBox()
+  t.ok('mini toolbar: 12 px above the selection when that room is free', Math.abs(sel2.y - (bar2.y + bar2.height) - 12) <= 2, `gap ${sel2.y - (bar2.y + bar2.height)}`)
+  await win.mouse.click(...(await at(...MID))); await wait(200)
 }
 t.equal('mini toolbar: the buttons for a shape', await mini.locator('button, select').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))), ['Fill color', 'Text color', 'Bold', 'Font size', 'Duplicate', 'Delete', 'More'])
 await mini.getByRole('button', { name: 'Bold' }).click()
@@ -71,6 +76,7 @@ t.ok('mini toolbar: More opens the list', await until(() => win.locator('.contex
 await win.keyboard.press('Escape')
 await win.mouse.dblclick(...(await at(...MID))); await wait(400)
 t.equal('typing: the format row in place of the mini toolbar', [await mini.count(), await win.locator('.format-row').count()], [0, 1])
+t.equal('typing: one frame around the box, no second outline around the words', await win.locator('main.canvas .ProseMirror').evaluate((el) => [document.activeElement === el, getComputedStyle(el).outlineStyle]), [true, 'none'])
 await win.keyboard.press('Escape'); await wait(200)
 t.equal('after typing: the mini toolbar again, no format row', [await mini.count(), await win.locator('.format-row').count()], [1, 0])
 await s.clickMenu(['View', 'Mini Toolbar']); await wait(200)
@@ -162,7 +168,13 @@ t.equal('wheel: Esc cancels', await win.locator('.quick-wheel').count(), 0)
 await release(); await win.keyboard.press('Escape')
 // Color: a ring of the theme's colours.
 await rightDrag(MID, -90, 0); await release()
-t.ok('wheel: Color opens a ring of theme colours', await until(async () => (await win.locator('.quick-wheel button.color').count()) === 11))
+t.ok('wheel: Color opens a ring of theme colours', await until(async () => (await win.locator('.quick-wheel button.color').count()) >= 8))
+{
+  // Theme colours that look the same (text and heading here) take one place.
+  const ring = await win.locator('.quick-wheel button.color').evaluateAll((els) => els.map((e) => [e.getAttribute('aria-label'), getComputedStyle(e).backgroundColor]))
+  t.equal('wheel colours: no two look the same', new Set(ring.map((r) => r[1])).size, ring.length)
+  t.equal('wheel colours: Text stands for Heading too', [ring.some((r) => r[0] === 'Text'), ring.some((r) => r[0] === 'Heading')], [true, false])
+}
 await win.screenshot({ path: join(outputDir, 'interactions-wheel-colors.png') })
 await win.locator('.quick-wheel button.color[aria-label="Accent 2"]').click()
 t.ok('wheel colour: sets the fill of the shape', !!(await savedShape((c) => c.props.fill === 'theme:accent2')))

@@ -12,6 +12,7 @@ import { Component as ComponentSchema, SHAPES } from '@core/schema'
 import { cropFromBox, fitInsideSlide, uncroppedFrame } from '@core/assets'
 import { COLOR_LABELS, THEME_COLORS, themeRef } from '@core/theme'
 import { setPath } from '@core/paths'
+import { distinctColors } from '@core/color'
 import { ThemeContext } from './components/Theme'
 import { replaceItems, scopeItems, setScopeItems, starterObject } from '@core/edit'
 import type { ImportedAsset, MenuAction, PresentBroadcast, UpdateStatus } from './env'
@@ -1249,7 +1250,8 @@ export function App(): React.JSX.Element {
     { label: 'Color', icon: Palette, colors: true, disabled: colorable.length === 0, why: 'This object has no color to change' },
     { label: 'Animate', icon: Sparkles, disabled: true, why: 'Coming with animations' }
   ]
-  const wheelColors: WheelColor[] = THEME_COLORS.filter((n) => n !== 'background' && n !== 'surface').map((n) => ({
+  // Theme colours that look the same (the text and heading colours of most themes) take one place in the ring.
+  const wheelColors: WheelColor[] = distinctColors(THEME_COLORS.filter((n) => n !== 'background' && n !== 'surface'), (n) => deck.theme.colors[n]).map((n) => ({
     label: COLOR_LABELS[n],
     css: deck.theme.colors[n],
     pick: () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hexToHsv, hsvToHex, hueAt } from '@core/color'
+import { distinctColors, hexToHsv, hsvToHex, hueAt } from '@core/color'
 
 describe('colour wheel maths', () => {
   it('reads known colours', () => {
@@ -36,5 +36,15 @@ describe('colour wheel maths', () => {
     expect(hueAt(0, 10)).toBeCloseTo(180)
     expect(hueAt(-10, 0)).toBeCloseTo(270)
     expect(hueAt(-1, -100)).toBeGreaterThan(359)
+  })
+})
+
+describe('colours that look alike', () => {
+  const colors: Record<string, string> = { text: '#1f2328', heading: '#1b1f24', muted: '#5b6672', white: '#ffffff', onAccent: '#FFFFFF', blue: '#2563eb', odd: 'rebeccapurple', odd2: 'RebeccaPurple' }
+  it('keeps the first of each look-alike group, in order', () => {
+    expect(distinctColors(Object.keys(colors), (n) => colors[n]!)).toEqual(['text', 'muted', 'white', 'blue', 'odd'])
+  })
+  it('with no tolerance only identical colours are merged', () => {
+    expect(distinctColors(Object.keys(colors), (n) => colors[n]!, 0)).toEqual(['text', 'heading', 'muted', 'white', 'blue', 'odd'])
   })
 })
