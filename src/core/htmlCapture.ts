@@ -169,6 +169,8 @@ export interface CapturedDeck {
   scripts: CapturedScript[]
   /** Ids of the elements outside the slides and their frame chain, which the import leaves out (spec I 7.4: deck.codeStubs). */
   removedIds?: string[]
+  /** Spec I 9, a page SciStage exported: each data-ss-id element as written in the page (before any script ran). */
+  sourceElements?: { elements: Record<string, string>; roots?: Record<string, string[]> }
   resources: CapturedResource[]
   report: ImportReport
 }
@@ -321,6 +323,8 @@ export interface ImportSummary {
   /** The deck's scripts kept in the deck (code that runs, data blocks it reads), and those left out with why. */
   scripts: { kept: number; data: number; dropped: { name: string; why: string }[]; added?: string[] }
   notMapped: string[]
+  /** Spec I 9, a page SciStage exported: what changed since (objects kept as they were, edited, new, removed). */
+  roundTrip?: { unchanged: boolean; kept: number; edited: number; added: number; removed: number; lines: string[] }
 }
 
 /** A rough time for an import, in seconds, from the number of slides (the start dialog's footer). */
@@ -328,6 +332,7 @@ export const importSecondsFor = (slides: number): number => Math.round(8 + slide
 
 /** How the slides were found, in words for a person (never a function name). */
 export function foundHow(how: string): string {
+  if (how === 'SciStage export') return 'a page SciStage exported'
   if (how.startsWith('reveal')) return 'a reveal.js deck'
   if (how.includes('go(i)')) return "from the deck's own navigation"
   if (how.startsWith('generic')) return 'sections of the page'

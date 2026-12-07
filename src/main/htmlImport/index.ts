@@ -60,14 +60,18 @@ export async function runDevImport(owner: BrowserWindow | null, deps: DevImportD
     await say({ type: 'error', title: 'Import HTML', message: 'The deck could not be read.', detail: result.error, buttons: ['OK'] })
     return
   }
-  const r = result.captured.report
+  const cap = result.captured
   const m = result.mapping
   const check = result.pixels ? `${result.pixels.filter((p) => p.differs <= PIXEL_LIMIT).length} of ${result.pixels.length} slides match the original` : 'Not checked against the original'
+  const sum = result.summary
   const choice = await say({
     type: 'info',
     title: 'Import HTML (developer)',
-    message: `${r.slides} slides, ${m.editable} editable objects, ${m.keptAsHtml} kept as HTML.`,
-    detail: `${check}.\nFound by: ${result.captured.source.how}\nSize: ${result.captured.size.width} × ${result.captured.size.height}${result.captured.responsive ? ' (follows the window)' : ''}\nResources copied: ${r.resources.copied}, failed: ${r.resources.failed.length}\nTook ${r.seconds.toFixed(1)} s\n\nWritten to ${outDir}`,
+    message: `${sum.slides} slides, ${sum.editable} editable objects, ${sum.keptAsHtml} kept as HTML.`,
+    detail:
+      cap && m
+        ? `${check}.\nFound by: ${cap.source.how}\nSize: ${cap.size.width} × ${cap.size.height}${cap.responsive ? ' (follows the window)' : ''}\nResources copied: ${cap.report.resources.copied}, failed: ${cap.report.resources.failed.length}\nTook ${cap.report.seconds.toFixed(1)} s${sum.roundTrip ? `\n\n${sum.roundTrip.lines.slice(0, 12).join('\n')}` : ''}\n\nWritten to ${outDir}`
+        : `${sum.roundTrip?.lines.join('\n') ?? ''}\nTook ${sum.seconds} s\n\nWritten to ${outDir}`,
     buttons: ['Open the deck', 'Open the report', 'Close'],
     defaultId: 0,
     cancelId: 2
