@@ -63,6 +63,10 @@ for (const name of Object.keys(one)) {
   if (name === 'robots-learning-slide') {
     const counted = px.map((d, i) => ({ d, i })).filter(({ i }) => i !== 14)
     c.equal('RL: every slide but 15 (random demo) and 29 (video) looks the same', counted.filter(({ d }) => d > one[name].limit).map(({ i }) => i + 1), [29])
-  } else c.equal(`${name}: every slide looks the same`, px.filter((d) => d > one[name].limit).length, 0)
+  } else {
+    // Which slides and by how much (percent of pixels; the limit is the importer's), so a failure says where to look.
+    const over = px.map((d, i) => ({ d, i })).filter(({ d }) => d > one[name].limit).map(({ d, i }) => `slide ${i + 1}: ${d}`)
+    c.equal(`${name}: every slide looks the same (limit ${one[name].limit})`, over, [])
+  }
 }
 c.finish()

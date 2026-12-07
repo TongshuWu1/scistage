@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Broken picture — render wait fixture</title>
+<!-- One slide whose picture file is missing, one whose picture is there: SciStage's own drawing of each
+     slide (the import's pixel check, PDF and PNG export) must not wait on the broken one. -->
+<style>
+  html, body { margin: 0; height: 100%; background: #101418; color: #f2f5f8; font-family: Arial, sans-serif; overflow: hidden; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  .slide { position: absolute; inset: 0; display: none; padding: 6vh 6vw; box-sizing: border-box; }
+  .slide.on { display: block; }
+  img { width: 30vw; height: 30vw; display: block; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <section class="slide on"><h2>A picture that is not there</h2><img src="no-such-picture.png" alt="missing"></section>
+  <section class="slide"><h2>A picture that is</h2><img src="mark.svg" alt="a mark"></section>
+  <section class="slide"><h2>Words only</h2><p>The end.</p></section>
+</div>
+<script>
+  const slides = [...document.querySelectorAll('.slide')]
+  let at = 0
+  const show = () => slides.forEach((s, i) => s.classList.toggle('on', i === at))
+  addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { if (at < slides.length - 1) at++ }
+    if (e.key === 'ArrowLeft' || e.key === 'PageUp') { if (at > 0) at-- }
+    show()
+  })
+  show()
+</script>
+</body>
+</html>

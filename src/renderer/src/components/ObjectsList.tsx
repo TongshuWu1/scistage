@@ -3,6 +3,7 @@ import { ChevronRight, Eye, EyeOff, Lock, LockOpen, type LucideIcon } from 'luci
 import { toPlain } from '@core/richtext'
 import type { Component } from '@core/schema'
 import { groupPath } from '@core/groups'
+import { isOriginalCode } from '@core/html'
 import { Icon } from '../ui'
 import './objects-list.css'
 
@@ -178,7 +179,7 @@ export function ObjectsList(props: ObjectsListProps): React.JSX.Element {
             aria-level={r.depth + 1}
             aria-expanded={isGroup ? unfolded : undefined}
             data-object={c.id}
-            className={'object-row' + (selected ? ' selected' : '') + (c.hidden ? ' is-hidden' : '') + (c.locked ? ' is-locked' : '') + (drop?.id === c.id ? (drop.after ? ' drop-after' : ' drop-before') : '') + (drag?.id === c.id ? ' dragging' : '')}
+            className={'object-row' + (isOriginalCode(c) ? ' has-code' : '') + (selected ? ' selected' : '') + (c.hidden ? ' is-hidden' : '') + (c.locked ? ' is-locked' : '') + (drop?.id === c.id ? (drop.after ? ' drop-after' : ' drop-before') : '') + (drag?.id === c.id ? ' dragging' : '')}
             style={{ paddingLeft: 6 + r.depth * 16 }}
             draggable={!disabled && !editing}
             onClick={(e) => click(e, r)}
@@ -258,6 +259,11 @@ export function ObjectsList(props: ObjectsListProps): React.JSX.Element {
               <span className="object-name" title={c.name ?? (words || kind.label)}>
                 {c.name ?? kind.label}
                 {words && !c.name && <span className="object-words"> {words}</span>}
+              </span>
+            )}
+            {isOriginalCode(c) && (
+              <span className="object-code" title="Drawn by the deck's own code. SciStage keeps it as imported; the slide show runs the code.">
+                Original code
               </span>
             )}
             {badge && (
