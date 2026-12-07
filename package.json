@@ -19,7 +19,7 @@
   "build": {
     "appId": "io.github.tongshuwu1.scistage",
     "productName": "SciStage",
-    "copyright": "Copyright © 2026 Tongshu Wu",
+    "copyright": "Copyright \u00a9 2026 Tongshu Wu",
     "files": [
       "out/**/*",
       "package.json",
