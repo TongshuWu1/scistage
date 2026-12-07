@@ -1,0 +1,911 @@
+{
+  "schemaVersion": 5,
+  "title": "Diffusion Models for Protein Design",
+  "canvas": {
+    "width": 1600,
+    "height": 900
+  },
+  "footer": {
+    "text": "",
+    "number": true,
+    "color": "theme:muted"
+  },
+  "controls": {
+    "style": "minimal",
+    "show": "move",
+    "position": "bottom",
+    "progress": "none",
+    "count": true,
+    "sectionName": false,
+    "buttons": {
+      "notes": true,
+      "fullscreen": true
+    },
+    "color": "theme:accent1",
+    "custom": null
+  },
+  "theme": {
+    "name": "Imported",
+    "colors": {
+      "background": "#0f172a",
+      "surface": "#1e293b",
+      "text": "#e2e8f0",
+      "heading": "#e2e8f0",
+      "muted": "#94a3b8",
+      "link": "#38bdf8",
+      "accent1": "#38bdf8",
+      "accent2": "#a78bfa",
+      "accent3": "#4ade80",
+      "accent4": "#38bdf8",
+      "accent5": "#a78bfa",
+      "accent6": "#4ade80",
+      "onAccent": "#0f172a"
+    },
+    "fonts": {
+      "sans": "Source Sans 3",
+      "serif": "Source Serif 4",
+      "mono": "Source Code Pro"
+    },
+    "headingFont": "sans",
+    "background": {
+      "kind": "color",
+      "color": "#0f172a"
+    },
+    "extra": [
+      {
+        "name": "accent",
+        "label": "Accent",
+        "value": "#38bdf8",
+        "cssVar": "--accent"
+      },
+      {
+        "name": "accent2",
+        "label": "Accent 2",
+        "value": "#a78bfa",
+        "cssVar": "--accent2"
+      }
+    ]
+  },
+  "styles": {
+    "css": "* { margin: 0; padding: 0; box-sizing: border-box }\n.ss-html { --bg: #0f172a; --panel: #1e293b; --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --accent2: #a78bfa }\n.ss-body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--text); overflow: hidden }\n.deck { width: 100cqw; height: 100cqh; position: relative }\n.slide { position: absolute; inset: 0; padding: 6cqh 7cqw; display: flex; flex-direction: column; justify-content: center; opacity: 0; transition: opacity .5s ease }\n.slide.active { opacity: 1 }\nh1 { font-size: clamp(calc(2.5 * var(--ss-rem)), 6cqw, calc(5 * var(--ss-rem))); font-weight: 800; line-height: 1.05; color: var(--accent) }\nh2 { font-size: clamp(calc(1.8 * var(--ss-rem)), 3.5cqw, calc(3 * var(--ss-rem))); margin-bottom: 4cqh }\np, li { font-size: clamp(calc(1 * var(--ss-rem)), 1.8cqw, calc(1.6 * var(--ss-rem))); line-height: 1.5 }\n.subtitle { color: var(--muted); margin-top: 2cqh }\n.grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2cqw }\n.card { background: var(--panel); border-radius: 16px; padding: 2.5cqh 1.5cqw; border: 1px solid rgba(255,255,255,.08) }\n.card h3 { color: var(--accent); font-size: clamp(calc(1.1 * var(--ss-rem)), 2cqw, calc(1.7 * var(--ss-rem))); margin-bottom: 1cqh }\n.highlight { color: var(--accent); font-weight: 600 }\n.mono { font-family: 'JetBrains Mono', monospace }\n@media print {\n  .slide { opacity: 1 }\n}\n",
+    "rem": 16,
+    "docCss": ""
+  },
+  "frames": [
+    {
+      "id": "f1",
+      "chain": [
+        {
+          "tag": "html"
+        },
+        {
+          "tag": "body"
+        },
+        {
+          "tag": "div",
+          "classes": [
+            "deck"
+          ]
+        }
+      ]
+    }
+  ],
+  "slides": [
+    {
+      "id": "slide-1",
+      "background": {
+        "kind": "theme"
+      },
+      "notes": "Welcome everyone.",
+      "layout": null,
+      "showFooter": true,
+      "root": {
+        "html": {
+          "tag": "section",
+          "classes": [
+            "slide",
+            "title-slide",
+            "active"
+          ],
+          "attrs": {
+            "data-notes": "Welcome everyone."
+          }
+        },
+        "arrange": "flow",
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 1600,
+          "h": 900
+        },
+        "display": "flex"
+      },
+      "frame": "f1",
+      "components": [
+        {
+          "id": "kicker-1",
+          "type": "text",
+          "layout": {
+            "x": 112,
+            "y": 300,
+            "w": 1376,
+            "h": 30
+          },
+          "step": 0,
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "html": {
+            "tag": "p",
+            "classes": [
+              "mono"
+            ]
+          },
+          "props": {
+            "content": [
+              {
+                "type": "p",
+                "list": null,
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "LAB MEETING \u00b7 DECEMBER 2026"
+                  }
+                ]
+              }
+            ],
+            "fontSize": 40,
+            "bold": false,
+            "italic": false,
+            "font": "sans",
+            "color": "#1f2328",
+            "align": "left",
+            "valign": "top",
+            "autofit": "none",
+            "padding": {
+              "t": 0,
+              "r": 0,
+              "b": 0,
+              "l": 0
+            },
+            "shadow": null
+          }
+        },
+        {
+          "id": "title-1",
+          "type": "text",
+          "layout": {
+            "x": 112,
+            "y": 340,
+            "w": 1376,
+            "h": 200
+          },
+          "step": 0,
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "html": {
+            "tag": "h1"
+          },
+          "props": {
+            "content": [
+              {
+                "type": "p",
+                "list": null,
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "Diffusion Models for Protein Design"
+                  }
+                ]
+              }
+            ],
+            "fontSize": 40,
+            "bold": false,
+            "italic": false,
+            "font": "sans",
+            "color": "#1f2328",
+            "align": "left",
+            "valign": "top",
+            "autofit": "none",
+            "padding": {
+              "t": 0,
+              "r": 0,
+              "b": 0,
+              "l": 0
+            },
+            "shadow": null
+          }
+        },
+        {
+          "id": "sub-1",
+          "type": "text",
+          "layout": {
+            "x": 112,
+            "y": 560,
+            "w": 1376,
+            "h": 40
+          },
+          "step": 0,
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "html": {
+            "tag": "p",
+            "classes": [
+              "subtitle"
+            ]
+          },
+          "props": {
+            "content": [
+              {
+                "type": "p",
+                "list": null,
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "From noise to function in 1,000 steps"
+                  }
+                ]
+              }
+            ],
+            "fontSize": 40,
+            "bold": false,
+            "italic": false,
+            "font": "sans",
+            "color": "#1f2328",
+            "align": "left",
+            "valign": "top",
+            "autofit": "none",
+            "padding": {
+              "t": 0,
+              "r": 0,
+              "b": 0,
+              "l": 0
+            },
+            "shadow": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "slide-2",
+      "background": {
+        "kind": "theme"
+      },
+      "notes": "",
+      "layout": null,
+      "showFooter": true,
+      "root": {
+        "html": {
+          "tag": "section",
+          "classes": [
+            "slide"
+          ]
+        },
+        "arrange": "flow",
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 1600,
+          "h": 900
+        },
+        "display": "flex"
+      },
+      "frame": "f1",
+      "components": [
+        {
+          "id": "h2-2",
+          "type": "text",
+          "layout": {
+            "x": 112,
+            "y": 180,
+            "w": 1376,
+            "h": 60
+          },
+          "step": 0,
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "html": {
+            "tag": "h2"
+          },
+          "props": {
+            "content": [
+              {
+                "type": "p",
+                "list": null,
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "Why it matters"
+                  }
+                ]
+              }
+            ],
+            "fontSize": 40,
+            "bold": false,
+            "italic": false,
+            "font": "sans",
+            "color": "#1f2328",
+            "align": "left",
+            "valign": "top",
+            "autofit": "none",
+            "padding": {
+              "t": 0,
+              "r": 0,
+              "b": 0,
+              "l": 0
+            },
+            "shadow": null
+          }
+        },
+        {
+          "id": "grid-2",
+          "type": "group",
+          "layout": {
+            "x": 112,
+            "y": 300,
+            "w": 1376,
+            "h": 300
+          },
+          "step": 0,
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "html": {
+            "tag": "div",
+            "classes": [
+              "grid-3"
+            ]
+          },
+          "props": {
+            "arrange": "flow"
+          },
+          "children": [
+            {
+              "id": "card-a",
+              "type": "group",
+              "layout": {
+                "x": 0,
+                "y": 0,
+                "w": 432,
+                "h": 300
+              },
+              "step": 0,
+              "rotation": 0,
+              "locked": false,
+              "hidden": false,
+              "html": {
+                "tag": "div",
+                "classes": [
+                  "card"
+                ]
+              },
+              "props": {
+                "arrange": "flow"
+              },
+              "children": [
+                {
+                  "id": "icon-a",
+                  "type": "text",
+                  "layout": {
+                    "x": 0,
+                    "y": 0,
+                    "w": 60,
+                    "h": 60
+                  },
+                  "step": 0,
+                  "rotation": 0,
+                  "locked": false,
+                  "hidden": false,
+                  "html": {
+                    "tag": "div",
+                    "classes": [
+                      "icon"
+                    ]
+                  },
+                  "props": {
+                    "content": [
+                      {
+                        "type": "p",
+                        "list": null,
+                        "level": 0,
+                        "runs": [
+                          {
+                            "text": "\ud83e\uddec"
+                          }
+                        ]
+                      }
+                    ],
+                    "fontSize": 40,
+                    "bold": false,
+                    "italic": false,
+                    "font": "sans",
+                    "color": "#1f2328",
+                    "align": "left",
+                    "valign": "top",
+                    "autofit": "none",
+                    "padding": {
+                      "t": 0,
+                      "r": 0,
+                      "b": 0,
+                      "l": 0
+                    },
+                    "shadow": null
+                  }
+                },
+                {
+                  "id": "h3-a",
+                  "type": "text",
+                  "layout": {
+                    "x": 0,
+                    "y": 70,
+                    "w": 432,
+                    "h": 40
+                  },
+                  "step": 0,
+                  "rotation": 0,
+                  "locked": false,
+                  "hidden": false,
+                  "html": {
+                    "tag": "h3"
+                  },
+                  "props": {
+                    "content": [
+                      {
+                        "type": "p",
+                        "list": null,
+                        "level": 0,
+                        "runs": [
+                          {
+                            "text": "Scale"
+                          }
+                        ]
+                      }
+                    ],
+                    "fontSize": 40,
+                    "bold": false,
+                    "italic": false,
+                    "font": "sans",
+                    "color": "#1f2328",
+                    "align": "left",
+                    "valign": "top",
+                    "autofit": "none",
+                    "padding": {
+                      "t": 0,
+                      "r": 0,
+                      "b": 0,
+                      "l": 0
+                    },
+                    "shadow": null
+                  }
+                },
+                {
+                  "id": "p-a",
+                  "type": "text",
+                  "layout": {
+                    "x": 0,
+                    "y": 120,
+                    "w": 432,
+                    "h": 60
+                  },
+                  "step": 0,
+                  "rotation": 0,
+                  "locked": false,
+                  "hidden": false,
+                  "html": {
+                    "tag": "p"
+                  },
+                  "props": {
+                    "content": [
+                      {
+                        "type": "p",
+                        "list": null,
+                        "level": 0,
+                        "runs": [
+                          {
+                            "text": "10^130 possible sequences"
+                          }
+                        ]
+                      }
+                    ],
+                    "fontSize": 40,
+                    "bold": false,
+                    "italic": false,
+                    "font": "sans",
+                    "color": "#1f2328",
+                    "align": "left",
+                    "valign": "top",
+                    "autofit": "none",
+                    "padding": {
+                      "t": 0,
+                      "r": 0,
+                      "b": 0,
+                      "l": 0
+                    },
+                    "shadow": null
+                  }
+                }
+              ]
+            },
+            {
+              "id": "card-b",
+              "type": "group",
+              "layout": {
+                "x": 472,
+                "y": 0,
+                "w": 432,
+                "h": 300
+              },
+              "step": 0,
+              "rotation": 0,
+              "locked": false,
+              "hidden": false,
+              "html": {
+                "tag": "div",
+                "classes": [
+                  "card"
+                ]
+              },
+              "props": {
+                "arrange": "flow"
+              },
+              "children": [
+                {
+                  "id": "icon-b",
+                  "type": "text",
+                  "layout": {
+                    "x": 0,
+                    "y": 0,
+                    "w": 60,
+                    "h": 60
+                  },
+                  "step": 0,
+                  "rotation": 0,
+                  "locked": false,
+                  "hidden": false,
+                  "html": {
+                    "tag": "div",
+                    "classes": [
+                      "icon"
+                    ]
+                  },
+                  "props": {
+                    "content": [
+                      {
+                        "type": "p",
+                        "list": null,
+                        "level": 0,
+                        "runs": [
+                          {
+                            "text": "\u26a1"
+                          }
+                        ]
+                      }
+                    ],
+                    "fontSize": 40,
+                    "bold": false,
+                    "italic": false,
+                    "font": "sans",
+                    "color": "#1f2328",
+                    "align": "left",
+                    "valign": "top",
+                    "autofit": "none",
+                    "padding": {
+                      "t": 0,
+                      "r": 0,
+                      "b": 0,
+                      "l": 0
+                    },
+                    "shadow": null
+                  }
+                },
+                {
+                  "id": "h3-b",
+                  "type": "text",
+                  "layout": {
+                    "x": 0,
+                    "y": 70,
+                    "w": 432,
+                    "h": 40
+                  },
+                  "step": 0,
+                  "rotation": 0,
+                  "locked": false,
+                  "hidden": false,
+                  "html": {
+                    "tag": "h3"
+                  },
+                  "props": {
+                    "content": [
+                      {
+                        "type": "p",
+                        "list": null,
+                        "level": 0,
+                        "runs": [
+                          {
+                            "text": "Speed"
+                          }
+                        ]
+                      }
+                    ],
+                    "fontSize": 40,
+                    "bold": false,
+                    "italic": false,
+                    "font": "sans",
+                    "color": "#1f2328",
+                    "align": "left",
+                    "valign": "top",
+                    "autofit": "none",
+                    "padding": {
+                      "t": 0,
+                      "r": 0,
+                      "b": 0,
+                      "l": 0
+                    },
+                    "shadow": null
+                  }
+                },
+                {
+                  "id": "p-b",
+                  "type": "text",
+                  "layout": {
+                    "x": 0,
+                    "y": 120,
+                    "w": 432,
+                    "h": 60
+                  },
+                  "step": 0,
+                  "rotation": 0,
+                  "locked": false,
+                  "hidden": false,
+                  "html": {
+                    "tag": "p"
+                  },
+                  "props": {
+                    "content": [
+                      {
+                        "type": "p",
+                        "list": null,
+                        "level": 0,
+                        "runs": [
+                          {
+                            "text": "Condition on "
+                          },
+                          {
+                            "text": "binding site",
+                            "span": {
+                              "tag": "span",
+                              "classes": [
+                                "highlight"
+                              ]
+                            }
+                          },
+                          {
+                            "text": " or symmetry"
+                          }
+                        ]
+                      }
+                    ],
+                    "fontSize": 40,
+                    "bold": false,
+                    "italic": false,
+                    "font": "sans",
+                    "color": "#1f2328",
+                    "align": "left",
+                    "valign": "top",
+                    "autofit": "none",
+                    "padding": {
+                      "t": 0,
+                      "r": 0,
+                      "b": 0,
+                      "l": 0
+                    },
+                    "shadow": null
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "svg-2",
+          "layout": {
+            "x": 1000,
+            "y": 300,
+            "w": 300,
+            "h": 300
+          },
+          "step": 0,
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "html": {
+            "tag": "svg",
+            "style": {
+              "max-height": "55cqh"
+            }
+          },
+          "type": "vector",
+          "props": {
+            "svg": "<svg viewBox=\"0 0 300 300\" width=\"300\" height=\"300\"><circle class=\"atom\" cx=\"80\" cy=\"150\" r=\"14\" fill=\"#38bdf8\"/><circle class=\"atom\" cx=\"130\" cy=\"100\" r=\"14\" fill=\"#38bdf8\"/></svg>"
+          }
+        },
+        {
+          "id": "tbl-2",
+          "layout": {
+            "x": 112,
+            "y": 640,
+            "w": 600,
+            "h": 120
+          },
+          "step": 0,
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "html": {
+            "tag": "table",
+            "classes": [
+              "numbers"
+            ],
+            "style": {
+              "width": "600px",
+              "border-collapse": "collapse"
+            }
+          },
+          "type": "table",
+          "props": {
+            "rows": [
+              {
+                "part": "head",
+                "cells": [
+                  {
+                    "content": [
+                      {
+                        "type": "p",
+                        "list": null,
+                        "level": 0,
+                        "runs": [
+                          {
+                            "text": "Metric"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "content": [
+                      {
+                        "type": "p",
+                        "list": null,
+                        "level": 0,
+                        "runs": [
+                          {
+                            "text": "Value"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "html": {
+                  "tag": "tr",
+                  "classes": [
+                    "best"
+                  ]
+                },
+                "part": "body",
+                "cells": [
+                  {
+                    "content": [
+                      {
+                        "type": "p",
+                        "list": null,
+                        "level": 0,
+                        "runs": [
+                          {
+                            "text": "Designable"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "content": [
+                      {
+                        "type": "p",
+                        "list": null,
+                        "level": 0,
+                        "runs": [
+                          {
+                            "text": "83%"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "canvas-2",
+          "layout": {
+            "x": 800,
+            "y": 640,
+            "w": 600,
+            "h": 150
+          },
+          "step": 0,
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "html": {
+            "tag": "canvas",
+            "id": "sched"
+          },
+          "type": "canvas",
+          "props": {
+            "module": "deck",
+            "width": 600,
+            "height": 300
+          }
+        },
+        {
+          "id": "html-2",
+          "layout": {
+            "x": 112,
+            "y": 800,
+            "w": 400,
+            "h": 60
+          },
+          "step": 0,
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "html": {
+            "tag": "figcaption",
+            "classes": [
+              "note"
+            ]
+          },
+          "type": "html",
+          "props": {
+            "code": "Figure 1 \u00b7 <b>noise schedule</b>"
+          }
+        },
+        {
+          "id": "arrow-2",
+          "type": "line",
+          "step": 1,
+          "locked": false,
+          "hidden": false,
+          "props": {
+            "points": [
+              [
+                200,
+                700
+              ],
+              [
+                400,
+                760
+              ]
+            ],
+            "stroke": {
+              "color": "#1b1f24",
+              "width": 4,
+              "dash": "solid"
+            },
+            "startCap": "none",
+            "endCap": "arrow",
+            "shadow": null
+          }
+        }
+      ]
+    }
+  ]
+}

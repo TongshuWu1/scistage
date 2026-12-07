@@ -31,6 +31,7 @@ import { MiniToolbar } from './components/MiniToolbar'
 import { QuickWheel, type WheelColor, type WheelSlot } from './components/QuickWheel'
 import { captureVideoFrame, measureMedia } from './mediaTools'
 import { activeEditor, commitActiveEditor, onEditorChange, peekActiveEditor, RichEditor, type Committed } from './components/RichEditor'
+import { HtmlTextEditor } from './html/HtmlTextEditor'
 import { clearMark } from '@core/richtext'
 import { FormatBar } from './components/FormatBar'
 import { ContextMenu, type MenuItem, type QuickItem } from './ui'
@@ -1103,8 +1104,8 @@ export function App(): React.JSX.Element {
       setTool(null)
       setStatus(null)
     } else if (entered) {
-      // Leave the group and keep it selected.
-      setEnteredGroupId(null)
+      // Leave the group, one level up, and keep it selected.
+      setEnteredGroupId(scopePath.length > 1 ? scopePath[scopePath.length - 2]!.id : null)
       setSelectedId(entered)
     } else setSelectedIds([])
   }
@@ -1433,6 +1434,7 @@ export function App(): React.JSX.Element {
     editingId,
     editingSeed,
     Editor: RichEditor,
+    HtmlEditor: HtmlTextEditor,
     tool,
     // Text being edited is committed by the text box losing focus, not here.
     onSelect: setSelectedIds,

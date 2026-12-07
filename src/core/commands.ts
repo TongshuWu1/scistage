@@ -6,6 +6,7 @@ import { getPath, pathProblem, setPath } from './paths'
 import { allIds, Component, Deck, type Slide } from './schema'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { Background, Theme } from './theme'
+import { htmlCommands, isHtmlCommandError } from './htmlCommands'
 
 /**
  * Deck commands: every change to a presentation, as a named, checked, pure function.
@@ -338,7 +339,10 @@ export const commands = {
         result: null
       }
     }
-  })
+  }),
+
+  // Spec I section 5: objects of imported HTML decks and the deck stylesheet.
+  ...htmlCommands
 }
 
 export type CommandId = keyof typeof commands
@@ -386,7 +390,7 @@ export function runCommand(deck: Deck, id: string, params: unknown): CommandOutc
     if (problem) return { ok: false, error: `${id} would break the presentation (${problem}), so nothing was changed.` }
     return { ok: true, deck: out.deck, result: out.result, title: def.title }
   } catch (e) {
-    if (e instanceof CommandError) return { ok: false, error: e.message }
+    if (e instanceof CommandError || isHtmlCommandError(e)) return { ok: false, error: e.message }
     return { ok: false, error: `${id} failed: ${e instanceof Error ? e.message : String(e)}` }
   }
 }

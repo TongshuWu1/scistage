@@ -343,7 +343,9 @@ export const Component = z.discriminatedUnion('type', [
 export const SlideRoot = z.object({
   html: HtmlIdentity.default({}),
   arrange: Arrange.default('flow'),
-  box: Layout
+  box: Layout,
+  /** Its display (flex, grid, block) as measured: decks hide the slides that are not showing with display: none. */
+  display: z.string().regex(/^[a-z-]+( [a-z-]+)?$/).optional()
 })
 
 /** The elements around the slides in the original page, from <html> down to the slides' parent. */

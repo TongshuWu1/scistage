@@ -41,6 +41,7 @@ export function fixCss(deck: Deck): string {
 [data-ss-root] { box-sizing: border-box !important; position: absolute !important; left: var(--ss-x) !important; top: var(--ss-y) !important; width: var(--ss-w) !important; height: var(--ss-h) !important; margin: 0 !important; transform: none !important; translate: none !important; scale: none !important; opacity: 1 !important; visibility: visible !important; transition: none !important; }
 [data-ss-root][data-ss-display] { display: var(--ss-display) !important; }
 [data-ss-free] { box-sizing: border-box; margin: 0 !important; }
+:where([data-ss-freebox]) { position: relative; }
 [data-ss-hidden] { visibility: hidden !important; }
 .ss-paused, .ss-paused * { animation-play-state: paused !important; }`
 }

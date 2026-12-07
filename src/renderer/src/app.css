@@ -420,3 +420,9 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .skin-preview { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--r-sm); background: var(--show-black); transform: translateZ(0); box-shadow: 0 0 0 1px var(--border); }
 .skin-preview-caption { font-size: 12px; color: var(--text-muted); }
 .skin-removed { margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-6); border-radius: var(--r-sm); background: var(--warning-soft); color: var(--text); font-size: 12px; line-height: 1.5; }
+
+/* Spec I: outlines and badges over an imported HTML slide (html/HtmlEditing.tsx). */
+.html-overlay > * { position: absolute; pointer-events: none; }
+.html-hover { outline: calc(1px * var(--inv)) solid color-mix(in srgb, var(--accent) 70%, transparent); }
+.live-badge { transform: translate(calc(-100% - 6px * var(--inv)), calc(6px * var(--inv))); padding: 0 calc(7px * var(--inv)); height: calc(20px * var(--inv)); font: 600 calc(11px * var(--inv))/calc(20px * var(--inv)) var(--font-ui); white-space: nowrap; color: var(--step-text); background: var(--step-bg); border: calc(1px * var(--inv)) solid var(--step-border); border-radius: calc(10px * var(--inv)); }
+.thumb .html-overlay { display: none; }

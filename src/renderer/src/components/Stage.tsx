@@ -9,6 +9,9 @@ import { RichTextView } from './RichText'
 import type { Committed, RichEditor } from './RichEditor'
 import { backgroundCss, resolveColor, resolveFont } from '@core/theme'
 import { ThemeContext, useAssetUrl, useTheme } from './Theme'
+import { drawnAsHtml, HtmlSlide, isHtmlSlide } from '../html/HtmlSlide'
+import { HtmlEditLayer, LightHtmlObject } from '../html/HtmlEditing'
+import type { HtmlTextEditor } from '../html/HtmlTextEditor'
 
 /** A drawing tool picked from Insert > Shape or Line: the next drag on the slide draws it. */
 export type Tool = { kind: 'shape'; shape: (typeof SHAPES)[number] } | { kind: 'line'; arrow: boolean }
@@ -24,6 +27,8 @@ export interface StageEditing {
   editingSeed: string
   /** The in-box text editor. Passed in rather than imported, so that a display-only build (the exported player) does not contain it. */
   Editor: typeof RichEditor
+  /** The text editor for text of an imported HTML deck, mounted in the text's own element. */
+  HtmlEditor: typeof HtmlTextEditor
   tool: Tool | null
   onSelect: (ids: string[]) => void
   onEnterGroup: (groupId: string | null, selectIds: string[]) => void
@@ -46,6 +51,8 @@ export interface StageEditing {
   onCropCancel: () => void
   /** Video playing as a preview in the editor, if any. */
   previewId: string | null
+  /** View > Pause Animations: CSS animations of an imported HTML deck stand still while editing. */
+  pauseAnimations?: boolean
   onPreviewEnd: () => void
 }
 
@@ -126,14 +133,17 @@ export function Stage(props: {
   }, [width, height])
 
   // Inside a group, positions are relative to the group's corner: "origin" converts to slide positions.
+  /** Slides of an imported HTML deck are drawn in a shadow root (spec I); SciStage's own objects on them are drawn on top. */
+  const htmlMode = isHtmlSlide(deck, slide)
+  const [htmlHost, setHtmlHost] = useState<HTMLDivElement | null>(null)
   const found = editing?.enteredGroupId ? slide.components.find((c) => c.id === editing.enteredGroupId) : undefined
-  const scope = found?.type === 'group' ? found : null
+  const scope = found?.type === 'group' && !(htmlMode && drawnAsHtml(found)) ? found : null
   const origin = scope ? { x: scope.layout.x, y: scope.layout.y } : { x: 0, y: 0 }
   /** Inside a turned group everything is drawn and dragged in the group's own, turned frame. */
   const scopeTurn = scope ? scope.rotation : 0
   /** An object of the current scope as it sits on the slide. */
   const onSlide = (c: Component): Component => (scope ? outOfGroup(scope, c) : c)
-  const items = scope ? scope.children : slide.components
+  const items = (scope ? scope.children : slide.components).filter((c) => !htmlMode || !drawnAsHtml(c))
   const selectedIds = editing?.selectedIds ?? []
 
   /** Pointer position in slide pixels. */
@@ -398,7 +408,25 @@ export function Stage(props: {
           ['--sc-mono' as string]: resolveFont('mono', theme)
         }}
       >
+        {htmlMode && (
+          <HtmlSlide
+            deck={deck}
+            slide={slide}
+            hostRef={setHtmlHost}
+            paused={editing?.pauseAnimations}
+            state={{
+              step,
+              editing: !!editing,
+              playVideos: !editing && step !== null && !props.stillVideos,
+              editingId: editing?.editingId ?? null,
+              renderEditor: editing
+                ? (c, el) => <editing.HtmlEditor key={c.id} c={c} el={el} theme={theme} seed={editing.editingSeed} onCommit={(r: Committed) => editing.onCommitText(c.id, r)} />
+                : undefined
+            }}
+          />
+        )}
         {slide.components.map((c) => {
+          if (htmlMode && drawnAsHtml(c)) return null
           if (step !== null && !isVisible(c, step)) return null
           if (!editing) return still(c)
           if (scope) {
@@ -420,6 +448,8 @@ export function Stage(props: {
             {deck.footer.number && <div className="slide-number">{number}</div>}
           </div>
         )}
+
+        {editing && htmlMode && <HtmlEditLayer host={htmlHost} stage={stageRef.current} scale={scale} slide={slide} editing={editing} />}
 
         {editing && (
           <div className="overlay" style={scope && scopeTurn !== 0 ? { left: origin.x, top: origin.y, width: scope.layout.w, height: scope.layout.h, ...turned(scope) } : { left: origin.x, top: origin.y }}>
@@ -538,7 +568,7 @@ function Node(props: { c: Component; turn: number; showPlaceholder: boolean; vid
  */
 function ShadowLayer({ c, turn }: { c: Component; turn: number }): React.JSX.Element | null {
   const theme = useTheme()
-  if (c.type === 'latex' || c.type === 'group' || !c.props.shadow) return null
+  if (c.type === 'latex' || c.type === 'group' || c.type === 'html' || c.type === 'vector' || c.type === 'table' || c.type === 'canvas' || !c.props.shadow) return null
   const s = c.props.shadow
   const color = resolveColor(s.color, theme)
   const o = toLocal(s.x, s.y, turn)
@@ -594,6 +624,12 @@ function Body({ c, turn, showPlaceholder, videoMode, onPreviewEnd }: { c: Compon
       return <ShapeView c={c} />
     case 'line':
       return <LineView c={c} />
+    case 'html':
+    case 'vector':
+    case 'table':
+    case 'canvas':
+      // Such an object without HTML identity (made by hand or by an AI) is drawn in its box like any other.
+      return <LightHtmlObject c={c} />
     case 'group':
       return (
         <>

@@ -2,6 +2,7 @@ import type { PanelDef, PropsCtx, TabId } from './types'
 import { appearPanel } from './panels/animation'
 import { controlsPanel, customizeThemePanel, presentationPanel, themePanel } from './panels/deck'
 import { equationPanel } from './panels/equation'
+import { canvasPanel, flowPanel, htmlCodePanel, htmlElementPanel, htmlStylePanel } from './panels/html'
 import { imagePanel, videoPanel } from './panels/media'
 import { arrangePanel, insideGroupPanel, transformPanel, visibilityPanel } from './panels/object'
 import { slideBackgroundPanel, slideNotesPanel, slideSectionPanel } from './panels/slide'
@@ -15,6 +16,10 @@ import { fontPanel, paragraphPanel, textBoxPanel } from './panels/text'
  */
 export const PANELS: PanelDef[] = [
   transformPanel,
+  htmlElementPanel,
+  flowPanel,
+  htmlCodePanel,
+  canvasPanel,
   insideGroupPanel,
   arrangePanel,
   visibilityPanel,
@@ -25,6 +30,7 @@ export const PANELS: PanelDef[] = [
   borderPanel,
   cornersPanel,
   shadowPanel,
+  htmlStylePanel,
   fontPanel,
   paragraphPanel,
   textBoxPanel,
