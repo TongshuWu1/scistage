@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { guideFor, importedOnlyCommand } from '../src/mcp/imported'
+import { guideFor, importedOnlyCommand, toolsFor } from '../src/mcp/imported'
+import { INSTRUCTIONS, parseToolsAnswer, TOOLS } from '../src/mcp/tools'
+import { bridgeVersion, parseHelloMeta } from '../src/mcp/protocol'
 import { COMMAND_IDS } from '../src/core/commands'
 
 const guide = readFileSync(join(__dirname, '../src/mcp/guide.md'), 'utf8')
@@ -20,5 +22,30 @@ describe('what Claude is offered for a deck made in SciStage (N2)', () => {
     expect(only.length).toBeGreaterThan(4)
     expect(only.every((id) => /^(html|css)\./.test(id) || id === 'objects.moveInFlow' || id === 'objects.setArrange')).toBe(true)
     expect(importedOnlyCommand('objects.add')).toBe(false)
+  })
+})
+
+describe('the app sends the bridge its tools (thin bridge)', () => {
+  it('lists every tool for an imported deck, and all but get_styles for one made in SciStage', () => {
+    expect(toolsFor(true).tools.map((t) => t.name)).toEqual(TOOLS.map((t) => t.name))
+    expect(toolsFor(false).tools.map((t) => t.name)).toEqual(TOOLS.map((t) => t.name).filter((n) => n !== 'get_styles'))
+    expect(toolsFor(false).instructions).toBe(INSTRUCTIONS)
+    const t = toolsFor(false).tools[0]!
+    expect(t.inputSchema['type']).toBe('object')
+    expect(t.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false })
+  })
+  it('the bridge reads an answer back, and refuses what is not one (an older app says "no tool called")', () => {
+    const a = toolsFor(true)
+    expect(parseToolsAnswer(JSON.stringify(a))).toEqual(a)
+    expect(parseToolsAnswer('SciStage has no tool called "__tools".')).toBeNull()
+    expect(parseToolsAnswer(JSON.stringify({ hide: ['get_styles'] }))).toBeNull()
+    expect(parseToolsAnswer(JSON.stringify({ tools: [], instructions: 'x' }))).toBeNull()
+    expect(parseToolsAnswer(JSON.stringify({ tools: [{ name: 'a', inputSchema: { type: 'object' } }, { name: 2 }], instructions: 'x' }))?.tools.map((t) => t.name)).toEqual(['a'])
+  })
+  it('a bridge says in its greeting that it relays, and its version is read from its name', () => {
+    expect(parseHelloMeta(JSON.stringify({ hello: 1, token: 't', client: 'scistage-mcp 0.23.22', mcpClient: 'claude-ai' }))).toEqual({ client: 'scistage-mcp 0.23.22', mcpClient: 'claude-ai', route: undefined })
+    expect(parseHelloMeta(JSON.stringify({ hello: 1, token: 't', relay: 1 })).relay).toBe(1)
+    expect(bridgeVersion('scistage-mcp 0.23.22')).toBe('0.23.22')
+    expect(bridgeVersion('something else')).toBeNull()
   })
 })

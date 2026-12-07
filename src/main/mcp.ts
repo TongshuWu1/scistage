@@ -14,8 +14,8 @@ import { parseDeck, type Component, type Deck, type Slide } from '../core/schema
 import { BUILT_IN_THEMES } from '../core/theme'
 import { checkSlide, describeProblems } from '../mcp/check'
 import guide from '../mcp/guide.md?raw'
-import { guideFor, IMPORTED_ONLY_TOOLS, importedOnlyCommand, TOOLS_CHANGED, TOOLS_QUERY } from '../mcp/imported'
-import { helloAccepted, LineReader, parseHelloMeta, parseRequest, PROTOCOL_VERSION, type ConnectionInfo, type Content, type DesktopInfo, type McpInfo, type McpState, type ToolAnswer } from '../mcp/protocol'
+import { guideFor, importedOnlyCommand, toolsFor, TOOLS_CHANGED, TOOLS_QUERY } from '../mcp/imported'
+import { BRIDGE_RELAY, bridgeVersion, helloAccepted, LineReader, parseHelloMeta, parseRequest, PROTOCOL_VERSION, type ConnectionInfo, type Content, type DesktopInfo, type McpInfo, type McpState, type ToolAnswer } from '../mcp/protocol'
 import { checkFile, decodeData, listMedia, realFolder, sameFolder } from '../mcp/media'
 import { importBytes, importFile, type ImportedAsset } from './assets'
 import {
@@ -107,8 +107,10 @@ export function setupMcp(o: {
   let error: string | null = null
   /** Claude Desktop connected since SciStage started, and how (spec M3). */
   let desktop: McpState['desktop'] = null
+  /** The Claude Desktop extension that last connected keeps its own old tool list (installed before the relay). */
+  let desktopOld = false
 
-  const state = (): McpState => ({ enabled: o.setting(), listening: server !== null, clients: trusted.size, stopped, error, desktop })
+  const state = (): McpState => ({ enabled: o.setting(), listening: server !== null, clients: trusted.size, stopped, error, desktop, desktopOld })
   const announce = (): void => {
     o.getMain()?.webContents.send('mcp:state', state())
     o.onChange()
@@ -348,7 +350,7 @@ export function setupMcp(o: {
     switch (tool) {
       case TOOLS_QUERY: {
         const imported = await importedNow()
-        return { content: [text(JSON.stringify({ hide: imported ? [] : IMPORTED_ONLY_TOOLS }))] }
+        return { content: [text(JSON.stringify(toolsFor(imported)))] }
       }
       case 'get_guide':
         return { content: [text(guideFor(guide, await importedNow()))] }
@@ -495,6 +497,11 @@ export function setupMcp(o: {
           const meta = parseHelloMeta(line)
           log.info(`AI connection: ${meta.client ?? 'a bridge'} for ${meta.mcpClient ?? 'an unnamed app'}${meta.route ? ` (${meta.route})` : ''}`)
           if (isDesktopClient(meta.mcpClient)) desktop = meta.route === DESKTOP_ROUTE ? 'settings' : (desktop ?? 'extension')
+          // An extension's bridge is a copy that SciStage updates don't replace; one from before the relay keeps its own tool list.
+          if (isDesktopClient(meta.mcpClient) && meta.route !== DESKTOP_ROUTE) {
+            desktopOld = (meta.relay ?? 0) < BRIDGE_RELAY
+            if (desktopOld) log.warn(`AI connection: the Claude Desktop extension's bridge (${bridgeVersion(meta.client) ?? 'unknown version'}) is older than this SciStage's (${app.getVersion()}) and keeps its own tool list; drag the extension into Claude Desktop again to update it`)
+          }
           send({ ok: true, protocol: PROTOCOL_VERSION, app: app.getVersion() })
           announce()
           continue

@@ -96,6 +96,23 @@ t.ok('imported: html.setStyle works', !r.isError && (await until(() => /"color":
 r = await call('get_styles', { selector: '.card' })
 t.ok(mode === 'old-bridge' ? 'imported: get_styles works' : 'imported: get_styles works though not listed', !r.isError && /card/.test(textOf(r)), textOf(r).slice(0, 200))
 await client.close()
+
+// ---------- Claude Desktop through its extension (no route): an old copy is pointed out in the Connect dialog
+if (mode === 'old-bridge') {
+  const asDesktop = async (path) => {
+    const d = new Client({ name: 'claude-ai', version: '1.0.0' })
+    await d.connect(new StdioClientTransport({ command: createRequire(import.meta.url)('electron'), args: [path], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SCISTAGE_MCP_DIR: mcpDir }, stderr: 'inherit' }))
+    await d.callTool({ name: 'get_deck', arguments: {} })
+    return d
+  }
+  const info = () => win.evaluate(() => window.scistage.mcpInfo())
+  const d1 = await asDesktop(bridge)
+  t.ok('old extension bridge: the app marks Claude Desktop\'s extension as old', await until(async () => { const i = await info(); return i.desktop === 'extension' && i.desktopOld === true }))
+  await d1.close()
+  const d2 = await asDesktop(join(process.cwd(), 'resources', 'mcp', 'scistage-mcp.js'))
+  t.ok('extension installed again (this bridge): no longer old', await until(async () => (await info()).desktopOld === false))
+  await d2.close()
+}
 t.equal('no errors in the page', s.errors, [])
 await s.close()
 t.finish()

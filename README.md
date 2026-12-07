@@ -83,6 +83,7 @@ npm run dev
 | `npm run check:colors` | Fails if an interface colour is written outside `src/renderer/src/theme/` (the app's look is defined by the tokens there) |
 | `npm run build` | Builds the app and the player used by HTML export into `out/` |
 | `npm run e2e` | End-to-end tests in `e2e/`: they start the built app and drive it like a user (run `npm run build` first; on Linux without a screen use `xvfb-run -a npm run e2e`). Set `CHROMIUM_PATH` to an installed Chrome or Edge for the checks that open exported files in a browser |
+| `node e2e/mcpcompat.e2e.mjs` | Opt-in: the AI connection across versions, since Claude Desktop keeps its own copy of the bridge. Build an older release in a second checkout (`git worktree add ../old v0.23.22`, `npm ci`, `npm run build` there). Old bridge with this app: `SCISTAGE_COMPAT=old-bridge SCISTAGE_BRIDGE=../old/resources/mcp/scistage-mcp.js xvfb-run -a node e2e/mcpcompat.e2e.mjs`. This bridge with the old app: copy the file into `../old/e2e/`, then run it there with `SCISTAGE_COMPAT=old-app SCISTAGE_BRIDGE=<this checkout>/resources/mcp/scistage-mcp.js`. Without the two variables it is skipped |
 | `npm run dist:win` | Builds the installer and zip into `dist/` without publishing (run on Windows) |
 
 ## Releasing a new version
