@@ -240,6 +240,26 @@ describe('mapCapturedDeck', () => {
 
 const solid = (width: number, height: number, v: number): Bitmap => ({ width, height, data: new Uint8Array(width * height * 4).fill(v) })
 
+describe('mapCapturedDeck: RL slide 25 text', () => {
+  it('keeps no-break, en and em spaces, folding only HTML white space', () => {
+    const [c] = one([h('p', {}, 'a \n  b\u00a0c\u2002d\u2003e')])
+    expect(words(c!)).toBe('a b\u00a0c\u2002d\u2003e')
+  })
+
+  it('keeps a paragraph with nested sub/superscript as HTML, and says why', () => {
+    // max_{a_0 … a_{H−1}} from RL slide 25.
+    const para = h('p', {}, 'max', h('sub', {}, h('i', {}, 'a'), h('sub', {}, '0'), '…', h('i', {}, 'a'), h('sub', {}, h('i', {}, 'H'), '−1')), ' Σ')
+    const { deck, report } = mapCapturedDeck(deckOf([[para]]))
+    expect(deck.slides[0]!.components.map((c) => c.type)).toEqual(['html'])
+    expect(report.htmlBecause).toEqual({ 'nested sub/superscript': 1 })
+  })
+
+  it('still maps a single level of sub and superscript as text', () => {
+    const [c] = one([h('p', {}, 's', h('sub', {}, 'i'), ' x', h('sup', {}, '2'))])
+    expect(c!.type).toBe('text')
+  })
+})
+
 describe('comparePixels', () => {
   it('finds nothing between equal pictures, and ignores differences under the tolerance', () => {
     expect(comparePixels(solid(40, 40, 100), solid(40, 40, 100))).toEqual({ differs: 0, boxes: [] })
