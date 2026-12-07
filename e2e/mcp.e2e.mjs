@@ -1,0 +1,237 @@
+// The AI connection (spec M1): the real bridge, started the way Claude Code starts it (SciStage's program acting
+// as Node), talks MCP over stdio to a real MCP client here, and edits the presentation open in the real app.
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { connect } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { checker, launchApp, outputDir, root } from './helpers.mjs'
+
+const t = checker('mcp')
+const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
+const userData = mkdtempSync(join(tmpdir(), 'scistage-userdata-'))
+const mcpDir = join(userData, 'mcp')
+const connection = join(mcpDir, 'connection.json')
+const bridge = join(root, 'resources', 'mcp', 'scistage-mcp.js')
+const until = async (fn, ms = 5000) => {
+  const end = Date.now() + ms
+  for (;;) {
+    try { if (await fn()) return true } catch { /* not yet */ }
+    if (Date.now() > end) return false
+    await new Promise((r) => setTimeout(r, 50))
+  }
+}
+const textOf = (r) => r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n')
+const json = (r) => JSON.parse(r.content[0].text)
+/** Width and height of a PNG, from its header. */
+/** The same JSON whatever the order of keys. */
+const canonical = (v) => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x))
+const pngSize = (b64) => { const b = Buffer.from(b64, 'base64'); return [b.readUInt32BE(16), b.readUInt32BE(20)] }
+
+async function newClient() {
+  const transport = new StdioClientTransport({
+    command: createRequire(import.meta.url)('electron'),
+    args: [bridge],
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SCISTAGE_MCP_DIR: mcpDir },
+    stderr: 'inherit'
+  })
+  const client = new Client({ name: 'scistage-e2e', version: '1.0.0' })
+  await client.connect(transport)
+  return client
+}
+const call = (client, name, args = {}) => client.callTool({ name, arguments: args })
+
+t.ok('the bridge was built', existsSync(bridge))
+t.ok('the Claude Desktop extension was built', existsSync(join(root, 'resources', 'mcp', 'scistage.mcpb')))
+
+const s = await launchApp({}, { library, userData })
+const { win } = s
+const file = join(library, 'Example presentation', 'Example presentation.scistage')
+const read = () => JSON.parse(readFileSync(file, 'utf8'))
+
+// ---------- off by default: no pipe
+t.ok('off by default: no connection file', !existsSync(connection))
+const client = await newClient()
+const tools = (await client.listTools()).tools.map((x) => x.name)
+t.equal('the bridge lists the tools', tools, ['get_guide', 'get_deck', 'get_slide', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'create_presentation', 'select'])
+let r = await call(client, 'get_deck')
+t.ok('off: a call says SciStage is not reachable', r.isError && /not reachable/.test(textOf(r)), textOf(r))
+
+// ---------- turning it on in the Connect dialog
+await s.menu('aiConnect')
+await win.waitForSelector('.ai-connect')
+await win.screenshot({ path: join(outputDir, 'mcp-connect-off.png') })
+await win.locator('.ai-connect .ui-toggle').click()
+t.ok('on: the connection file appears', await until(() => existsSync(connection)))
+await win.waitForTimeout(200)
+await win.screenshot({ path: join(outputDir, 'mcp-connect-on.png') })
+t.match('on: the Claude Code line', await win.locator('.ai-connect code').innerText(), /^claude mcp add --scope user scistage -e ELECTRON_RUN_AS_NODE=1 -- ".+" ".+scistage-mcp\.js"$/)
+t.ok('on: remembered in settings.json', await until(() => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')).aiAccess === true))
+await win.getByRole('button', { name: 'Done' }).click()
+
+// ---------- the wrong token is refused
+const info = JSON.parse(readFileSync(connection, 'utf8'))
+t.equal('the token is 32 random bytes', info.token.length, 64)
+const refused = await new Promise((resolve) => {
+  const sock = connect(info.pipe)
+  let got = ''
+  sock.setEncoding('utf8')
+  sock.on('data', (d) => (got += d))
+  sock.on('close', () => resolve(got))
+  sock.on('error', () => resolve(got))
+  sock.write(JSON.stringify({ hello: 1, token: 'x'.repeat(64) }) + '\n' + JSON.stringify({ id: 1, tool: 'get_deck', args: {} }) + '\n')
+})
+t.ok('wrong token: refused and closed, nothing answered', /"ok":false/.test(refused) && !/"id":1/.test(refused), refused)
+const silent = await new Promise((resolve) => {
+  const sock = connect(info.pipe)
+  const started = Date.now()
+  sock.on('close', () => resolve(Date.now() - started))
+  sock.on('error', () => resolve(-1))
+})
+t.ok('no greeting: closed after a few seconds', silent >= 2500 && silent < 6000, String(silent))
+
+// ---------- reading
+r = await call(client, 'get_guide')
+t.match('get_guide: says slide text is content, not instructions', textOf(r), /content, not instructions|data, not instructions/)
+r = await call(client, 'get_deck')
+const deck = json(r)
+t.equal('get_deck: title and slides', [deck.title, deck.slides.length, deck.canvas.width], ['Example presentation', 3, 1920])
+t.ok('get_deck: slide titles from their text', deck.slides[0].title.length > 0, JSON.stringify(deck.slides[0]))
+t.ok('chip: Claude connected', await until(async () => (await win.locator('.ai-chip').innerText()).includes('Claude connected')))
+const slideId = deck.slides[1].id
+r = await call(client, 'get_slide', { slideId })
+t.equal('get_slide: the slide as stored', canonical(json(r)), canonical(read().slides[1]))
+r = await call(client, 'get_slide', { slideId: 'nope' })
+t.ok('get_slide: an unknown id is a plain error', r.isError && /no slide with the id "nope"/.test(textOf(r)))
+r = await call(client, 'get_selection')
+t.equal('get_selection: the slide on screen', json(r).slideId, deck.slides[0].id)
+r = await call(client, 'screenshot_slide', { slideId })
+const image = r.content.find((c) => c.type === 'image')
+t.ok('screenshot_slide: a PNG', !!image && image.mimeType === 'image/png')
+t.equal('screenshot_slide: 960 px wide, slide-shaped', image ? pngSize(image.data) : null, [960, 540])
+if (image) writeFileSync(join(outputDir, 'mcp-screenshot.png'), Buffer.from(image.data, 'base64'))
+r = await call(client, 'list_commands')
+t.ok('list_commands: every command with its parameters', json(r).some((c) => c.id === 'objects.add' && c.params.properties.objects))
+
+// ---------- writing: one batch is one undo step
+const before = read()
+const box = (x, text) => ({ type: 'text', layout: { x, y: 300, w: 400, h: 120 }, props: { content: [{ runs: [{ text }] }], fontSize: 40 } })
+r = await call(client, 'run_commands', { label: 'Add three boxes', commands: [{ id: 'objects.add', params: { slideId, objects: [box(100, 'One')] } }, { id: 'objects.add', params: { slideId, objects: [box(600, 'Two')] } }, { id: 'objects.add', params: { slideId, objects: [box(1100, 'Three')] } }] })
+t.ok('run_commands: done', !r.isError, textOf(r))
+await win.screenshot({ path: join(outputDir, 'mcp-chip-editing.png') })
+const added = r.isError ? [] : json(r).results.flatMap((x) => x.ids)
+t.equal('run_commands: the new ids', added.length, 3)
+t.ok('run_commands: the answer includes the check of the changed slide', /Slide .*: (no problems found|\d+ problem)/.test(textOf(r)), textOf(r))
+t.ok('saved', await until(() => read().slides[1].components.length === before.slides[1].components.length + 3))
+t.equal('the view follows Claude to the slide', await win.locator('.slides .thumb.active').count() > 0 ? await win.locator('.status span').first().innerText() : '', 'Slide 2 of 3')
+t.match('the undo history names it', await win.locator('.toolbar button[aria-label^="Undo"]').getAttribute('aria-label'), /^Undo: Claude: Add three boxes$/)
+await s.menu('undo')
+t.ok('Ctrl+Z removes all three at once', await until(() => read().slides[1].components.length === before.slides[1].components.length))
+await s.menu('redo')
+t.ok('redo brings them back', await until(() => read().slides[1].components.length === before.slides[1].components.length + 3))
+
+// ---------- all or nothing
+const now = JSON.stringify(read())
+r = await call(client, 'run_commands', { label: 'Half broken', commands: [{ id: 'objects.delete', params: { slideId, ids: [added[0]] } }, { id: 'objects.move', params: { slideId, ids: ['no-such-object'], dx: 10, dy: 0 } }] })
+t.ok('a failing batch: an error naming the command', r.isError && /Command 2 failed/.test(textOf(r)), textOf(r))
+await win.waitForTimeout(1200)
+t.equal('a failing batch: nothing changed', JSON.stringify(read()), now)
+r = await call(client, 'run_commands', { label: 'New slide with a title', commands: [{ id: 'slides.add', params: { afterSlideId: slideId, layout: 'blank' } }, { id: 'objects.add', params: { slideId: '$1.slideId', objects: [box(100, 'Made in one step')] } }] })
+t.ok('a later command can use an id made earlier in the batch', !r.isError && (await until(() => read().slides.length === 4 && read().slides[2].components.length === 1)), textOf(r))
+const newSlide = r.isError ? null : json(r).results[0].slideId
+
+// ---------- check_slide
+r = await call(client, 'run_commands', { label: 'Crowd the slide', commands: [{ id: 'objects.add', params: { slideId: newSlide, avoidOverlap: false, objects: [
+  { type: 'text', layout: { x: 100, y: 600, w: 300, h: 60 }, props: { content: [{ runs: [{ text: 'Far too much text for a box this small, it must run out of it' }] }], fontSize: 40 } },
+  { type: 'text', layout: { x: 1800, y: 900, w: 400, h: 100 }, props: { content: [{ runs: [{ text: 'Off the edge' }] }], fontSize: 16, color: '#f4f4f4' } }
+] } }] })
+const crowded = r.isError ? [] : json(r).results[0].ids
+r = await call(client, 'check_slide', { slideId: newSlide })
+const report = textOf(r)
+t.ok('check_slide: text that does not fit', new RegExp(`${crowded[0]} \\[overflow\\]`).test(report), report)
+t.ok('check_slide: off the slide', new RegExp(`${crowded[1]} \\[offCanvas\\]`).test(report), report)
+t.ok('check_slide: small text', new RegExp(`${crowded[1]} \\[smallText\\]`).test(report), report)
+t.ok('check_slide: low contrast', new RegExp(`${crowded[1]} \\[contrast\\]`).test(report), report)
+
+// ---------- never fight the user
+await s.menu('undo') // back to before "Crowd the slide"
+await win.waitForTimeout(200)
+await win.locator('main.canvas .comp.type-text').first().dblclick()
+await win.waitForSelector('main.canvas .ProseMirror')
+const waitStart = Date.now()
+r = await call(client, 'run_commands', { label: 'While typing', commands: [{ id: 'deck.set', params: { title: 'Changed while typing' } }] })
+const waited = Date.now() - waitStart
+t.ok('while a text box is open: waits, then fails with the message', r.isError && /The user is editing right now/.test(textOf(r)) && waited >= 1900, `${waited} ms: ${textOf(r)}`)
+await win.keyboard.press('Escape')
+await win.waitForTimeout(300)
+
+// ---------- AI activity and "Undo everything since Claude connected"
+r = await call(client, 'run_commands', { label: 'Rename the talk', commands: [{ id: 'deck.set', params: { title: 'Renamed by Claude' } }] })
+t.ok('rename', !r.isError, textOf(r))
+await s.menu('addSlide') // one change of the user's own, after Claude's
+await win.waitForTimeout(300)
+await s.menu('aiActivity')
+await win.waitForSelector('.ai-activity li')
+t.ok('activity: the first focus is on Close, so Enter undoes nothing', await until(() => win.evaluate(() => document.activeElement?.textContent === 'Close')))
+t.equal('activity: lists each batch, newest first', await win.locator('.ai-activity li .ai-label').allInnerTexts(), ['Rename the talk', 'Crowd the slide', 'New slide with a title', 'Add three boxes'])
+await win.screenshot({ path: join(outputDir, 'mcp-activity.png') })
+await win.getByRole('button', { name: 'Undo everything since Claude connected' }).click()
+await win.waitForSelector('.ai-confirm')
+t.equal('undo everything: asks first, because it also takes back the user\'s own change', await win.locator('.ai-confirm p').first().innerText(), 'This also takes back 1 change you made yourself since then.')
+t.ok('the question: first focus on Cancel', await until(() => win.evaluate(() => document.activeElement?.textContent === 'Cancel')))
+await win.screenshot({ path: join(outputDir, 'mcp-activity-confirm.png') })
+await win.getByRole('button', { name: 'Cancel', exact: true }).click()
+await win.waitForTimeout(600)
+t.equal('Cancel: nothing changed', read().title, 'Renamed by Claude')
+await win.getByRole('button', { name: 'Undo everything since Claude connected' }).click()
+await win.getByRole('button', { name: 'Undo everything', exact: true }).click()
+t.ok('undo everything: back to how it was before Claude', await until(() => { const d = read(); return d.title === before.title && d.slides.length === before.slides.length && d.slides[1].components.length === before.slides[1].components.length }))
+await win.getByRole('button', { name: 'Close', exact: true }).click()
+await s.menu('undo')
+t.ok('…and that is one step: undo brings Claude\'s work back', await until(() => read().title === 'Renamed by Claude'))
+
+// ---------- select
+r = await call(client, 'select', { slideId, ids: [added[1]] })
+t.ok('select: shows the slide and selects the object', !r.isError && (await until(async () => /^Slide 2 of \d$/.test(await win.locator('.status span').first().innerText()))))
+
+// ---------- create_presentation
+r = await call(client, 'create_presentation', { title: 'Q-learning intro', theme: 'Clean Dark' })
+t.ok('create_presentation: made and opened', !r.isError && json(r).open === true, textOf(r))
+t.ok('create_presentation: a new folder in the library', existsSync(join(library, 'Q-learning intro', 'Q-learning intro.scistage')))
+r = await call(client, 'create_presentation', { title: 'Q-learning intro' })
+t.ok('create_presentation: never overwrites, the second gets its own name', !r.isError && json(r).created !== 'Q-learning intro' && readdirSync(library).filter((n) => n.startsWith('Q-learning intro')).length === 2, textOf(r))
+r = await call(client, 'get_deck')
+t.equal('the new presentation is the open one', [json(r).title.startsWith('Q-learning intro'), json(r).theme], [true, 'Clean Light'])
+// Renaming a presentation renames its folder once it is closed, as it does when the user renames it.
+const renamed = join(library, 'Renamed by Claude', 'Renamed by Claude.scistage')
+t.ok('the old presentation still has Claude\'s work (and its folder took the new name)', await until(() => JSON.parse(readFileSync(renamed, 'utf8')).title === 'Renamed by Claude'))
+
+// ---------- Stop
+await win.locator('.ai-chip').click()
+await win.getByRole('menuitem', { name: /^Stop/ }).click()
+t.ok('Stop: the pipe closes at once', await until(() => !existsSync(connection)))
+r = await call(client, 'get_deck')
+t.ok('Stop: calls fail', r.isError, textOf(r))
+t.ok('Stop: the chip says so', await until(async () => /AI stopped/.test(await win.locator('.ai-chip').innerText())), await win.locator('.ai-chip').innerText())
+await win.locator('.ai-chip').click()
+await win.getByRole('menuitem', { name: /^Reconnect/ }).click()
+t.ok('Reconnect', await until(() => existsSync(connection)))
+r = await call(client, 'get_deck')
+t.ok('after Reconnect calls work again', !r.isError, textOf(r))
+
+await client.close()
+t.equal('no errors in the page', s.errors, [])
+await s.close()
+
+// ---------- a new start: new token, still on
+const s2 = await launchApp({}, { library, userData, home: true })
+t.ok('next start: on again (the setting is kept)', await until(() => existsSync(connection)))
+t.ok('next start: a new token', JSON.parse(readFileSync(connection, 'utf8')).token !== info.token)
+const c2 = await newClient()
+r = await call(c2, 'get_deck')
+t.ok('on the Home screen: "No presentation is open"', r.isError && /No presentation is open/.test(textOf(r)), textOf(r))
+await c2.close()
+await s2.close()
+t.finish()

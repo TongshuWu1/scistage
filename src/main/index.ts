@@ -19,6 +19,7 @@ import { setupPrintExport } from './exportPrint'
 import { setupAppearance } from './appearance'
 import { deckArg } from '../core/library'
 import { setupPresentations } from './presentation'
+import { setupMcp } from './mcp'
 import { setupHelp } from './help'
 import { acceleratorFor } from '../core/shortcuts'
 import { openLogFolder, setupLogging } from './logging'
@@ -52,6 +53,9 @@ const presentations = setupPresentations({
     if (app.isReady()) buildMenu()
   }
 })
+
+/** The AI connection (spec M1). Set up once the app is ready, because it needs the app's data folder. */
+let mcp: ReturnType<typeof setupMcp> | null = null
 
 // ---- closing ----------------------------------------------------------------
 // Work is saved as you go, so closing never asks. The page gets a moment to write its last
@@ -328,6 +332,7 @@ function buildMenu(): void {
       submenu: [
         { label: 'Properties', enabled: editing, click: act('toggleProperties') },
         { label: 'Versions', enabled: editing, click: act('versions') },
+        { label: 'AI Activity', enabled: editing, click: act('aiActivity') },
         {
           label: 'Mini Toolbar',
           type: 'checkbox',
@@ -346,6 +351,7 @@ function buildMenu(): void {
       label: '&Help',
       submenu: [
         { label: 'Keyboard Shortcuts', accelerator: 'F1', registerAccelerator: false, click: act('shortcuts') },
+        { label: 'Connect an AI App…', click: act('aiConnect') },
         { type: 'separator' },
         { label: 'Check for Updates…', click: () => updater.check(true) },
         { label: 'SciStage on GitHub', click: () => void shell.openExternal(REPO_URL) },
@@ -545,6 +551,16 @@ if (!app.requestSingleInstanceLock()) {
     app.setAppUserModelId('io.github.tongshuwu1.scistage')
     handleAssetProtocol()
     appearance = setupAppearance()
+    const settings = appearance
+    mcp = setupMcp({
+      getMain: () => mainWindow,
+      presentations,
+      lookAt: printing.lookAt,
+      setting: () => settings.aiAccess(),
+      setSetting: (on) => settings.setAiAccess(on),
+      onChange: () => undefined
+    })
+    mcp.start()
     buildMenu()
     const file = deckArg(process.argv)
     if (file) presentations.openAtStart(resolve(file))
@@ -554,5 +570,8 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('window-all-closed', () => app.quit())
-  app.on('will-quit', () => void cleanupTempAssets())
+  app.on('will-quit', () => {
+    mcp?.quit()
+    void cleanupTempAssets()
+  })
 }

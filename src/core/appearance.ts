@@ -18,3 +18,13 @@ export function parseSettings(text: string | null): { miniToolbar: boolean } {
     return { miniToolbar: true }
   }
 }
+
+/** "Allow AI apps on this PC to edit my presentations" (spec M1). Off unless it was switched on. */
+export function aiAccessSetting(text: string | null): boolean {
+  try {
+    const raw: unknown = text ? JSON.parse(text) : null
+    return !!raw && typeof raw === 'object' && (raw as Record<string, unknown>)['aiAccess'] === true
+  } catch {
+    return false
+  }
+}
