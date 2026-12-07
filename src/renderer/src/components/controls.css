@@ -1,0 +1,52 @@
+/*
+ * The slide show controls (spec C). Drawn over the window in window pixels, so they are the same size
+ * on a laptop and a projector. They use the dark interface tokens (data-theme="dark" on their root),
+ * so they look the same on any slide, in the app and in the exported player.
+ */
+.sc-controls, .sc-line { position: fixed; z-index: 4; font: 500 13px/1 var(--font-ui); color: var(--text); cursor: default; }
+.sc-controls { display: flex; align-items: center; gap: var(--sp-1); transition: opacity 150ms ease-out; }
+.sc-controls.sc-idle { opacity: 0; pointer-events: none; }
+.sc-controls.sc-idle:focus-within { opacity: 1; pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) { .sc-controls { transition: none; } }
+
+.sc-controls .sc-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); cursor: pointer; }
+.sc-controls .sc-btn:hover { background: var(--bg-hover); }
+.sc-controls .sc-btn[aria-pressed='true'] { color: var(--sc-accent); }
+.sc-controls .sc-btn:focus-visible, .sc-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sc-count { padding: 0 var(--sp-1); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sc-section { max-width: 220px; padding: 0 var(--sp-2); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Minimal: a small pill in the corner. */
+.sc-pill { right: 12px; height: 32px; padding: 0 2px; border-radius: var(--r-md); background: color-mix(in srgb, var(--bg-surface) 88%, transparent); backdrop-filter: blur(12px); box-shadow: var(--shadow-pop); border: 1px solid var(--border); }
+.sc-pill.sc-bottom { bottom: 12px; }
+.sc-pill.sc-top { top: 12px; }
+.sc-mini { width: 80px; padding: 0 var(--sp-2); }
+
+/* Bar: the whole width of the window, like the RL deck's. */
+.sc-bar { left: 0; right: 0; height: 44px; padding: 0 var(--sp-3); gap: var(--sp-2); background: color-mix(in srgb, var(--bg-surface) 88%, transparent); backdrop-filter: blur(12px); }
+.sc-bar.sc-bottom { bottom: 0; border-top: 1px solid var(--border); }
+.sc-bar.sc-top { top: 0; border-bottom: 1px solid var(--border); }
+.sc-middle { flex: 1; min-width: 0; padding: 0 var(--sp-3); }
+
+/* Progress: one bar, or one segment per section. */
+.sc-progress { position: relative; display: flex; gap: 3px; height: 6px; }
+.sc-progress:not(.sc-sections) { border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--text) 18%, transparent); }
+.sc-progress > .sc-fill, .sc-seg > .sc-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--sc-accent); }
+.sc-seg { position: relative; flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--text) 18%, transparent); cursor: pointer; }
+.sc-seg::after { content: ''; position: absolute; inset: -8px 0; }
+.sc-seg:hover { background: color-mix(in srgb, var(--text) 30%, transparent); }
+
+/* Line: always there, at the very edge. The Minimal pill sits just inside it. */
+.sc-line { left: 0; right: 0; height: 4px; }
+.sc-line.sc-bottom { bottom: 0; }
+.sc-line.sc-top { top: 0; }
+.sc-line .sc-progress { height: 4px; gap: 2px; }
+.sc-line .sc-progress, .sc-line .sc-seg { border-radius: 0; background: color-mix(in srgb, var(--sc-accent) 22%, transparent); }
+.sc-line + .sc-pill.sc-bottom { bottom: 16px; }
+.sc-line + .sc-pill.sc-top { top: 16px; }
+
+/* "Go to slide 12 · Enter": part of what the show does, so it shows in every style. */
+.sc-goto { position: fixed; left: 50%; bottom: 64px; translate: -50% 0; z-index: 4; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--bg-surface) 92%, transparent); border: 1px solid var(--border); color: var(--text); font: 500 15px/1 var(--font-ui); box-shadow: var(--shadow-pop); pointer-events: none; }
+
+/* The pointer hides with the controls, as in PowerPoint. */
+.presenter.pointer-on { cursor: default; }

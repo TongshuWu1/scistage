@@ -60,7 +60,8 @@ page.on('pageerror', (e) => pageErrors.push('pageerror: ' + e.message))
 page.on('request', (r) => { if (!/^(data|blob):/.test(r.url()) && !r.url().includes('talk.html')) requests.push(r.url()) })
 const url = pathToFileURL(file).href
 await page.goto(url); await page.waitForSelector('.presenter .stage'); await page.evaluate(() => document.fonts.ready)
-const hud = () => page.locator('.presenter-hud').innerText()
+// The slide count of the controls ("1 / 3"), read as the old HUD's words so the checks below stay readable.
+const hud = async () => (await page.locator('.sc-count').textContent()).replace(/^(\d+) \/ (\d+)$/, 'Slide $1 of $2')
 const hash = () => page.evaluate(() => location.hash)
 const firstFonts = () => page.evaluate(() => [...document.querySelectorAll('.rt')].map((r) => getComputedStyle(r).fontFamily.split(',')[0].replaceAll('"', '')))
 

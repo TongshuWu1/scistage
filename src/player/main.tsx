@@ -1,5 +1,6 @@
 import { StrictMode, useEffect, useReducer, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import '../renderer/src/theme/tokens.css'
 import '../renderer/src/theme/deck.css'
 import '../renderer/src/stage.css'
 import './player.css'
@@ -7,6 +8,7 @@ import { parseDeck, type Deck } from '@core/schema'
 import { applyIntent, type Intent, type PresentState } from '@core/present'
 import { AudienceView, usePresentKeys } from '../renderer/src/components/Present'
 import { AssetUrlContext } from '../renderer/src/components/Theme'
+import { resolveColor } from '@core/theme'
 
 /**
  * The player inside an exported presentation. Everything it needs is in the same file:
@@ -58,6 +60,16 @@ function Player({ deck }: { deck: Deck }): React.JSX.Element {
     (): PresentState => ({ slide: slideFromHash(deck) ?? 0, step: 0, black: null })
   )
   const [notes, setNotes] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
+  const toggleFullscreen = (): void => {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else void document.documentElement.requestFullscreen?.().catch(() => undefined)
+  }
+  useEffect(() => {
+    const on = (): void => setFullscreen(document.fullscreenElement !== null)
+    document.addEventListener('fullscreenchange', on)
+    return () => document.removeEventListener('fullscreenchange', on)
+  }, [])
   const send = (intent: Intent): void => {
     // There is nothing to exit to; Esc only leaves full screen.
     if (intent.type === 'exit') {
@@ -73,10 +85,8 @@ function Player({ deck }: { deck: Deck }): React.JSX.Element {
     const onKey = (e: KeyboardEvent): void => {
       if (e.ctrlKey || e.metaKey || e.altKey) return
       const k = e.key.toLowerCase()
-      if (k === 'f') {
-        if (document.fullscreenElement) void document.exitFullscreen()
-        else void document.documentElement.requestFullscreen?.().catch(() => undefined)
-      } else if (k === 'n') setNotes((v) => !v)
+      if (k === 'f') toggleFullscreen()
+      else if (k === 'n') setNotes((v) => !v)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -97,15 +107,20 @@ function Player({ deck }: { deck: Deck }): React.JSX.Element {
   }, [deck])
 
   const slide = deck.slides[state.slide]!
+  const c = deck.controls
+  // The notes sit above a bar at the bottom, so the bar never covers them.
+  const above = c.style === 'bar' && c.position === 'bottom' ? 44 : c.style === 'line' && c.position === 'bottom' ? 4 : 0
   return (
-    <div className="player">
-      <AudienceView deck={deck} state={state} send={send} digits={digits} hint="F full screen · N notes" />
-      {notes && (
-        <div className="player-notes" data-notes>
-          <span className="label">Notes</span>
-          {slide.notes.trim() ? slide.notes : <span className="empty">No notes for this slide.</span>}
-        </div>
-      )}
+    <div className="player" data-theme="dark" style={{ ['--sc-accent' as string]: resolveColor(c.color, deck.theme), ['--notes-bottom' as string]: `${above}px` }}>
+      <AudienceView deck={deck} state={state} send={send} digits={digits} countTitle="F full screen · N notes" player={{ notesOpen: notes, toggleNotes: () => setNotes((v) => !v), fullscreen, toggleFullscreen }}>
+        {notes && (
+          // A click in the notes is not a click on the slide.
+          <div className="player-notes" data-notes onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+            <span className="label">Notes</span>
+            {slide.notes.trim() ? slide.notes : <span className="empty">No notes for this slide.</span>}
+          </div>
+        )}
+      </AudienceView>
     </div>
   )
 }
