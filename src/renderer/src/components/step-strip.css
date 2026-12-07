@@ -22,7 +22,9 @@
 /* Objects that are not on the slide at the click being edited: a dashed outline, and what is in them faint. */
 .comp.ghost { outline: calc(1.5px * var(--inv)) dashed var(--deck-placeholder); outline-offset: calc(2px * var(--inv)); }
 /* A filter, not opacity: a shape sets its own opacity inline, which would win over this rule. */
-.comp.ghost > :not(.step-badge, .hand-badge) { filter: opacity(.25); }
+.comp.ghost > :not(.step-badge, .hand-badge, .state-pill) { filter: opacity(.25); }
+/* What only a click trigger shown closed brings in (C2.1): the dashed line in the trigger's violet. */
+.comp.ghost.trigger-ghost, .html-mark.ghost.trigger-ghost { outline-color: var(--trigger-border); }
 /* The same marks on the objects of an imported HTML slide: the page draws the object (faint when it is a
    ghost), and a frame over its rectangle carries the dashed line and the badge. */
 .html-mark { position: absolute; pointer-events: none; }
@@ -45,6 +47,7 @@
 /* Never wider than the slide: the middle words shorten with an ellipsis, the name and the button stay whole. */
 .stage > .mode-banner { display: inline-flex; align-items: center; gap: 8px; pointer-events: auto; font-variant-numeric: tabular-nums; max-width: calc(100% / var(--inv) + 16px); box-sizing: border-box; }
 .mode-banner .mode-name, .mode-banner .mode-back { flex: none; }
+.stage > .mode-banner.over-handle { bottom: calc(100% + 36px * var(--inv)); }
 .mode-banner .mode-says { font-weight: 500; opacity: .85; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mode-banner .mode-back { height: 16px; padding: 0 6px; border: 0; border-radius: 3px; background: var(--on-accent); color: var(--accent-soft); font: 600 10.5px var(--font-ui); cursor: pointer; }
 .mode-banner .mode-back:focus-visible { outline: 2px solid var(--on-accent); outline-offset: 1px; }
