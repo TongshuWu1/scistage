@@ -3,12 +3,13 @@ import { align, distribute, type AlignMode } from './arrange'
 import { addSlide, starterObject, duplicateSlide, groupItems, groupPath, idMaker, setSlideLayout, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceAsset, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
 import { boundsOf, moveBy } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
-import { allIds, ClipUse, Component, Deck, SLIDE_LAYOUTS, type Slide } from './schema'
+import { allIds, ClipUse, Component, Deck, SLIDE_LAYOUTS, type ClickTrigger, type OpenTrigger, type Slide, type Trigger } from './schema'
 import { clipDef } from './clips'
 import { freeMotionId, insertBeat, oneByOneFromClick, motionProblem, moveItem, newBeatId, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
+import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, triggerProblem, triggersOf, withTrigger } from './triggers'
 
 /**
  * Deck commands: every change to a presentation, as a named, checked, pure function.
@@ -82,6 +83,25 @@ const MOTION_HELP =
   'pulse, flash-color, spin, shake (it draws attention and ends as it began). ' +
   'Example, "on click 2 the robot flies in from the left": motion.add { slideId, click: 2, item: { target: "robot", clip: "fly-in", params: { direction: "left" } } }. ' +
   'An object appears at most once and leaves at most once, and only top-level objects of a slide (a group counts as one) can be animated.'
+
+
+const TRIGGER_ITEM_HELP = 'Items are clips as in motion.add (target, clip, at, ms, ease, params, set); "at" counts from the moment the trigger plays.'
+
+/** A trigger of the slide by its id, or a plain-words error. */
+function triggerOf(slide: Slide, triggerId: string): Trigger {
+  return triggersOf(slide).find((t) => t.id === triggerId) ?? fail(`Slide "${slide.id}" has no trigger with the id "${triggerId}". get_slide lists them under triggers.`)
+}
+
+/** New items with ids the slide does not use yet. */
+function namedItems(slide: Slide, items: Omit<ClipUse, 'id'>[], taken: string[]): ClipUse[] {
+  const out: ClipUse[] = []
+  for (const item of items) {
+    const def = clipDef(item.clip) ?? fail(`There is no clip called "${item.clip}".`)
+    if (!slide.components.some((c) => c.id === item.target)) fail(`"${item.target}" is not an object of this slide. Objects inside a group are animated as one, through their group.`)
+    out.push({ ...item, at: item.at ?? 0, id: freeTriggerId(slide, `${item.target}-${def.id}`, [...taken, ...out.map((o) => o.id)]) } as ClipUse)
+  }
+  return out
+}
 
 const inScope = (deck: Deck, p: { slideId: string; groupId?: string | undefined }, items: Component[]): Deck => setScopeItems(deck, p.slideId, p.groupId ?? null, items)
 
@@ -516,6 +536,115 @@ export const commands = {
     }
   }),
 
+  // ---- triggers (spec A3): what plays when the slide opens, and when an object is clicked in the show
+  'triggers.setOpen': define({
+    title: 'Change what plays when the slide opens',
+    params: z.object({
+      slideId,
+      loop: z.union([z.boolean(), z.number().int().min(1).max(1000)]).optional().describe('false = once (the default), true = forever, a number = that many times. A loop may hold only emphasis and change clips.'),
+      items: z.array(ClipUse.omit({ id: true })).optional().describe(`The animations, played when the slide opens. [] removes it. Left out: keep them. ${TRIGGER_ITEM_HELP}`)
+    }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      const old = openTrigger(slide)
+      if (p.items && p.items.length === 0) return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, isOpen, null)), result: null }
+      const items = p.items ? namedItems(slide, p.items, []) : (old?.items ?? [])
+      const t: OpenTrigger = { id: old?.id ?? freeTriggerId(slide, 'slide-opens', items.map((i) => i.id)), on: { open: true }, loop: p.loop ?? old?.loop ?? false, items }
+      return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, isOpen, t)), result: { triggerId: t.id, itemIds: items.map((i) => i.id) } }
+    }
+  }),
+
+  'triggers.setClick': define({
+    title: 'Change what a click on an object plays',
+    params: z.object({
+      slideId,
+      objectId: id.describe('The object that is clicked in the show (a top-level object; a group counts as one).'),
+      mode: z.enum(['toggle', 'replay']).nullable().describe('toggle = the first click plays the animations, the next plays them back ("opens and closes"); replay = every click plays them from the start; null removes it.'),
+      items: z.array(ClipUse.omit({ id: true })).optional().describe(`The animations. They may target any object of the slide, the clicked one too. Left out: keep them, or for a new one, the clicked object pulses (replay) or a short change on it (toggle). ${TRIGGER_ITEM_HELP}`)
+    }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      if (!slide.components.some((c) => c.id === p.objectId)) fail(`"${p.objectId}" is not an object of slide "${p.slideId}". Objects inside a group are clicked through their group.`)
+      const mine = (t: Trigger): boolean => isClick(t) && t.on.click === p.objectId
+      if (p.mode === null) return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, mine, null)), result: null }
+      const old = clickTrigger(slide, p.objectId)
+      const first: Omit<ClipUse, 'id'>[] = p.mode === 'replay' ? [{ target: p.objectId, clip: 'pulse', at: 0 }] : [{ target: p.objectId, clip: 'change', at: 0, ms: 300 }]
+      const items = p.items ? namedItems(slide, p.items, []) : old ? old.items : namedItems(slide, first, [])
+      const t: ClickTrigger = { id: old?.id ?? freeTriggerId(slide, `${p.objectId}-clicked`, items.map((i) => i.id)), on: { click: p.objectId }, mode: p.mode, items }
+      return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, mine, t)), result: { triggerId: t.id, itemIds: items.map((i) => i.id) } }
+    }
+  }),
+
+  'triggers.addItem': define({
+    title: 'Add animation',
+    params: z.object({
+      slideId,
+      trigger: id.describe('The id of the trigger (from get_slide: triggers[].id).'),
+      item: ClipUse.omit({ id: true }).describe(TRIGGER_ITEM_HELP),
+      index: z.number().int().min(0).optional().describe("The place in the trigger's list, counted from 0. Left out: at the end.")
+    }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      const t = triggerOf(slide, p.trigger)
+      const [item] = namedItems(slide, [p.item], [])
+      const items = [...t.items]
+      items.splice(Math.min(p.index ?? items.length, items.length), 0, item!)
+      return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, (x) => x.id === t.id, { ...t, items })), result: { itemId: item!.id } }
+    }
+  }),
+
+  'triggers.updateItem': define({
+    title: 'Change animation',
+    params: z.object({
+      slideId,
+      trigger: id,
+      itemId: id,
+      patch: z.record(z.string(), z.unknown()).describe('Any of clip, at, ms, ease, params and set, as for motion.update. null goes back to what the clip has by itself.')
+    }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      const t = triggerOf(slide, p.trigger)
+      const old = t.items.find((i) => i.id === p.itemId) ?? fail(`The trigger "${p.trigger}" has no animation with the id "${p.itemId}".`)
+      const merged: Record<string, unknown> = { ...old }
+      for (const [k, v] of Object.entries(p.patch)) {
+        if (k === 'id' || k === 'target') fail(`An animation's ${k} cannot be changed. Remove it and add a new one.`)
+        if (v === null || v === undefined) delete merged[k]
+        else merged[k] = v
+      }
+      const parsed = ClipUse.safeParse(merged)
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0]
+        fail(`The animation would not fit the format: ${issue ? `${issue.path.join('.') || '(item)'}: ${issue.message}` : 'unknown problem'}`)
+      }
+      const items = t.items.map((i) => (i.id === p.itemId ? parsed.data! : i))
+      return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, (x) => x.id === t.id, { ...t, items })), result: null }
+    }
+  }),
+
+  'triggers.removeItem': define({
+    title: 'Remove animation',
+    params: z.object({ slideId, trigger: id, itemId: id }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      const t = triggerOf(slide, p.trigger)
+      if (!t.items.some((i) => i.id === p.itemId)) fail(`The trigger "${p.trigger}" has no animation with the id "${p.itemId}".`)
+      return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, (x) => x.id === t.id, { ...t, items: t.items.filter((i) => i.id !== p.itemId) })), result: null }
+    }
+  }),
+
+  'triggers.moveItem': define({
+    title: 'Move animation',
+    params: z.object({ slideId, trigger: id, itemId: id, toIndex: z.number().int().min(0).describe("The new place in the trigger's list, counted from 0.") }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      const t = triggerOf(slide, p.trigger)
+      const item = t.items.find((i) => i.id === p.itemId) ?? fail(`The trigger "${p.trigger}" has no animation with the id "${p.itemId}".`)
+      const items = t.items.filter((i) => i.id !== p.itemId)
+      items.splice(Math.min(p.toIndex, items.length), 0, item)
+      return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, (x) => x.id === t.id, { ...t, items })), result: null }
+    }
+  }),
+
   'deck.setTheme': define({
     title: 'Change theme',
     params: z.object({ theme: Theme.unwrap() }),
@@ -581,7 +710,7 @@ function deckProblem(deck: Deck): string | null {
       if (seen.has(key)) return `the id "${key}" would be used twice`
       seen.add(key)
     }
-    const motion = motionProblem(s)
+    const motion = motionProblem(s) ?? triggerProblem(s)
     if (motion) return motion
   }
   return null
@@ -594,7 +723,7 @@ function settled(before: Deck, after: Deck): Deck {
   let same = true
   const slides = after.slides.map((s) => {
     const b = old.get(s.id)
-    const next = b ? oneByOneFromClick(b, settleMotion(b, s)) : s
+    const next = b ? dropTriggerOrphans(oneByOneFromClick(b, settleMotion(b, s))) : s
     if (next !== s) same = false
     return next
   })
@@ -619,7 +748,7 @@ export function runCommand(deck: Deck, id: string, params: unknown): CommandOutc
     const out = def.run(deck, parsed.data)
     const next = settled(deck, out.deck)
     const problem = deckProblem(next)
-    if (problem) return { ok: false, error: /^(motion|beats)\./.test(id) ? problem : `${id} would break the presentation (${problem}), so nothing was changed.` }
+    if (problem) return { ok: false, error: /^(motion|beats|triggers)\./.test(id) ? problem : `${id} would break the presentation (${problem}), so nothing was changed.` }
     return { ok: true, deck: next, result: out.result, title: def.title }
   } catch (e) {
     if (e instanceof CommandError || isHtmlCommandError(e)) return { ok: false, error: e.message }

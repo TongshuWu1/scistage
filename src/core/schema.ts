@@ -7,7 +7,7 @@ import { Arrange, HtmlIdentity } from './html'
 export { AssetRef }
 
 /** Current on-disk format version. Bump it and add a migration when the format changes. */
-export const SCHEMA_VERSION = 6
+export const SCHEMA_VERSION = 7
 /** The format in which clicks became lists of clips (slide.beats) and objects lost their `step` number. Every older file, 3 or 5, still has steps. */
 export const BEATS_FORMAT = 6
 
@@ -360,6 +360,27 @@ export const ClipUse = z.object({
 /** One click of a slide: everything that happens when the presenter clicks once. */
 export const Beat = z.object({ id, items: z.array(ClipUse) })
 
+/**
+ * Something that plays at another moment than the presenter's next click (spec A3). Its items are clips
+ * like a click's. The slide as it looks after each click (stateAt) never includes them.
+ * - open: plays when the slide opens; loop true = forever, a number = that many times.
+ * - click: plays when the object `on.click` is clicked in the show, without moving to the next click.
+ *   toggle: the first click plays the items, the next plays them back to the start. replay: each click plays them again.
+ */
+export const OpenTrigger = z.object({
+  id,
+  on: z.object({ open: z.literal(true) }),
+  loop: z.union([z.boolean(), z.number().int().min(1).max(1000)]).default(false),
+  items: z.array(ClipUse)
+})
+export const ClickTrigger = z.object({
+  id,
+  on: z.object({ click: id }),
+  mode: z.enum(['toggle', 'replay']),
+  items: z.array(ClipUse)
+})
+export const Trigger = z.union([OpenTrigger, ClickTrigger])
+
 /** The original slide element: its identity, how its children are placed, and where it sat in the frame, measured at import. */
 export const SlideRoot = z.object({
   html: HtmlIdentity.default({}),
@@ -401,7 +422,9 @@ export const Slide = z.object({
   frame: z.string().optional(),
   components: z.array(Component),
   /** The clicks of the slide: beats[0] is click 1. What shows before the first click is the objects as they are, minus those that enter later. */
-  beats: z.array(Beat).default([])
+  beats: z.array(Beat).default([]),
+  /** What plays when the slide opens, and when objects are clicked in the show (spec A3). */
+  triggers: z.array(Trigger).optional()
 })
 
 export const Deck = z.object({
@@ -448,6 +471,9 @@ export type Crop = ImageComponent['props']['crop']
 export type EaseId = (typeof EASE_IDS)[number]
 export type ClipUse = z.infer<typeof ClipUse>
 export type Beat = z.infer<typeof Beat>
+export type Trigger = z.infer<typeof Trigger>
+export type OpenTrigger = z.infer<typeof OpenTrigger>
+export type ClickTrigger = z.infer<typeof ClickTrigger>
 export type Slide = z.infer<typeof Slide>
 export type Deck = z.infer<typeof Deck>
 

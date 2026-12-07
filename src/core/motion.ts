@@ -430,7 +430,8 @@ export function beatLength(slide: Slide, s: number): number {
 
 /** An id for a new click or animation that the slide does not use yet: `base`, or `base-2`, `base-3`… */
 export function freeMotionId(slide: Slide, base: string): string {
-  const used = new Set(slide.beats.flatMap((b) => [b.id, ...b.items.map((i) => i.id)]))
+  // Triggers (spec A3) share the slide's ids for clicks and animations.
+  const used = new Set([...slide.beats, ...(slide.triggers ?? [])].flatMap((b) => [b.id, ...b.items.map((i) => i.id)]))
   if (!used.has(base)) return base
   let n = 2
   while (used.has(`${base}-${n}`)) n++

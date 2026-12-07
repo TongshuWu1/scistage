@@ -1,0 +1,148 @@
+import { clipDef, clipKind, type ClipKind } from './clips'
+import { appearsOn, isVisibleAt, leavesOn, objectAt } from './motion'
+import { setPath } from './paths'
+import type { ClickTrigger, ClipUse, Component, OpenTrigger, Slide, Trigger } from './schema'
+
+// Triggers (spec A3): what plays when the slide opens, and when an object is clicked in the show.
+// They never change what a slide looks like after a click (stateAt in motion.ts ignores them), so
+// thumbnails, PDF, going back and the presenter's preview stay as the clicks say.
+
+export const isOpen = (t: Trigger): t is OpenTrigger => 'open' in t.on
+export const isClick = (t: Trigger): t is ClickTrigger => 'click' in t.on
+
+export const triggersOf = (slide: Slide): Trigger[] => slide.triggers ?? []
+export const openTrigger = (slide: Slide): OpenTrigger | null => triggersOf(slide).find(isOpen) ?? null
+export const clickTrigger = (slide: Slide, objectId: string): ClickTrigger | null => triggersOf(slide).find((t): t is ClickTrigger => isClick(t) && t.on.click === objectId) ?? null
+export const clickTriggers = (slide: Slide): ClickTrigger[] => triggersOf(slide).filter(isClick)
+
+const kindOf = (item: ClipUse): ClipKind | null => clipKind(item.clip)
+
+export const LOOP_REFUSED = "Looping can't make things appear or leave. Use a click step for that."
+
+/** What is wrong with a slide's triggers, in plain words, or null when all is well (spec A3 1.2). */
+export function triggerProblem(slide: Slide): string | null {
+  const triggers = triggersOf(slide)
+  if (triggers.length === 0) return null
+  const top = new Set(slide.components.map((c) => c.id))
+  const ids = new Set(slide.beats.flatMap((b) => [b.id, ...b.items.map((i) => i.id)]))
+  let opens = 0
+  const clicked = new Set<string>()
+  for (const t of triggers) {
+    for (const id of [t.id, ...t.items.map((i) => i.id)]) {
+      if (ids.has(id)) return `Two clicks, triggers or animations have the id "${id}".`
+      ids.add(id)
+    }
+    if (isOpen(t)) {
+      if (++opens > 1) return 'A slide has at most one "When the slide opens".'
+    } else {
+      const obj = t.on.click
+      if (clicked.has(obj)) return `"${obj}" already has something that plays when it is clicked. An object has one.`
+      clicked.add(obj)
+      if (!top.has(obj)) return `"${obj}" is not an object of this slide, so it cannot be clicked. Objects inside a group are clicked through their group.`
+      const leaves = leavesOn(slide, obj)
+      if (leaves !== null && leaves <= appearsOn(slide, obj)) return `"${obj}" is never on the slide long enough to be clicked.`
+    }
+    for (const item of t.items) {
+      const def = clipDef(item.clip)
+      if (!def) return `There is no animation called "${item.clip}".`
+      if (!top.has(item.target)) return `"${item.target}" is not an object of this slide. Objects inside a group are animated as one, through their group.`
+      if (item.set && def.kind !== 'change') return `Only the "change" animation can set new values ("${def.name}" has some).`
+      if (isOpen(t) && t.loop !== false && (def.kind === 'enter' || def.kind === 'exit')) return LOOP_REFUSED
+    }
+  }
+  return null
+}
+
+/** Without triggers on objects that are gone, and without items that animate them (deleting an object takes its trigger along). */
+export function dropTriggerOrphans(slide: Slide): Slide {
+  const triggers = slide.triggers
+  if (!triggers) return slide
+  const top = new Set(slide.components.map((c) => c.id))
+  if (triggers.every((t) => (!isClick(t) || top.has(t.on.click)) && t.items.every((i) => top.has(i.target)))) return slide
+  const kept = triggers.filter((t) => !isClick(t) || top.has(t.on.click)).map((t) => ({ ...t, items: t.items.filter((i) => top.has(i.target)) }))
+  return { ...slide, triggers: kept }
+}
+
+/** The slide with this trigger in place of the one it replaces (same kind and object), or with it taken out when `t` is null. */
+export function withTrigger(slide: Slide, replaces: (t: Trigger) => boolean, t: Trigger | null): Slide {
+  const rest = triggersOf(slide).filter((x) => !replaces(x))
+  const triggers = t ? [...rest, t] : rest
+  const { triggers: _old, ...plain } = slide
+  return triggers.length > 0 ? { ...slide, triggers } : (plain as Slide)
+}
+
+/** An id the slide does not use yet for a trigger or one of its animations (clicks' ids count too). */
+export function freeTriggerId(slide: Slide, base: string, also: string[] = []): string {
+  const used = new Set([...slide.beats.flatMap((b) => [b.id, ...b.items.map((i) => i.id)]), ...triggersOf(slide).flatMap((t) => [t.id, ...t.items.map((i) => i.id)]), ...also])
+  if (!used.has(base)) return base
+  let n = 2
+  while (used.has(`${base}-${n}`)) n++
+  return `${base}-${n}`
+}
+
+/**
+ * What an item of a trigger plays from and to, on a slide shown at click s: from = the object as click s
+ * leaves it (null when it is not on the slide), to = after the item (null when it leaves).
+ */
+export function triggerEnds(slide: Slide, s: number, item: ClipUse): { from: Component | null; to: Component | null } {
+  const base = isVisibleAt(slide, item.target, s) ? objectAt(slide, item.target, s) : null
+  const kind = kindOf(item)
+  if (kind === 'enter') return { from: null, to: base ?? objectAt(slide, item.target, s) }
+  if (kind === 'exit') return { from: base, to: null }
+  if (kind === 'change' && base && item.set) return { from: base, to: Object.entries(item.set).reduce<Component>((o, [p, v]) => setPath(o, p, v) ?? o, base) }
+  return { from: base, to: base }
+}
+
+/**
+ * The objects of the slide at click s with a trigger shown at its end ("Show as: open" in the editor):
+ * changes applied, objects that enter shown, those that leave taken away. Order stays the slide's.
+ */
+export function stateWithTrigger(slide: Slide, s: number, shownAt: Component[], t: Trigger): Component[] {
+  const byId = new Map(shownAt.map((c) => [c.id, c]))
+  const hidden = new Set<string>()
+  for (const item of t.items) {
+    const { to } = triggerEnds(slide, s, item)
+    if (to) byId.set(item.target, to)
+    else hidden.add(item.target)
+  }
+  return slide.components.filter((c) => byId.has(c.id) && !hidden.has(c.id)).map((c) => byId.get(c.id)!)
+}
+
+/** Objects that a trigger of the slide makes appear: they are drawn, hidden, so that clicking can bring them in. */
+export function enteringByTrigger(slide: Slide, s: number): string[] {
+  const out = new Set<string>()
+  for (const t of triggersOf(slide)) {
+    if (isClick(t) && !isVisibleAt(slide, t.on.click, s)) continue
+    for (const i of t.items) if (kindOf(i) === 'enter' && !isVisibleAt(slide, i.target, s)) out.add(i.target)
+  }
+  return [...out]
+}
+
+/** "opens" or "plays": what a click on the object does, in the presenter's words. */
+export const clickVerb = (t: ClickTrigger): string => (t.mode === 'toggle' ? 'opens' : 'plays')
+
+/** What the presenter can click on the slide at click s, for the presenter view: "Q-table card (opens)". */
+export function clickables(slide: Slide, s = 0, nameOf: (c: Component) => string = defaultName): { id: string; name: string; verb: string }[] {
+  return clickTriggers(slide)
+    .filter((t) => isVisibleAt(slide, t.on.click, s))
+    .map((t) => {
+      const c = slide.components.find((x) => x.id === t.on.click)!
+      return { id: t.on.click, name: nameOf(c), verb: clickVerb(t) }
+    })
+}
+
+const SHAPE_NAMES: Record<string, string> = { rect: 'Rectangle', roundRect: 'Rounded rectangle', ellipse: 'Ellipse', triangle: 'Triangle', diamond: 'Diamond', chevron: 'Chevron' }
+/** An object's name, or what it is when it has none. */
+function defaultName(c: Component): string {
+  if (c.name) return c.name
+  switch (c.type) {
+    case 'shape':
+      return SHAPE_NAMES[c.props.shape] ?? 'Shape'
+    case 'line':
+      return c.props.endCap === 'arrow' || c.props.startCap === 'arrow' ? 'Arrow' : 'Line'
+    case 'latex':
+      return 'Equation'
+    default:
+      return c.type.charAt(0).toUpperCase() + c.type.slice(1)
+  }
+}
