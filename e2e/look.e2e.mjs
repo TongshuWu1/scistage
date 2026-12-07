@@ -13,10 +13,10 @@ let { win } = s
 const css = (selector, prop) => win.evaluate(([sel, p]) => getComputedStyle(document.querySelector(sel))[p], [selector, prop])
 const settle = () => win.waitForTimeout(350)
 // ---------- the interface is dark
-t.equal('app background', await css('body', 'backgroundColor'), 'rgb(18, 20, 23)')
-t.equal('bar background', await css('.topbar', 'backgroundColor'), 'rgb(27, 30, 35)')
-t.equal('text colour', await css('.status', 'color'), 'rgb(162, 171, 183)')
-t.equal('window background behind the page, so nothing flashes white at the start', await s.background(), '#121417')
+t.equal('app background', await css('body', 'backgroundColor'), 'rgb(40, 40, 40)')
+t.equal('bar background', await css('.topbar', 'backgroundColor'), 'rgb(48, 48, 48)')
+t.equal('text colour', await css('.status', 'color'), 'rgb(168, 168, 168)')
+t.equal('window background behind the page, so nothing flashes white at the start', await s.background(), '#282828')
 t.equal('native menus, dialogs and the title bar are dark too', await s.app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), 'dark')
 t.equal('View has no Appearance choice', await s.app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find((i) => i.label === '&View').submenu.items.some((i) => i.label === 'Appearance')), false)
 t.match('interface font is Inter', await css('body', 'fontFamily'), /^"?Inter Variable/)
@@ -75,7 +75,7 @@ await s.close()
 // A settings file from the time when there was a light theme: the choice is ignored, the rest is kept.
 writeFileSync(join(userData, 'settings.json'), JSON.stringify({ appearance: 'light', miniToolbar: false }))
 s = await launchApp({}, { userData }); win = s.win
-t.equal('an old choice of Light is ignored', [await css('body', 'backgroundColor'), await s.background(), await s.app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)], ['rgb(18, 20, 23)', '#121417', 'dark'])
+t.equal('an old choice of Light is ignored', [await css('body', 'backgroundColor'), await s.background(), await s.app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)], ['rgb(40, 40, 40)', '#282828', 'dark'])
 t.equal('the other settings in that file still count', await s.app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find((i) => i.label === '&View').submenu.items.find((i) => i.label === 'Mini Toolbar').checked), false)
 
 t.equal('no unreadable text', await unreadable(), [])
@@ -101,7 +101,7 @@ for (let i = 0; i < 100 && !gallery; i++) { gallery = s.app.windows().find((w) =
 await gallery.waitForSelector('.gallery[data-ready=true]')
 await gallery.evaluate(() => document.fonts.ready)
 const boards = await gallery.evaluate(() => [...document.querySelectorAll('.g-board')].map((b) => ({ bg: getComputedStyle(b).backgroundColor, text: getComputedStyle(b).color, classes: [...new Set([...b.querySelectorAll('[class*="ui-"]')].flatMap((e) => [...e.classList].filter((c) => /^ui-[a-z]+$/.test(c))))].sort(), controls: b.querySelectorAll('button, input, select').length })))
-t.equal('gallery: one board, dark', boards.map((b) => [b.bg, b.text]), [['rgb(27, 30, 35)', 'rgb(233, 236, 240)']])
+t.equal('gallery: one board, dark', boards.map((b) => [b.bg, b.text]), [['rgb(48, 48, 48)', 'rgb(230, 230, 230)']])
 t.equal('gallery shows every shared component', boards[0]?.classes, ['ui-banner', 'ui-btn', 'ui-check', 'ui-chip', 'ui-dialog', 'ui-field', 'ui-menu', 'ui-panel', 'ui-segmented', 'ui-select', 'ui-slider', 'ui-steppill', 'ui-swatch', 'ui-tabrail', 'ui-tabs', 'ui-thumb', 'ui-toast', 'ui-toggle', 'ui-tooltip'])
 // The states the pointer causes are shown for real: a "hover" button differs from one at rest, a "focus" one has the ring.
 const states = await gallery.evaluate(() => { const b = document.querySelector('.g-board'); const cells = [...b.querySelectorAll('.g-row')][0].querySelectorAll('.g-cell button'); return [...cells].map((x) => { const c = getComputedStyle(x); return [c.backgroundColor, c.outlineStyle, c.color] }) })

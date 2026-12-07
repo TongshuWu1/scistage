@@ -12,7 +12,7 @@
 .sc-controls .sc-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); cursor: pointer; }
 .sc-controls .sc-btn:hover { background: var(--bg-hover); }
 .sc-controls .sc-btn[aria-pressed='true'] { color: var(--sc-accent); }
-.sc-controls .sc-btn:focus-visible, .sc-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sc-controls .sc-btn:focus-visible, .sc-seg:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .sc-count { padding: 0 var(--sp-1); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sc-section { max-width: 220px; padding: 0 var(--sp-2); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
