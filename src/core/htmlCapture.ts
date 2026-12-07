@@ -411,7 +411,7 @@ ${list(x.sections)}
 <h3>Not brought in yet</h3>
 ${list(x.notMapped)}
 <h3>The deck's code</h3>
-<p>${x.code ? `${x.code.kept} ${x.code.kept === 1 ? 'script runs' : 'scripts run'} in the slide show (never in the editor).${x.code.data ? ` ${x.code.data} data ${x.code.data === 1 ? 'block is' : 'blocks are'} kept for the code to read.` : ''}` : 'Not looked at.'}</p>
+<p>${x.code ? `${x.code.kept} ${x.code.kept === 1 ? 'script is' : 'scripts are'} kept with the deck. ${x.code.kept === 1 ? 'It never runs' : 'They never run'} in the editor, and the slide show can’t run ${x.code.kept === 1 ? 'it' : 'them'} yet.${x.code.data ? ` ${x.code.data} data ${x.code.data === 1 ? 'block is' : 'blocks are'} kept for the code to read.` : ''}` : 'Not looked at.'}</p>
 ${x.code && x.code.dropped.length > 0 ? `<p>Left out:</p>\n${list(x.code.dropped.map((d) => `${d.name}: ${d.why}`))}` : ''}
 <h2>Check against the original</h2>
 <p>${esc(check)}</p>`
