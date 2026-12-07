@@ -226,6 +226,8 @@ t.equal('Start: picking another chip stops it', await win.evaluate(() => documen
   await win.mouse.click(...(await at(1000, 1000))); await win.waitForTimeout(300)
   t.ok('select nothing: the empty "If clicked" is gone', await until(() => !(read().slides[0].triggers ?? []).some((x) => x.on.click === 'reward')), JSON.stringify(read().slides[0].triggers))
   t.equal('and its step with it: undo is where it was before', await undoLabel(), before)
+  await win.keyboard.press('Control+y'); await win.waitForTimeout(300)
+  t.ok('Redo brings nothing back', !(read().slides[0].triggers ?? []).some((x) => x.on.click === 'reward') && (await undoLabel()) === before)
   // Removing the last animation of an "If clicked" removes it, in the same step.
   await win.mouse.click(...(await at(1200, 200))); await win.waitForTimeout(150)
   await field('When clicked in the show').selectOption('replay')

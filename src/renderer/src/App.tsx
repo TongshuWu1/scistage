@@ -9,7 +9,7 @@ import { next, prev, maxStep, type Position } from '@core/steps'
 import { badgeOf, beatLength, changedPaths, clickCount, drawnByPage, findObject, isVisibleAt, itemLength, appearsOn, viewAt } from '@core/motion'
 import { StepStrip } from './components/StepStrip'
 import { Timeline, type Moment } from './components/Timeline'
-import { amend, commit, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
+import { commit, dropLastStep, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
 import { boundsOf, intoGroup, moveBy, outOfGroup, setBounds, turn } from '@core/geometry'
 import type { AlignMode } from '@core/arrange'
 import { runCommandAt, runCommandInTrigger, type CommandId, type CommandOutcome, type ParamsOf, type ResultOf } from '@core/commands'
@@ -265,7 +265,8 @@ export function App(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownTrigger, realSlide.id])
   // An "If clicked" that was chosen and left with nothing in it is not kept once its object is no longer
-  // selected or shown (cleanup C1.2). It is taken out of the step that made it, so undo does not bring it back.
+  // selected or shown (cleanup C1.2): when the person's latest step did only that, the step is taken away.
+  // Anything else (an older deck, a step that did more, Claude's step, nothing to undo) is left as it is.
   const keepTriggerOf = trigView?.kind === 'click' ? trigView.objectId : null
   useEffect(() => {
     const h = histRef.current
@@ -274,7 +275,8 @@ export function App(): React.JSX.Element {
     const keep = (slideId: string, objectId: string): boolean => slideId === realSlide.id && (selectedIds.includes(objectId) || (objectId === keepTriggerOf && selectedIds.length > 0))
     const slides = dropEmptyClickTriggers(h.present.slides, keep)
     if (slides === h.present.slides) return
-    const next = amend(h, { ...h.present, slides }, (a, b) => JSON.stringify(a) === JSON.stringify(b))
+    const next = dropLastStep(h, { ...h.present, slides }, (a, b) => JSON.stringify(a) === JSON.stringify(b), (label) => !(label ?? '').startsWith('Claude: '))
+    if (next === h) return
     histRef.current = next
     setHist(next)
     // Only a new selection, another trigger shown or another slide: not every edit.

@@ -36,15 +36,15 @@ export function commit(h: History, deck: Deck, key: string | null = null, now: n
 }
 
 /**
- * Change the latest step instead of adding one: for tidying up what that step left unfinished (cleanup C1.2:
- * an "If clicked" that was chosen and then left with nothing in it). When the result is the state before
- * that step, the step goes away altogether, so undo does not bring the unfinished thing back.
+ * Take the latest step away when `deck` is exactly the state before it, as if it had never been made (cleanup
+ * C1.2: an "If clicked" chosen and then left with nothing in it). Nothing else is touched: with no step, or a
+ * latest step that did more than that, or one that `mayDrop` refuses (Claude's), the history is returned as it is.
+ * The redo list is cleared, so nothing points at the state that is gone.
  */
-export function amend(h: History, deck: Deck, same: (a: Deck, b: Deck) => boolean): History {
-  if (deck === h.present) return h
+export function dropLastStep(h: History, deck: Deck, same: (a: Deck, b: Deck) => boolean, mayDrop: (label: string | null) => boolean = () => true): History {
   const prev = h.past[h.past.length - 1]
-  if (prev && same(prev, deck)) return { ...h, past: h.past.slice(0, -1), present: prev, future: [], lastKey: null, lastTime: 0, pastLabels: h.pastLabels.slice(0, -1), futureLabels: [] }
-  return { ...h, present: deck, future: [], futureLabels: [] }
+  if (!prev || !same(prev, deck) || !mayDrop(h.pastLabels.at(-1) ?? null)) return h
+  return { ...h, past: h.past.slice(0, -1), present: prev, future: [], lastKey: null, lastTime: 0, pastLabels: h.pastLabels.slice(0, -1), futureLabels: [] }
 }
 
 export function undo(h: History): History {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amend, commit, initHistory, redo, redoLabel, undo, undoLabel } from '@core/history'
+import { commit, dropLastStep, initHistory, redo, redoLabel, undo, undoLabel } from '@core/history'
 import { fixture } from './fixture'
 
 const v = (n: number) => ({ ...fixture, title: `v${n}` })
@@ -65,16 +65,25 @@ describe('undo history', () => {
   })
 })
 
-describe('amend (cleanup C1.2)', () => {
+describe('dropLastStep (cleanup C1.2)', () => {
   const same = (x: { title: string }, y: { title: string }): boolean => x.title === y.title
-  it('changes the latest step instead of adding one', () => {
-    const h = amend(commit(initHistory(v(1)), v(2), null, 0, 'two'), v(3), same)
-    expect([h.past.length, h.present.title, undoLabel(h)]).toEqual([1, 'v3', 'two'])
-    expect(undo(h).present.title).toBe('v1')
+  it('takes the latest step away when the deck is back to the state before it, and leaves nothing to redo', () => {
+    let h = commit(commit(initHistory(v(1)), v(2), null, 0, 'two'), v(3), null, 0, 'three')
+    h = dropLastStep(h, v(2), same)
+    expect([h.past.length, h.present.title, undoLabel(h), h.future.length, redoLabel(h)]).toEqual([1, 'v2', 'two', 0, null])
+    expect(redo(h)).toBe(h)
   })
-  it('takes the step away when it lands back on the state before it', () => {
-    const h = amend(commit(commit(initHistory(v(1)), v(2), null, 0, 'two'), v(3), null, 0, 'three'), v(2), same)
-    expect([h.past.length, h.present.title, undoLabel(h)]).toEqual([1, 'v2', 'two'])
+  it('empty history: nothing changes, no step is made', () => {
+    const h = initHistory(v(1))
+    expect(dropLastStep(h, v(0), same)).toBe(h)
+  })
+  it('a latest step that did more than that is left as it is', () => {
+    const h = commit(commit(initHistory(v(1)), v(2), null, 0, 'two'), v(3), null, 0, 'three')
+    expect(dropLastStep(h, v(4), same)).toBe(h)
+  })
+  it("Claude's step is never taken away", () => {
+    const h = commit(initHistory(v(1)), v(2), null, 0, 'Claude: add a trigger')
+    expect(dropLastStep(h, v(1), same, (l) => !(l ?? '').startsWith('Claude: '))).toBe(h)
   })
 })
 
