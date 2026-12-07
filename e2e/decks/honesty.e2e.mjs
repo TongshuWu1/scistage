@@ -60,7 +60,7 @@ for (const deck of decks) {
     const scripts = /Scripts kept and dropped\s*(\d+) kept · (\d+) dropped/.exec(report)
     const running = (sd.code ?? []).filter((x) => !x.type || /^(module|text\/javascript|application\/javascript)$/.test(x.type)).length
     c.equal(`${name}: the scripts kept are the deck's running code`, Number(scripts?.[1]), running)
-    if (running > 0) c.match(`${name}: the code runs in the show, not the editor`, report, /runs in the slide show and in the\s+exported page[\s\S]*never runs in the editor/)
+    if (running > 0) c.match(`${name}: the code runs in the show, not the editor`, report, /runs in the slide show, never in the editor/)
     for (const [where, text] of [['start dialog', start], ['report', report], ['full report', full.replace(/<[^>]+>/g, ' ')]]) {
       const promise = /[^.\n]*\b(yet|later|coming|soon)\b[^.\n]*/i.exec(text)
       c.ok(`${name}: the ${where} promises nothing for later`, !promise, promise?.[0])
