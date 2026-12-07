@@ -261,7 +261,8 @@
   ss.quiet = (maxMs) =>
     new Promise((resolve) => {
       const t0 = performance.now()
-      let was = -1
+      // The scroll position now, so the first look can already find the page still.
+      let was = Math.round(scrollY) + Math.round(document.documentElement.scrollTop)
       const look = () => {
         const running = document.getAnimations().filter((a) => {
           if (a.playState !== 'running') return false

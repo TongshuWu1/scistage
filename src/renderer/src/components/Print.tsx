@@ -10,8 +10,8 @@ const within = <T,>(p: Promise<T>, ms: number): Promise<T | void> => Promise.rac
  * Resolves when what is on the page is fully drawn: fonts loaded, pictures decoded, and videos
  * showing a frame. Timers, not animation frames: this window is never visible, and frames may not run.
  */
-async function settled(): Promise<void> {
-  await sleep(50)
+async function settled(quick = false): Promise<void> {
+  await sleep(quick ? 0 : 50)
   await within(document.fonts.ready, 10000)
   // Fonts used only by text that appeared just now start loading late: ask for all of them.
   await within(Promise.all([...document.fonts].map((f) => f.load().catch(() => undefined))), 10000)
@@ -28,7 +28,8 @@ async function settled(): Promise<void> {
       )
     )
   )
-  await sleep(100)
+  // The import's pixel check takes its picture right away; exports keep a moment for the last paint.
+  if (!quick) await sleep(100)
 }
 
 /**
@@ -36,7 +37,7 @@ async function settled(): Promise<void> {
  * PDF: every page stacked, one printed page each. PNG: one page at a time, the main process says which.
  */
 export function PrintWindow(): React.JSX.Element {
-  const [job, setJob] = useState<{ deck: Deck; steps: PrintSteps; single: boolean } | null>(null)
+  const [job, setJob] = useState<{ deck: Deck; steps: PrintSteps; single: boolean; quick: boolean } | null>(null)
   const [shown, setShown] = useState<number | null>(null)
   const pages = useMemo(() => (job ? printPages(job.deck, job.steps) : []), [job])
 
@@ -44,7 +45,7 @@ export function PrintWindow(): React.JSX.Element {
     const off = window.scistage.onPrintShow((index) => setShown(index))
     void window.scistage.printInfo().then((info) => {
       const parsed = info ? parseDeck(info.deckJson) : null
-      if (info && parsed?.ok) setJob({ deck: parsed.deck, steps: info.steps, single: info.single })
+      if (info && parsed?.ok) setJob({ deck: parsed.deck, steps: info.steps, single: info.single, quick: info.quick === true })
     })
     return off
   }, [])
@@ -63,7 +64,7 @@ export function PrintWindow(): React.JSX.Element {
     if (!job) return
     if (job.single && shown === null) return
     let stale = false
-    void settled().then(() => {
+    void settled(job.quick).then(() => {
       if (!stale) window.scistage.printReady(job.single ? shown! : -1)
     })
     return () => {
