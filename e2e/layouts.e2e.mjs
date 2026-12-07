@@ -64,10 +64,11 @@ t.equal('Layout panel: the six layouts, the slide\'s own one marked', [await pan
 t.equal('Layout panel: first in the Slide tab, above Section and Background', await win.locator('.props .prop-panel').evaluateAll((els) => els.map((e) => e.dataset.panel).slice(0, 3)), ['slide.layout', 'slide.section', 'slide.background'])
 await typeInto('title', 'Results')
 {
-  // Words typed into an empty title are bold like its hint, on the slide and in the file.
+  // Words typed into an empty title have its hint's weight: semibold (600), as the guide makes titles; in the file
+  // that is weight 600, not bold.
   const title = read().slides[1].components.find((c) => c.role === 'title')
   const weight = await win.locator(`main.canvas .comp[data-id="${title.id}"] .rt`).evaluate((el) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const n = w.nextNode(); return getComputedStyle(n.parentElement).fontWeight })
-  t.equal('text typed into a new slide\'s title is bold', [weight, title.props.bold, title.props.content[0].runs.map((r) => r.text).join('')], ['700', true, 'Results'])
+  t.equal('text typed into a new slide\'s title is semibold', [weight, title.props.bold, title.props.weight, title.props.content[0].runs.map((r) => r.text).join('')], ['600', false, 600, 'Results'])
 }
 await typeInto('body', 'Left column words')
 t.equal('text typed into the body is not bold', read().slides[1].components.find((c) => c.role === 'body').props.bold, false)

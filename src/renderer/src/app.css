@@ -146,6 +146,17 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .comp.has-trigger > .step-badge, .html-mark.has-trigger > .step-badge { top: calc(26px * var(--inv)); }
 .thumb .hand-badge { display: none; }
 .hand-badge.editor { pointer-events: auto; cursor: default; }
+/* Closed | Open on an object with a click trigger (C2.1, mockup state-pill-s0): over its top edge, at the right. */
+.state-pill { position: absolute; right: calc(12px * var(--inv)); top: 0; translate: 0 -50%; z-index: 3; display: inline-flex; align-items: stretch; height: calc(24px * var(--inv)); padding: calc(2px * var(--inv)); gap: calc(2px * var(--inv)); box-sizing: border-box; background: var(--trigger-bg); border: calc(1px * var(--inv)) solid var(--trigger-border); border-radius: calc(12px * var(--inv)); box-shadow: var(--shadow-lift); pointer-events: auto; white-space: nowrap; }
+.state-pill .sp-hand { display: grid; place-items: center; width: calc(20px * var(--inv)); color: var(--trigger-text); }
+.state-pill .sp-hand svg { width: calc(13px * var(--inv)); height: calc(13px * var(--inv)); }
+.state-pill button { height: auto; min-width: 0; padding: 0 calc(8px * var(--inv)); border: 0; border-radius: calc(10px * var(--inv)); background: transparent; color: var(--trigger-text); font: 500 calc(11.5px * var(--inv))/1 var(--font-ui); cursor: pointer; }
+.state-pill button:hover:not(.on) { background: color-mix(in srgb, var(--trigger-border) 18%, transparent); }
+.state-pill button.on { background: var(--trigger-border); color: var(--trigger-bg); font-weight: 600; cursor: default; }
+.state-pill button:focus-visible { outline: calc(2px * var(--inv)) solid var(--trigger-text); outline-offset: calc(1px * var(--inv)); }
+.thumb .state-pill { display: none; }
+/* On an object narrower than the pill: the hand and the state it is in, which a click switches. */
+.state-pill.small button.on { cursor: pointer; }
 /* An object inside a group (an imported card in its grid): the hand sits inside its top-right corner (content starts top-left), off its neighbour. */
 .html-mark.nested > .hand-badge { right: calc(6px * var(--inv)); top: calc(6px * var(--inv)); }
 .comp.type-line > .step-badge { right: auto; left: 50%; top: 50%; translate: -50% calc(-100% - 8px * var(--inv)); }
@@ -489,7 +500,7 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .pv-code-errors-slide { color: var(--text-muted); white-space: nowrap; }
 .pv-code-errors-list code { font: 400 12.5px/1.45 var(--font-code); color: var(--text); background: var(--bg-hover); padding: 0 4px; border-radius: 3px; overflow-wrap: anywhere; }
 /* The app's accent and lift shadow for the dragged copy inside an imported slide, whose stylesheet may name its own --accent. */
-.html-host { --ss-ui-accent: var(--accent-text); --ss-ui-lift: var(--shadow-lift); }
+.html-host { --ss-ui-accent: var(--accent-text); --ss-ui-lift: var(--shadow-lift); --ss-ui-trigger: var(--trigger-border); }
 .html-overlay > .selection > .handle { pointer-events: auto; }
 /* Dragging in a flow layout (spec I5, look-mockups/flow-layout-i5.html). */
 .flow-target { outline: calc(1.5px * var(--inv)) solid color-mix(in srgb, var(--accent-text) 85%, transparent); border-radius: calc(2px * var(--inv)); }

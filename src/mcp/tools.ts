@@ -6,6 +6,25 @@
  * can't be reached. New editing powers still go into commands where they fit (`list_commands`).
  */
 
+// ---- the limits check_slide holds a slide to, and the guide states ----
+// One place, so the two never differ: the guide says {{MIN_TEXT_PX}}, {{MARGIN_PX}} and {{TOP_SHARE}}, and
+// get_guide fills them in. Here, because this file imports nothing (scripts/mcp-bundle.mjs runs it as it is).
+
+/** Smallest text that reads from the back of a lecture room, in slide pixels on a 1920-wide slide (a problem). */
+export const MIN_TEXT_PX = 28
+/** Room to leave on every side of the slide (advice). */
+export const MARGIN_PX = 80
+/** All of a slide's content above this share of its height leaves the rest empty (advice). */
+export const TOP_SHARE = 0.4
+
+/** The guide with its limits filled in: {{MIN_TEXT_PX}}, {{MARGIN_PX}}, {{TOP_SHARE}} (a percentage). */
+export function limitsInGuide(guide: string): string {
+  return guide
+    .replace(/\{\{MIN_TEXT_PX\}\}/g, String(MIN_TEXT_PX))
+    .replace(/\{\{MARGIN_PX\}\}/g, String(MARGIN_PX))
+    .replace(/\{\{TOP_SHARE\}\}/g, String(Math.round(TOP_SHARE * 100)))
+}
+
 interface ToolDef {
   name: string
   title: string
@@ -73,7 +92,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'check_slide',
     title: 'Check a slide for problems',
-    description: 'Problems a person would see: text that does not fit its box, objects off the slide, objects overlapping by accident, text smaller than 24 px, text with too little contrast. Each with the object id.',
+    description: `Problems a person would see: text that does not fit its box, objects off the slide, objects overlapping by accident, text smaller than ${MIN_TEXT_PX} px, text with too little contrast. Then advice: objects nearer than ${MARGIN_PX} px to an edge, and everything in the top ${Math.round(TOP_SHARE * 100)}% of the slide. Each with the object id.`,
     inputSchema: { type: 'object', properties: { slideId }, required: ['slideId'] },
     readOnly: true
   },

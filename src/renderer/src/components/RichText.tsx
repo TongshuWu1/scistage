@@ -2,12 +2,14 @@ import { useLayoutEffect, useRef } from 'react'
 import katex from 'katex'
 import { resolveColor, resolveFont, FontChoice, type Theme } from '@core/theme'
 import { useTheme } from './Theme'
-import { isEmpty, isMath, listNumbers, type Paragraph, type RichText, type Run } from '@core/richtext'
+import { boxWeight, isEmpty, isMath, listNumbers, type Paragraph, type RichText, type Run } from '@core/richtext'
 
 /** The box-wide text settings that runs inherit. Text boxes and shapes both have them. */
 export interface TextBox {
   fontSize: number
   bold: boolean
+  /** A weight other than regular and bold, such as 600 (text boxes only); boxWeight() says how it goes with bold. */
+  weight?: number
   italic: boolean
   font: FontChoice
   color: string
@@ -32,7 +34,9 @@ export const scaled = (px: number): string => `calc(${px}px * var(--rt-scale, 1)
 export function rootStyle(box: TextBox, theme: Theme): Record<string, string> {
   return {
     'font-size': scaled(box.fontSize),
-    'font-weight': box.bold ? '700' : '400',
+    'font-weight': String(boxWeight(box)),
+    // A bold word is at least 700, and never lighter than its box (stage.css .rt strong).
+    '--rt-weight': String(boxWeight(box)),
     'font-style': box.italic ? 'italic' : 'normal',
     'font-family': resolveFont(box.font, theme),
     color: resolveColor(box.color, theme),

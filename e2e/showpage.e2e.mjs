@@ -152,7 +152,9 @@ for (let k = 0; k < 3; k++) {
 await win.keyboard.press('PageUp')
 await until(async () => (await pageAt())[0] === 1)
 const again = await spinRate()
-t.ok('demo: after three round trips it runs again, as one loop (no doubles)', again > 5 && again < once * 1.5, `${once} then ${again}`)
+// On a failure, say what the page knew: how often the demo started, its frame request, and whether the frame draws.
+const demoState = () => inFrame(() => new Promise((res) => { const t0 = performance.now(); let n = 0; const tick = () => { n++; if (performance.now() - t0 < 300) requestAnimationFrame(tick); else res({ starts: window.spinStarts, raf: demos.spin.raf, slide: window.scistage.slide, visibility: document.visibilityState, rafIn300ms: n }) }; requestAnimationFrame(tick); setTimeout(() => res({ starts: window.spinStarts, raf: demos.spin.raf, slide: window.scistage.slide, visibility: document.visibilityState, rafIn300ms: n, timedOut: true }), 1000) }))
+t.ok('demo: after three round trips it runs again, as one loop (no doubles)', again > 5 && again < once * 1.5, `${once} then ${again}; ${again > 5 && again < once * 1.5 ? '' : JSON.stringify(await demoState())}`)
 t.equal('demo: started once per visit (the start-up one stopped by the show)', await inFrame(() => window.spinStarts), 1 + 1 + 1 + 3 + 1)
 t.equal('no errors in the app', s.errors, [])
 t.equal('no code problems reported', await win.evaluate(() => window.scistage.presentInfo?.().then((i) => i?.codeErrors ?? []) ?? []), [])
@@ -182,7 +184,11 @@ await s.close()
   const src1 = await pv.locator('.pv-current img.stage-live').getAttribute('src')
   t.ok("presenter Now: moves with the audience's demo", await until(async () => (await pv.locator('.pv-current img.stage-live').getAttribute('src')) !== src1, 3000))
   const [W, H] = [deck.canvas?.width ?? 1920, deck.canvas?.height ?? 1080]
-  const colour = await pv.locator('.pv-current img.stage-live').evaluate(async (img, [W, H]) => {
+  const colour = await pv.locator('.pv-current img.stage-live').evaluate(async (live, [W, H]) => {
+    // A copy of the picture showing now: the live <img> gets a new frame 15 times a second, and decode() on an image
+    // whose src changes meanwhile fails ("The source image cannot be decoded").
+    const img = new Image()
+    img.src = live.src
     await img.decode()
     const c = document.createElement('canvas')
     c.width = img.naturalWidth

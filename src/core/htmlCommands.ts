@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { rewriteUnits, selectorReachesFrame, setRule, setVar } from './css'
 import { DEFAULT_TAG, findInTree, isCssProperty, isKeptAttr, mapInTree, patchStyle, tidyIdentity, type HtmlIdentity } from './html'
 import { resolveColor, type Theme } from './theme'
+import { boxWeight } from './richtext'
 import type { Component, Deck, Slide } from './schema'
 
 /**
@@ -61,7 +62,7 @@ function intoFlow(c: Component, theme: Theme): Component {
   if (c.type === 'text') {
     const t = c.props
     Object.assign(style, { 'font-size': px(t.fontSize), color: resolveColor(t.color, theme), 'text-align': t.align })
-    if (t.weight !== undefined || t.bold) style['font-weight'] = String(t.weight ?? 700)
+    if (boxWeight(t) !== 400) style['font-weight'] = String(boxWeight(t))
     if (t.italic) style['font-style'] = 'italic'
   }
   return { ...c, html: { tag: DEFAULT_TAG[c.type] ?? 'div', style } } as Component
