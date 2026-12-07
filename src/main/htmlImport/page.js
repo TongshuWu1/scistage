@@ -154,7 +154,10 @@
     return true
   }
 
-  /** What the import dialog lists before an import: live demos, and whether build-ups are likely. */
+  /**
+   * What the import dialog lists before an import: live demos, and whether build-ups are likely.
+   * A build-up waits hidden, so only a hidden match counts: decks also use "step" as a plain layout class.
+   */
   ss.probe = () => {
     let canvases = 0
     let videos = 0
@@ -162,7 +165,12 @@
     for (const el of ss.els) {
       canvases += el.querySelectorAll('canvas').length
       videos += el.querySelectorAll('video').length
-      if (el.querySelector('.fragment,[data-fragment-index],[data-step],[data-k],.step,.reveal-item,.hidden-until')) clicks = true
+      if (clicks) continue
+      const slideHidden = getComputedStyle(el).visibility === 'hidden'
+      for (const m of el.querySelectorAll('.fragment,[data-fragment-index],[data-step],[data-k],.step,.reveal-item,.hidden-until')) {
+        const cs = getComputedStyle(m)
+        if (Number(cs.opacity) < 0.05 || cs.display === 'none' || (cs.visibility === 'hidden' && !slideHidden)) { clicks = true; break }
+      }
     }
     return { canvases, videos, clicks }
   }
