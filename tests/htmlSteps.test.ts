@@ -5,6 +5,7 @@ import type { CapturedDeck, CapturedElementNode, CapturedSlide, StepDiff, Transi
 import { dropOrphans, isVisibleAt, motionProblem, objectAt, settleMotion, viewAt } from '../src/core/motion'
 import { clipDef, NO_LIB, paramOf } from '../src/core/clips'
 import { NESTED_TARGETS_FORMAT, parseDeck, SCHEMA_VERSION, type Slide } from '../src/core/schema'
+import { triggerProblem } from '../src/core/triggers'
 
 // ---- small builders -------------------------------------------------------------------
 
@@ -201,7 +202,7 @@ describe('mapCapturedDeck with recorded presses', () => {
     expect(list).toMatchObject({ type: 'text', props: { reveal: 'paragraphs' } })
     expect(callout!.html?.classes).toEqual(['callout', 'fragment', 'highlight-red'])
     expect(summary(s)).toEqual([[`${list!.id}:fade-in`], [], [], [`${callout!.id}:classes {"add":"visible","remove":""}`]])
-    expect(report.clicks).toEqual({ beats: 4, animations: 2, interactions: [], left: ['Slide 1, the list “one two three”: its items came in with different effects; all now use the first item’s.'] })
+    expect(report.clicks).toEqual({ beats: 4, animations: 2, interactions: [], triggers: 0, left: ['Slide 1, the list “one two three”: its items came in with different effects; all now use the first item’s.'] })
     expect(report.notMapped).toContain(report.clicks.left[0])
   })
 
@@ -289,13 +290,36 @@ describe('clicks on objects of an imported slide', () => {
   })
 })
 
-describe('click interactions (recorded for A3 triggers)', () => {
-  it('are named in the report as kept for later', () => {
-    const slide = slideOf([el('div', 'card', el('b', undefined, 'robot dog'), el('p', 'ans', 'It learns to fall'))], [])
-    slide.clicks = [{ path: '0', diff: step({ classes: [{ path: '0', added: ['open'], removed: [] }], shown: ['0/1'] }), toggles: true }]
+describe('click interactions (spec A3 6: they become click triggers)', () => {
+  const card = (): ReturnType<typeof slideOf> => slideOf([el('div', 'cards', el('div', 'card', el('b', undefined, 'robot dog'), el('p', 'ans', 'It learns to fall')))], [])
+  it('a toggled class becomes a toggle click trigger with a class change, on the card inside its group', () => {
+    const slide = card()
+    slide.clicks = [{ path: '0/0', diff: step({ classes: [{ path: '0/0', added: ['open'], removed: [] }], shown: ['0/0/1'], hidden: [] }), toggles: true }]
     const { report, deck } = mapCapturedDeck(deckOf(slide))
-    expect(report.clicks.interactions).toEqual(['Slide 1, the <div> “robot dog It learns to fall”: adds the class open, shows more (and back on a second click) when clicked; kept for later, when clicks on objects come.'])
+    const s = deck.slides[0]!
+    const group = s.components[0]!
+    if (group.type !== 'group') throw new Error('the cards are a group')
+    const cardId = group.children[0]!.id
+    expect(s.triggers).toEqual([{ id: `${cardId}-clicked`, on: { click: cardId }, mode: 'toggle', items: [{ id: `${cardId}-clicked-classes`, target: cardId, clip: 'classes', at: 0, params: { add: 'open', remove: '' } }] }])
+    expect(triggerProblem(s, deck)).toBeNull()
+    expect(report.clicks.triggers).toBe(1)
+    expect(report.clicks.interactions).toEqual([])
+    expect(report.notMapped.join('\n')).not.toMatch(/clicked/)
+    expect(s.beats).toEqual([])
+  })
+  it('a click that does not go back on a second click is named in the report, not kept', () => {
+    const slide = card()
+    slide.clicks = [{ path: '0/0', diff: step({ classes: [{ path: '0/0', added: ['open'], removed: [] }] }), toggles: false }]
+    const { report, deck } = mapCapturedDeck(deckOf(slide))
+    expect(deck.slides[0]!.triggers).toBeUndefined()
+    expect(report.clicks.interactions).toEqual(['Slide 1, the <div> “robot dog It learns to fall”: adds the class open when clicked; not kept, because a second click does not put it back.'])
     expect(report.notMapped).toContain(report.clicks.interactions[0])
-    expect(deck.slides[0]!.beats).toEqual([])
+  })
+  it('a click that shows something outside what changed classes is not kept', () => {
+    const slide = slideOf([el('div', 'card', el('b', undefined, 'robot dog')), el('p', 'ans', 'It learns to fall')], [])
+    slide.clicks = [{ path: '0', diff: step({ classes: [{ path: '0', added: ['open'], removed: [] }], shown: ['1'] }), toggles: true }]
+    const { report, deck } = mapCapturedDeck(deckOf(slide))
+    expect(deck.slides[0]!.triggers).toBeUndefined()
+    expect(report.clicks.interactions[0]).toMatch(/not kept, because it does more than change classes\.$/)
   })
 })

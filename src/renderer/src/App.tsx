@@ -6,7 +6,7 @@ import { LAYOUTS, type SlideLayout } from '@core/layouts'
 import { LayoutPopover } from './components/LayoutGrid'
 import { retryDelayMs, UNTITLED, type OpenResult, type PresInfo } from '@core/library'
 import { next, prev, maxStep, type Position } from '@core/steps'
-import { badgeOf, beatLength, changedPaths, clickCount, isVisibleAt, itemLength, appearsOn, viewAt } from '@core/motion'
+import { badgeOf, beatLength, changedPaths, clickCount, drawnByPage, findObject, isVisibleAt, itemLength, appearsOn, viewAt } from '@core/motion'
 import { StepStrip } from './components/StepStrip'
 import { Timeline, type Moment } from './components/Timeline'
 import { commit, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
@@ -34,6 +34,7 @@ import { Dock, storedDockWidth, type DockTab } from './properties/Dock'
 import { kindOf, Properties } from './properties/Properties'
 import { ObjectsList } from './components/ObjectsList'
 import type { MediaActions, PropsCtx, TabId, TriggerView } from './properties/types'
+import { wordsOfImported } from './properties/panels/animation'
 import { clickTrigger, isOpen, openTrigger, triggersOf, viewWithTrigger } from '@core/triggers'
 import { clipKind } from '@core/clips'
 import { playTrigger, type TriggerRun } from './motion/play'
@@ -1758,8 +1759,9 @@ export function App(): React.JSX.Element {
   }
   /** An object's name for the trigger labels: its own name, or what it is. */
   const triggerName = (id: string): string => {
-    const c = realSlide.components.find((x) => x.id === id)
-    return c ? (c.name ?? kindOf(c).label) : id
+    // At any depth: an imported card inside its grid can be the clicked object (spec A3 6).
+    const c = findObject(realSlide.components, id)
+    return c ? (c.name ?? ((drawnByPage(c) && wordsOfImported(c)) || kindOf(c).label)) : id
   }
   /** The "Opens" chip: the slide's open trigger is edited and played (spec A3 3.3). */
   const pickOpens = (): void => {
