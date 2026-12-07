@@ -5,7 +5,7 @@ import { contentAfterBoxChange } from '@core/richtext'
 import type { Component } from '@core/schema'
 import { resolveColor } from '@core/theme'
 import type { PropsCtx } from '../properties/types'
-import { Icon, IconButton } from '../ui'
+import { Button, Icon, IconButton } from '../ui'
 import { ColorPicker } from './ColorPicker'
 import { useTheme } from './Theme'
 
@@ -161,7 +161,11 @@ export function MiniToolbar(props: {
       {one?.type === 'group' && !ctx.inGroup && <IconButton label="Ungroup" shortcut="Ctrl+Shift+G" icon={<Icon of={Ungroup} />} onClick={ctx.act.ungroup} />}
       <span className="mini-sep" />
       <IconButton label="Duplicate" shortcut="Ctrl+D" icon={<Icon of={CopyPlus} />} onClick={ctx.act.duplicate} />
-      <IconButton label="Delete" shortcut="Del" className="danger" icon={<Icon of={Trash2} />} onClick={ctx.act.remove} />
+      {items.every((c) => c.locked) ? (
+        <Button tooltip="Locked" aria-label="Delete" disabled className="icon-only danger" icon={<Icon of={Trash2} />} />
+      ) : (
+        <IconButton label="Delete" shortcut="Del" className="danger" icon={<Icon of={Trash2} />} onClick={ctx.act.remove} />
+      )}
       <IconButton label="More" icon={<Icon of={Ellipsis} />} onClick={(e) => props.onMore(...under(e))} />
     </div>
   )

@@ -32,7 +32,8 @@ const draw = async (action, x1, y1, x2, y2, text) => {
   await s.menu(action); await wait(100)
   const a = await at(x1, y1); const b = await at(x2, y2)
   await win.mouse.move(...a); await win.mouse.down(); await win.mouse.move(...b, { steps: 5 }); await win.mouse.up()
-  await win.keyboard.type(text); await win.keyboard.press('Escape'); await wait(150)
+  // Typed at a human pace: with no pause at all, a key can arrive while the text box is still opening.
+  await win.keyboard.type(text, { delay: 40 }); await win.keyboard.press('Escape'); await wait(150)
   await until(() => !!byText(text))
 }
 const dragMouse = async (from, to) => { await win.mouse.move(...from); await win.mouse.down(); await win.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, { steps: 3 }); await win.mouse.move(...to, { steps: 3 }); await win.mouse.up(); await wait(150) }
@@ -78,6 +79,10 @@ t.equal('Ctrl+A passes over the locked object', [all, await win.locator('main.ca
 // Delete, nudge and Cut leave locked objects alone and say so.
 await win.keyboard.press('Escape')
 await win.mouse.click(...(await at(900, 950))); await wait(100)
+t.equal('locked: Delete is greyed in the mini toolbar', await win.locator('.mini-toolbar button[aria-label="Delete"]').isDisabled(), true)
+await win.locator('.mini-toolbar button[aria-label="Delete"]').hover({ force: true })
+t.ok('locked: its tooltip says Locked', await until(() => win.locator('.ui-tooltip').innerText().then((x) => x.trim() === 'Locked'), 2000))
+await win.mouse.move(...(await at(900, 950)))
 await win.keyboard.press('Delete'); await wait(400)
 t.ok('Delete on a locked object keeps it', !!byText('Backdrop'))
 t.match('Delete on a locked object: a message says how to unlock', await toast(), /^Locked\. Unlock it first \(Ctrl\+Shift\+L\)$/)
@@ -160,7 +165,14 @@ t.equal('hidden: what lies under it can be clicked', await row('First result').g
 await row('Cover').click(); await wait(150)
 t.equal('hidden and selected in the list: only an outline shows where it is', [await win.locator('main.canvas .overlay .selection.hidden-object').count(), await win.locator('main.canvas .overlay .handle').count()], [1, 0])
 await win.screenshot({ path: join(outputDir, 'lock-objects-list.png') })
-t.equal('Visibility panel: the switch says Hidden', await win.locator('.props [data-panel="object.visibility"] input[role=switch]').isChecked(), true)
+t.equal('Visibility panel: the switch is on', await win.locator('.props [data-panel="object.visibility"] input[role=switch]').isChecked(), true)
+// A copy of a hidden object comes out shown: a paste that shows nothing would look broken.
+{
+  const covers = () => comps().filter((c) => JSON.stringify(c.props?.content ?? '').includes('Cover'))
+  await win.keyboard.press('Control+d')
+  t.ok('a duplicate of a hidden object is shown', await until(() => covers().length === 2 && covers().filter((c) => c.hidden).length === 1))
+  await s.menu('undo'); await until(() => covers().length === 1)
+}
 
 // The exported file shows hidden objects: hiding is for editing only.
 {

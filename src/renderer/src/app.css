@@ -93,6 +93,8 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 /* Holding the right button: a ring fills around the pointer until the wheel opens. Not shown with reduced motion. */
 .hold-ring { position: fixed; z-index: 119; translate: -50% -50%; rotate: -90deg; pointer-events: none; }
 .hold-ring circle { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; animation: hold-fill var(--hold-ms) linear forwards; }
+/* A white ring under the coloured one, so it shows on any picture or colour. */
+.hold-ring circle.under { stroke: var(--halo); stroke-width: 7; }
 @keyframes hold-fill { to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) { .hold-ring { display: none; } }
 /* The mini toolbar above the selection. */

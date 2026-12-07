@@ -18,8 +18,9 @@ button.object-chevron:hover { color: var(--text); }
 .object-icon { flex: none; display: grid; place-items: center; width: 18px; color: var(--text-muted); }
 .object-row.selected .object-icon { color: inherit; }
 .object-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.object-words { color: var(--text-muted); }
-.object-row.selected .object-words { color: inherit; opacity: .75; }
+.object-name { font-weight: 500; }
+.object-words { color: var(--text-muted); font-weight: 400; }
+.object-row.selected .object-words { color: inherit; opacity: .6; }
 .object-name-input { flex: 1; min-width: 0; height: 22px; padding: 0 5px; border: 1px solid var(--accent); border-radius: var(--r-sm); background: var(--bg-surface); color: var(--text); font: inherit; outline: none; }
 .object-step { flex: none; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-pill); background: var(--bg-hover); color: var(--text-muted); font-size: 10px; font-weight: 600; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
 .object-flag { flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); cursor: pointer; visibility: hidden; }

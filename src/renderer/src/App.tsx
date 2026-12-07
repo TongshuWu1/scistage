@@ -797,6 +797,8 @@ export function App(): React.JSX.Element {
   const hiddenHere = items.filter((c) => c.hidden)
   const showAll = (): void => setFlag('hidden', hiddenHere.map((c) => c.id), false)
 
+  /** Everything selected is locked: the Delete buttons are greyed. The Delete key still answers with a message. */
+  const allLocked = selectedItems.length > 0 && selectedItems.every((c) => c.locked)
   const deleteSelected = (): void => {
     if (selectedItems.length === 0) return
     const free = unlocked()
@@ -812,7 +814,7 @@ export function App(): React.JSX.Element {
   const paste = (sources: Component[] = clipboard.current): void => {
     if (sources.length === 0) return
     // A copy starts unlocked, like the copies PowerPoint makes.
-    const r = execute('objects.add', { ...scope, objects: sources.map((c) => ({ ...toScope(c), locked: false })) }, { label: sources === clipboard.current ? 'Paste' : 'Duplicate' })
+    const r = execute('objects.add', { ...scope, objects: sources.map((c) => ({ ...toScope(c), locked: false, hidden: false })) }, { label: sources === clipboard.current ? 'Paste' : 'Duplicate' })
     if (r.ok) setSelectedIds(r.result.ids)
   }
   /** A picture or media file on the system clipboard comes first; otherwise the objects copied inside SciStage. */
@@ -1290,7 +1292,7 @@ export function App(): React.JSX.Element {
     { label: 'Copy', icon: mi(Copy), shortcut: 'Ctrl+C', disabled: !hasObject, onClick: actions.copy },
     { label: 'Paste', icon: mi(ClipboardPaste), shortcut: 'Ctrl+V', onClick: () => void pasteAny() },
     { label: 'Duplicate', icon: mi(CopyPlus), shortcut: 'Ctrl+D', disabled: !hasObject, onClick: actions.duplicate },
-    { label: 'Delete', icon: mi(Trash2), shortcut: 'Del', danger: true, disabled: !hasObject, onClick: deleteSelected }
+    { label: allLocked ? 'Delete (locked)' : 'Delete', icon: mi(Trash2), shortcut: 'Del', danger: true, disabled: !hasObject || allLocked, onClick: deleteSelected }
   ]
   /** The rows under it: what is special about this object first, so it is nearest the pointer. */
   /** Turn each selected object around its own centre. One undo step. */
@@ -1357,7 +1359,7 @@ export function App(): React.JSX.Element {
     { label: 'Duplicate', icon: CopyPlus, run: actions.duplicate },
     { label: 'Bring forward', icon: ArrowUp, run: () => reorder('forward') },
     groupSlot,
-    { label: 'Delete', icon: Trash2, danger: true, run: deleteSelected },
+    { label: 'Delete', icon: Trash2, danger: true, disabled: allLocked, why: 'Locked', run: deleteSelected },
     { label: 'Send backward', icon: ArrowDown, run: () => reorder('backward') },
     { label: 'Color', icon: Palette, colors: true, disabled: colorable.length === 0, why: 'This object has no color to change' },
     { label: 'Animate', icon: Sparkles, disabled: true, why: 'Coming with animations' }
@@ -1854,7 +1856,8 @@ export function App(): React.JSX.Element {
       )}
       {holdRing && !wheel && (
         <svg className="hold-ring" style={{ left: holdRing.x, top: holdRing.y, ['--hold-ms' as string]: `${WHEEL_HOLD_MS - WHEEL_HOLD_RING_MS}ms` }} viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
-          <circle cx="18" cy="18" r="15" pathLength="100" />
+          <circle className="under" cx="18" cy="18" r="14" pathLength="100" />
+          <circle cx="18" cy="18" r="14" pathLength="100" />
         </svg>
       )}
       {wheel && <QuickWheel key={`${wheel.x},${wheel.y}`} x={wheel.x} y={wheel.y} held={wheel.held} slots={wheelSlots} colors={wheelColors} onUsed={wheelUsed} onClose={closeWheel} />}
