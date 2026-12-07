@@ -519,7 +519,8 @@
     [...document.querySelectorAll('script')].filter((s) => !SCISTAGE_SCRIPTS.has(s.id) && s.type !== 'application/octet-stream').map((s) => ({
       src: s.src || null,
       id: s.id || null,
-      type: s.getAttribute('type') || '',
+      // A SciStage export writes the deck's running code inert (text/x-ss-code) with its own type beside it.
+      type: s.getAttribute('type') === 'text/x-ss-code' ? s.getAttribute('data-ss-type') || '' : s.getAttribute('type') || '',
       text: s.src ? null : (s.textContent || '').slice(0, 200000)
     }))
 

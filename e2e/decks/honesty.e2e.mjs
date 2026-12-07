@@ -58,7 +58,7 @@ for (const deck of decks) {
     c.equal(`${name}: the clicks figure is the click steps made`, num(kpis[2]), beats)
     if (beats === 0) c.match(`${name}: with no click steps it says what clicks do instead`, kpis[2], triggers > 0 ? new RegExp(`${triggers} things? that (opens or changes|open or change) when clicked`) : /every slide shows at once/)
     const scripts = /Scripts kept and dropped\s*(\d+) kept · (\d+) dropped/.exec(report)
-    const running = (sd.code ?? []).filter((x) => !x.type || /^(module|text\/javascript|application\/javascript)$/.test(x.type)).length
+    const running = (sd.code ?? []).filter((x) => !/added by SciStage/.test(x.name ?? '')).filter((x) => !x.type || /^(module|text\/javascript|application\/javascript)$/.test(x.type)).length
     c.equal(`${name}: the scripts kept are the deck's running code`, Number(scripts?.[1]), running)
     if (running > 0) c.match(`${name}: the code runs in the show, not the editor`, report, /runs in the slide show, never in the editor/)
     for (const [where, text] of [['start dialog', start], ['report', report], ['full report', full.replace(/<[^>]+>/g, ' ')]]) {
