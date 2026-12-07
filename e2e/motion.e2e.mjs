@@ -88,9 +88,9 @@ await win.locator('.step-chip[data-click="2"]').click(); await wait(150)
 t.equal('click 2: the arrow, which comes on click 3, is a ghost', await ghosts(), [arrow])
 await win.locator('.step-chip[data-click="1"]').click(); await wait(150)
 t.equal('click 1: the ellipse and the arrow are ghosts', (await ghosts()).sort(), [world, arrow].sort())
-await win.getByRole('button', { name: 'Hide what is not on the slide at this click' }).click(); await wait(100)
+await win.getByRole('button', { name: 'Show later clicks' }).click(); await wait(100)
 t.equal('hide ghosts: they are not drawn', [await ghosts(), await win.locator(`main.canvas .comp[data-id="${world}"]`).count()], [[], 0])
-await win.getByRole('button', { name: 'Show what is not on the slide at this click' }).click(); await wait(100)
+await win.getByRole('button', { name: 'Show later clicks' }).click(); await wait(100)
 t.equal('show ghosts again', (await ghosts()).length, 2)
 await win.locator('.step-chip[data-click="0"]').click(); await wait(150)
 t.equal('Start: everything is drawn in full, with the click it appears on as a badge', [await ghosts(), await win.locator('main.canvas .comp .step-badge').evaluateAll((els) => els.map((e) => e.textContent.trim()))], [[], ['1', '2', '3']])
@@ -134,7 +134,7 @@ const outline = win.locator('.prop-panel', { hasText: 'Outline' }).getByLabel('W
 await outline.fill('9'); await outline.press('Enter'); await wait(150)
 t.ok('outline width on click 2: changes the object itself', await until(() => comp(agent).props.stroke.width === 9))
 t.equal('outline width on click 2: is not recorded on the click', Object.keys(item(2, agent, 'change').set).sort(), ['layout.y', 'props.fill'])
-t.equal('the app says once that style applies on every click', await s.status(), 'Text and style changes apply on every click.')
+t.equal('the app says once what is recorded on the click and what applies to every click', await s.status(), 'Moves and resizes are recorded on click 2. Text and style edits apply to every click.')
 
 // With a text box open, autosave writes the words that are being typed. It must write them into the object itself, and nothing else.
 await win.mouse.dblclick(...(await at(350, 800))); await wait(300)
@@ -390,6 +390,50 @@ await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { st
 await win.locator('.step-add').click()
 t.ok('format 3: the next save writes format 6, with clicks and without steps', await until(() => { const k = JSON.parse(readFileSync(oldFile, 'utf8')); return k.schemaVersion === 6 && k.slides[0].beats.length === 4 && k.slides[0].components.every((c) => !('step' in c)) }))
 t.equal('no errors with the old deck', s.errors, [])
+await s.close()
+
+// ============================================================ format 5 (HTML decks) still has steps
+const fiveDir = join(library, 'Five')
+mkdirSync(fiveDir, { recursive: true })
+const fiveFile = join(fiveDir, 'Five.scistage')
+writeFileSync(fiveFile, JSON.stringify({ schemaVersion: 5, title: 'Five', slides: [{ id: 's1', components: [oldBox('a', 200, 0), oldBox('b', 600, 2), oldBox('c', 1000, 1)] }] }))
+s = await launchApp({}, { library, home: true, args: [fiveFile] })
+win = s.win
+await win.waitForSelector('.thumb')
+t.equal('format 5: opens, with the steps as clicks', [await win.locator('.step-chip').evaluateAll((els) => els.map((e) => e.textContent.trim())), await win.locator('main.canvas .comp .step-badge').evaluateAll((els) => els.map((e) => e.textContent.trim()))], [['Start', '1', '2'], ['2', '1']])
+await win.locator('.step-add').click()
+t.ok('format 5: the next save writes format 6, with clicks and without steps', await until(() => { const k = JSON.parse(readFileSync(fiveFile, 'utf8')); return k.schemaVersion === 6 && k.slides[0].beats.length === 3 && k.slides[0].beats[1].items[0].target === 'b' && k.slides[0].components.every((c) => !('step' in c)) }))
+t.equal('no errors with the format 5 deck', s.errors, [])
+await s.close()
+
+// ============================================================ a group that a click makes twice as wide
+const pairDir = join(library, 'Pair')
+mkdirSync(pairDir, { recursive: true })
+const pairFile = join(pairDir, 'Pair.scistage')
+const inPair = (id, x) => ({ id, type: 'shape', layout: { x, y: 0, w: 100, h: 100 }, props: {} })
+writeFileSync(pairFile, JSON.stringify({ schemaVersion: 6, title: 'Pair', slides: [{ id: 's1', components: [{ id: 'pair', type: 'group', layout: { x: 400, y: 400, w: 300, h: 100 }, children: [inPair('p1', 0), inPair('p2', 200)] }], beats: [{ id: 'click-1', items: [{ id: 'i1', target: 'pair', clip: 'change', set: { 'layout.w': 600 } }] }] }] }))
+s = await launchApp({}, { library, home: true, args: [pairFile] })
+win = s.win
+await win.waitForSelector('.thumb')
+const kid = (id) => JSON.parse(readFileSync(pairFile, 'utf8')).slides[0].components[0].children.find((c) => c.id === id).layout
+const drawn = (id) => win.locator(`main.canvas .comp[data-id="pair"] [data-id="${id}"]`).evaluate((e) => [parseFloat(e.style.left), parseFloat(e.style.width)])
+await win.locator('.step-chip[data-click="1"]').click(); await wait(150)
+t.equal('click 1: what is inside the wider group is drawn twice as wide', [await drawn('p1'), await drawn('p2')], [[0, 200], [400, 200]])
+// Go into the group and drag the second object 100 to the left, as it is drawn on click 1.
+await win.mouse.dblclick(...(await at(900, 450))); await wait(200)
+await dragMouse(await at(900, 450), await at(800, 450))
+t.ok('inside the group on click 1: the object is saved at half the distance, in the group as it is stored', await until(() => Math.abs(kid('p2').x - 150) <= 6 && kid('p2').w === 100 && kid('p1').x === 0), JSON.stringify(kid('p2')))
+t.ok('inside the group on click 1: the saved deck is sound and the click still makes the group twice as wide', await until(() => { const sl = JSON.parse(readFileSync(pairFile, 'utf8')).slides[0]; const g = sl.components[0]; const set = sl.beats[0].items.find((i) => i.target === 'pair').set; return Math.abs(set['layout.w'] / g.layout.w - 2) < 0.01 }))
+await win.keyboard.press('Escape'); await win.keyboard.press('Escape'); await wait(100)
+await win.locator('.step-chip[data-click="1"]').click(); await wait(150)
+t.ok('inside the group on click 1: and is drawn where it was dropped', Math.abs((await drawn('p2'))[0] - 300) <= 12, JSON.stringify(await drawn('p2')))
+// In the show, what is inside moves and grows with the group.
+await s.menu('present'); await win.waitForSelector('.presenter .stage')
+await win.keyboard.press('ArrowRight'); await until(async () => (await stepOf(win))[1] === 1)
+const pairAnims = await win.evaluate(() => document.getAnimations().map((a) => [a.effect.target.dataset.id, Object.keys(a.effect.getKeyframes()[0]).filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k))[0]].join(':')).sort())
+t.equal('show: the group grows, and the objects inside go to their new place and size with it', pairAnims, ['p1:width', 'p2:left', 'p2:width', 'pair:width'])
+await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
+t.equal('no errors with the group', s.errors, [])
 await s.close()
 
 t.finish()

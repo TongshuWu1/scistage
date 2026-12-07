@@ -1,5 +1,5 @@
 import { clipDef, clipKind, EASES, paramOf, type ClipDef, type ClipKind, type TrackProp, type Value } from './clips'
-import { boundsOf, rotationOf } from './geometry'
+import { boundsOf, rotationOf, setBounds } from './geometry'
 import { getPath, sameValue, setPath } from './paths'
 import { allIds, type Beat, type ClipUse, type Component, type Slide } from './schema'
 
@@ -244,6 +244,8 @@ export interface Anim {
   part: Part
   /** The CSS property the keyframes set. */
   css: string
+  /** For an object inside the animated group: the ids that lead to it, outermost first. */
+  inside?: string[]
   keyframes: { offset: number; value: string | number; easing?: string }[]
   delay: number
   duration: number
@@ -306,7 +308,8 @@ export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null
   const duration = Math.max(0, item.ms ?? def.ms)
   const easing = EASES[item.ease ?? def.ease].css
   const iterations = def.repeat ? Math.max(1, Math.round(Number(paramOf(def, item.params, def.repeat.$param)))) : 1
-  const base = { delay: item.at, duration, easing, iterations }
+  // An out-and-back clip gives its curve to each half (on the keys), and runs evenly as a whole.
+  const base = { delay: item.at, duration, easing: def.easeEachPart ? 'linear' : easing, iterations }
   const a = from ?? to
   const b = to ?? from
   if (!a || !b) return []
@@ -324,6 +327,22 @@ export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null
     two('box', 'width', `${ba.w}px`, `${bb.w}px`)
     two('box', 'height', `${ba.h}px`, `${bb.h}px`)
     two('box', 'rotate', `${rotationOf(a)}deg`, `${rotationOf(b)}deg`)
+    // A group that changes size takes the objects inside it along: each of them goes to its new place and size.
+    const inside = (ga: Component, gb: Component, path: string[]): void => {
+      if (ga.type !== 'group' || gb.type !== 'group') return
+      for (const ka of ga.children) {
+        const kb = gb.children.find((k) => k.id === ka.id)
+        if (!kb) continue
+        const la = boundsOf(ka)
+        const lb = boundsOf(kb)
+        const at = [...path, ka.id]
+        for (const [css, k] of [['left', 'x'], ['top', 'y'], ['width', 'w'], ['height', 'h']] as const) {
+          if (la[k] !== lb[k]) out.push({ part: 'box', css, inside: at, keyframes: [{ offset: 0, value: `${la[k]}px` }, { offset: 1, value: `${lb[k]}px` }], ...base })
+        }
+        inside(ka, kb, at)
+      }
+    }
+    inside(a, b, [])
     const op = (c: Component): number => (c.type === 'shape' || c.type === 'image' ? c.props.opacity : 1)
     two('look', 'opacity', op(a), op(b))
     for (const prop of ['fill', 'color', 'stroke'] as const) {
@@ -353,7 +372,8 @@ export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null
     for (const k of t.keys) {
       const v = resolve(k.v, t.prop)
       if (v === undefined) break
-      keyframes.push({ offset: k.t, value: typeof v === 'number' && unit ? `${v}${unit}` : v, ...(k.ease ? { easing: EASES[k.ease].css } : {}) })
+      const curve = k.ease ? EASES[k.ease].css : def.easeEachPart && k !== t.keys.at(-1) ? easing : null
+      keyframes.push({ offset: k.t, value: typeof v === 'number' && unit ? `${v}${unit}` : v, ...(curve ? { easing: curve } : {}) })
     }
     // A track the object has nothing for (a fill on a text box) is left out.
     if (keyframes.length === t.keys.length && keyframes.length > 0) out.push({ part, css, keyframes, ...base })
@@ -430,6 +450,23 @@ export function setAppears(slide: Slide, ids: string[], click: number): Slide {
 // ---- keeping clicks right when objects change ---------------------------------------------
 
 /**
+ * A text box that has just been switched to show its paragraphs one by one, and is there from Start,
+ * now comes in on click 1 (as in PowerPoint), so that every paragraph has a click of its own:
+ * four paragraphs, four clicks. A box that already comes in on a click keeps that click.
+ */
+export function oneByOneFromClick(before: Slide, after: Slide): Slide {
+  if (before.components === after.components) return after
+  const was = new Map(before.components.map((c) => [c.id, c]))
+  const ids = after.components
+    .filter((c) => {
+      const b = was.get(c.id)
+      return c.type === 'text' && c.props.reveal === 'paragraphs' && b?.type === 'text' && b.props.reveal !== 'paragraphs' && appearsOn(after, c.id) === 0
+    })
+    .map((c) => c.id)
+  return ids.length > 0 ? setAppears(after, ids, 1) : after
+}
+
+/**
  * After the objects of a slide changed: the clicks that go with them.
  * - A new group appears when its earliest member did (with the slide if any member did), with that member's animation.
  * - The objects of a group that was taken apart appear and leave as the group did.
@@ -496,12 +533,27 @@ export function recordEdits(slide: Slide, s: number, edited: Slide): Slide {
       return e
     }
     if (e === shown) return b
-    const paths = changedPaths(shown, e)
+    // An edit inside a group (not a plain resize of the whole group) changes the group itself, on every click:
+    // objects inside a group are animated as one. The group may be shown larger or smaller than it is stored
+    // (a Change resized it), so its edited children are brought back to the stored size.
+    const inner = b.type === 'group' && shown.type === 'group' && e.type === 'group' && !sameValue(shown.children, e.children) && !sameValue(setBounds(shown, e.layout).children, e.children)
+    const paths = changedPaths(shown, e).filter((p) => p !== 'children' || !inner)
     const where = editTarget(slide, e.id, s, paths)
     let next = b
-    for (const p of where.base) next = p === 'children' ? ({ ...next, children: (e as { children: Component[] }).children } as Component) : (setPath(next, p, getPath(e, p)) ?? next)
-    if (where.record.length > 0) {
-      const set = Object.fromEntries(where.record.map((p) => [p, getPath(e, p)]))
+    if (inner && b.type === 'group' && shown.type === 'group' && e.type === 'group') {
+      const sx = shown.layout.w / b.layout.w
+      const sy = shown.layout.h / b.layout.h
+      const box = { x: b.layout.x + (e.layout.x - shown.layout.x) / sx, y: b.layout.y + (e.layout.y - shown.layout.y) / sy, w: e.layout.w / sx, h: e.layout.h / sy }
+      next = { ...b, layout: box, children: setBounds(e, box).children }
+    }
+    for (const p of where.base) {
+      if (inner && p.startsWith('layout.')) continue
+      next = p === 'children' ? ({ ...next, children: (e as { children: Component[] }).children } as Component) : (setPath(next, p, getPath(e, p)) ?? next)
+    }
+    // With the group itself refitted, only what the click still shows differently has to be recorded.
+    const record = inner ? where.record.filter((p) => !sameValue(getPath(changedAt({ ...out, components: [next] }, next, s, true), p), getPath(e, p))) : where.record
+    if (record.length > 0) {
+      const set = Object.fromEntries(record.map((p) => [p, getPath(e, p)]))
       const beat = out.beats[s - 1]!
       const mine = beat.items.find((i) => i.target === e.id && kindOf(i) === 'change')
       const items = mine

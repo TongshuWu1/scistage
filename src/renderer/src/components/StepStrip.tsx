@@ -66,7 +66,8 @@ export function StepStrip(props: {
         <IconButton label="Add a click" icon={<Plus size={14} />} size={28} className="step-add" disabled={disabled} onClick={props.onAdd} />
       </div>
       <span className="step-space" />
-      <IconButton label={props.hideGhosts ? 'Show what is not on the slide at this click' : 'Hide what is not on the slide at this click'} icon={props.hideGhosts ? <EyeOff size={14} /> : <Eye size={14} />} selected={props.hideGhosts} disabled={step === 0} onClick={props.onToggleGhosts} />
+      {/* On (the default): what comes on a later click is drawn faintly, so that it can be placed. */}
+      <IconButton label="Show later clicks" icon={props.hideGhosts ? <EyeOff size={14} /> : <Eye size={14} />} selected={!props.hideGhosts} className="step-eye" disabled={step === 0} onClick={props.onToggleGhosts} />
       <Button className="step-play" icon={<Play size={13} />} tooltip={step === 0 ? 'Pick a click to play it' : 'Play this click on the slide'} disabled={step === 0} onClick={() => props.onPlay(step)}>
         {step === 0 ? 'Play click' : `Play click ${step}`}
       </Button>

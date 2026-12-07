@@ -70,7 +70,7 @@ function withText(c: Component, r: Committed): Component {
   return c.type === 'text' && c.props.autofit === 'grow' && r.height > 0 ? setBounds(next, { ...boundsOf(c), h: Math.max(20, Math.ceil(r.height + c.props.padding.t + c.props.padding.b)) }) : next
 }
 
-/** Set once the note "Text and style changes apply on every click" has been shown. */
+/** Set once the note "Text and style edits apply to every click" has been shown. */
 const EVERY_CLICK_KEY = 'scistage.everyClickTold'
 const MINI_KEY = 'scistage.miniToolbar'
 const LEFT_TAB_KEY = 'scistage.leftTab'
@@ -255,7 +255,7 @@ export function App(): React.JSX.Element {
       })
       if (told) {
         localStorage.setItem(EVERY_CLICK_KEY, '1')
-        setStatus({ kind: 'info', text: 'Text and style changes apply on every click.' })
+        setStatus({ kind: 'info', text: `Moves and resizes are recorded on click ${at.click}. Text and style edits apply to every click.` })
       }
     }
     histRef.current = next

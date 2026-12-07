@@ -60,6 +60,8 @@ export interface ClipDef {
   tracks: ClipTrack[] | 'auto'
   /** How many times it plays in a row (a knob's name), each taking `ms`. */
   repeat?: ParamRef
+  /** Out and back: the curve runs once on each stretch between two keys, so the peak sits in the middle of the time. */
+  easeEachPart?: boolean
 }
 
 const DIRECTIONS = [
@@ -116,7 +118,8 @@ export const CLIPS: ClipDef[] = [
     ease: 'smooth',
     params: [{ name: 'count', label: 'Times', type: 'number', default: 1, min: 1, max: 3 }],
     tracks: [{ prop: 'scale', keys: [{ t: 0, v: 1 }, { t: 0.5, v: 1.08 }, { t: 1, v: 1 }] }],
-    repeat: { $param: 'count' }
+    repeat: { $param: 'count' },
+    easeEachPart: true
   },
   {
     id: 'flash-color',
@@ -126,7 +129,8 @@ export const CLIPS: ClipDef[] = [
     ease: 'smooth',
     params: [{ name: 'color', label: 'Color', type: 'color', default: 'theme:accent3' }],
     // Whichever of these the object has: a shape's fill, text's colour, a line's colour.
-    tracks: (['fill', 'color', 'stroke'] as const).map((prop) => ({ prop, keys: [{ t: 0, v: '$from' }, { t: 0.5, v: { $param: 'color' } }, { t: 1, v: '$from' }] }))
+    tracks: (['fill', 'color', 'stroke'] as const).map((prop) => ({ prop, keys: [{ t: 0, v: '$from' }, { t: 0.5, v: { $param: 'color' } }, { t: 1, v: '$from' }] })),
+    easeEachPart: true
   },
   {
     id: 'spin',

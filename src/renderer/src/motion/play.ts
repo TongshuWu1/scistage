@@ -86,7 +86,18 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
     const from = isVisibleAt(slide, item.target, step - 1) ? objectAt(slide, item.target, step - 1) : null
     const to = isVisibleAt(slide, item.target, step) ? objectAt(slide, item.target, step) : null
     const leaves = def.kind === 'exit'
-    const mine = el ? keyframesFor(item, def, from, to).flatMap((a) => start(el, a, theme, leaves)) : []
+    /** The element an animation runs on: the object's own, or that of an object inside it when it is a group. */
+    const elementOf = (a: Anim): HTMLElement | null => {
+      let at: HTMLElement | null = el ?? null
+      for (const id of a.inside ?? []) at = at ? ([...at.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id) ?? null) : null
+      return at
+    }
+    const mine = el
+      ? keyframesFor(item, def, from, to).flatMap((a) => {
+          const on = elementOf(a)
+          return on ? start(on, a, theme, leaves) : []
+        })
+      : []
     running.push(...mine)
     if (leaves) {
       void Promise.all(mine.map((a) => a.finished)).then(

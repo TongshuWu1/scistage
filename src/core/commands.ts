@@ -5,7 +5,7 @@ import { boundsOf, moveBy } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
 import { allIds, ClipUse, Component, Deck, SLIDE_LAYOUTS, type Slide } from './schema'
 import { clipDef } from './clips'
-import { freeMotionId, insertBeat, motionProblem, moveItem, newBeatId, recordEdits, removeBeat, setAppears, settleMotion, viewAt, withClicks } from './motion'
+import { freeMotionId, insertBeat, oneByOneFromClick, motionProblem, moveItem, newBeatId, recordEdits, removeBeat, setAppears, settleMotion, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme } from './theme'
 
@@ -524,14 +524,14 @@ function deckProblem(deck: Deck): string | null {
   return null
 }
 
-/** After a command: the clicks of every slide whose objects changed follow them (see settleMotion). */
+/** After a command: the clicks of every slide whose objects changed follow them (see settleMotion and oneByOneFromClick). */
 function settled(before: Deck, after: Deck): Deck {
   if (before.slides === after.slides) return after
   const old = new Map(before.slides.map((s) => [s.id, s]))
   let same = true
   const slides = after.slides.map((s) => {
     const b = old.get(s.id)
-    const next = b ? settleMotion(b, s) : s
+    const next = b ? oneByOneFromClick(b, settleMotion(b, s)) : s
     if (next !== s) same = false
     return next
   })
@@ -569,12 +569,13 @@ export function runCommand(deck: Deck, id: string, params: unknown): CommandOutc
  * The command works on the slide as it looks after that click. What it changed is then sorted by
  * editTarget: changes to an object that was already on the slide become what it changes to on that
  * click, the rest belongs to the object on every click, and new objects appear on that click.
- * Commands on another slide, inside a group, or with Start selected (click 0) run as usual.
+ * An edit inside a group changes the group itself, on every click. Commands on another slide, or with
+ * Start selected (click 0), run as usual.
  */
 export function runCommandAt(deck: Deck, at: { slideId: string; click: number }, id: string, params: unknown): CommandOutcome<unknown> {
   const p = params as { slideId?: unknown; groupId?: unknown } | null
   const slide = deck.slides.find((s) => s.id === at.slideId)
-  if (at.click <= 0 || !slide || !id.startsWith('objects.') || p?.slideId !== at.slideId || p.groupId !== undefined) return runCommand(deck, id, params)
+  if (at.click <= 0 || !slide || !id.startsWith('objects.') || p?.slideId !== at.slideId) return runCommand(deck, id, params)
   const out = runCommand({ ...deck, slides: deck.slides.map((s) => (s === slide ? viewAt(slide, at.click) : s)) }, id, params)
   if (!out.ok) return out
   const edited = out.deck.slides.find((s) => s.id === at.slideId)

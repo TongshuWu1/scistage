@@ -24,3 +24,5 @@
 .comp.ghost > :not(.step-badge) { opacity: .25; }
 /* Objects that the click under the pointer animates. */
 .comp.marked { outline: calc(2px * var(--inv)) solid var(--accent); outline-offset: calc(2px * var(--inv)); }
+/* The "show later clicks" eye is on by default, and says so in the accent colour. */
+.step-strip .step-eye.selected:not(:disabled) { color: var(--accent); }

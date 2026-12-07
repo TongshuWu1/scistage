@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CLIPS, clipDef } from '@core/clips'
+import { CLIPS, clipDef, EASES } from '@core/clips'
 import { runCommand, runCommandAt } from '@core/commands'
 import { boundsOf } from '@core/geometry'
 import {
@@ -25,7 +25,7 @@ import {
   viewAt
 } from '@core/motion'
 import { getPath } from '@core/paths'
-import { parseDeck, serializeDeck, type ClipUse, type Component, type Deck, type Slide } from '@core/schema'
+import { parseDeck, serializeDeck, type ClipUse, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 
 /** A deck with one slide: a box, a circle, a label, a line, a picture-less group and a list of four points. */
 function deckWith(beats: unknown[], extra: Record<string, unknown> = {}): Deck {
@@ -140,6 +140,26 @@ describe('bullets one by one', () => {
     expect([2, 3, 4, 5].map(shown)).toEqual([1, 2, 3, 4])
     // The editor works on the whole text.
     expect((of(viewAt(s, 2), 'list') as { props: { content: unknown[] } }).props.content.length).toBe(4)
+  })
+
+  it('switching it on for a box that is there from Start moves the box to click 1: four paragraphs, four clicks, one undo step', () => {
+    const d: Deck = { ...deckWith([]) }
+    const r = runCommand(d, 'objects.update', { slideId: 's', ids: ['list'], patch: [{ path: 'props.reveal', value: 'paragraphs' }] })
+    if (!r.ok) throw new Error(r.error)
+    const s = r.deck.slides[0]!
+    expect(appearsOn(s, 'list')).toBe(1)
+    expect(clickCount(s)).toBe(4)
+    const shown = (n: number): number => (stateAt(s, n).find((c) => c.id === 'list') as { props: { content: unknown[] } } | undefined)?.props.content.length ?? 0
+    expect([0, 1, 2, 3, 4].map(shown)).toEqual([0, 1, 2, 3, 4])
+    expect(motionProblem(s)).toBeNull()
+    // A box that already comes in on a click keeps it, and switching off moves nothing.
+    const on2 = deckWith([{ id: 'c1', items: [] }, { id: 'c2', items: [item('j', 'list', 'fade-in')] }])
+    const kept = runCommand(on2, 'objects.update', { slideId: 's', ids: ['list'], patch: [{ path: 'props.reveal', value: 'paragraphs' }] })
+    if (!kept.ok) throw new Error(kept.error)
+    expect(appearsOn(kept.deck.slides[0]!, 'list')).toBe(2)
+    const off = runCommand(r.deck, 'objects.update', { slideId: 's', ids: ['list'], patch: [{ path: 'props.reveal', value: 'all' }] })
+    if (!off.ok) throw new Error(off.error)
+    expect(appearsOn(off.deck.slides[0]!, 'list')).toBe(1)
   })
 })
 
@@ -362,8 +382,31 @@ describe('editing with a click selected (recordEdits and runCommandAt)', () => {
     const plain = runCommand(deck, 'objects.move', { slideId: 's', ids: ['box'], dx: 50, dy: 0 })
     expect(runCommandAt(deck, { slideId: 's', click: 0 }, 'objects.move', { slideId: 's', ids: ['box'], dx: 50, dy: 0 })).toEqual(plain)
     expect(runCommandAt(deck, { slideId: 'other', click: 2 }, 'objects.move', { slideId: 's', ids: ['box'], dx: 50, dy: 0 })).toEqual(plain)
-    const inside = run(deck, at2, 'objects.move', { slideId: 's', groupId: 'pair', ids: ['p1'], dx: 0, dy: 10 })
-    expect(inside.slides[0]!.beats[1]!.items).toEqual([])
+  })
+
+  it('an edit inside a group changes the group itself on every click, and records nothing', () => {
+    const plain = runCommand(deck, 'objects.move', { slideId: 's', groupId: 'pair', ids: ['p1'], dx: 0, dy: 10 })
+    expect(runCommandAt(deck, at2, 'objects.move', { slideId: 's', groupId: 'pair', ids: ['p1'], dx: 0, dy: 10 })).toEqual(plain)
+  })
+
+  it('inside a group that a click made twice as wide, an object lands where it was put on that click', () => {
+    // On click 2 the group is 600 wide instead of 300, so what is inside is drawn twice as wide.
+    const wide = run(deck, at2, 'objects.update', { slideId: 's', ids: ['pair'], patch: [{ path: 'layout.w', value: 600 }] })
+    const kids = (sl: Slide, click: number): Layout[] => (stateAt(sl, click).find((c) => c.id === 'pair') as Component & { children: Component[] }).children.map(boundsOf)
+    expect(kids(wide.slides[0]!, 2)).toEqual([{ x: 0, y: 0, w: 200, h: 100 }, { x: 400, y: 0, w: 200, h: 100 }])
+    // Move the first object 100 to the right as shown on click 2: half of that in the group as it is stored.
+    const moved = run(wide, at2, 'objects.move', { slideId: 's', groupId: 'pair', ids: ['p1'], dx: 100, dy: 0 })
+    const s = moved.slides[0]!
+    expect(kids(s, 2)).toEqual([{ x: 0, y: 0, w: 200, h: 100 }, { x: 300, y: 0, w: 200, h: 100 }])
+    expect(kids(s, 0)).toEqual([{ x: 0, y: 0, w: 100, h: 100 }, { x: 150, y: 0, w: 100, h: 100 }])
+    // The group's box follows what is inside it, at its stored size and on the click.
+    expect(boundsOf(of(s, 'pair'))).toEqual({ x: 850, y: 100, w: 250, h: 100 })
+    expect(boundsOf(stateAt(s, 2).find((c) => c.id === 'pair')!)).toEqual({ x: 900, y: 100, w: 500, h: 100 })
+    expect(motionProblem(s)).toBeNull()
+    // Typing a position for an object inside works the same way.
+    const typed = run(wide, at2, 'objects.update', { slideId: 's', groupId: 'pair', ids: ['p2'], patch: [{ path: 'layout.y', value: 50 }] })
+    expect(kids(typed.slides[0]!, 2)[1]).toEqual({ x: 400, y: 50, w: 200, h: 100 })
+    expect(kids(typed.slides[0]!, 0)[1]).toEqual({ x: 200, y: 50, w: 100, h: 100 })
   })
 
   it('an edit that changes nothing changes nothing', () => {
@@ -508,6 +551,30 @@ describe('what a click plays', () => {
   const box = of(slide, 'box') as Component & { type: 'shape' }
   const arrow = of(slide, 'arrow')
   const label = of(slide, 'label')
+
+  it('a group that changes size takes what is inside it along', () => {
+    const d = runCommandAt(deckWith([{ id: 'c1', items: [] }, { id: 'c2', items: [] }]), { slideId: 's', click: 2 }, 'objects.update', { slideId: 's', ids: ['pair'], patch: [{ path: 'layout.w', value: 600 }] })
+    if (!d.ok) throw new Error(d.error)
+    const s2 = d.deck.slides[0]!
+    const use = s2.beats[1]!.items.find((i) => i.target === 'pair')!
+    const anims = keyframesFor(use, CLIPS.find((c) => c.id === 'change')!, objectAt(s2, 'pair', 1), objectAt(s2, 'pair', 2))
+    expect(anims.map((a) => [a.inside?.join('/') ?? '', a.css, a.keyframes.map((k) => k.value).join(' > ')])).toEqual([
+      ['', 'width', '300px > 600px'],
+      ['p1', 'width', '100px > 200px'],
+      ['p2', 'left', '200px > 400px'],
+      ['p2', 'width', '100px > 200px']
+    ])
+  })
+
+  it('Pulse and Flash color run their curve once out and once back, so the peak is in the middle', () => {
+    for (const id of ['pulse', 'flash-color']) {
+      const def = CLIPS.find((c) => c.id === id)!
+      for (const a of keyframesFor({ id: 'i', target: 'box', clip: id, at: 0, ease: 'slowDown' }, def, box, box)) {
+        expect(a.easing).toBe('linear')
+        expect(a.keyframes.map((k) => [k.offset, k.easing])).toEqual([[0, EASES.slowDown.css], [0.5, EASES.slowDown.css], [1, undefined]])
+      }
+    }
+  })
 
   it('every built-in clip, on a shape with a fill and an outline', () => {
     for (const def of CLIPS) {
