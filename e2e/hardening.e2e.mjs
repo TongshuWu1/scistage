@@ -79,7 +79,9 @@ t.match('a licence text opens', await win.locator('.about-text pre').innerText()
 await win.locator('.ui-dialog-actions button', { hasText: 'Back' }).click()
 await win.locator('.about-licence', { hasText: 'Show all licence texts' }).click()
 t.match('all library licence texts', await win.locator('.about-text pre').innerText(), /react[\s\S]*MIT/)
+t.ok('the keyboard is in the dialog once the text shows', await win.evaluate(() => !!document.activeElement?.closest('.about-sheet')))
 await win.keyboard.press('Escape')
+t.ok('Esc closes About', await until(async () => (await win.locator('.about-sheet').count()) === 0))
 
 t.equal('spell-check: English (US)', await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => /index\.html$|^http[^?]*$/.test(w.webContents.getURL())).webContents.session.getSpellCheckerLanguages()), ['en-US'])
 
