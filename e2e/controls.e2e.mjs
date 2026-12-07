@@ -80,6 +80,12 @@ const panel = win.locator('.prop-panel', { hasText: 'Controls while presenting' 
 await panel.scrollIntoViewIfNeeded()
 await panel.screenshot({ path: join(outputDir, 'controls-panel.png') })
 await win.screenshot({ path: join(outputDir, 'controls-app.png') })
+// The narrowest dock: every word in the panel still fits.
+await win.evaluate(() => localStorage.setItem('scistage.dock.width', '280'))
+await s.menu('presentCurrent'); await win.waitForSelector('.presenter .stage'); await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
+await tab('Presentation'); await panel.scrollIntoViewIfNeeded()
+await panel.screenshot({ path: join(outputDir, 'controls-panel-280.png') })
+t.equal('panel at 280 px: no choice is cut off', await panel.locator('.prop-seg.words button, .ctl-tile').evaluateAll((bs) => bs.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent)), [])
 t.equal('panel: Minimal is the default', await win.locator('.ctl-styles').getByRole('radio', { name: 'Minimal', exact: true }).getAttribute('aria-checked'), 'true')
 
 const present = async (from = 0) => {
@@ -112,7 +118,7 @@ await endShow()
 
 // Bar with sections: three segments; a click on the third goes to its first slide.
 await pick('Bar')
-await win.getByRole('radio', { name: 'Sections', exact: true }).click()
+await win.getByLabel('Progress', { exact: true }).selectOption('sections')
 await flip('Show the section name')
 t.ok('bar: saved', await until(() => read().controls.progress === 'sections' && read().controls.sectionName === true))
 await present(0)
@@ -128,7 +134,7 @@ await endShow()
 
 // Line: always there, its width matches the progress.
 await pick('Line')
-await win.getByRole('radio', { name: 'Slides', exact: true }).click()
+await win.getByLabel('Progress', { exact: true }).selectOption('slides')
 await until(() => read().controls.progress === 'slides')
 await present(1)
 const lineShare = () => win.locator('.sc-line .sc-progress').evaluate((p) => p.querySelector('.sc-fill').getBoundingClientRect().width / p.getBoundingClientRect().width)

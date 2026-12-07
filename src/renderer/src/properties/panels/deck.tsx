@@ -151,19 +151,19 @@ export const controlsPanel: PanelDef = {
           />
         </Row>
         <Row label="Progress" keywords="controls progress sections bar">
-          <ChoiceField
+          <SelectField
             label="Progress"
             value={progress}
             disabled={none || custom}
             options={[
-              ...(c.style === 'line' ? [] : [{ value: 'none' as const, label: 'None' }]),
-              { value: 'slides', label: 'Slides' },
-              { value: 'sections', label: 'Sections', disabled: fewSections, title: fewSections ? 'Add sections in the slide list' : 'One segment per section' }
+              ...(c.style === 'line' ? [] : [{ value: 'none', label: 'None' }]),
+              { value: 'slides', label: 'By slide' },
+              { value: 'sections', label: 'By section' }
             ]}
-            onChange={(p) => set({ progress: p }, 'Change progress')}
+            onChange={(p) => set({ progress: p as 'none' | 'slides' | 'sections' }, 'Change progress')}
           />
         </Row>
-        {fewSections && c.progress === 'sections' && <Hint>This presentation has fewer than 2 sections, so the progress counts slides. Add sections in the slide list.</Hint>}
+        {fewSections && c.progress === 'sections' && <Hint>Progress by section needs at least 2 sections, so it counts slides for now. Add sections in the slide list.</Hint>}
         <Row label="Count" keywords="controls slide count number 7 / 31">
           <SwitchField label="Show the slide count" value={c.count} on="7 / 31" off="Hidden" disabled={none || custom} onChange={(count) => set({ count }, count ? 'Show slide count' : 'Hide slide count')} />
         </Row>
