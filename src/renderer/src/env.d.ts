@@ -99,7 +99,7 @@ declare global {
       onCloseRequest(cb: () => void): () => void
       closeReady(ok: boolean): void
       reload(): void
-      exportHtml(deckJson: string): Promise<{ ok: true; path: string; kind: 'file' | 'folder'; bytes: number; missing: string[] } | Fail>
+      exportHtml(deckJson: string, slides?: { id: string; markup: string; hashes?: Record<string, string> }[]): Promise<{ ok: true; path: string; kind: 'file' | 'folder'; bytes: number; missing: string[] } | Fail>
       exportPdf(deckJson: string): Promise<{ ok: true; path: string; pages: number; bytes: number } | Fail>
       exportPng(deckJson: string): Promise<{ ok: true; path: string; files: number } | Fail>
       printInfo(): Promise<{ deckJson: string; steps: PrintSteps; single: boolean } | null>

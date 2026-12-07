@@ -56,7 +56,7 @@ const read = () => JSON.parse(readFileSync(file, 'utf8'))
 t.ok('off by default: no connection file', !existsSync(connection))
 const client = await newClient()
 const tools = (await client.listTools()).tools.map((x) => x.name)
-t.equal('the bridge lists the tools', tools, ['get_guide', 'get_deck', 'get_slide', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'create_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
+t.equal('the bridge lists the tools', tools, ['get_guide', 'get_deck', 'get_slide', 'get_styles', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'create_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
 let r = await call(client, 'get_deck')
 t.ok('off: a call says SciStage is not reachable', r.isError && /not reachable/.test(textOf(r)), textOf(r))
 
@@ -107,6 +107,7 @@ t.ok('get_guide: tells Claude that objects have no step', /Objects have no `step
   const named = [...new Set([...guideText.matchAll(/`((?:slides|objects|motion|beats|html|css|deck|assets)\.[A-Za-z]+)/g)].map((m) => m[1]))]
   // html.style is a field of an object (its inline style), not a command.
   t.equal('get_guide: every command it names exists', named.filter((n) => !known.includes(n) && n !== 'html.style'), [])
+  t.ok('get_guide: names get_styles and says to read a rule with it first', /`get_styles \{/.test(guideText) && /get_styles first/.test(guideText))
   t.ok('get_guide: names the animation and HTML commands', ['motion.add', 'motion.appearOn', 'motion.leaveOn', 'motion.stagger', 'html.setStyle', 'objects.setArrange', 'css.setRule'].every((n) => named.includes(n)), named.join(' '))
   // …and every tool.
   const toolsNamed = [...new Set([...guideText.matchAll(/\b((?:get|add|list|replace|run|check|screenshot|create)_[a-z_]+)\b/g)].map((m) => m[1]))]
@@ -122,6 +123,8 @@ r = await call(client, 'get_slide', { slideId })
 t.equal('get_slide: the slide as stored', canonical(json(r)), canonical(read().slides[1]))
 r = await call(client, 'get_slide', { slideId: 'nope' })
 t.ok('get_slide: an unknown id is a plain error', r.isError && /no slide with the id "nope"/.test(textOf(r)))
+r = await call(client, 'get_styles', {})
+t.ok('get_styles: a deck made in SciStage has no stylesheet, said plainly', r.isError && /no deck stylesheet/.test(textOf(r)))
 r = await call(client, 'get_selection')
 t.equal('get_selection: the slide on screen', json(r).slideId, deck.slides[0].id)
 r = await call(client, 'screenshot_slide', { slideId })
