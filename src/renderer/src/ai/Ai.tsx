@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Activity, Bot, Check, Copy, Folder, Square, Undo2, X } from 'lucide-react'
+import { Activity, Bot, Check, ChevronRight, Copy, Folder, GripVertical, Square, Undo2, X } from 'lucide-react'
 import { commit, undo, type History } from '@core/history'
 import { serializeDeck, type Deck } from '@core/schema'
 import { sanitizeSvg, type Removed } from '@core/skin'
 import { measureMedia } from '../mediaTools'
 import { batchLabel, changedObjects, runBatch, touchedSlides, type BatchCommand } from '../../../mcp/batch'
-import type { McpInfo, McpState } from '../../../mcp/protocol'
+import type { DesktopInfo, McpInfo, McpState } from '../../../mcp/protocol'
 import { consentRefusal, waitText } from '../../../mcp/consent'
 import { Button, Chip, ContextMenu, Dialog, Icon, Toggle, type MenuItem } from '../ui'
 import { activeEditor } from '../components/RichEditor'
@@ -419,14 +419,16 @@ export function AiActivityDialog({ ai, onClose }: { ai: Ai; onClose: () => void 
 
 export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onState: (s: McpState) => void }): React.JSX.Element {
   const [info, setInfo] = useState<McpInfo | null>(null)
-  const [note, setNote] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [folders, setFolders] = useState<string[]>([])
+  const [open, setOpen] = useState<{ code: boolean; folders: boolean }>({ code: false, folders: false })
   const refresh = (): void => {
     void window.scistage.mcpInfo().then(setInfo)
     void window.scistage.mcpFolders().then(setFolders)
   }
   useEffect(refresh, [])
+  // The Claude Desktop card turns green when Claude Desktop actually connects, so follow the connection here too.
+  useEffect(() => window.scistage.onMcpState((s) => setInfo((i) => (i ? { ...i, ...s } : i))), [])
   const on = !!info?.enabled
   return (
     <Dialog
@@ -455,61 +457,320 @@ export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onS
           Claude can read and change the presentation you have open, look at its slides, and start new presentations. It can copy a picture or video from your PC into the presentation only after you allow its folder. It cannot open other files, use the internet through SciStage, or run code. Every change is one step you can undo.
         </p>
         {info?.error && <p className="ai-error">{info.error}</p>}
-        <section className={'ai-way' + (on ? '' : ' off')}>
-          <h3>Claude Desktop</h3>
-          <p>Installs the SciStage extension. Claude Desktop shows what it does and asks you to confirm.</p>
-          <Button
-            variant="outline"
-            disabled={!on || !info?.bundle}
-            onClick={() => void window.scistage.mcpOpenBundle().then((r) => setNote(r.ok ? 'Claude Desktop should now show the install screen.' : r.error))}
-          >
-            Add to Claude Desktop
-          </Button>
-        </section>
-        <section className={'ai-way' + (on ? '' : ' off')}>
-          <h3>Claude Code</h3>
-          <p>Paste this line into a terminal once:</p>
-          <div className="ai-command">
-            <code>{info?.claudeCode ?? ''}</code>
-            <Button
-              variant="outline"
-              size={28}
-              icon={<Icon of={copied ? Check : Copy} />}
-              disabled={!on}
-              onClick={() =>
-                void window.scistage.mcpCopyCommand().then(() => {
-                  setCopied(true)
-                  setTimeout(() => setCopied(false), 1500)
-                })
-              }
-            >
-              {copied ? 'Copied' : 'Copy'}
-            </Button>
-          </div>
-        </section>
-        <section className="ai-way">
-          <h3>Folders Claude may always use</h3>
-          {folders.length === 0 ? (
-            <p className="ai-folders-empty">None yet. Claude asks the first time it needs a picture from a folder.</p>
-          ) : (
-            <ul className="ai-folders" aria-label="Folders Claude may always use">
-              {folders.map((f) => (
-                <li key={f}>
-                  <Icon of={Folder} size={14} />
-                  <span className="ai-folder-path" title={f}>
-                    {f}
-                  </span>
-                  <Button variant="outline" size={28} icon={<Icon of={X} />} onClick={() => void window.scistage.mcpRemoveFolder(f).then(setFolders)}>
-                    Remove
-                  </Button>
-                </li>
-              ))}
-            </ul>
+        <DesktopCard on={on} live={info?.desktop ?? null} bundle={!!info?.bundle} />
+        <section className={'ai-row' + (on ? '' : ' off') + (open.code ? ' open' : '')}>
+          <button type="button" className="ai-row-head" aria-expanded={open.code} onClick={() => setOpen((o) => ({ ...o, code: !o.code }))}>
+            <b>Claude Code</b>
+            <span>One line to paste in a terminal</span>
+            <Icon of={ChevronRight} size={14} />
+          </button>
+          {open.code && (
+            <div className="ai-row-body">
+              <p>Paste this line into a terminal once:</p>
+              <div className="ai-command">
+                <code>{info?.claudeCode ?? ''}</code>
+                <Button
+                  variant="outline"
+                  size={28}
+                  icon={<Icon of={copied ? Check : Copy} />}
+                  disabled={!on}
+                  onClick={() =>
+                    void window.scistage.mcpCopyCommand().then(() => {
+                      setCopied(true)
+                      setTimeout(() => setCopied(false), 1500)
+                    })
+                  }
+                >
+                  {copied ? 'Copied' : 'Copy'}
+                </Button>
+              </div>
+            </div>
           )}
         </section>
-        {note && <p className="ai-note">{note}</p>}
+        <section className={'ai-row' + (open.folders ? ' open' : '')}>
+          <button type="button" className="ai-row-head" aria-expanded={open.folders} onClick={() => setOpen((o) => ({ ...o, folders: !o.folders }))}>
+            <b>Folders Claude may always use</b>
+            <span>{folders.length === 0 ? 'None yet' : folders.length === 1 ? '1 folder' : `${folders.length} folders`}</span>
+            <Icon of={ChevronRight} size={14} />
+          </button>
+          {open.folders && (
+            <div className="ai-row-body">
+              {folders.length === 0 ? (
+                <p className="ai-folders-empty">None yet. Claude asks the first time it needs a picture from a folder.</p>
+              ) : (
+                <ul className="ai-folders" aria-label="Folders Claude may always use">
+                  {folders.map((f) => (
+                    <li key={f}>
+                      <Icon of={Folder} size={14} />
+                      <span className="ai-folder-path" title={f}>
+                        {f}
+                      </span>
+                      <Button variant="outline" size={28} icon={<Icon of={X} />} onClick={() => void window.scistage.mcpRemoveFolder(f).then(setFolders)}>
+                        Remove
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </section>
         {!on && <p className="ai-hint">Turn on the switch above first. While it is off, no AI app can reach SciStage.</p>}
       </div>
     </Dialog>
+  )
+}
+
+/** How often the card looks for Claude Desktop's processes while it waits (a check takes about a second on Windows). */
+const RUNNING_EVERY_MS = 5000
+
+type Phase = 'ready' | 'none' | 'waiting' | 'connected' | 'fallback'
+
+/**
+ * The Claude Desktop card (spec M3). SciStage adds itself to Claude Desktop's settings, then waits until Claude
+ * Desktop really connects; if it doesn't, it offers the extension file to drag in.
+ */
+function DesktopCard({ on, live, bundle }: { on: boolean; live: McpState['desktop']; bundle: boolean }): React.JSX.Element {
+  const [d, setD] = useState<DesktopInfo | null>(null)
+  const [failed, setFailed] = useState<'invalid' | 'failed' | null>(null)
+  const [busy, setBusy] = useState(false)
+  /** Claude Desktop's processes when the wait began: still running means it hasn't been restarted. */
+  const before = useRef<number[] | null>(null)
+  const [stale, setStale] = useState(false)
+  const [startedAt, setStartedAt] = useState<number | null>(null)
+  const [timedOut, setTimedOut] = useState(false)
+  const load = useCallback(async (): Promise<DesktopInfo> => {
+    const i = await window.scistage.mcpDesktop()
+    setD(i)
+    return i
+  }, [])
+  useEffect(() => void load(), [load])
+
+  const connected = live ?? d?.connected ?? null
+  const phase: Phase | null = !d
+    ? null
+    : (connected === 'settings' && d.added) || connected === 'extension'
+      ? 'connected'
+      : failed || timedOut
+        ? 'fallback'
+        : d.added
+          ? 'waiting'
+          : d.install === 'none'
+            ? 'none'
+            : 'ready'
+
+  // While waiting: is Claude Desktop still the one from before? Once it starts again, give it a while to connect.
+  useEffect(() => {
+    if (phase !== 'waiting' || !on) return
+    let alive = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const look = async (): Promise<void> => {
+      const pids = await window.scistage.mcpDesktopRunning()
+      if (!alive) return
+      if (before.current === null) before.current = pids
+      const old = pids.some((p) => before.current!.includes(p))
+      setStale(old)
+      if (!old && pids.length > 0) setStartedAt((t) => t ?? Date.now())
+      timer = setTimeout(() => void look(), RUNNING_EVERY_MS)
+    }
+    void look()
+    return () => {
+      alive = false
+      clearTimeout(timer)
+    }
+  }, [phase, on])
+  useEffect(() => {
+    if (startedAt === null || phase !== 'waiting' || !d) return
+    const timer = setTimeout(() => setTimedOut(true), Math.max(0, startedAt + d.waitMs - Date.now()))
+    return () => clearTimeout(timer)
+  }, [startedAt, phase, d])
+
+  const restartWait = (): void => {
+    before.current = null
+    setStale(false)
+    setStartedAt(null)
+    setTimedOut(false)
+  }
+  const connect = async (anyway: boolean): Promise<void> => {
+    setBusy(true)
+    restartWait()
+    const r = await window.scistage.mcpDesktopConnect(anyway)
+    setFailed(r.ok ? null : r.error === 'invalid' ? 'invalid' : 'failed')
+    await load()
+    setBusy(false)
+  }
+  const remove = async (): Promise<void> => {
+    setBusy(true)
+    await window.scistage.mcpDesktopRemove()
+    restartWait()
+    setFailed(null)
+    await load()
+    setBusy(false)
+  }
+  const checkAgain = async (): Promise<void> => {
+    restartWait()
+    setFailed(null)
+    await load()
+  }
+
+  const status: Record<Phase, [string, string]> = {
+    ready: ['Found on this PC', 'found'],
+    none: ['Not found on this PC', 'none'],
+    waiting: ['Waiting for it to connect', 'wait'],
+    connected: ['Connected', 'ok'],
+    fallback: ['Not connected yet', 'wait']
+  }
+  return (
+    <section className={'ai-desktop' + (on ? '' : ' off')} data-phase={phase ?? 'loading'} aria-label="Claude Desktop">
+      <header>
+        <span className="ai-desktop-icon">
+          <Icon of={Bot} size={16} />
+        </span>
+        <h3>Claude Desktop</h3>
+        {phase && (
+          <span className={'ai-status ' + status[phase][1]}>
+            <i />
+            {status[phase][0]}
+          </span>
+        )}
+      </header>
+      {phase === 'ready' && (
+        <>
+          <p>SciStage adds itself to Claude Desktop&apos;s settings. Nothing else in Claude Desktop changes, and you can remove it here any time.</p>
+          <div className="ai-actions">
+            <Button variant="primary" disabled={!on || busy} onClick={() => void connect(false)}>
+              Connect Claude Desktop
+            </Button>
+          </div>
+        </>
+      )}
+      {phase === 'none' && (
+        <>
+          <p>Install Claude Desktop first, then come back here and click Connect.</p>
+          <div className="ai-actions">
+            <Button variant="primary" onClick={() => void window.scistage.mcpGetDesktop()}>
+              Get Claude Desktop
+            </Button>
+            <Button variant="outline" onClick={() => void checkAgain()}>
+              Check again
+            </Button>
+            <button type="button" className="ai-link" disabled={!on || busy} onClick={() => void connect(true)}>
+              I have it, connect anyway
+            </button>
+          </div>
+        </>
+      )}
+      {phase === 'waiting' && (
+        <>
+          <ol className="ai-steps">
+            <li className="done">
+              <span className="ai-step-mark">
+                <Icon of={Check} size={12} />
+              </span>
+              <div>
+                <b>SciStage is added to Claude Desktop&apos;s settings.</b>
+                <small>A copy of the old settings was kept.</small>
+              </div>
+            </li>
+            <li className="now">
+              <span className="ai-step-mark">2</span>
+              <div>
+                <b>Quit Claude Desktop completely, then open it again.</b>
+                <small>Closing its window is not enough: right-click the Claude icon next to the clock and choose Quit.</small>
+              </div>
+            </li>
+            <li className="wait">
+              <span className="ai-step-mark spin" />
+              <div>
+                <span>Waiting for Claude Desktop to connect…</span>
+                <small>This turns green on its own.</small>
+              </div>
+            </li>
+          </ol>
+          {stale && (
+            <p className="ai-warn">
+              <i />
+              Claude Desktop is still running. Quit it from the icon next to the clock, then open it again.
+            </p>
+          )}
+          <button type="button" className="ai-link quiet" disabled={busy} onClick={() => void remove()}>
+            Undo: remove SciStage from Claude Desktop
+          </button>
+        </>
+      )}
+      {phase === 'connected' && (
+        <>
+          <div className="ai-ok">
+            <span className="ai-step-mark">
+              <Icon of={Check} size={14} />
+            </span>
+            <div>
+              <b>Claude Desktop is connected to SciStage.</b>
+              <small>Try asking Claude in a new chat:</small>
+            </div>
+          </div>
+          <code className="ai-try">What is on slide 1 of my open SciStage presentation?</code>
+          {d?.added ? (
+            <div className="ai-actions">
+              <Button variant="outline" disabled={busy} onClick={() => void remove()}>
+                Remove from Claude Desktop
+              </Button>
+            </div>
+          ) : (
+            <p>It connected through the SciStage extension. Remove it in Claude Desktop&apos;s Extensions settings.</p>
+          )}
+        </>
+      )}
+      {phase === 'fallback' && (
+        <>
+          {failed === 'invalid' && <p className="ai-warn-text">Claude Desktop&apos;s settings file has an error SciStage won&apos;t touch.</p>}
+          {failed === 'failed' && <p className="ai-warn-text">SciStage couldn&apos;t change Claude Desktop&apos;s settings file.</p>}
+          <p>Claude Desktop didn&apos;t pick up SciStage. Add it as an extension instead:</p>
+          <div
+            className="ai-chip-file"
+            draggable={bundle}
+            aria-disabled={!bundle}
+            onDragStart={(e) => {
+              e.preventDefault()
+              window.scistage.mcpDragBundle()
+            }}
+          >
+            <Icon of={GripVertical} size={14} />
+            <span className="ai-file-badge">MCPB</span>
+            <span>
+              <b>SciStage extension</b>
+              <small>Drag me into the Claude Desktop window</small>
+            </span>
+          </div>
+          <ol className="ai-steps numbered">
+            <li>
+              <span className="ai-step-mark">1</span>
+              <div>
+                Drag the chip above into Claude Desktop, then click <b>Install</b>.
+              </div>
+            </li>
+            <li>
+              <span className="ai-step-mark">2</span>
+              <div>
+                If dragging does nothing: in Claude Desktop open <b>Settings › Extensions</b> (or Settings › Desktop app › Extensions › Manage), then <b>Advanced settings › Install Extension…</b> and pick the file.
+                <div className="ai-actions">
+                  <Button variant="outline" disabled={!bundle} onClick={() => void window.scistage.mcpShowBundle()}>
+                    Show the file
+                  </Button>
+                </div>
+              </div>
+            </li>
+          </ol>
+          <div className="ai-actions ai-foot">
+            <Button variant="outline" onClick={() => void checkAgain()}>
+              Check again
+            </Button>
+            <button type="button" className="ai-link" onClick={() => window.scistage.openLogFolder()}>
+              What went wrong? (opens the log)
+            </button>
+          </div>
+        </>
+      )}
+    </section>
   )
 }

@@ -1,0 +1,340 @@
+import { StrictMode, useEffect, useReducer, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { rewriteDeckCss } from '@core/css'
+import { applyIntent, presentKey, type Intent, type PresentState } from '@core/present'
+import { parseDeck, type Deck } from '@core/schema'
+import { resolveColor } from '@core/theme'
+import { Controls, useMouseActivity } from '../renderer/src/components/Controls'
+import tokensCss from '../renderer/src/theme/tokens.css?inline'
+import controlsCss from '../renderer/src/components/controls.css?inline'
+import { PageShow } from './docShow'
+import { listenAlways } from '@core/deckRuntime'
+
+/**
+ * The player of an exported HTML deck (spec I 9 and 7.4). The page is the deck itself: its <html>, <body>,
+ * frame elements and every slide root, written as readable markup with the deck CSS in the author's form.
+ * This script makes it a slide show:
+ * - the deck CSS goes to the container form (spec I 3.3), so the slide is a fixed-size stage that fits any window;
+ * - the real <html> and <body> become the frame (no wrappers), zoomed to fit and centred;
+ * - one slide root shows at a time, and objects come and go by click (core/motion, as in the app);
+ * - the deck's chosen controls draw in a shadow root on <ss-ui>, so the deck CSS and the player CSS never meet.
+ * When the page is framed (the in-app show, spec I 7.4) the app owns navigation: it says where the show is through the
+ * deck runtime (its ss:goto), or with { type: 'goto', slide, step } by postMessage, and the page draws no controls.
+ */
+
+const FIX = (w: number, h: number, rem: number): string => `
+html.ss-html.ss-frame { position: relative !important; left: var(--ss-left, 0px) !important; top: var(--ss-top, 0px) !important; zoom: var(--ss-zoom, 1) !important; }
+.ss-frame { display: block !important; position: relative !important; inset: auto !important; width: ${w}px !important; height: ${h}px !important; min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important; transform: none !important; translate: none !important; scale: none !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; zoom: 1 !important; }
+.ss-html { container: ss / size; --ss-rem: ${rem}px; }
+:root { background: #000 !important; }
+[data-ss-root] { box-sizing: border-box !important; position: absolute !important; left: var(--ss-x) !important; top: var(--ss-y) !important; width: var(--ss-w) !important; height: var(--ss-h) !important; margin: 0 !important; transform: none !important; translate: none !important; scale: none !important; opacity: 1 !important; visibility: visible !important; transition: none !important; }
+/* Decks turn pointer-events off on hidden slides and back on with a class (.active) the frozen root does not get: the slide showing takes it back. */
+[data-ss-root][data-ss-current] { pointer-events: auto !important; }
+[data-ss-root][data-ss-display] { display: var(--ss-display) !important; }
+[data-ss-root]:not([data-ss-current]) { display: none !important; }
+[data-ss-free] { box-sizing: border-box; margin: 0 !important; }
+:where([data-ss-freebox]) { position: relative; }
+[data-ss-hidden] { visibility: hidden !important; }
+[data-ss-waiting] { visibility: hidden; }
+[data-ss-trigger] { cursor: pointer; }
+[data-ss-trigger]:focus { outline: none; }
+ss-ui { display: contents; }`
+
+/** Decode base64 in pieces, so a large video does not need one giant intermediate string. */
+function toBlobUrl(base64: string, mime: string): string {
+  const text = base64.trim()
+  const PIECE = 4 * 256 * 1024
+  const parts: Uint8Array<ArrayBuffer>[] = []
+  for (let i = 0; i < text.length; i += PIECE) {
+    const bin = atob(text.slice(i, i + PIECE))
+    const bytes = new Uint8Array(bin.length)
+    for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j)
+    parts.push(bytes)
+  }
+  return URL.createObjectURL(new Blob(parts, { type: mime }))
+}
+
+/**
+ * A one-file export carries its pictures, videos and fonts as base64 blocks. The markup and CSS keep their
+ * readable addresses (assets/…); here they are pointed at the embedded copies. A folder export has none.
+ */
+function pointAtEmbeddedFiles(): Map<string, string> {
+  const urls = new Map<string, string>()
+  for (const el of document.querySelectorAll<HTMLScriptElement>('script[data-asset]')) {
+    const name = el.dataset['asset']
+    if (name) urls.set(name, toBlobUrl(el.textContent ?? '', el.dataset['mime'] ?? 'application/octet-stream'))
+    el.textContent = ''
+  }
+  // Files a one-file export wrote straight into the markup, as data: URLs that carry their name.
+  for (const el of document.querySelectorAll('[src^="data:"], [poster^="data:"], [data-ss-poster^="data:"]')) {
+    for (const a of ['src', 'poster', 'data-ss-poster']) {
+      const m = /^data:[^;,]*;name=([^;,]+);base64,/.exec(el.getAttribute(a) ?? '')
+      if (m) urls.set(decodeURIComponent(m[1]!), el.getAttribute(a)!)
+    }
+  }
+  if (urls.size === 0) return urls
+  const swap = (v: string): string => urls.get(v) ?? v
+  const inCss = (css: string): string => css.replace(/url\(\s*(["']?)(assets\/[^"')]+)\1\s*\)/g, (all, _q: string, src: string) => (urls.has(src) ? `url("${urls.get(src)!}")` : all))
+  for (const el of document.querySelectorAll<HTMLElement>('[src^="assets/"], [poster^="assets/"], [data-ss-poster^="assets/"], [href^="assets/"]')) {
+    for (const a of ['src', 'poster', 'data-ss-poster', 'href']) {
+      const v = el.getAttribute(a)
+      if (v?.startsWith('assets/')) el.setAttribute(a, swap(v))
+    }
+  }
+  for (const el of document.querySelectorAll<HTMLElement>('[style*="assets/"]')) el.setAttribute('style', inCss(el.getAttribute('style') ?? ''))
+  for (const el of document.querySelectorAll('style')) if (el.textContent?.includes('assets/')) el.textContent = inCss(el.textContent)
+  return urls
+}
+
+/** The deck CSS to its container form, the frame classes on, and the fit to the window. Done once. */
+const KEEP_SPACE = new Set(['PRE', 'TEXTAREA', 'SCRIPT', 'STYLE'])
+
+/** The export indents the slides so the source reads well. Those line breaks are not the
+ *  deck's: take every whitespace-only text node with a line break out again, except where
+ *  whitespace is content (pre, textarea, white-space: pre*), so the page draws like the editor. */
+export function stripIndentation(root: Element): void {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  const drop: Text[] = []
+  const kept = new Map<Element, boolean>()
+  const keeps = (el: Element | null): boolean => {
+    if (!el) return false
+    let v = kept.get(el)
+    if (v === undefined) {
+      v = KEEP_SPACE.has(el.tagName.toUpperCase()) || !!el.closest('pre,textarea') || getComputedStyle(el).whiteSpace.startsWith('pre') || getComputedStyle(el).whiteSpace === 'break-spaces'
+      kept.set(el, v)
+    }
+    return v
+  }
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const t = n as Text
+    if (t.data.includes('\n') && t.data.trim() === '' && !keeps(t.parentElement)) drop.push(t)
+  }
+  for (const t of drop) t.remove()
+}
+
+/** Nothing drawn on the canvas yet (every pixel transparent). */
+function blank(c: HTMLCanvasElement, x: CanvasRenderingContext2D): boolean {
+  if (c.width === 0 || c.height === 0) return true
+  let data: ImageData
+  try {
+    data = x.getImageData(0, 0, c.width, c.height)
+  } catch {
+    return false // tainted: the code drew a picture from another origin on it
+  }
+  const px = new Uint32Array(data.data.buffer)
+  for (let i = 0; i < px.length; i++) if (px[i] !== 0) return false
+  return true
+}
+
+function prepare(deck: Deck): Map<string, string> {
+  const { width: W, height: H } = deck.canvas
+  const sheet = document.getElementById('ss-deck-css')
+  if (sheet) sheet.textContent = rewriteDeckCss(sheet.textContent ?? '', { size: deck.canvas }).css
+  const urls = pointAtEmbeddedFiles()
+  const fix = document.createElement('style')
+  fix.id = 'ss-player-fix'
+  fix.textContent = FIX(W, H, deck.styles?.rem ?? 16)
+  document.head.append(fix)
+  document.documentElement.classList.add('ss-html', 'ss-frame')
+  document.body.classList.add('ss-body', 'ss-frame')
+  for (const el of document.querySelectorAll('[data-ss-frame]')) el.classList.add('ss-frame')
+  stripIndentation(document.body)
+  // Canvases show their poster until the deck's code draws them. The code has already run (the player is a
+  // module, so it runs after the deck's classic scripts): a canvas it drew keeps its drawing, and a blank
+  // one (a demo that draws when started) shows the poster.
+  for (const c of document.querySelectorAll<HTMLCanvasElement>('canvas[data-ss-poster]')) {
+    const img = new Image()
+    img.onload = () => {
+      const x = c.getContext('2d')
+      if (!x || !blank(c, x)) return
+      // The poster fills the canvas's pixels, whatever transform the deck's code set on its context.
+      x.save()
+      x.setTransform(1, 0, 0, 1, 0, 0)
+      x.drawImage(img, 0, 0, c.width, c.height)
+      x.restore()
+    }
+    img.src = c.dataset['ssPoster'] ?? ''
+  }
+  const fit = (): void => {
+    const k = Math.min(innerWidth / W, innerHeight / H)
+    const s = document.documentElement.style
+    s.setProperty('--ss-zoom', String(k))
+    s.setProperty('--ss-left', `${(innerWidth / k - W) / 2}px`)
+    s.setProperty('--ss-top', `${(innerHeight / k - H) / 2}px`)
+  }
+  fit()
+  addEventListener('resize', fit)
+  // The ring around an object that can be clicked (spec A3) is in the colour of the deck's controls.
+  const ring = resolveColor(deck.controls.color, deck.theme)
+  document.documentElement.style.setProperty('--ss-trigger-ring', ring)
+  document.documentElement.style.setProperty('--ss-trigger-glow', `color-mix(in srgb, ${ring} 25%, transparent)`)
+  return urls
+}
+
+/** "#7" = slide 7, "#slide-id" = the slide with that id. */
+function slideFromHash(deck: Deck): number | null {
+  const h = decodeURIComponent(location.hash.slice(1))
+  if (h === '') return null
+  if (/^\d+$/.test(h)) return Math.max(0, Math.min(deck.slides.length - 1, Number(h) - 1))
+  const i = deck.slides.findIndex((s) => s.id === h)
+  return i >= 0 ? i : null
+}
+
+/** Shown inside the app's slide show (spec I 7.4) rather than opened as a file. */
+const framed = window.parent !== window
+
+type Action = Intent | { type: 'at'; slide: number; step: number }
+
+function Player({ deck, show }: { deck: Deck; show: PageShow }): React.JSX.Element {
+  const [state, dispatch] = useReducer(
+    (s: PresentState, a: Action): PresentState => {
+      if (a.type !== 'at') return applyIntent(deck, s, a)
+      const slide = Math.max(0, Math.min(deck.slides.length - 1, Math.trunc(a.slide)))
+      return { slide, step: Math.max(0, Math.trunc(a.step)), black: null }
+    },
+    null,
+    (): PresentState => ({ slide: slideFromHash(deck) ?? 0, step: 0, black: null })
+  )
+  const [fullscreen, setFullscreen] = useState(false)
+  const { active, hold } = useMouseActivity()
+  const send = (intent: Intent): void => {
+    if (intent.type === 'exit') {
+      if (document.fullscreenElement) void document.exitFullscreen()
+      return
+    }
+    dispatch(intent)
+  }
+  const toggleFullscreen = (): void => {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else void document.documentElement.requestFullscreen?.().catch(() => undefined)
+  }
+
+  useEffect(() => show.go({ slide: state.slide, step: state.step }), [show, state.slide, state.step])
+  useEffect(() => {
+    const on = (): void => setFullscreen(document.fullscreenElement !== null)
+    document.addEventListener('fullscreenchange', on)
+    return () => document.removeEventListener('fullscreenchange', on)
+  }, [])
+  // Keys: the slide show's own (arrows, clickers, numbers then Enter), F for full screen.
+  useEffect(() => {
+    // Framed, the app owns navigation: the deck runtime passes keys and clicks up to it (spec I 7.4).
+    if (framed) return
+    let digits = ''
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented) return
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'f') return toggleFullscreen()
+      const r = presentKey(e, digits)
+      digits = r.digits
+      if (r.handled) e.preventDefault()
+      if (r.intent) send(r.intent)
+    }
+    return listenAlways(window, 'keydown', onKey as EventListener)
+  }, [])
+  // A click on the slide is the next click; a right click goes back. Links inside the deck keep working.
+  useEffect(() => {
+    if (framed) return
+    const onClick = (e: MouseEvent): void => {
+      if (e.defaultPrevented || e.button !== 0) return
+      const t = e.target instanceof Element ? e.target : null
+      if (t?.closest('a[href], button, input, select, textarea, label, [contenteditable], ss-ui')) return
+      send({ type: 'next' })
+    }
+    const onMenu = (e: MouseEvent): void => {
+      if (e.target instanceof Element && e.target.closest('ss-ui')) return
+      e.preventDefault()
+      send({ type: 'prev' })
+    }
+    // Past the deck runtime's guard (it drops the deck's own click listeners on the document).
+    const off = [listenAlways(document, 'click', onClick as EventListener), listenAlways(document, 'contextmenu', onMenu as EventListener)]
+    return () => off.forEach((f) => f())
+  }, [])
+  // The address follows the slide; "#7" opens slide 7.
+  useEffect(() => {
+    if (framed) return
+    const want = `#${state.slide + 1}`
+    if (location.hash !== want) history.replaceState(null, '', want)
+  }, [state.slide])
+  useEffect(() => {
+    const onHash = (): void => {
+      const to = slideFromHash(deck)
+      if (to !== null) dispatch({ type: 'goto', slide: to })
+    }
+    addEventListener('hashchange', onHash)
+    return () => removeEventListener('hashchange', onHash)
+  }, [deck])
+  // Framed by the in-app show (spec I 7.4): it says where the show is, as { type: 'goto' } by postMessage, or
+  // through the deck runtime, which gets the app's { type: 'ss:goto' } and tells the page with a window event
+  // after the deck's own enter code. The page is drawn there and then, so the two never disagree.
+  useEffect(() => {
+    if (!framed) return
+    const at = (slide: unknown, step: unknown): void => {
+      if (typeof slide !== 'number') return
+      const to = { slide: Math.max(0, Math.min(deck.slides.length - 1, Math.trunc(slide))), step: typeof step === 'number' ? Math.max(0, Math.trunc(step)) : 0 }
+      show.go(to)
+      dispatch({ type: 'at', ...to })
+    }
+    const onMessage = (e: MessageEvent): void => {
+      if (e.source !== window.parent) return
+      const d = e.data as { type?: unknown; slide?: unknown; step?: unknown }
+      if (d?.type === 'goto') at(d.slide, d.step)
+    }
+    const onGoto = (e: Event): void => {
+      const d = (e as CustomEvent<{ slide?: unknown; step?: unknown } | null>).detail
+      at(d?.slide, d?.step)
+    }
+    addEventListener('message', onMessage)
+    addEventListener('ss:goto', onGoto)
+    return () => {
+      removeEventListener('message', onMessage)
+      removeEventListener('ss:goto', onGoto)
+    }
+  }, [deck, show])
+
+  // Framed, the in-app show draws its own controls over the frame.
+  if (framed) return <></>
+  // Speaker notes stay in the deck JSON; the audience never sees them, so the controls offer no notes button.
+  const shownDeck: Deck = { ...deck, controls: { ...deck.controls, buttons: { ...deck.controls.buttons, notes: false } } }
+  return (
+    <div className="ss-ui-root" data-theme="dark" style={{ ['--sc-accent' as string]: resolveColor(deck.controls.color, deck.theme) }}>
+      <Controls deck={shownDeck} state={state} send={send} active={active} hold={hold} player={{ notesOpen: false, toggleNotes: () => undefined, fullscreen, toggleFullscreen }} countTitle="F full screen" />
+      {state.black && <div className="blank-screen" data-blank={state.black} />}
+    </div>
+  )
+}
+
+const UI_CSS = `
+:host { all: initial; }
+.ss-ui-root { position: fixed; inset: 0; pointer-events: none; zoom: calc(1 / var(--ss-zoom, 1)); z-index: 2147483000; }
+.ss-ui-root > * { pointer-events: auto; }
+.blank-screen { position: fixed; inset: 0; background: #000; }
+.blank-screen[data-blank='white'] { background: #fff; }`
+
+function start(): void {
+  const parsed = parseDeck(document.getElementById('ss-deck')?.textContent ?? '')
+  if (!parsed.ok) {
+    console.error('SciStage: this presentation could not be read.', parsed.error)
+    return
+  }
+  const deck = parsed.deck
+  const urls = prepare(deck)
+  const show = new PageShow(deck, (src) => urls.get(src) ?? src)
+  show.go({ slide: slideFromHash(deck) ?? 0, step: 0 })
+  const host = document.createElement('ss-ui')
+  document.documentElement.append(host)
+  const shadow = host.attachShadow({ mode: 'open' })
+  const sheets = [tokensCss.replace(/:root\b/g, ':host'), controlsCss, UI_CSS].map((t) => {
+    const s = new CSSStyleSheet()
+    s.replaceSync(t)
+    return s
+  })
+  shadow.adoptedStyleSheets = sheets
+  const mount = document.createElement('div')
+  shadow.append(mount)
+  createRoot(mount).render(
+    <StrictMode>
+      <Player deck={deck} show={show} />
+    </StrictMode>
+  )
+}
+
+start()

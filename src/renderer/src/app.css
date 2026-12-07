@@ -146,6 +146,8 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .comp.has-trigger > .step-badge, .html-mark.has-trigger > .step-badge { top: calc(26px * var(--inv)); }
 .thumb .hand-badge { display: none; }
 .hand-badge.editor { pointer-events: auto; cursor: default; }
+/* An object inside a group (an imported card in its grid): the hand sits inside its top-right corner (content starts top-left), off its neighbour. */
+.html-mark.nested > .hand-badge { right: calc(6px * var(--inv)); top: calc(6px * var(--inv)); }
 .comp.type-line > .step-badge { right: auto; left: 50%; top: 50%; translate: -50% calc(-100% - 8px * var(--inv)); }
 /* The accent outline has a thin white halo, so it shows on a slide of any colour. */
 .selection { position: absolute; outline: calc(1.5px * var(--inv)) solid var(--selection); box-shadow: 0 0 0 calc(2.5px * var(--inv)) color-mix(in srgb, var(--halo) 70%, transparent); pointer-events: none; }
@@ -254,6 +256,13 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .pv-stage { flex: 1; min-height: 0; position: relative; }
 .pv-stage .stage { box-shadow: 0 0 0 1px var(--border); }
 .pv-stage .stage-outer { pointer-events: none; }
+/* The presenter's Now on a deck with code (cleanup C3.3): the audience's picture, with only the hand badges of the objects over it. */
+.stage.live > :not(.stage-live):not(.comp) { opacity: 0 !important; }
+.stage.live > .comp, .stage.live > .comp * { visibility: hidden !important; }
+.stage.live .hand-badge, .stage.live .hand-badge * { visibility: visible !important; }
+.stage-live { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.stage-live.paused { filter: grayscale(1) brightness(0.6); }
+.pv-paused { position: absolute; left: 8px; top: 8px; z-index: 2; padding: 2px 8px; border-radius: var(--r-sm); background: var(--bg-surface); color: var(--text-muted); font: 12px var(--font-ui); }
 .pv-end { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--text-muted); border: 1px dashed var(--border-control); border-radius: var(--r-md); font-size: 14px; }
 .pv-notes-text { flex: 1; min-height: 0; overflow-y: auto; white-space: pre-wrap; overflow-wrap: break-word; font-size: 22px; line-height: 1.4; padding: 10px var(--sp-3); background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); user-select: text; }
 .pv-empty { color: var(--text-muted); font-size: 16px; }

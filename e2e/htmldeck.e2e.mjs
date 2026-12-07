@@ -170,12 +170,11 @@ t.ok('exported as one file', await until(async () => /Exported/.test(await s.sta
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto(`file://${out}`)
-  await page.waitForSelector('.html-host')
+  // The deck's own page (spec I 9): the slides are in the page itself.
+  await page.waitForSelector('[data-ss-root][data-ss-current]')
   await page.waitForTimeout(600)
   const shown = await page.evaluate(() => {
-    const host = document.querySelector('.html-host')
-    const root = host.shadowRoot
-    const title = root.querySelector('[data-ss-id="title-1"]')
+    const title = document.querySelector('[data-ss-current] [data-ss-id="title-1"]')
     return { text: title.textContent, size: getComputedStyle(title).fontSize, color: getComputedStyle(title).color, tag: title.localName }
   })
   t.equal('the exported file draws the imported slide the same way', [shown.tag, shown.size, shown.color], ['h1', '80px', 'rgb(56, 189, 248)'])

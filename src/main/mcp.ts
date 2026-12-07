@@ -1,10 +1,12 @@
-import { app, BrowserWindow, clipboard, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, nativeImage, shell } from 'electron'
+import log from 'electron-log/main'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, promises as fs } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
 import { userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describeCommands } from '../core/commands'
+import { forAgent, stylesForAgent } from '../core/htmlOut'
 import { toPlain } from '../core/richtext'
 import { blankDeck } from '../core/sample'
 import { fitInsideSlide } from '../core/assets'
@@ -12,9 +14,26 @@ import { parseDeck, type Component, type Deck, type Slide } from '../core/schema
 import { BUILT_IN_THEMES } from '../core/theme'
 import { checkSlide, describeProblems } from '../mcp/check'
 import guide from '../mcp/guide.md?raw'
-import { helloAccepted, LineReader, parseRequest, PROTOCOL_VERSION, type ConnectionInfo, type Content, type McpInfo, type McpState, type ToolAnswer } from '../mcp/protocol'
+import { helloAccepted, LineReader, parseHelloMeta, parseRequest, PROTOCOL_VERSION, type ConnectionInfo, type Content, type DesktopInfo, type McpInfo, type McpState, type ToolAnswer } from '../mcp/protocol'
 import { checkFile, decodeData, listMedia, realFolder, sameFolder } from '../mcp/media'
 import { importBytes, importFile, type ImportedAsset } from './assets'
+import {
+  addToConfigs,
+  classicConfig,
+  desktopPids,
+  DESKTOP_ROUTE,
+  detect,
+  hasEntry,
+  isDesktopClient,
+  listClaudeProcesses,
+  msixConfig,
+  parseProcesses,
+  realFiles,
+  removeFromConfigs,
+  serverEntry,
+  type Places,
+  type Proc
+} from './claudeDesktop'
 import type { Presentations } from './presentation'
 import type { SlideLook } from './exportPrint'
 
@@ -36,6 +55,8 @@ type Snapshot =
 type RunReply = { ok: true; deckJson: string; results: unknown[]; touched: string[] } | { ok: false; error: string }
 
 const HELLO_MS = 3000
+/** A stand-in picture under the pointer when the extension file is dragged out and the system has no icon for .mcpb. */
+const DRAG_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 const PAGE_TIMEOUT_MS = 20_000
 /**
  * How long the folder question waits for the person (spec M2, 1.2). The spec says 60 s; this is a little less so that the
@@ -83,8 +104,10 @@ export function setupMcp(o: {
   const trusted = new Set<Socket>()
   let stopped = false
   let error: string | null = null
+  /** Claude Desktop connected since SciStage started, and how (spec M3). */
+  let desktop: McpState['desktop'] = null
 
-  const state = (): McpState => ({ enabled: o.setting(), listening: server !== null, clients: trusted.size, stopped, error })
+  const state = (): McpState => ({ enabled: o.setting(), listening: server !== null, clients: trusted.size, stopped, error, desktop })
   const announce = (): void => {
     o.getMain()?.webContents.send('mcp:state', state())
     o.onChange()
@@ -338,7 +361,16 @@ export function setupMcp(o: {
         if (typeof r === 'string') return fail(r)
         const i = slideIndexOf(r.deck, args)
         if (typeof i === 'string') return fail(i)
-        return { content: [text(JSON.stringify(r.deck.slides[i]))] }
+        // Inline styles in the author's units (vh, rem); the commands take them back (spec I 9).
+        return { content: [text(JSON.stringify(forAgent(r.deck.slides[i])))] }
+      }
+      case 'get_styles': {
+        const r = await openDeck()
+        if (typeof r === 'string') return fail(r)
+        const selector = typeof args['selector'] === 'string' && args['selector'].trim() !== '' ? args['selector'] : undefined
+        const styles = stylesForAgent(r.deck, selector)
+        if (!styles) return fail('This presentation has no deck stylesheet: it was not imported from HTML. Its look comes from the theme (get_deck) and each object\'s props.')
+        return { content: [text(JSON.stringify(styles))] }
       }
       case 'get_selection': {
         const r = await openDeck()
@@ -440,6 +472,9 @@ export function setupMcp(o: {
           }
           authed = true
           trusted.add(socket)
+          const meta = parseHelloMeta(line)
+          log.info(`AI connection: ${meta.client ?? 'a bridge'} for ${meta.mcpClient ?? 'an unnamed app'}${meta.route ? ` (${meta.route})` : ''}`)
+          if (isDesktopClient(meta.mcpClient)) desktop = meta.route === DESKTOP_ROUTE ? 'settings' : (desktop ?? 'extension')
           send({ ok: true, protocol: PROTOCOL_VERSION, app: app.getVersion() })
           announce()
           continue
@@ -531,12 +566,75 @@ export function setupMcp(o: {
     if (o.setting()) await open()
     return state()
   })
-  ipcMain.handle('mcp:openBundle', async () => {
-    const f = bundleFile()
-    if (!existsSync(f)) return { ok: false, error: 'The Claude Desktop extension is missing from this installation.' }
-    const err = await shell.openPath(f)
-    return err ? { ok: false, error: `Could not open the extension file: ${err}. Install Claude Desktop, then try again, or drag ${f} into Claude Desktop.` } : { ok: true }
+  // ---- Claude Desktop (spec M3): SciStage adds itself to Claude Desktop's settings file ----
+
+  /**
+   * Where Claude Desktop keeps its settings. SCISTAGE_CLAUDE_HOME (tests only) points both folders into a test
+   * folder, and SCISTAGE_CLAUDE_PROCS names a file listing "pid|path" lines that stand in for the running processes.
+   */
+  const fakeHome = process.env['SCISTAGE_CLAUDE_HOME']
+  const places = (): Places =>
+    fakeHome ? { localAppData: join(fakeHome, 'Local'), appData: join(fakeHome, 'Roaming') } : { localAppData: process.env['LOCALAPPDATA'] ?? '', appData: app.getPath('appData') }
+  const candidates = (): string[] => {
+    const p = places()
+    return [...(p.localAppData ? [msixConfig(p)] : []), classicConfig(p)]
+  }
+  let checking: Promise<number[]> | null = null
+  /** Claude Desktop's running processes. One check at a time: PowerShell takes about a second. */
+  const runningDesktop = (): Promise<number[]> => {
+    const procs = async (): Promise<Proc[]> => {
+      const f = process.env['SCISTAGE_CLAUDE_PROCS']
+      if (f) return parseProcesses((await fs.readFile(f, 'utf8').catch(() => '')) || '')
+      return listClaudeProcesses()
+    }
+    checking ??= procs()
+      .then(desktopPids)
+      .finally(() => (checking = null))
+    return checking
+  }
+  const desktopInfo = async (): Promise<DesktopInfo> => {
+    const found = detect(places(), existsSync)
+    const added = (await Promise.all(candidates().map((c) => realFiles.read(c)))).some(hasEntry)
+    return { install: found.install, added, connected: desktop, waitMs: Number(process.env['SCISTAGE_DESKTOP_WAIT_MS']) || 120_000 }
+  }
+  ipcMain.handle('mcp:desktop', async () => {
+    const info = await desktopInfo()
+    log.info(`Claude Desktop check: ${info.install} install, SciStage ${info.added ? 'in' : 'not in'} its settings, ${info.connected ? 'connected' : 'not connected'}`)
+    return info
   })
+  ipcMain.handle('mcp:desktopConnect', async (_e, anyway: unknown) => {
+    const found = detect(places(), existsSync)
+    if (found.install === 'none' && anyway !== true) return { ok: false, error: 'none' }
+    const r = await addToConfigs(found.targets, serverEntry(process.execPath, bridgeFile()), realFiles)
+    for (const w of r.written) log.info(`Claude Desktop: added SciStage to ${w}`)
+    if (!r.ok) log.warn(`Claude Desktop: did not change ${r.path}: ${r.error === 'invalid' ? 'it is not valid JSON, so SciStage left it alone' : r.message}`)
+    return r.ok ? { ok: true } : { ok: false, error: r.error }
+  })
+  ipcMain.handle('mcp:desktopRemove', async () => {
+    const changed = await removeFromConfigs(candidates(), realFiles)
+    for (const c of changed) log.info(`Claude Desktop: removed SciStage from ${c} (the backup stays)`)
+    // "Connected" again needs a new connection through a new entry.
+    if (desktop === 'settings') {
+      desktop = null
+      announce()
+    }
+    return desktopInfo()
+  })
+  ipcMain.handle('mcp:desktopRunning', () => runningDesktop())
+  ipcMain.handle('mcp:showBundle', () => {
+    const f = bundleFile()
+    if (existsSync(f)) shell.showItemInFolder(f)
+    return existsSync(f)
+  })
+  ipcMain.on('mcp:dragBundle', (e) => {
+    const f = bundleFile()
+    if (!existsSync(f)) return
+    void app
+      .getFileIcon(f, { size: 'normal' })
+      .catch(() => nativeImage.createFromDataURL(DRAG_ICON))
+      .then((icon) => e.sender.startDrag({ file: f, icon: icon.isEmpty() ? nativeImage.createFromDataURL(DRAG_ICON) : icon }))
+  })
+  ipcMain.handle('mcp:getDesktop', () => shell.openExternal('https://claude.ai/download'))
   ipcMain.handle('mcp:folders', () => o.folders())
   ipcMain.handle('mcp:removeFolder', (_e, folder: unknown) => {
     if (typeof folder === 'string') o.setFolders(o.folders().filter((f) => f !== folder))

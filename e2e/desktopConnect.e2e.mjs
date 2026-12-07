@@ -1,0 +1,162 @@
+// Connect Claude Desktop in one click (spec M3). Claude Desktop's folders are made-up ones in a test folder
+// (SCISTAGE_CLAUDE_HOME), its running processes a file the test rewrites (SCISTAGE_CLAUDE_PROCS), and Claude Desktop
+// itself is played by a real MCP client that starts the bridge exactly as SciStage wrote it into the settings file,
+// and calls itself "claude-ai" the way Claude Desktop does.
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { checker, launchApp, outputDir } from './helpers.mjs'
+
+const t = checker('desktopConnect')
+const until = async (fn, ms = 8000) => {
+  const end = Date.now() + ms
+  for (;;) {
+    try { if (await fn()) return true } catch { /* not yet */ }
+    if (Date.now() > end) return false
+    await new Promise((r) => setTimeout(r, 50))
+  }
+}
+const home = mkdtempSync(join(tmpdir(), 'scistage-claude-'))
+const procs = join(home, 'processes.txt')
+const msixDir = join(home, 'Local', 'Packages', 'Claude_pzs8sxrjxfjjc')
+const config = join(msixDir, 'LocalCache', 'Roaming', 'Claude', 'claude_desktop_config.json')
+const classic = join(home, 'Roaming', 'Claude', 'claude_desktop_config.json')
+mkdirSync(join(config, '..'), { recursive: true })
+const theirs = '{\n    "globalShortcut": "Ctrl+Space",\n    "mcpServers": {\n        "files": {\n            "command": "npx",\n            "args": ["fs"]\n        }\n    }\n}\n'
+writeFileSync(config, theirs)
+const STORE = 'C:\\Program Files\\WindowsApps\\Claude_1.0.2339.0_x64__pzs8sxrjxfjjc\\app\\claude.exe'
+// Claude Desktop is running from before; the Claude Code command line tool is running too (also claude.exe).
+writeFileSync(procs, `500|${STORE}\n501|C:\\Users\\t\\.local\\bin\\claude.exe\n`)
+const userData = mkdtempSync(join(tmpdir(), 'scistage-userdata-'))
+const mcpDir = join(userData, 'mcp')
+const env = { SCISTAGE_CLAUDE_HOME: home, SCISTAGE_CLAUDE_PROCS: procs, SCISTAGE_DESKTOP_WAIT_MS: '2500' }
+
+const s = await launchApp(env, { userData })
+const { win } = s
+const card = win.locator('.ai-desktop')
+const phase = () => card.getAttribute('data-phase')
+/** A sharp picture of the dialog (device scale 2), for the design review. */
+async function dialogShot(w, name) {
+  const cdp = await w.context().newCDPSession(w)
+  const { width, height } = await w.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false })
+  await w.waitForTimeout(300)
+  const b = await w.locator('.ui-dialog').boundingBox()
+  const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: b.x - 8, y: b.y - 8, width: b.width + 16, height: b.height + 16, scale: 1 } })
+  writeFileSync(join(outputDir, name), Buffer.from(data, 'base64'))
+  await cdp.send('Emulation.clearDeviceMetricsOverride')
+}
+const shot = (name) => dialogShot(win, name)
+await s.app.evaluate(({ shell }) => {
+  globalThis.__shown = []
+  shell.showItemInFolder = (p) => globalThis.__shown.push(['folder', p])
+  shell.openExternal = async (u) => void globalThis.__shown.push(['web', u])
+  shell.openPath = async (p) => (globalThis.__shown.push(['open', p]), '')
+})
+const shown = () => s.app.evaluate(() => globalThis.__shown)
+
+await s.menu('aiConnect')
+await win.waitForSelector('.ai-connect')
+await win.locator('.ai-connect .ui-toggle').click()
+t.ok('frame 1: Claude Desktop found, one button', await until(async () => (await phase()) === 'ready'))
+t.equal('frame 1: says found', await card.locator('.ai-status').innerText(), 'Found on this PC')
+t.equal('frame 1: Claude Code and the folders are folded rows', await win.locator('.ai-row-head[aria-expanded="false"]').count(), 2)
+await shot('m3-1-ready.png')
+
+// ---------- Connect: SciStage's entry goes into Claude Desktop's settings, and only it
+await card.getByRole('button', { name: 'Connect Claude Desktop' }).click()
+t.ok('frame 2: waiting', await until(async () => (await phase()) === 'waiting'))
+const written = JSON.parse(readFileSync(config, 'utf8'))
+t.equal('their settings are kept', [written.globalShortcut, written.mcpServers.files], ['Ctrl+Space', { command: 'npx', args: ['fs'] }])
+const entry = written.mcpServers.scistage
+t.ok('our entry: SciStage acting as Node, running the bridge', entry && /scistage-mcp\.js$/.test(entry.args[0]) && entry.env.ELECTRON_RUN_AS_NODE === '1' && entry.env.SCISTAGE_MCP_ROUTE === 'claude-desktop-config', JSON.stringify(entry))
+t.match("the file's own indentation is kept", readFileSync(config, 'utf8'), /^\{\n {4}"globalShortcut"/)
+t.equal('a copy of the old settings was kept', readFileSync(config + '.scistage-backup', 'utf8'), theirs)
+t.equal('only the file Claude Desktop reads was written (no classic one made)', existsSync(classic), false)
+t.ok('frame 2: Claude Desktop is still running from before: the yellow note', await until(() => card.locator('.ai-warn').isVisible()))
+await shot('m3-2-waiting.png')
+t.equal('the .mcpb is never opened', (await shown()).filter((x) => x[0] === 'open'), [])
+
+// Claude Desktop quits and opens again: the note goes, and then it connects.
+writeFileSync(procs, `501|C:\\Users\\t\\.local\\bin\\claude.exe\n`)
+t.ok('after quitting: the note goes', await until(async () => (await card.locator('.ai-warn').count()) === 0, 8000))
+writeFileSync(procs, `600|${STORE}\n`)
+const desktop = await startDesktop(entry)
+t.ok('frame 3: connected, once the bridge from the settings connects as Claude Desktop', await until(async () => (await phase()) === 'connected'))
+t.equal('frame 3: says connected', await card.locator('.ai-status').innerText(), 'Connected')
+t.equal('frame 3: a question to try', await card.locator('.ai-try').innerText(), 'What is on slide 1 of my open SciStage presentation?')
+await shot('m3-3-connected.png')
+t.equal('the bridge connected without any tool call', (await desktop.listTools()).tools.length > 0, true)
+
+// ---------- Remove: only our entry goes, the backup stays, and the card starts over
+await card.getByRole('button', { name: 'Remove from Claude Desktop' }).click()
+t.ok('remove: back to frame 1', await until(async () => (await phase()) === 'ready'))
+const after = JSON.parse(readFileSync(config, 'utf8'))
+t.equal('remove: only our entry is gone', [after.globalShortcut, Object.keys(after.mcpServers)], ['Ctrl+Space', ['files']])
+t.ok('remove: the backup stays', existsSync(config + '.scistage-backup'))
+await desktop.close()
+
+// ---------- It doesn't connect: after Claude Desktop starts again and the wait runs out, the extension instead
+await card.getByRole('button', { name: 'Connect Claude Desktop' }).click()
+t.ok('connect again: waiting', await until(async () => (await phase()) === 'waiting'))
+t.equal('connect again: the backup is still the first one', readFileSync(config + '.scistage-backup', 'utf8'), theirs)
+await win.waitForTimeout(300)
+writeFileSync(procs, `700|${STORE}\n`)
+t.ok('frame 4: offered the extension after the wait', await until(async () => (await phase()) === 'fallback', 15000))
+t.equal('frame 4: says not connected yet', await card.locator('.ai-status').innerText(), 'Not connected yet')
+t.ok('frame 4: a chip to drag', await card.locator('.ai-chip-file[draggable="true"]').isVisible())
+await shot('m3-4-fallback.png')
+await card.getByRole('button', { name: 'Show the file' }).click()
+t.ok('Show the file: the extension file, shown in its folder', await until(async () => (await shown()).some((x) => x[0] === 'folder' && /scistage\.mcpb$/.test(x[1]))), JSON.stringify(await shown()))
+await card.getByRole('button', { name: /What went wrong/ }).click()
+await card.getByRole('button', { name: 'Undo: remove SciStage from Claude Desktop' }).count()
+await card.getByRole('button', { name: 'Check again' }).click()
+t.ok('Check again: waits again', await until(async () => (await phase()) === 'waiting'))
+await card.getByRole('button', { name: 'Undo: remove SciStage from Claude Desktop' }).click()
+t.ok('Undo: back to frame 1, our entry gone', await until(async () => (await phase()) === 'ready' && !('scistage' in JSON.parse(readFileSync(config, 'utf8')).mcpServers)))
+
+// ---------- A settings file SciStage won't touch
+writeFileSync(config, '{ "mcpServers": { "files": ')
+await card.getByRole('button', { name: 'Connect Claude Desktop' }).click()
+t.ok('invalid settings: straight to the extension', await until(async () => (await phase()) === 'fallback'))
+t.equal('invalid settings: says so', await card.locator('.ai-warn-text').innerText(), "Claude Desktop's settings file has an error SciStage won't touch.")
+t.equal('invalid settings: the file is left alone', readFileSync(config, 'utf8'), '{ "mcpServers": { "files": ')
+await win.getByRole('button', { name: 'Done' }).click()
+t.equal('no errors in the app', s.errors, [])
+const log = readFileSync(join(userData, 'logs', 'main.log'), 'utf8')
+t.match('the log says where SciStage wrote', log, /Claude Desktop: added SciStage to .*claude_desktop_config\.json/)
+t.match('the log says what it found', log, /Claude Desktop check: msix install/)
+t.match('the log names the connection', log, /AI connection: scistage-mcp .* for claude-ai \(claude-desktop-config\)/)
+await s.close()
+
+// ---------- Frame 5: no Claude Desktop on this PC
+{
+  const empty = mkdtempSync(join(tmpdir(), 'scistage-claude-none-'))
+  const n = await launchApp({ ...env, SCISTAGE_CLAUDE_HOME: empty }, { userData })
+  await n.app.evaluate(({ shell }) => {
+    globalThis.__shown = []
+    shell.openExternal = async (u) => void globalThis.__shown.push(['web', u])
+  })
+  await n.menu('aiConnect')
+  await n.win.waitForSelector('.ai-desktop[data-phase="none"]')
+  t.equal('frame 5: says not found', await n.win.locator('.ai-desktop .ai-status').innerText(), 'Not found on this PC')
+  await dialogShot(n.win, 'm3-5-not-found.png')
+  await n.win.getByRole('button', { name: 'Get Claude Desktop' }).click()
+  t.ok('Get Claude Desktop: opens the download page', await until(async () => (await n.app.evaluate(() => globalThis.__shown)).some((x) => x[1] === 'https://claude.ai/download')))
+  await n.win.getByRole('button', { name: 'I have it, connect anyway' }).click()
+  t.ok('connect anyway: writes where either build reads', await until(() => existsSync(join(empty, 'Local', 'Packages', 'Claude_pzs8sxrjxfjjc', 'LocalCache', 'Roaming', 'Claude', 'claude_desktop_config.json')) && existsSync(join(empty, 'Roaming', 'Claude', 'claude_desktop_config.json'))))
+  t.ok('connect anyway: then waits', await until(async () => (await n.win.locator('.ai-desktop').getAttribute('data-phase')) === 'waiting'))
+  t.equal('no errors in the app', n.errors, [])
+  await n.close()
+}
+t.finish()
+
+/** Claude Desktop starting SciStage's bridge from its settings entry. */
+async function startDesktop(e) {
+  const transport = new StdioClientTransport({ command: e.command, args: e.args, env: { ...process.env, ...e.env, SCISTAGE_MCP_DIR: mcpDir }, stderr: 'inherit' })
+  const client = new Client({ name: 'claude-ai', version: '0.14.0' })
+  await client.connect(transport)
+  return client
+}

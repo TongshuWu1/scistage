@@ -14,7 +14,8 @@ import { DEFAULT_CONTROLS, DEFAULT_FOOTER } from './controls'
 import { parseCss } from './css'
 import type { CapturedDeck, CapturedElement, CapturedElementNode, CapturedNode, CapturedSlide } from './htmlCapture'
 import { currentFragmentStyler, nameOf, stepsToBeats, type StepPlace } from './htmlSteps'
-import { deckCodeFrom, type DroppedScript } from './deckCode'
+import { clicksToTriggers } from './htmlClicks'
+import { DEMO_ADAPTER_NOTE, deckCodeFrom, demoAdapter, type DroppedScript } from './deckCode'
 
 // ---- the report -------------------------------------------------------------------
 
@@ -26,6 +27,8 @@ export interface MappingReport {
   keptAsHtml: number
   /** Why things became html blocks, with how often. */
   htmlBecause: Record<string, number>
+  /** Per object kept as HTML, why (the same words as htmlBecause). */
+  htmlWhy: Record<string, string>
   /** Elements the deck's code made, kept as html blocks (they show what the code drew). */
   madeByCode: number
   /** Sections found, by name. */
@@ -33,9 +36,10 @@ export interface MappingReport {
   /** What 6.4 says to map and this importer leaves for later, with a reason. */
   notMapped: string[]
   /** The recorded presses of Next as clicks (spec I 8): how many clicks and animations, and what was left out, by reason. */
-  clicks: { beats: number; animations: number; left: string[]; interactions: string[] }
+  clicks: { beats: number; animations: number; left: string[]; interactions: string[]; /** Clicks on elements that became click triggers (spec A3 6). */ triggers: number }
   /** The deck's scripts (spec I 7.1): how many are kept to run in the slide show, and which were left out and why. */
-  code: { kept: number; data: number; dropped: DroppedScript[] }
+  /** `added`: what SciStage added to the deck's code, one line each (a known pattern adapted, spec I 7.2). */
+  code: { kept: number; data: number; dropped: DroppedScript[]; added?: string[] }
 }
 
 // ---- small pieces -------------------------------------------------------------------
@@ -154,6 +158,10 @@ interface Ctx {
   styledTags: Set<string>
   /** What each element path became, for turning the recorded presses into clicks (htmlSteps.ts). */
   places: Map<string, StepPlace>
+  /** Re-import of a SciStage export (spec I 9): an element's data-ss-id becomes its object's id. */
+  ownIds?: boolean
+  /** Ids already given in this deck (and, on a re-import, every id of the exported deck), never given twice. */
+  used: Set<string>
 }
 
 /** SciStage draws these marks with another element (RunView: strong, em, s). */
@@ -198,7 +206,8 @@ function inlineParagraphs(ctx: Ctx, n: CapturedElementNode, pre: boolean): RichT
           if (line !== '' || span) push({ text: line, ...marks, ...(span ? { span } : {}) } as Run)
         })
       } else {
-        const text = node.replace(/\s+/g, ' ')
+        // Only HTML's own white space folds: no-break, en and em spaces are the author's and stay.
+        const text = node.replace(/[ \t\n\r\f]+/g, ' ')
         if (text !== '') push({ text, ...marks, ...(span ? { span } : {}) } as Run)
       }
       return
@@ -215,6 +224,8 @@ function inlineParagraphs(ctx: Ctx, n: CapturedElementNode, pre: boolean): RichT
       return
     }
     if (!isInline(ctx, node)) throw new Fallback('a picture or a box inside a line of text')
+    // A run is either subscript or superscript, one level deep: nested ones (a_{H-1}) keep their exact look as HTML.
+    if ((node.tag === 'sub' || node.tag === 'sup') && ((marks as { subscript?: true }).subscript || (marks as { superscript?: true }).superscript || span?.tag === 'sub' || span?.tag === 'sup')) throw new Fallback('nested sub/superscript')
     const plain = PLAIN_MARK[node.tag]
     const bare = !node.attrs['class'] && !node.attrs['style'] && !node.attrs['id']
     if (plain && bare && !ctx.styledTags.has(node.tag)) {
@@ -261,14 +272,21 @@ const originOf = (ctx: Ctx, n: CapturedElementNode): { x: number; y: number } =>
 }
 
 function base(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: number }, tag = n.tag): { id: string; layout: { x: number; y: number; w: number; h: number }; html: HtmlIdentity } {
-  const b = { id: ctx.next(), layout: box(ctx, n, parent), html: identityOf(n, tag) }
+  const own = ctx.ownIds ? n.attrs['data-ss-id'] : undefined
+  const id = own && /^[A-Za-z0-9_-]{1,64}$/.test(own) && !ctx.used.has(own) ? own : ctx.next()
+  ctx.used.add(id)
+  const b = { id, layout: box(ctx, n, parent), html: identityOf(n, tag) }
   ctx.places.set(n.path, { kind: 'object', id: b.id, classes: b.html.classes ?? [] })
   return b
 }
 
+/** The attribute on an object the deck's code made (spec I 9): the exported page shows it without script, and drops it before the code runs. */
+export const MADE_BY_CODE = 'data-ss-made-by-code'
+
 function htmlBlock(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: number }, why: string, poster?: string): Component {
   ctx.report.htmlBecause[why] = (ctx.report.htmlBecause[why] ?? 0) + 1
   const b = base(ctx, n, parent)
+  ctx.report.htmlWhy[b.id] = why
   // An element that cannot hold children (img, input) is kept whole inside a box of its own.
   const code = VOID.has(n.tag) || n.tag === 'svg' ? serialize(n) : innerHtml(n)
   if (poster) {
@@ -365,7 +383,9 @@ function classify(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: numb
     // Made by the deck's code: kept as the code drew it, as an html block, except math (KaTeX), which SciStage draws itself.
     if (e.madeByCode && !isKatex(n) && !hasKatexOnly(n)) {
       ctx.report.madeByCode++
-      return htmlBlock(ctx, n, parent, 'made by the deck’s code')
+      // Marked, so that an exported page takes it away just before the deck's code makes it again (spec I 9).
+      const kept = htmlBlock(ctx, n, parent, 'made by the deck’s code')
+      return kept.html ? ({ ...kept, html: { ...kept.html, attrs: { ...(kept.html.attrs ?? {}), [MADE_BY_CODE]: '' } } } as Component) : kept
     }
     const posterOf = (kind: string): string | undefined => ctx.slide.posters.find((p) => p.path === n.path && p.kind === kind)?.file
     if (n.tag === 'img' && n.attrs['data-ss-poster'] === 'canvas') {
@@ -552,11 +572,29 @@ function withStepState(c: Component, classes: Map<string, string[]>, oneByOne: S
   return out
 }
 
+/** Every data-ss-id under a node. */
+function walkIds(n: CapturedElementNode, into: Set<string>): void {
+  const id = n.attrs['data-ss-id']
+  if (id) into.add(id)
+  for (const k of n.children) if (typeof k !== 'string') walkIds(k, into)
+}
+
 const shortName = (s: string): string => (s.length > 80 ? s.slice(0, 79) + '…' : s)
 
 /** Turn a captured deck into a format 5 deck. Throws only if the result fails the model, which would be a bug here. */
-export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingReport } {
-  const report: MappingReport = { objects: {}, editable: 0, keptAsHtml: 0, htmlBecause: {}, madeByCode: 0, sections: [], notMapped: [], code: { kept: 0, data: 0, dropped: [] }, clicks: { beats: 0, animations: 0, left: [], interactions: [] } }
+export interface MapOptions {
+  /** Spec I 9, re-import of a page SciStage exported: keep each element's data-ss-id as its object id. */
+  ownIds?: boolean
+  /** Ids new objects must not take (the exported deck's ids, so a new paragraph never takes a removed card's id). */
+  reserved?: Iterable<string>
+}
+
+export function mapCapturedDeck(d: CapturedDeck, opts: MapOptions = {}): { deck: Deck; report: MappingReport } {
+  const reserved = new Set(opts.reserved ?? [])
+  const used = new Set<string>()
+  // Object ids the page itself names come first: a new object must not take one that a later slide keeps.
+  if (opts.ownIds) for (const s of d.slides) if (s.tree) walkIds(s.tree, reserved)
+  const report: MappingReport = { objects: {}, editable: 0, keptAsHtml: 0, htmlBecause: {}, htmlWhy: {}, madeByCode: 0, sections: [], notMapped: [], code: { kept: 0, data: 0, dropped: [] }, clicks: { beats: 0, animations: 0, left: [], interactions: [], triggers: 0 } }
   const styledCurrent = /\.current-fragment\b/.test(d.css.slide) ? currentFragmentStyler(d.css.slide) : undefined
   const reveal = d.source.how.startsWith('reveal')
   const frames = d.frames.map((chain, i) => ({ id: `f${i + 1}`, chain: chain.map((f) => identityOf({ tag: f.tag, attrs: { ...f.attrs, ...(f.classes.length ? { class: f.classes.join(' ') } : {}), ...(f.id ? { id: f.id } : {}), ...(f.style ? { style: f.style } : {}) } })) }))
@@ -565,24 +603,35 @@ export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingR
   let footerSeen = false
   const slides: Slide[] = d.slides.map((s, i) => {
     let n = 0
-    const ctx: Ctx = { slide: s, byPath: new Map(s.elements.map((e) => [e.path, e])), next: () => `s${i + 1}-${++n}`, report, styledTags, places: new Map() }
+    const next = (): string => {
+      let id = `s${i + 1}-${++n}`
+      while (reserved.has(id) || used.has(id)) id = `s${i + 1}-${++n}`
+      return id
+    }
+    const ownSlide = opts.ownIds ? s.tree?.attrs['data-ss-slide'] : undefined
+    const slideId = ownSlide && /^[A-Za-z0-9_-]{1,64}$/.test(ownSlide) && !used.has(`slide:${ownSlide}`) ? ownSlide : `slide-${i + 1}`
+    used.add(`slide:${slideId}`)
+    const ctx: Ctx = { slide: s, byPath: new Map(s.elements.map((e) => [e.path, e])), next, report, styledTags, places: new Map(), ownIds: opts.ownIds, used }
     const tree = s.tree
     let components = tree ? elementsOf(tree).map((k) => classify(ctx, k, { x: 0, y: 0 })).filter((c): c is Component => c !== null) : []
     // The presses of Next become clicks (spec I 8).
-    const steps = stepsToBeats(s, `slide-${i + 1}`, ctx.places, { reveal, styledCurrent })
+    const steps = stepsToBeats(s, slideId, ctx.places, { reveal, styledCurrent })
     if (steps.classes.size > 0 || steps.oneByOne.size > 0) components = components.map((c) => withStepState(c, steps.classes, steps.oneByOne))
     report.clicks.beats += steps.beats.length
     report.clicks.animations += steps.beats.reduce((k, b) => k + b.items.length, 0)
     for (const l of steps.left) report.clicks.left.push(`Slide ${i + 1}, ${nameOf(s, l.path)}: ${l.why}.`)
-    // Things that change when clicked (the RL card that opens): kept for A3 click triggers.
-    for (const c of s.clicks ?? []) report.clicks.interactions.push(`Slide ${i + 1}, ${nameOf(s, c.path)}: ${clickWords(c)} when clicked; kept for later, when clicks on objects come.`)
+    // Things that change when clicked (the RL card that opens) become click triggers (spec A3 6).
+    const taken = steps.beats.flatMap((b) => [b.id, ...b.items.map((x) => x.id)])
+    const clicked = clicksToTriggers(s, ctx.places, taken)
+    report.clicks.triggers += clicked.triggers.length
+    for (const l of clicked.left) report.clicks.interactions.push(`Slide ${i + 1}, ${nameOf(s, l.path)}: ${clickWords(l.click)} when clicked; not kept, because ${l.why}.`)
     const bg = tree?.attrs['data-background-color']
     if (tree?.attrs['data-background-image']) report.notMapped.push(`Slide ${i + 1}: a reveal background picture (data-background-image) is not brought in yet.`)
     if (tree && elementsOf(tree).some((k) => hasClass(k, 'foot') || hasClass(k, 'footer'))) footerSeen = true
     const name = sections[i]
     if (name) report.sections.push(name)
     return {
-      id: `slide-${i + 1}`,
+      id: slideId,
       background: bg ? { kind: 'color', color: bg } : { kind: 'theme' },
       notes: s.notes,
       layout: null,
@@ -596,11 +645,13 @@ export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingR
       },
       frame: frames[s.frame]?.id ?? 'f1',
       components,
-      beats: steps.beats
+      beats: steps.beats,
+      ...(clicked.triggers.length > 0 ? { triggers: clicked.triggers } : {})
     } as Slide
   })
   if (footerSeen) report.notMapped.push('The deck draws its own footer on each slide; it is kept as it is on every slide, not turned into the SciStage footer yet.')
   report.notMapped.push('Navigation bars, counters and progress bars outside the slides are not brought in: the deck gets SciStage’s own controls.')
+  for (const i of d.report.clicksNotProbed ?? []) report.notMapped.push(`Slide ${i + 1}: what clicking its objects does was not tried, because the deck showed a different number of steps the second time.`)
   // Each one named, so the person can fix it by hand.
   report.notMapped.push(...report.clicks.left, ...report.clicks.interactions)
 
@@ -618,6 +669,12 @@ export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingR
   // Data blocks alone run nothing: without any code the show draws the deck as usual.
   if (code.length === data) code.length = 0
   report.code = { kept: code.length - (code.length > 0 ? data : 0), data: code.length > 0 ? data : 0, dropped }
+  // The deck's demos started from its own navigation: started on enter instead (not counted as the deck's code).
+  const adapter = demoAdapter(code, slides.filter((s) => s.root?.html.attrs?.['data-demo']).length)
+  if (adapter) {
+    code.push(adapter)
+    report.code.added = [DEMO_ADAPTER_NOTE]
+  }
 
   const raw = {
     schemaVersion: SCHEMA_VERSION,

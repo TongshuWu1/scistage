@@ -1,5 +1,5 @@
 import { clipDef, clipKind, type ClipKind, type MotionLib } from './clips'
-import { ANIMATABLE, appearsOn, changedPaths, drawnByPage, freeMotionId, isVisibleAt, leavesOn, objectAt, PAGE_OWNED, viewAt } from './motion'
+import { ANIMATABLE, appearsOn, changedPaths, drawnByPage, findObject, freeMotionId, isVisibleAt, leavesOn, objectAt, PAGE_OWNED, parentOf, targetsOf, viewAt } from './motion'
 import { getPath, setPath } from './paths'
 import type { ClickTrigger, ClipUse, Component, OpenTrigger, Slide, Trigger } from './schema'
 
@@ -23,7 +23,8 @@ export const LOOP_REFUSED = "Looping can't make things appear or leave. Use a cl
 export function triggerProblem(slide: Slide, lib: MotionLib): string | null {
   const triggers = triggersOf(slide)
   if (triggers.length === 0) return null
-  const top = new Set(slide.components.map((c) => c.id))
+  // Top-level objects, and objects of an imported slide at any depth (spec I 8): the page draws those in place.
+  const top = targetsOf(slide)
   const ids = new Set(slide.beats.flatMap((b) => [b.id, ...b.items.map((i) => i.id)]))
   let opens = 0
   const clicked = new Set<string>()
@@ -48,16 +49,43 @@ export function triggerProblem(slide: Slide, lib: MotionLib): string | null {
       if (!top.has(item.target)) return `"${item.target}" is not an object of this slide. Objects inside a group are animated as one, through their group.`
       if (item.set && def.kind !== 'change') return `Only the "change" animation can set new values ("${def.name}" has some).`
       if (isOpen(t) && t.loop !== false && (def.kind === 'enter' || def.kind === 'exit')) return LOOP_REFUSED
+      // As on a click: left/top mean nothing in a flow layout.
+      const parent = parentOf(slide.components, item.target)
+      if (parent && parent.type === 'group' && parent.props?.arrange === 'flow' && Object.keys(item.set ?? {}).some((p) => p.startsWith('layout.'))) {
+        return `"${item.target}" is placed by the layout of its group, so a trigger cannot move or resize it.`
+      }
     }
   }
   return null
+}
+
+/**
+ * A click trigger that does nothing yet: no animations, or only the change a new "Opens and closes" starts with
+ * before anything was edited into it. It is not kept once its object is no longer selected (cleanup C1.2).
+ */
+export function isEmptyClickTrigger(t: Trigger): boolean {
+  return isClick(t) && t.items.every((i) => i.clip === 'change' && Object.keys(i.set ?? {}).length === 0)
+}
+
+/** The slides without empty click triggers, except on the objects in `keep` (selected, or shown in the editor). */
+export function dropEmptyClickTriggers(slides: Slide[], keep: (slideId: string, objectId: string) => boolean): Slide[] {
+  let changed = false
+  const out = slides.map((s) => {
+    const all = s.triggers ?? []
+    const kept = all.filter((t) => !isEmptyClickTrigger(t) || (isClick(t) && keep(s.id, t.on.click)))
+    if (kept.length === all.length) return s
+    changed = true
+    const { triggers: _, ...rest } = s
+    return kept.length > 0 ? { ...s, triggers: kept } : (rest as Slide)
+  })
+  return changed ? out : slides
 }
 
 /** Without triggers on objects that are gone, and without items that animate them (deleting an object takes its trigger along). */
 export function dropTriggerOrphans(slide: Slide): Slide {
   const triggers = slide.triggers
   if (!triggers) return slide
-  const top = new Set(slide.components.map((c) => c.id))
+  const top = targetsOf(slide)
   if (triggers.every((t) => (!isClick(t) || top.has(t.on.click)) && t.items.every((i) => top.has(i.target)))) return slide
   const kept = triggers.filter((t) => !isClick(t) || top.has(t.on.click)).map((t) => ({ ...t, items: t.items.filter((i) => top.has(i.target)) }))
   return { ...slide, triggers: kept }
@@ -89,8 +117,21 @@ export function triggerEnds(slide: Slide, s: number, item: ClipUse): { from: Com
   const kind = kindOf(item)
   if (kind === 'enter') return { from: null, to: base ?? objectAt(slide, item.target, s) }
   if (kind === 'exit') return { from: base, to: null }
+  if (item.clip === 'classes' && base) return { from: base, to: withClasses(base, item) }
   if (kind === 'change' && base && item.set) return { from: base, to: Object.entries(item.set).reduce<Component>((o, [p, v]) => setPath(o, p, v) ?? o, base) }
   return { from: base, to: base }
+}
+
+/** Class names as a list, from a classes clip's knob ("open big"). */
+const classList = (v: unknown): string[] => (typeof v === 'string' ? v.split(/\s+/).filter(Boolean) : [])
+
+/** An imported object with a classes item applied (spec I 8): the deck's CSS draws the difference. */
+export function withClasses(c: Component, item: ClipUse): Component {
+  if (!c.html) return c
+  const add = classList(item.params?.['add'])
+  const remove = new Set(classList(item.params?.['remove']))
+  const classes = [...(c.html.classes ?? []).filter((x) => !remove.has(x) && !add.includes(x)), ...add]
+  return { ...c, html: { ...c.html, classes } } as Component
 }
 
 /**
@@ -105,7 +146,14 @@ export function stateWithTrigger(slide: Slide, s: number, shownAt: Component[], 
     if (to) byId.set(item.target, to)
     else hidden.add(item.target)
   }
-  return slide.components.filter((c) => byId.has(c.id) && !hidden.has(c.id)).map((c) => byId.get(c.id)!)
+  // Objects inside a group (an imported slide's card) are replaced where they sit.
+  const inner = (c: Component): Component => (c.type === 'group' ? ({ ...c, children: c.children.filter((k) => !hidden.has(k.id)).map(swap) } as Component) : c)
+  const swap = (c: Component): Component => {
+    const own = byId.get(c.id)
+    const mine = own && t.items.some((i) => i.target === c.id) ? own : c
+    return inner(mine)
+  }
+  return slide.components.filter((c) => byId.has(c.id) && !hidden.has(c.id)).map((c) => inner(byId.get(c.id)!))
 }
 
 /** Objects that a trigger of the slide makes appear: they are drawn, hidden, so that clicking can bring them in. */
@@ -128,7 +176,7 @@ export function clickables(slide: Slide, s = 0, nameOf: (c: Component) => string
   return clickTriggers(slide)
     .filter((t) => isVisibleAt(slide, t.on.click, s))
     .map((t) => {
-      const c = slide.components.find((x) => x.id === t.on.click)!
+      const c = findObject(slide.components, t.on.click)!
       return { id: t.on.click, name: nameOf(c), verb: clickVerb(t) }
     })
 }

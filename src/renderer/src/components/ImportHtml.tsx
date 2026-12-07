@@ -351,9 +351,19 @@ function Report({ summary: s, onReport, onEdit }: { summary: ImportSummary; onRe
       <div className="imp-body imp-report">
         <div className="imp-kpis">
           <div className="imp-kpi">
-            <div className="imp-kpi-v">{s.same === null ? '—' : `${s.same} / ${s.checked}`}</div>
-            <div className="imp-kpi-k">{s.checked === 1 ? 'slide looks the same' : 'slides look the same'}</div>
-            <div className="imp-kpi-s">{s.same === null ? 'could not be checked' : s.different.length > 0 ? `${s.different.length} ${s.different.length === 1 ? 'needs' : 'need'} a look (below)` : 'all of them'}</div>
+            {s.roundTrip?.unchanged ? (
+              <>
+                <div className="imp-kpi-v">{s.slides}</div>
+                <div className="imp-kpi-k">{s.slides === 1 ? 'slide, as exported' : 'slides, as exported'}</div>
+                <div className="imp-kpi-s">read from SciStage’s own copy in the page</div>
+              </>
+            ) : (
+              <>
+                <div className="imp-kpi-v">{s.same === null ? '—' : `${s.same} / ${s.checked}`}</div>
+                <div className="imp-kpi-k">{s.checked === 1 ? 'slide looks the same' : 'slides look the same'}</div>
+                <div className="imp-kpi-s">{s.same === null ? 'could not be checked' : s.different.length > 0 ? `${s.different.length} ${s.different.length === 1 ? 'needs' : 'need'} a look (below)` : 'all of them'}</div>
+              </>
+            )}
           </div>
           <div className="imp-kpi">
             <div className="imp-kpi-v">{s.editable}</div>
@@ -374,6 +384,15 @@ function Report({ summary: s, onReport, onEdit }: { summary: ImportSummary; onRe
             <div className={`imp-kpi-s ${s.missing.length > 0 ? 'warn' : ''}`}>{s.missing.length} missing</div>
           </div>
         </div>
+        {s.roundTrip && (
+          <Section
+            title="Changes since SciStage exported it"
+            count={s.roundTrip.unchanged ? 'none' : [`${s.roundTrip.kept} kept`, `${s.roundTrip.edited} edited`, `${s.roundTrip.added} new`, `${s.roundTrip.removed} removed`].join(' · ')}
+            open
+          >
+            <ul>{s.roundTrip.lines.slice(0, 200).map((l, k) => <li key={k}>{l}</li>)}</ul>
+          </Section>
+        )}
         {s.different.length > 0 && (
           <Section title="Slides that look different" count={`${s.different.length} · original and SciStage side by side`} open>
             {s.different.map((d) => (
@@ -422,12 +441,13 @@ function Report({ summary: s, onReport, onEdit }: { summary: ImportSummary; onRe
         <Section title="Scripts kept and dropped" count={`${s.scripts.kept} kept · ${s.scripts.dropped.length} dropped`}>
           {s.scripts.kept > 0 ? (
             <p>
-              The deck's own code is kept with the deck{s.scripts.data > 0 ? `, with ${plural(s.scripts.data, 'data block')} it reads` : ''}. It never runs in the editor, and the
-              slide show can't run it yet, so its live demos show as pictures of how they looked.
+              The deck's own code is kept with the deck{s.scripts.data > 0 ? `, with ${plural(s.scripts.data, 'data block')} it reads` : ''}. It runs in the slide show, never in the editor:
+              there, its live demos show as pictures of how they looked.
             </p>
           ) : (
             <p>No code of the deck's own is kept: its live demos show as pictures of how they looked.</p>
           )}
+          {s.scripts.added?.map((a) => <p key={a}>{a}</p>)}
           {s.scripts.dropped.length > 0 && (
             <ul>{s.scripts.dropped.map((d, k) => <li key={k}>{`${d.name}: ${d.why}`}</li>)}</ul>
           )}

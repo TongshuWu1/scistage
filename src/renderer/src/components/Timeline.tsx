@@ -8,6 +8,7 @@ import { allLanes, choiceLanesToAdd, whenLabel, whenOptions, type LaneWhen, clip
 import { Button, ContextMenu, Field, IconButton, Select, type MenuItem } from '../ui'
 import { CURVE_PATHS, type MyCurves } from '../properties/widgets'
 import { rowLabel } from '../properties/panels/animation'
+import { STUDIO_IN_EDITOR } from '../features'
 import { KeyPanel, KnobsPanel } from './KeyPanel'
 import './timeline.css'
 
@@ -381,12 +382,14 @@ export function Timeline(props: {
   }
   /** The arrow keys move a block by one grid step; with Shift they change its length. */
   const toggleOpen = (item: ClipUse): void => {
+    // Opening an animation into its lanes is the Animation Studio's (hidden for now, see features.ts).
+    if (!STUDIO_IN_EDITOR) return
     setKeySel(null)
     setOpenId(openId === item.id ? null : item.id)
     if (openId !== item.id) pick([item.id])
   }
   const onBlockKey = (e: React.KeyboardEvent, item: ClipUse): void => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && STUDIO_IN_EDITOR) {
       e.preventDefault()
       e.stopPropagation()
       return toggleOpen(item)

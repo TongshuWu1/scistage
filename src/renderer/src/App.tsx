@@ -6,13 +6,14 @@ import { LAYOUTS, type SlideLayout } from '@core/layouts'
 import { LayoutPopover } from './components/LayoutGrid'
 import { retryDelayMs, UNTITLED, type OpenResult, type PresInfo } from '@core/library'
 import { next, prev, maxStep, type Position } from '@core/steps'
-import { badgeOf, beatLength, changeLanes, changedPaths, clickCount, isVisibleAt, appearsOn, itemLength, objectAt, viewAt } from '@core/motion'
+import { badgeOf, beatLength, changeLanes, changedPaths, clickCount, findObject, isVisibleAt, appearsOn, itemLength, objectAt, viewAt } from '@core/motion'
 import { clipMoment, clipTitle, lanesOf, recordedValue, timesOf, whenForNewLane, withLaneWhen } from '@core/timeline'
+import { STUDIO_IN_EDITOR } from './features'
 import { StepStrip } from './components/StepStrip'
 import { Timeline, type ClipEdit, type Moment } from './components/Timeline'
 import { clipDef, type ClipTrack } from '@core/clips'
 import { customClip, usesOfEase } from '@core/clipEdit'
-import { commit, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
+import { commit, dropLastStep, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
 import { boundsOf, intoGroup, moveBy, outOfGroup, setBounds, turn } from '@core/geometry'
 import type { AlignMode } from '@core/arrange'
 import { runCommandAt, runCommandInTrigger, type CommandId, type CommandOutcome, type ParamsOf, type ResultOf } from '@core/commands'
@@ -31,14 +32,14 @@ import type { Intent } from '@core/present'
 import { NotesPane } from './components/Notes'
 import { NameDialog } from './components/NameDialog'
 import { SkinDialog } from './components/SkinDialog'
-import { AudienceView, CodeNotice, PresenterView, useCodeFrame, usePresentKeys } from './components/Present'
+import { AudienceView, PresenterView, hasCode, useCodeFrame, usePresentKeys } from './components/Present'
 import { Stage, type Box, type Drawn, type StageEditing, type Tool } from './components/Stage'
 import { Dock, storedDockWidth, type DockTab } from './properties/Dock'
 import { rowLabel } from './properties/panels/animation'
 import { kindOf, Properties } from './properties/Properties'
 import { ObjectsList } from './components/ObjectsList'
 import type { MediaActions, PropsCtx, TabId, TriggerView } from './properties/types'
-import { clickTrigger, isOpen, openTrigger, triggerEnds, triggersOf, viewWithTrigger } from '@core/triggers'
+import { clickTrigger, dropEmptyClickTriggers, isOpen, openTrigger, triggerEnds, triggersOf, viewWithTrigger } from '@core/triggers'
 import { clipKind } from '@core/clips'
 import { playTrigger, type TriggerRun } from './motion/play'
 import { MiniToolbar } from './components/MiniToolbar'
@@ -48,6 +49,7 @@ import { AiActivityDialog, AiChip, AiConnectDialog, AiConsentDialog, useAi } fro
 import { activeEditor, commitActiveEditor, onEditorChange, peekActiveEditor, RichEditor, type Committed } from './components/RichEditor'
 import { HtmlTextEditor } from './html/HtmlTextEditor'
 import { isHtmlSlide } from './html/HtmlSlide'
+import { staticSlide } from './html/staticSlide'
 import { editedElement } from './html/computed'
 import { boxInBlock, flowTargetUnder } from './html/flowDrag'
 import { flowParentOf, isPlaced } from './properties/panels/flow'
@@ -270,6 +272,24 @@ export function App(): React.JSX.Element {
     // realSlide changes with every edit; only a new selection or another slide picks the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownTrigger, realSlide.id])
+  // An "If clicked" that was chosen and left with nothing in it is not kept once its object is no longer
+  // selected or shown (cleanup C1.2): when the person's latest step did only that, the step is taken away.
+  // Anything else (an older deck, a step that did more, Claude's step, nothing to undo) is left as it is.
+  const keepTriggerOf = trigView?.kind === 'click' ? trigView.objectId : null
+  useEffect(() => {
+    const h = histRef.current
+    if (previewRef.current) return
+    // The trigger shown in the editor is kept while something else is selected: that object may be added to it.
+    const keep = (slideId: string, objectId: string): boolean => slideId === realSlide.id && (selectedIds.includes(objectId) || (objectId === keepTriggerOf && selectedIds.length > 0))
+    const slides = dropEmptyClickTriggers(h.present.slides, keep)
+    if (slides === h.present.slides) return
+    const next = dropLastStep(h, { ...h.present, slides }, (a, b) => JSON.stringify(a) === JSON.stringify(b), (label) => !(label ?? '').startsWith('Claude: '))
+    if (next === h) return
+    histRef.current = next
+    setHist(next)
+    // Only a new selection, another trigger shown or another slide: not every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedIds.join(' '), keepTriggerOf, realSlide.id])
   /** A click trigger shown closed: what only it brings in is not on the slide yet, so it is drawn as a ghost (spec A3). */
   const closedTrigger = trigView?.kind === 'click' && !trigView.open ? clickTrigger(realSlide, trigView.objectId) : null
   // With the timeline open on an object's click trigger (shown closed) at Start, the slide is framed and labelled
@@ -547,7 +567,16 @@ export function App(): React.JSX.Element {
     // The next tick, so that text just committed above is part of what is exported.
     setTimeout(() => {
       setStatus({ kind: 'info', text: 'Exporting…' })
-      void window.scistage.exportHtml(serializeDeck(live.current.deck)).then((r) => {
+      const deck = live.current.deck
+      // An imported HTML deck is exported as the deck's own page (spec I 9): its slides drawn as markup here, by the editor's own components.
+      // If that ever fails, the export falls back to the earlier player rather than failing.
+      let slides: { id: string; markup: string; hashes: Record<string, string> }[] | undefined
+      try {
+        slides = deck.styles ? deck.slides.map((s) => staticSlide(deck, s)) : undefined
+      } catch (e) {
+        console.warn('static slide markup failed; exporting with the earlier player', e)
+      }
+      void window.scistage.exportHtml(serializeDeck(deck), slides).then((r) => {
         if (r.ok) {
           const size = r.bytes >= 1024 * 1024 ? `${(r.bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(r.bytes / 1024))} KB`
           const lost = r.missing.length > 0 ? ` ${r.missing.length} missing picture or video file${r.missing.length > 1 ? 's were' : ' was'} left out.` : ''
@@ -1396,8 +1425,8 @@ export function App(): React.JSX.Element {
     if (own.tracks === 'auto' && !execute('clips.update', { clipId: own.id, patch: { tracks: changeLanes(drawerEnds(item).from, drawerEnds(item).to) } }, { key, label }).ok) return
     editClip(item.clip, edits, label, key)
   }
-  // The open clip, while it is still there: on this click or in this trigger, with the timeline open.
-  const openItem = timelineOpen ? (drawerItems.find((i) => i.id === openClip) ?? null) : null
+  // The open clip, while it is still there: on this click or in this trigger, with the timeline open (in-editor Studio only, C1.1).
+  const openItem = STUDIO_IN_EDITOR && timelineOpen ? (drawerItems.find((i) => i.id === openClip) ?? null) : null
   const openDef = openItem ? clipDef(openItem.clip, deck) : undefined
   /** The moment of the open clip that the playhead holds: there, moving the object writes keys. */
   const recordAt = openItem && openDef && openDef.tracks !== 'auto' && held && !held.run && preview === null ? clipMoment(held.ms, openItem.at, itemLength(openItem, deck) / timesOf(openItem, deck)) : null
@@ -1644,11 +1673,11 @@ export function App(): React.JSX.Element {
     return (
       <ThemeContext.Provider value={deck.theme}>
         {show.role === 'audience' ? (
-          <AudienceView deck={deck} state={show.state} send={sendIntent} digits={presentDigits} code={showCode} />
+          // The notice that code runs (spec I 7.3): here only with no presenter view open, as a chip in the controls.
+          <AudienceView deck={deck} state={show.state} send={sendIntent} digits={presentDigits} code={showCode} codeNotice={!show.presenterWindow} />
         ) : (
-          <PresenterView deck={deck} state={show.state} send={sendIntent} digits={presentDigits} codeErrors={show.codeErrors} />
+          <PresenterView deck={deck} state={show.state} send={sendIntent} digits={presentDigits} codeErrors={show.codeErrors} codeNotice={hasCode(deck)} />
         )}
-        <CodeNotice deck={deck} />
       </ThemeContext.Provider>
     )
   }
@@ -1831,7 +1860,8 @@ export function App(): React.JSX.Element {
     setTrig((t) => (t && t.kind === 'click' ? { ...t, open: false } : null))
   }
   /** An object's name for the trigger labels, the same as its row in the build list and the timeline: its own name, its first words, or what it is. */
-  const triggerName = (id: string): string => rowLabel(realSlide.components.find((x) => x.id === id), id, (c) => kindOf(c).label)
+  // At any depth: an imported card inside its grid can be the clicked object (spec A3 6).
+  const triggerName = (id: string): string => rowLabel(findObject(realSlide.components, id) ?? undefined, id, (c) => kindOf(c).label)
   /** The "Opens" chip: the slide's open trigger is edited and played (spec A3 3.3). */
   const pickOpens = (): void => {
     pickClick(0)

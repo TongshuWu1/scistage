@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { runCommand, runCommandInTrigger } from '@core/commands'
 import { stateAt } from '@core/motion'
 import { parseDeck, SCHEMA_VERSION, serializeDeck, type Deck, type Slide } from '@core/schema'
-import { clickables, dropTriggerOrphans, enteringByTrigger, LOOP_REFUSED, stateWithTrigger, triggerEnds, triggerProblem } from '@core/triggers'
+import { clickables, dropEmptyClickTriggers, dropTriggerOrphans, isEmptyClickTrigger, enteringByTrigger, LOOP_REFUSED, stateWithTrigger, triggerEnds, triggerProblem } from '@core/triggers'
 
 // Spec A3: triggers. What plays when the slide opens, and when an object is clicked in the show.
 
@@ -85,6 +87,24 @@ describe('trigger commands (spec A3 section 4)', () => {
     d = run(d, 'triggers.setOpen', { loop: true })
     expect(slideOf(d).triggers?.[0]).toMatchObject({ loop: true, items: [{ id: 'arrow-pulse' }] })
     expect(slideOf(run(d, 'triggers.setOpen', { items: [] })).triggers).toBeUndefined()
+  })
+  it('cleanup C1.2: an If clicked with nothing in it', () => {
+    let d = run(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'toggle' })
+    const t = slideOf(d).triggers![0]!
+    // A new "Opens and closes" starts with a change that sets nothing yet: empty.
+    expect(isEmptyClickTrigger(t)).toBe(true)
+    expect(isEmptyClickTrigger(slideOf(run(d, 'triggers.updateItem', { trigger: t.id, itemId: t.items[0]!.id, patch: { set: { 'layout.y': 50 } } })).triggers![0]!)).toBe(false)
+    expect(isEmptyClickTrigger(slideOf(run(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'replay' })).triggers![0]!)).toBe(false)
+    // Swept unless its object is kept (selected or shown).
+    expect(dropEmptyClickTriggers(d.slides, () => true)).toBe(d.slides)
+    expect(dropEmptyClickTriggers(d.slides, () => false)[0]!.triggers).toBeUndefined()
+    // Removing the last animation of a click trigger removes the trigger.
+    d = run(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'replay' })
+    const r = slideOf(d).triggers![0]!
+    expect(slideOf(run(d, 'triggers.removeItem', { trigger: r.id, itemId: r.items[0]!.id })).triggers).toBeUndefined()
+    // The open trigger is left alone by both.
+    d = run(deckWith(), 'triggers.setOpen', { items: [{ target: 'card', clip: 'pulse' }, { target: 'late', clip: 'pulse' }] })
+    expect(dropEmptyClickTriggers(d.slides, () => false)).toBe(d.slides)
   })
   it('add, change, move and remove items', () => {
     let d = run(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'toggle', items: [{ target: 'card', clip: 'change', set: { 'layout.y': 50 } }] })
@@ -205,5 +225,37 @@ describe('editing while a click trigger is shown open (spec A3 3.3)', () => {
     const d2 = run(d, 'triggers.addItem', { trigger: t.id, item: { target: 'late', clip: 'disappear' } })
     const r = runCommandInTrigger(d2, { slideId: 's', click: 1, triggerId: t.id }, 'objects.update', { slideId: 's', ids: ['card'], patch: [{ path: 'layout.x', value: 120 }] })
     expect(r.ok && slideOf(r.deck).components.map((c) => c.id)).toEqual(['card', 'answer', 'arrow', 'late'])
+  })
+})
+
+describe('imported slides: cards inside their group, opened by a class (spec A3 6, spec I 8)', () => {
+  const html = (): Deck => {
+    const r = parseDeck(readFileSync(join(__dirname, '..', 'e2e', 'fixtures', 'html-deck.scistage'), 'utf8'))
+    if (!r.ok) throw new Error(r.error)
+    return r.deck
+  }
+  const card = { id: 'card-b-clicked', on: { click: 'card-b' }, mode: 'toggle' as const, items: [{ id: 'card-b-open', target: 'card-b', clip: 'classes', at: 0, params: { add: 'open', remove: '' } }] }
+  it('a page-drawn object inside a group can be clicked, and its classes change', () => {
+    const d = html()
+    const s = { ...d.slides[1]!, triggers: [card] }
+    expect(triggerProblem(s, d)).toBeNull()
+    expect(clickables(s).map((c) => c.id)).toEqual(['card-b'])
+    const open = stateWithTrigger(s, 0, stateAt(s, 0), card)
+    const grid = open.find((c) => c.id === 'grid-2')
+    if (grid?.type !== 'group') throw new Error('the grid stays a group')
+    expect(grid.children.map((k) => [k.id, k.html?.classes])).toEqual([['card-a', ['card']], ['card-b', ['card', 'open']], ['card-c', ['card']]])
+  })
+  it('the same command works through runCommand, and stateAt still ignores it', () => {
+    const d = html()
+    const r = runCommand(d, 'triggers.setClick', { slideId: d.slides[1]!.id, objectId: 'card-b', mode: 'toggle', items: [{ target: 'card-b', clip: 'classes', at: 0, params: { add: 'open', remove: '' } }] })
+    if (!r.ok) throw new Error(r.error)
+    const s = r.deck.slides[1]!
+    expect(s.triggers?.[0]?.on).toEqual({ click: 'card-b' })
+    const grid = stateAt(s, 0).find((c) => c.id === 'grid-2')
+    expect(grid?.type === 'group' && grid.children[1]!.html?.classes).toEqual(['card'])
+  })
+  it('a SciStage group still counts as one: what is inside it cannot be clicked on its own', () => {
+    const d = deckWith({ components: [{ id: 'g', type: 'group', layout: { x: 0, y: 0, w: 400, h: 400 }, children: [{ id: 'in', type: 'shape', layout: { x: 0, y: 0, w: 100, h: 100 }, props: {} }] }], beats: [] })
+    expect(error(d, 'triggers.setClick', { objectId: 'in', mode: 'replay' })).toMatch(/clicked through their group/)
   })
 })

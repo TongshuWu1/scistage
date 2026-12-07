@@ -56,7 +56,7 @@ const read = () => JSON.parse(readFileSync(file, 'utf8'))
 t.ok('off by default: no connection file', !existsSync(connection))
 const client = await newClient()
 const tools = (await client.listTools()).tools.map((x) => x.name)
-t.equal('the bridge lists the tools', tools, ['get_guide', 'get_deck', 'get_slide', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'create_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
+t.equal('the bridge lists the tools', tools, ['get_guide', 'get_deck', 'get_slide', 'get_styles', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'create_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
 let r = await call(client, 'get_deck')
 t.ok('off: a call says SciStage is not reachable', r.isError && /not reachable/.test(textOf(r)), textOf(r))
 
@@ -68,7 +68,10 @@ await win.locator('.ai-connect .ui-toggle').click()
 t.ok('on: the connection file appears', await until(() => existsSync(connection)))
 await win.waitForTimeout(200)
 await win.screenshot({ path: join(outputDir, 'mcp-connect-on.png') })
-t.match('on: the Claude Code line', await win.locator('.ai-connect code').innerText(), /^claude mcp add --scope user scistage -e ELECTRON_RUN_AS_NODE=1 -- ".+" ".+scistage-mcp\.js"$/)
+t.equal('Claude Code and the folders are folded rows', await win.locator('.ai-row-head[aria-expanded="false"]').count(), 2)
+await win.getByRole('button', { name: /^Claude Code/ }).click()
+await win.getByRole('button', { name: /^Folders Claude may always use/ }).click()
+t.match('on: the Claude Code line', await win.locator('.ai-command code').innerText(), /^claude mcp add --scope user scistage -e ELECTRON_RUN_AS_NODE=1 -- ".+" ".+scistage-mcp\.js"$/)
 t.ok('on: remembered in settings.json', await until(() => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')).aiAccess === true))
 t.equal('no allowed folders yet: says so', await win.locator('.ai-folders-empty').innerText(), 'None yet. Claude asks the first time it needs a picture from a folder.')
 await win.screenshot({ path: join(outputDir, 'm2-connect-empty.png') })
@@ -104,9 +107,10 @@ t.ok('get_guide: tells Claude that objects have no step', /Objects have no `step
 {
   // Every command the guide names exists, so Claude is never sent to a command that is not there.
   const known = JSON.parse(textOf(await call(client, 'list_commands'))).map((c) => c.id)
-  const named = [...new Set([...guideText.matchAll(/`((?:slides|objects|motion|beats|html|css|deck|assets)\.[A-Za-z]+)/g)].map((m) => m[1]))]
+  const named = [...new Set([...guideText.matchAll(/`((?:slides|objects|motion|beats|html|css|deck|assets|clips|eases|triggers)\.[A-Za-z]+)/g)].map((m) => m[1]))]
   // html.style is a field of an object (its inline style), not a command.
   t.equal('get_guide: every command it names exists', named.filter((n) => !known.includes(n) && n !== 'html.style'), [])
+  t.ok('get_guide: names get_styles and says to read a rule with it first', /`get_styles \{/.test(guideText) && /get_styles first/.test(guideText))
   t.ok('get_guide: names the animation and HTML commands', ['motion.add', 'motion.appearOn', 'motion.leaveOn', 'motion.stagger', 'html.setStyle', 'objects.setArrange', 'css.setRule'].every((n) => named.includes(n)), named.join(' '))
   // …and every tool.
   const toolsNamed = [...new Set([...guideText.matchAll(/\b((?:get|add|list|replace|run|check|screenshot|create)_[a-z_]+)\b/g)].map((m) => m[1]))]
@@ -122,6 +126,8 @@ r = await call(client, 'get_slide', { slideId })
 t.equal('get_slide: the slide as stored', canonical(json(r)), canonical(read().slides[1]))
 r = await call(client, 'get_slide', { slideId: 'nope' })
 t.ok('get_slide: an unknown id is a plain error', r.isError && /no slide with the id "nope"/.test(textOf(r)))
+r = await call(client, 'get_styles', {})
+t.ok('get_styles: a deck made in SciStage has no stylesheet, said plainly', r.isError && /no deck stylesheet/.test(textOf(r)))
 r = await call(client, 'get_selection')
 t.equal('get_selection: the slide on screen', json(r).slideId, deck.slides[0].id)
 r = await call(client, 'screenshot_slide', { slideId })
@@ -258,6 +264,34 @@ r = await call(client, 'run_commands', { label: 'Result on click 1, pulse on cli
 t.ok('the guide\'s animation example runs as one batch', !r.isError, textOf(r))
 const beats = JSON.parse(textOf(await call(client, 'get_slide', { slideId: firstSlide }))).beats
 t.equal('…and makes two clicks: the text appears, then the picture pulses', beats.map((b) => b.items.map((i) => i.clip)), [['appear'], ['pulse']])
+
+// The guide's examples for own clips, curves and paths, and for triggers, taken from the guide's own text and run as
+// they stand: only the ids in <angle brackets> are filled in.
+{
+  const blocks = [...guideText.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1])
+  const example = (has) => blocks.find((b) => b.includes(has)) ?? ''
+  const fill = (text, ids) => JSON.parse(Object.entries(ids).reduce((x, [name, value]) => x.replaceAll(`<${name}>`, value), text))
+  r = await call(client, 'run_commands', { label: 'Three boxes for the examples', commands: [{ id: 'objects.add', params: { slideId: firstSlide, objects: [200, 700, 1200].map((x) => ({ type: 'shape', layout: { x, y: 300, w: 300, h: 160 }, props: { shape: 'roundRect' } })) } }] })
+  const [arrow, card, answer] = json(r).results[0].ids
+  const slideNow = async () => JSON.parse(textOf(await call(client, 'get_slide', { slideId: firstSlide })))
+  const clicksBefore = (await slideNow()).beats.length
+
+  r = await call(client, 'run_commands', { label: 'Hop with a knob, and a bent move', commands: fill(example('"clips.create"'), { id: firstSlide, 'first id': arrow, 'second id': card }) })
+  t.ok("the guide's example for a clip of one's own, a saved curve and a path runs as one batch", !r.isError, textOf(r))
+  // Read from the file, which autosave writes a moment later.
+  await until(() => deckNow().clips.some((c) => c.name === 'Hop') && deckNow().eases.some((e) => e.name === 'Soft overshoot'))
+  const hop = deckNow().clips.find((c) => c.name === 'Hop')
+  t.equal('…the clip has its knob, and its middle key follows it', [hop?.kind, hop?.params.map((p) => [p.name, p.type, p.default]), hop?.tracks.find((k) => k.prop === 'y')?.keys.map((k) => JSON.stringify(k.v))], ['emphasis', [['height', 'number', 60]], ['"$from"', '{"$from":true,"add":{"$param":"height"},"times":-1}', '"$from"']])
+  const added = (await slideNow()).beats
+  const last = added.at(-1).items
+  const curve = deckNow().eases.find((e) => e.name === 'Soft overshoot')
+  t.equal('…one new click plays the clip with this use\'s knob, and the move with the saved curve along a bent path', [added.length - clicksBefore, last.map((i) => [i.target, i.clip === hop?.id ? 'hop' : i.clip]), last[0].params, last[1].ease === curve?.id, last[1].path], [1, [[arrow, 'hop'], [card, 'change']], { height: 90 }, true, { c1: [0.3, 0.5], c2: [0.7, 0.5] }])
+
+  r = await call(client, 'run_commands', { label: 'A pulsing arrow and a card that reveals', commands: fill(example('"triggers.setOpen"'), { id: firstSlide, 'arrow id': arrow, 'card id': card, 'answer id': answer }) })
+  t.ok("the guide's example for triggers runs as one batch", !r.isError, textOf(r))
+  const triggers = (await slideNow()).triggers
+  t.equal('…the slide has a looping open trigger and a toggle on the card that brings the answer in', triggers.map((x) => [x.on.open ? 'open' : x.on.click, x.loop ?? x.mode, x.items.map((i) => [i.target, i.clip])]), [['open', true, [[arrow, 'pulse']]], [card, 'toggle', [[answer, 'fade-in']]]])
+}
 await call(client, 'run_commands', { label: 'Remove the test clicks', commands: [{ id: 'beats.remove', params: { slideId: firstSlide, click: 2 } }, { id: 'beats.remove', params: { slideId: firstSlide, click: 1 } }] })
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" onload="alert(1)"><script>alert(2)</script><rect width="400" height="300" fill="#1f6feb"/><image href="https://example.com/x.png"/></svg>'
 r = await call(client, 'add_image', { slideId: firstSlide, data: Buffer.from(svg).toString('base64'), mime: 'image/svg+xml', name: 'diagram', box: { x: 100, y: 100, w: 400, h: 300 } })
@@ -330,6 +364,7 @@ await win.getByRole('menuitem', { name: /^AI activity/ }).click()
 t.equal('AI activity: each picture is one step', (await win.locator('.ai-activity li .ai-label').allInnerTexts()).slice(0, 3), ['add picture more', 'replace picture fig3_results', 'add video clip'])
 await win.getByRole('button', { name: 'Close', exact: true }).click()
 await s.menu('aiConnect')
+await win.getByRole('button', { name: /^Folders Claude may always use\s*2 folders/ }).click()
 await win.waitForSelector('.ai-folders')
 t.equal('Connect: lists the allowed folders', await win.locator('.ai-folders .ai-folder-path').allInnerTexts(), [figures, extra])
 await win.screenshot({ path: join(outputDir, 'm2-connect-folders.png') })
@@ -340,6 +375,24 @@ a = await asked({ slideId: firstSlide, path: join(figures, 'photo.png') }, 'Don�
 t.ok('a removed folder is asked about again', a.shown && a.r.isError, textOf(a.r))
 
 await client.close()
+
+// ---------- "Undo everything since Claude connected" starts at Claude's first change, not at the connection
+// (spec M3: the bridge now connects as soon as the AI app starts it, long before it changes anything).
+t.ok('the last AI app left', await until(async () => (await win.locator('.ai-chip').innerText()) !== 'Claude connected'))
+const later = await newClient()
+t.ok('a new AI app connects without any call', await until(async () => (await win.locator('.ai-chip').innerText()) === 'Claude connected'))
+const slidesBefore = deckNow().slides.length
+await s.menu('addSlide') // the user's own change, after the connection but before Claude changes anything
+t.ok('the user adds a slide', await until(() => deckNow().slides.length === slidesBefore + 1))
+const titleBefore = deckNow().title
+r = await call(later, 'run_commands', { label: 'Retitle', commands: [{ id: 'deck.set', params: { title: 'Claude again' } }] })
+t.ok('then Claude changes something', !r.isError && (await until(() => deckNow().title === 'Claude again')), textOf(r))
+await win.locator('.ai-chip').click()
+await win.getByRole('menuitem', { name: /^AI activity/ }).click()
+await win.getByRole('button', { name: 'Undo everything since Claude connected' }).click()
+t.ok("undo everything: Claude's change is gone, the user's earlier slide stays, and nothing is asked", await until(() => deckNow().title === titleBefore && deckNow().slides.length === slidesBefore + 1) && (await win.locator('.ai-confirm').count()) === 0)
+await win.getByRole('button', { name: 'Close', exact: true }).click()
+await later.close()
 t.equal('no errors in the page', s.errors, [])
 await s.close()
 

@@ -5,7 +5,7 @@ import type { PrintSteps } from '@core/print'
 import type { SaveVersionResult, VersionEntry, VersionList } from '@core/versions'
 import type { ImportEvent, ImportSummary } from '@core/htmlCapture'
 import type { CopyResult, HomeData, HomeOps, OpenResult, PresInfo, WriteResult } from '@core/library'
-import type { McpInfo, McpState } from '../../mcp/protocol'
+import type { DesktopInfo, McpInfo, McpState } from '../../mcp/protocol'
 
 export type PresentRole = 'audience' | 'presenter'
 /** Sent by the main process to every window of a running slide show. */
@@ -99,10 +99,10 @@ declare global {
       onCloseRequest(cb: () => void): () => void
       closeReady(ok: boolean): void
       reload(): void
-      exportHtml(deckJson: string): Promise<{ ok: true; path: string; kind: 'file' | 'folder'; bytes: number; missing: string[] } | Fail>
+      exportHtml(deckJson: string, slides?: { id: string; markup: string; hashes?: Record<string, string> }[]): Promise<{ ok: true; path: string; kind: 'file' | 'folder'; bytes: number; missing: string[] } | Fail>
       exportPdf(deckJson: string): Promise<{ ok: true; path: string; pages: number; bytes: number } | Fail>
       exportPng(deckJson: string): Promise<{ ok: true; path: string; files: number } | Fail>
-      printInfo(): Promise<{ deckJson: string; steps: PrintSteps; single: boolean } | null>
+      printInfo(): Promise<{ deckJson: string; steps: PrintSteps; single: boolean; quick?: boolean } | null>
       printReady(index: number): void
       onPrintShow(cb: (index: number) => void): () => void
       pickMedia(kind: 'image' | 'video', multiple: boolean): Promise<AssetResult>
@@ -129,14 +129,23 @@ declare global {
       startPresenting(deckJson: string, slide: number): Promise<{ ok: true } | { ok: false; error: string }>
       presentInfo(): Promise<{ deckJson: string; state: PresentState; role: PresentRole; codeErrors: CodeProblem[] } | null>
       presentIntent(intent: Intent): void
-      presentPlayer(): Promise<string | null>
+      /** The page that runs the deck's code (spec I 7.4), from the slides as drawn here. */
+      presentPlayer(slides: { id: string; markup: string }[]): Promise<string | null>
       presentCodeError(problem: CodeProblem): void
+      presentMirror(width: number): void
+      onPresentMirror(cb: (frame: string | null, paused: boolean) => void): () => void
       onPresentState(cb: (s: PresentBroadcast | null) => void): () => void
       mcpInfo(): Promise<McpInfo>
       mcpSetEnabled(on: boolean): Promise<McpState>
       mcpStop(): Promise<McpState>
       mcpReconnect(): Promise<McpState>
-      mcpOpenBundle(): Promise<{ ok: true } | { ok: false; error: string }>
+      mcpDesktop(): Promise<DesktopInfo>
+      mcpDesktopConnect(anyway: boolean): Promise<{ ok: true } | { ok: false; error: 'none' | 'invalid' | 'failed' }>
+      mcpDesktopRemove(): Promise<DesktopInfo>
+      mcpDesktopRunning(): Promise<number[]>
+      mcpShowBundle(): Promise<boolean>
+      mcpDragBundle(): void
+      mcpGetDesktop(): Promise<void>
       mcpCopyCommand(): Promise<boolean>
       mcpFolders(): Promise<string[]>
       mcpRemoveFolder(folder: string): Promise<string[]>

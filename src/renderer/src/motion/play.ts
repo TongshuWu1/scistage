@@ -222,14 +222,15 @@ function insideOf(c: Component | null, path: string[] | undefined): Component | 
  * leave on it are still drawn as they were). `onLeft` is called for each leaving object when its
  * animations are over (`atOnce`: it had none). Returns what is playing: to end it, or to hold it at a moment.
  */
-export function playClick(stage: HTMLElement, slide: Slide, step: number, theme: Theme, lib: MotionLib, onLeft: (id: string, atOnce: boolean) => void): Playing {
+export function playClick(stage: HTMLElement, slide: Slide, step: number, theme: Theme, lib: MotionLib, onLeft: (id: string, atOnce: boolean) => void, pageRoot?: ParentNode): Playing {
   const beat = slide.beats[step - 1]
   const running: Animation[] = []
   const redraw: (() => void)[] = []
   let stopped = false
   const ownEl = (id: string): HTMLElement | undefined => [...stage.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id)
-  // The objects of an imported HTML slide are drawn in the shadow root of the slide's HTML layer.
-  const page = stage.querySelector(':scope > .html-host')?.shadowRoot ?? null
+  // The objects of an imported HTML slide are drawn in the shadow root of the slide's HTML layer
+  // (or, in an exported page, in the page itself: `pageRoot`).
+  const page = pageRoot ?? stage.querySelector(':scope > .html-host')?.shadowRoot ?? null
   const pageEl = (id: string): Element | null => page?.querySelector(`[data-ss-id="${CSS.escape(id)}"]`) ?? null
   for (const item of beat?.items ?? []) {
     const def = clipDef(item.clip, lib)
@@ -324,6 +325,43 @@ function periodic(a: Anim, period: number): Anim {
   return { ...a, keyframes: keys, delay: 0, duration: period, easing: 'linear', iterations: 1 }
 }
 
+/** A class change of a trigger on one element: what it adds and takes away there, and whether it is in place. */
+interface ClassOp {
+  el: Element
+  add: string[]
+  remove: string[]
+  on: boolean
+}
+
+const classWords = (v: unknown): string[] => (typeof v === 'string' ? v.split(/\s+/).filter(Boolean) : [])
+
+function setClasses(op: ClassOp, on: boolean): void {
+  if (op.on === on) return
+  op.on = on
+  for (const c of on ? op.remove : op.add) op.el.classList.remove(c)
+  for (const c of on ? op.add : op.remove) op.el.classList.add(c)
+}
+
+/** The deck's CSS transitions running on the element and inside it (they start once styles are worked out). */
+function transitionsOf(op: ClassOp): Animation[] {
+  getComputedStyle(op.el).opacity
+  return op.el.getAnimations({ subtree: true }).filter((a) => typeof CSSTransition !== 'undefined' && a instanceof CSSTransition)
+}
+
+function transitionsDone(op: ClassOp): Promise<unknown> {
+  return Promise.all(transitionsOf(op).map((a) => a.finished))
+}
+
+function jumpTransitions(op: ClassOp): void {
+  for (const a of transitionsOf(op)) {
+    try {
+      a.finish()
+    } catch {
+      // An endless one has no end to jump to.
+    }
+  }
+}
+
 /** What is playing for one trigger. */
 export interface TriggerRun {
   /** Play the other way from wherever it is now (toggle: close, or open again). Resolves when it settles at either end. */
@@ -339,16 +377,37 @@ export interface TriggerRun {
  * trigger plays (Infinity = forever); a change then goes there and back each time. Objects that a trigger
  * brings in are drawn hidden by the stage (.trigger-waiting / data-ss-waiting) and shown here.
  */
-export function playTrigger(stage: HTMLElement, slide: Slide, step: number, items: ClipUse[], theme: Theme, lib: MotionLib, loops = 1): TriggerRun {
+export function playTrigger(stage: HTMLElement, slide: Slide, step: number, items: ClipUse[], theme: Theme, lib: MotionLib, loops = 1, pageRoot?: ParentNode): TriggerRun {
   const running: Animation[] = []
   const ownEl = (id: string): HTMLElement | undefined => [...stage.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id)
-  const page = stage.querySelector(':scope > .html-host')?.shadowRoot ?? null
+  const page = pageRoot ?? stage.querySelector(':scope > .html-host')?.shadowRoot ?? null
   const pageEl = (id: string): Element | null => page?.querySelector(`[data-ss-id="${CSS.escape(id)}"]`) ?? null
   const looping = loops > 1 || loops === Infinity
   const period = looping ? Math.max(0, ...items.map((i) => i.at + itemLength(i, lib))) : 0
+  // Class changes of an imported element (spec I 8): SciStage only changes the classes, at the item's time,
+  // and the deck's own CSS transitions draw the motion. Played back, the classes go back the same way.
+  const classOps: ClassOp[] = []
+  let forward = true
+  /** Shapes whose size animates: followed again each time the trigger turns round. */
+  const follows: (() => void)[] = []
   for (const item of items) {
     const def = clipDef(item.clip, lib)
     if (!def) continue
+    if (item.clip === 'classes') {
+      const el = ownEl(item.target) ?? pageEl(item.target)
+      if (!el) continue
+      const add = classWords(item.params?.['add']).filter((c) => !el.classList.contains(c))
+      const remove = classWords(item.params?.['remove']).filter((c) => el.classList.contains(c))
+      const op: ClassOp = { el, add, remove, on: false }
+      // A timer for the item's start, so the change waits as long as the item says (and turns back with the rest).
+      const timer = el.animate([], { delay: item.at, duration: 1, fill: 'both' })
+      timer.addEventListener('finish', () => {
+        if (forward) setClasses(op, true)
+      })
+      running.push(timer)
+      classOps.push(op)
+      continue
+    }
     const { from, to } = triggerEnds(slide, step, item)
     const change = def.kind === 'change'
     const timing = { fill: 'both' as FillMode, iterations: looping ? (change ? loops * 2 : loops) : undefined, direction: (looping && change ? 'alternate' : 'normal') as PlaybackDirection }
@@ -358,12 +417,25 @@ export function playTrigger(stage: HTMLElement, slide: Slide, step: number, item
     const target: Element | null = el ?? inPage
     if (!target) continue
     if (el) {
+      // A shape that changes size is drawn again for each size, as on a click (followSize).
+      const sizing = new Map<HTMLElement, { shape: Component | null; anims: Animation[] }>()
       for (const a of anims) {
         if (a.part === 'line') continue
         // An object inside the animated group: its own element, found by the ids that lead to it.
         let on: HTMLElement | null = el
         for (const id of a.inside ?? []) on = on ? ([...on.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id) ?? null) : null
-        if (on) running.push(...start(on, a, theme, true, timing))
+        if (!on) continue
+        const started = start(on, a, theme, true, timing)
+        running.push(...started)
+        if (a.part === 'box' && (a.css === 'width' || a.css === 'height')) {
+          const known = sizing.get(on) ?? { shape: insideOf(to ?? from, a.inside), anims: [] }
+          known.anims.push(...started)
+          sizing.set(on, known)
+        }
+      }
+      for (const [on, { shape, anims: sized }] of sizing) {
+        followSize(on, shape, sized)
+        follows.push(() => followSize(on, shape, sized))
       }
     // The page draws the object as the click left it (from), so moves are measured from there; one that comes in is drawn where it lands.
     } else if (inPage && (from ?? to)) running.push(...startHtml(inPage, anims, (from ?? to)!, theme, true, def.tracks === 'auto', timing))
@@ -377,8 +449,12 @@ export function playTrigger(stage: HTMLElement, slide: Slide, step: number, item
     reverse: () => {
       // Flips direction from wherever each animation is; pressed again while closing, it opens again.
       // The caller decides what to do once it settles (the stage takes a closed trigger away).
+      forward = !forward
       for (const a of running) a.reverse()
-      return Promise.all(running.map((a) => a.finished)).then(
+      for (const f of follows) f()
+      // Closing: classes that were changed go back now, and the deck's transitions turn round from where they are.
+      if (!forward) for (const op of classOps) if (op.on) setClasses(op, false)
+      return Promise.all([...running.map((a) => a.finished), ...classOps.map(transitionsDone)]).then(
         () => undefined,
         () => undefined
       )
@@ -391,9 +467,19 @@ export function playTrigger(stage: HTMLElement, slide: Slide, step: number, item
           // A loop that runs forever has no end to jump to.
         }
       }
+      for (const op of classOps) {
+        setClasses(op, forward)
+        jumpTransitions(op)
+      }
     },
     cancel: () => {
       for (const a of running) a.cancel()
+      // Back to the classes the page draws, at once: the deck's transitions jump to their end.
+      for (const op of classOps) {
+        if (!op.on) continue
+        setClasses(op, false)
+        jumpTransitions(op)
+      }
     }
   }
 }

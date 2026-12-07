@@ -4,7 +4,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checker, fixture, FORMAT, launchApp, outputDir } from './helpers.mjs'
+import { pathToFileURL } from 'node:url'
+import { checker, fixture, FORMAT, launchApp, launchBrowser, outputDir } from './helpers.mjs'
 
 const t = checker('triggers')
 const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
@@ -105,6 +106,7 @@ await shot('card-opening')
 await finish()
 t.equal('card open: the detail stays shown', await visibility('detail'), 'visible')
 t.equal('card open: the card stays grown', await comp('card').evaluate((e) => getComputedStyle(e).height), '340px')
+t.ok('card open: its outline is drawn again at the grown size, not stretched', await until(() => comp('card').evaluate((e) => e.querySelector(':scope > .shape > svg')?.getAttribute('height') === '340')))
 
 await comp('card').click()
 await win.waitForTimeout(50)
@@ -115,6 +117,7 @@ await until(async () => (await animsOn('card')).length === 0)
 t.equal('card closed: its animations are taken away', [(await animsOn('card')).length, (await animsOn('detail')).length], [0, 0])
 t.equal('card closed: the detail is hidden again', await visibility('detail'), 'hidden')
 t.equal('card closed: the card is back to its size', await comp('card').evaluate((e) => getComputedStyle(e).height), '300px')
+t.ok('card closed: and so is its outline', await until(() => comp('card').evaluate((e) => e.querySelector(':scope > .shape > svg')?.getAttribute('height') === '300')))
 
 // ---------- toggle pressed again while closing opens it again from there
 await comp('card').click(); await win.waitForTimeout(80)
@@ -264,6 +267,29 @@ t.equal('Start: picking another chip stops it', await win.evaluate(() => documen
   await shot('timeline-empty')
   await field('When clicked in the show').selectOption('none'); await win.waitForTimeout(150)
   await win.locator('.step-timeline').click(); await win.waitForTimeout(150)
+// An "If clicked" left with nothing in it is not kept (cleanup C1.2).
+{
+  const undoLabel = () => win.evaluate(() => [...document.querySelectorAll('button')].find((b) => /^Undo/.test(b.getAttribute('aria-label') ?? ''))?.getAttribute('aria-label') ?? '')
+  const before = await undoLabel()
+  await win.mouse.click(...(await at(1200, 200))); await win.waitForTimeout(150)
+  await field('When clicked in the show').selectOption('toggle')
+  t.ok('Reward: Opens and closes makes a trigger with nothing edited into it yet', await until(() => trigOf('reward')?.mode === 'toggle'))
+  await win.mouse.click(...(await at(1000, 1000))); await win.waitForTimeout(300)
+  t.ok('select nothing: the empty "If clicked" is gone', await until(() => !(read().slides[0].triggers ?? []).some((x) => x.on.click === 'reward')), JSON.stringify(read().slides[0].triggers))
+  t.equal('and its step with it: undo is where it was before', await undoLabel(), before)
+  await win.keyboard.press('Control+y'); await win.waitForTimeout(300)
+  t.ok('Redo brings nothing back', !(read().slides[0].triggers ?? []).some((x) => x.on.click === 'reward') && (await undoLabel()) === before)
+  // Removing the last animation of an "If clicked" removes it, in the same step.
+  await win.mouse.click(...(await at(1200, 200))); await win.waitForTimeout(150)
+  await field('When clicked in the show').selectOption('replay')
+  t.ok('Plays each time: it pulses', await until(() => trigOf('reward')?.items.length === 1))
+  await win.locator('.ord .ord-more').last().click(); await win.waitForTimeout(150)
+  await win.getByRole('button', { name: 'Remove this animation' }).click(); await win.waitForTimeout(250)
+  t.ok('remove its only animation: the trigger is gone from the file', await until(() => !(read().slides[0].triggers ?? []).some((x) => x.on.click === 'reward')), JSON.stringify(read().slides[0].triggers))
+  t.equal('If clicked is back to Nothing, no empty panel', [await field('When clicked in the show').inputValue(), await panel('When Reward is clicked').count()], ['none', 0])
+  await win.keyboard.press('Control+z')
+  t.ok('one undo step brings the pulse back', await until(() => trigOf('reward')?.items.length === 1))
+  await field('When clicked in the show').selectOption('none'); await win.waitForTimeout(150)
 }
 
 t.equal('no errors', s.errors, [])
@@ -274,6 +300,12 @@ const htmlDeck = JSON.parse(readFileSync(fixture('html-deck.scistage'), 'utf8'))
 htmlDeck.slides[0].triggers = [
   { id: 't-title', on: { click: 'title-1' }, mode: 'replay', items: [{ id: 'p1', target: 'title-1', clip: 'pulse' }] },
   { id: 't-kicker', on: { click: 'kicker-1' }, mode: 'toggle', items: [{ id: 'k1', target: 'title-1', clip: 'change', set: { 'layout.x': 312 } }] }
+]
+// Slide 2: an imported card inside its grid that opens with a class, as the importer writes it (spec A3 6),
+// and its heading pulsing when the slide opens, over and over (checked in the exported page).
+htmlDeck.slides[1].triggers = [
+  { id: 'card-b-clicked', on: { click: 'card-b' }, mode: 'toggle', items: [{ id: 'card-b-clicked-classes', target: 'card-b', clip: 'classes', at: 0, params: { add: 'open', remove: '' } }] },
+  { id: 't-open', on: { open: true }, loop: true, items: [{ id: 'o1', target: 'h3-b', clip: 'pulse' }] }
 ]
 const hdir = join(library, 'HTML deck')
 mkdirSync(join(hdir, 'assets'), { recursive: true })
@@ -323,6 +355,72 @@ const ringGrown = await h.win.locator('.presenter .trigger-ring').boundingBox()
 t.ok('page grow: the ring matches the grown box', ringGrown && grown.height > moved.height + 50 && Math.abs(ringGrown.height - (grown.height + 8)) <= 1.5, JSON.stringify([ringGrown, grown]))
 await h.win.mouse.move(2, 2); await h.win.waitForTimeout(80)
 t.equal('page: the ring goes when the pointer leaves', await h.win.locator('.presenter .trigger-ring').count(), 0)
+// ---- the card inside its grid that opens with a class (spec A3 6, imported click interactions)
+await h.win.keyboard.press('ArrowRight')
+await h.win.waitForFunction(() => document.querySelector('.presenter')?.dataset.slide === '2')
+const cardClasses = () => h.win.evaluate(() => [...document.querySelector('.presenter .html-host').shadowRoot.querySelector('[data-ss-id="card-b"]').classList])
+const cardB = h.win.locator('.presenter [data-ss-id="card-b"]')
+t.equal('class card: the nested card is clickable, the grid is not', await h.win.evaluate(() => { const r = document.querySelector('.presenter .html-host').shadowRoot; return [r.querySelector('[data-ss-id="card-b"]').hasAttribute('data-ss-trigger'), r.querySelector('[data-ss-id="grid-2"]').hasAttribute('data-ss-trigger')] }), [true, false])
+await cardB.click(); await h.win.waitForTimeout(150)
+t.equal('class card: a click adds the class, and the show stays on the slide', [await cardClasses(), await h.win.locator('.presenter').evaluate((p) => [Number(p.dataset.slide), Number(p.dataset.step)])], [['card', 'open'], [2, 0]])
+await cardB.click()
+t.ok('class card: a second click takes it away', await until(async () => !(await cardClasses()).includes('open')))
+await cardB.click(); await h.win.waitForTimeout(150)
+await h.win.keyboard.press('ArrowLeft'); await h.win.waitForFunction(() => document.querySelector('.presenter')?.dataset.slide === '1')
+await h.win.keyboard.press('ArrowRight'); await h.win.waitForFunction(() => document.querySelector('.presenter')?.dataset.slide === '2')
+t.equal('class card: leaving the slide closes it', await cardClasses(), ['card'])
+await h.win.keyboard.press('Escape'); await h.win.waitForSelector('.presenter', { state: 'detached' })
+await h.win.locator('.thumb').nth(1).click(); await h.win.waitForTimeout(400)
+t.equal('class card, editor: the card inside its grid has its hand badge', await h.win.locator('main.canvas .html-mark.has-trigger').evaluateAll((els) => els.map((e) => e.dataset.htmlMark)), ['card-b'])
 t.equal('page: no errors', h.errors, [])
+
+// ============================================================ the exported page (spec I 9): the same triggers, played by the page's own player
+const out = join(mkdtempSync(join(tmpdir(), 'scistage-trig-')), 'deck.html')
+await h.win.keyboard.press('Escape'); await h.win.waitForSelector('.presenter', { state: 'detached' })
+await h.stubSave(out); await h.menu('exportHtml')
+t.ok('export: one file', await until(async () => /Exported/.test(await h.status().catch(() => ''))))
 await h.close()
+{
+  const { browser, context } = await launchBrowser()
+  const page = await context.newPage()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto(pathToFileURL(out).href)
+  await page.waitForSelector('[data-ss-current]')
+  const at = () => page.evaluate(() => [Number(document.documentElement.dataset.ssSlide), Number(document.documentElement.dataset.ssStep)])
+  const el = (id) => page.locator(`[data-ss-current] [data-ss-id="${id}"]`)
+  const ring = () => page.locator('ss-ring .trigger-ring:visible').boundingBox().catch(() => null)
+  const running = (id) => el(id).evaluate((e) => e.getAnimations().filter((a) => a.playState === 'running').length)
+  t.equal('export: the clickable elements are marked for the keyboard', await page.locator('[data-ss-current] [data-ss-trigger]').evaluateAll((els) => els.map((e) => [e.dataset.ssId, e.tabIndex, e.getAttribute('role')]).sort()), [['kicker-1', 0, 'button'], ['title-1', 0, 'button']])
+  const own = await el('title-1').evaluate((e) => getComputedStyle(e).outlineStyle)
+  await el('title-1').hover(); await page.waitForTimeout(100)
+  const [rb, eb] = [await ring(), await el('title-1').boundingBox()]
+  t.ok('export hover: a ring is drawn over the page, 4 px around the element', rb && Math.abs(rb.x - (eb.x - 4)) <= 1.5 && Math.abs(rb.width - (eb.width + 8)) <= 1.5, JSON.stringify([rb, eb]))
+  t.equal("export hover: the deck's own element is not styled, and the pointer is a hand", [await el('title-1').evaluate((e) => getComputedStyle(e).outlineStyle), await el('title-1').evaluate((e) => getComputedStyle(e).cursor)], [own, 'pointer'])
+  await page.screenshot({ path: join(outputDir, 'docexport-trigger-ring.png') })
+  await el('title-1').click(); await page.waitForTimeout(80)
+  t.equal('export click: the show stays on the slide', await at(), [1, 0])
+  t.ok('export click: the title pulses', (await running('title-1')) > 0)
+  await page.mouse.move(2, 2); await page.waitForTimeout(80)
+  t.equal('export: the ring goes when the pointer leaves', await ring(), null)
+  const before = await el('title-1').boundingBox()
+  await el('kicker-1').focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(900)
+  t.equal('export: Enter on a clickable element does not move the show on', await at(), [1, 0])
+  const moved = await el('title-1').boundingBox()
+  t.ok('export toggle: pressing the kicker moves the title', moved.x > before.x + 50, JSON.stringify([before, moved]))
+  await page.keyboard.press('Enter'); await page.waitForTimeout(900)
+  const back = await el('title-1').boundingBox()
+  t.ok('export toggle: pressed again, the title goes back', Math.abs(back.x - before.x) < 1.5, JSON.stringify([before, back]))
+  await page.keyboard.press('Tab')
+  t.equal('export: Tab goes between the clickable objects', await page.evaluate(() => document.activeElement?.dataset.ssId ?? null), 'title-1')
+  await page.evaluate(() => document.activeElement?.blur())
+  await page.keyboard.press('ArrowRight'); await page.waitForTimeout(300)
+  t.equal('export: the arrow key goes on to slide 2', (await at())[0], 2)
+  t.ok("export: slide 2's open trigger plays, and loops", (await page.evaluate(() => document.querySelector('[data-ss-current] [data-ss-id="h3-b"]').getAnimations().map((a) => a.effect.getTiming().iterations))).includes(Infinity))
+  await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(200)
+  t.equal('export: leaving the slide stops its loop', await page.evaluate(() => document.querySelector('[data-ss-id="h3-b"]').getAnimations().length), 0)
+  t.equal('export: no errors', errors, [])
+  await browser.close()
+}
 t.finish()
