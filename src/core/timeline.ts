@@ -190,3 +190,77 @@ export function keyRoom(track: ClipTrack, index: number): { min: number; max: nu
   const gap = 0.01
   return { min: (track.keys[index - 1]?.t ?? -gap) + gap, max: (track.keys[index + 1]?.t ?? 1 + gap) - gap }
 }
+
+/** The ways a key's value can be said in the key panel. */
+export type ValueForm = 'from' | 'to' | 'fromAdd' | 'toAdd' | 'mix' | 'scale' | 'number' | 'color' | 'knob' | 'other'
+const COLOR_PROPS: readonly TrackProp[] = ['fill', 'color', 'stroke']
+const PLACE_PROPS: readonly TrackProp[] = ['x', 'y', 'w', 'h', 'rotate']
+
+/** Which form a value has. A value with a knob in it, or one the panel has no field for, is only shown. */
+export function formOf(v: Value, prop: TrackProp): ValueForm {
+  if (v === '$from') return 'from'
+  if (v === '$to') return 'to'
+  if (typeof v === 'number') return 'number'
+  if (typeof v === 'string') return COLOR_PROPS.includes(prop) ? 'color' : 'other'
+  if ('$param' in v) return 'knob'
+  if ('$mix' in v) return 'mix'
+  if ('scale' in v) return 'scale'
+  if (typeof v.add === 'object') return 'knob'
+  return v.$to ? 'toAdd' : 'fromAdd'
+}
+
+/** The forms a key of this lane can be given, in the order of the list. Place and size are said relative, so that a clip works on any object. */
+export function formsFor(prop: TrackProp, kind: ClipKind): ValueForm[] {
+  if (COLOR_PROPS.includes(prop)) return ['from', 'to', 'color']
+  if (PLACE_PROPS.includes(prop)) return ['from', 'to', 'fromAdd', 'toAdd', ...(kind === 'change' ? (['mix'] as const) : []), ...(prop === 'w' || prop === 'h' ? (['scale'] as const) : []), 'number']
+  if (prop === 'clip') return ['from', 'to']
+  return ['number', 'from', 'to']
+}
+
+export const FORM_NAMES: Record<ValueForm, string> = {
+  from: 'As before',
+  to: 'As on the slide',
+  fromAdd: 'Before, plus',
+  toAdd: 'On the slide, plus',
+  mix: 'Part of the way',
+  scale: 'Before, times',
+  number: 'Exactly',
+  color: 'A color',
+  knob: 'A knob',
+  other: 'Other'
+}
+
+/** The number a form carries: the offset, the percentage of the way, the factor, or the value itself. null for forms without one. */
+export function amountOf(v: Value): number | null {
+  if (typeof v === 'number') return v
+  if (typeof v !== 'object') return null
+  if ('$mix' in v) return Math.round(v.$mix * 1000) / 10
+  if ('scale' in v) return v.scale
+  if ('add' in v && typeof v.add === 'number') return v.add * (v.times ?? 1)
+  return null
+}
+
+/** A value of a form, with its number (or colour). Changing the form keeps the number where it still means something. */
+export function valueOfForm(form: ValueForm, amount: number, color: string): Value {
+  if (form === 'from') return '$from'
+  if (form === 'to') return '$to'
+  if (form === 'fromAdd') return { $from: true, add: amount }
+  if (form === 'toAdd') return { $to: true, add: amount }
+  if (form === 'mix') return { $mix: Math.round(amount * 10) / 1000 }
+  if (form === 'scale') return { $from: true, scale: amount }
+  if (form === 'color') return color
+  return amount
+}
+
+/** What a key starts with when its form is changed to one that needs a number or a colour it did not have. */
+export function startAmount(form: ValueForm, prop: TrackProp, old: Value): number {
+  const had = amountOf(old)
+  const fromForm = typeof old === 'object' && ('$mix' in old ? 'mix' : 'scale' in old ? 'scale' : 'add') || 'number'
+  // An offset stays an offset (before + 40 to on the slide + 40); other numbers do not carry over.
+  if (had !== null && (form === 'fromAdd' || form === 'toAdd') && fromForm === 'add') return had
+  if (form === 'mix') return 50
+  if (form === 'scale') return 1
+  if (form === 'number') return prop === 'opacity' || prop === 'scale' ? 1 : 0
+  return 0
+}
+export const START_KEY_COLOR = '#f5a623'

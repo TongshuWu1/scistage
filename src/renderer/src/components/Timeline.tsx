@@ -6,7 +6,8 @@ import { beatLength, itemLength, objectAt, type StaggerOrder } from '@core/motio
 import type { ClipUse, Component, Deck, Slide } from '@core/schema'
 import { clipTitle, fitHeight, fitScale, inSeconds, isTimed, keyRoom, LANE_NAMES, lanesOf, ROW_PX as ROW, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '@core/timeline'
 import { Button, ContextMenu, Field, IconButton, Select, type MenuItem } from '../ui'
-import { CURVE_PATHS } from '../properties/widgets'
+import { CURVE_PATHS, type MyCurves } from '../properties/widgets'
+import { KeyPanel } from './KeyPanel'
 import './timeline.css'
 
 const HEIGHT_KEY = 'scistage.timelineHeight'
@@ -18,6 +19,8 @@ const MIN_SCALE = 0.02
 const MAX_SCALE = 2
 /** A block is never drawn narrower than this, so that Appear (no time at all) can still be seen and taken. */
 const MIN_BLOCK = 10
+/** The room the key panel needs: its title, two rows, the curves and a line under them. */
+const KEY_PANEL_H = 272
 
 /** The moment the canvas shows instead of the click's end: held there, or running on from there. */
 export interface Moment {
@@ -95,6 +98,8 @@ export function Timeline(props: {
   onClipEdit: (itemId: string, edits: ClipEdit[], label: string) => void
   /** Give this animation a copy of its clip that only it uses. */
   onSeparate: (itemId: string) => void
+  /** Saving, renaming and deleting the presentation's own curves, for the curve of a key. */
+  curves: MyCurves
   onClose: () => void
 }): React.JSX.Element {
   const { deck, slide, click, disabled = false, moment } = props
@@ -122,7 +127,8 @@ export function Timeline(props: {
   const open = items.find((i) => i.id === openId) ?? null
   const openDef = open ? clipDef(open.clip, deck) : undefined
   const openLanes = open && openDef ? lanesOf(openDef, open) : null
-  const height = dragged ?? fitHeight(items.length + (open ? Math.max(1, openLanes?.length ?? 0) : 0), room)
+  // With a key selected the drawer is at least high enough for the key's panel (value, curve to the next key).
+  const height = dragged ?? Math.max(fitHeight(items.length + (open ? Math.max(1, openLanes?.length ?? 0) : 0), room), open && keySel ? KEY_PANEL_H : 0)
   const setHeight = setDragged
   const resize = useRef<{ y: number; h: number } | null>(null)
   const [picked, setPicked] = useState<string[]>([])
@@ -466,6 +472,8 @@ export function Timeline(props: {
       </div>
     )
   }
+  const selTrack = keySel && openLanes ? (openLanes.find((x) => sameLane(x, keySel)) ?? null) : null
+  const selIndex = selTrack && keySel ? selTrack.keys.findIndex((k) => k.t === keySel.t) : -1
   const guide = drag && (drag.kind === 'move' || drag.kind === 'length') && drag.moved ? drag.guide : null
   const summary = click === 0 ? 'Start' : `Click ${click} · ${items.length} animation${items.length === 1 ? '' : 's'} · ${inSeconds(total)}`
   const playable = click > 0 && items.length > 0 && total > 0
@@ -565,6 +573,7 @@ export function Timeline(props: {
           {click === 0 ? 'Pick a click under the slide to see what happens on it, and when.' : `Nothing happens on click ${click} yet. Draw something now and it appears on this click.`}
         </div>
       ) : (
+        <div className="tl-main">
         <div className="tl-scroll" ref={setScroll}>
           <div className="tl-grid" style={{ width: NAMES + trackWidth }}>
             <div className="tl-corner">Object</div>
@@ -682,6 +691,10 @@ export function Timeline(props: {
               <b style={{ marginLeft: -Math.min(25, head * scale + 1) }}>{inSeconds(head)}</b>
             </div>
           </div>
+        </div>
+        {selTrack && selIndex >= 0 && open && openDef && (
+          <KeyPanel item={open} def={openDef} track={selTrack} index={selIndex} lib={deck} disabled={disabled} curves={props.curves} onEdit={(edits, label) => props.onClipEdit(open.id, edits, label)} />
+        )}
         </div>
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />}

@@ -10,7 +10,7 @@ import { badgeOf, beatLength, changedPaths, clickCount, isVisibleAt, appearsOn, 
 import { StepStrip } from './components/StepStrip'
 import { Timeline, type ClipEdit, type Moment } from './components/Timeline'
 import { clipDef } from '@core/clips'
-import { customClip } from '@core/clipEdit'
+import { customClip, usesOfEase } from '@core/clipEdit'
 import { commit, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
 import { boundsOf, intoGroup, moveBy, outOfGroup, setBounds, turn } from '@core/geometry'
 import type { AlignMode } from '@core/arrange'
@@ -2244,6 +2244,15 @@ export function App(): React.JSX.Element {
                 else setOwnClip({ itemId, edits, label })
               }}
               onSeparate={(itemId) => execute('clips.separate', { slideId: realSlide.id, itemId }, { label: 'Make separate copy' })}
+              curves={{
+                save: (name, bezier) => {
+                  const r = execute('eases.save', { name, bezier }, { label: 'Save curve' })
+                  return r.ok ? r.result.easeId : null
+                },
+                rename: (easeId, name) => execute('eases.rename', { easeId, name }).ok,
+                remove: (easeId) => void execute('eases.remove', { easeId }),
+                uses: (easeId) => usesOfEase(deck, easeId)
+              }}
               onClose={toggleTimeline}
             />
           )}

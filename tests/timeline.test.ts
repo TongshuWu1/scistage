@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { clipDef, NO_LIB, type ClipTrack } from '../src/core/clips'
-import { clipTitle, fitHeight, fitScale, inSeconds, isTimed, keyRoom, lanesOf, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '../src/core/timeline'
+import { amountOf, clipTitle, fitHeight, fitScale, formOf, formsFor, inSeconds, isTimed, keyRoom, lanesOf, valueOfForm, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '../src/core/timeline'
 import type { ClipUse } from '../src/core/schema'
 
 const use = (clip: string, extra: Partial<ClipUse> = {}): ClipUse => ({ id: 'i1', target: 'a', clip, at: 0, ...extra })
@@ -147,5 +147,28 @@ describe('inside a clip: lanes and keys', () => {
     expect(keyRoom(track, 1)).toEqual({ min: 0.01, max: 0.89 })
     const r = keyRoom(track, 2)
     expect([r.min, r.max].map((n) => Math.round(n * 100) / 100)).toEqual([0.41, 0.99])
+  })
+})
+
+describe('the key panel: how a value is said', () => {
+  it('knows the form of a value', () => {
+    expect([formOf('$from', 'x'), formOf('$to', 'x'), formOf(0.5, 'opacity'), formOf('#ff0000', 'fill'), formOf('inset(0 0 0 0)', 'clip')]).toEqual(['from', 'to', 'number', 'color', 'other'])
+    expect([formOf({ $from: true, add: 40 }, 'y'), formOf({ $to: true, add: -200 }, 'x'), formOf({ $mix: 1.1 }, 'x'), formOf({ $from: true, scale: 1.2 }, 'w')]).toEqual(['fromAdd', 'toAdd', 'mix', 'scale'])
+    expect([formOf({ $param: 'color' }, 'fill'), formOf({ $to: true, add: { $param: 'distance' }, times: -1 }, 'x')]).toEqual(['knob', 'knob'])
+  })
+  it('offers the forms that fit the lane', () => {
+    expect(formsFor('fill', 'emphasis')).toEqual(['from', 'to', 'color'])
+    expect(formsFor('x', 'enter')).toEqual(['from', 'to', 'fromAdd', 'toAdd', 'number'])
+    expect(formsFor('y', 'change')).toContain('mix')
+    expect(formsFor('w', 'emphasis')).toContain('scale')
+    expect(formsFor('opacity', 'enter')).toEqual(['number', 'from', 'to'])
+  })
+  it('reads and writes the number of a form', () => {
+    expect([amountOf(0.5), amountOf({ $from: true, add: 20, times: -2 }), amountOf({ $mix: 1.1 }), amountOf({ $from: true, scale: 1.2 }), amountOf('$from'), amountOf({ $param: 'x' })]).toEqual([0.5, -40, 110, 1.2, null, null])
+    expect(valueOfForm('fromAdd', -40, '')).toEqual({ $from: true, add: -40 })
+    expect(valueOfForm('toAdd', 120, '')).toEqual({ $to: true, add: 120 })
+    expect(valueOfForm('mix', 110, '')).toEqual({ $mix: 1.1 })
+    expect(valueOfForm('scale', 1.5, '')).toEqual({ $from: true, scale: 1.5 })
+    expect([valueOfForm('from', 3, ''), valueOfForm('to', 3, ''), valueOfForm('number', 0.25, ''), valueOfForm('color', 0, '#00ff00')]).toEqual(['$from', '$to', 0.25, '#00ff00'])
   })
 })
