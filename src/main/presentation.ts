@@ -106,6 +106,11 @@ export interface Presentations {
   closeCurrent(): Promise<void>
   /** Ask the page to open this file, as if the user had picked it. */
   requestOpen(path: string): void
+  /**
+   * Make a new presentation folder in the library from this deck (never overwriting) and ask the page to open it,
+   * as if the user had picked it: the page first writes the last changes of what is open. Used by the AI connection.
+   */
+  createAndOpen(deck: Deck): Promise<{ ok: true; file: string; name: string } | { ok: false; error: string }>
   /** Open this file when the page first asks what is open: the app was started with a file. */
   openAtStart(path: string): void
   recent(): RecentEntry[]
@@ -432,16 +437,21 @@ export function setupPresentations(o: {
   }
 
   /** Make a new presentation folder next to the others and open it. */
+  /** Write a new presentation folder (never over an existing one) and return its file. */
+  async function makeFolder(outer: string, deck: Deck): Promise<string> {
+    await fs.mkdir(outer, { recursive: true })
+    const name = uniqueName(safeFileName(deck.title), await fs.readdir(outer))
+    const dir = join(outer, name)
+    await fs.mkdir(dir)
+    await fs.mkdir(join(dir, 'assets'))
+    const file = join(dir, name + DECK_EXT)
+    await atomicWrite(file, serializeDeck({ ...deck, title: name }))
+    return file
+  }
+
   async function createIn(outer: string, deck: Deck): Promise<OpenResult> {
     try {
-      await fs.mkdir(outer, { recursive: true })
-      const name = uniqueName(safeFileName(deck.title), await fs.readdir(outer))
-      const dir = join(outer, name)
-      await fs.mkdir(dir)
-      await fs.mkdir(join(dir, 'assets'))
-      const file = join(dir, name + DECK_EXT)
-      await atomicWrite(file, serializeDeck({ ...deck, title: name }))
-      return await openPath(file)
+      return await openPath(await makeFolder(outer, deck))
     } catch (err) {
       return { ok: false, error: `Could not make a new presentation in ${outer}: ${(err as Error).message}` }
     }
@@ -751,6 +761,17 @@ export function setupPresentations(o: {
       offered.add(path)
       o.getMain()?.webContents.send('pres:openRequest', path)
     },
+    createAndOpen: (deck) =>
+      serial(async () => {
+        try {
+          const file = await makeFolder(resolve(libraryDir()), deck)
+          offered.add(file)
+          o.getMain()?.webContents.send('pres:openRequest', file)
+          return { ok: true as const, file, name: basename(file, DECK_EXT) }
+        } catch (err) {
+          return { ok: false as const, error: `Could not make a new presentation in ${libraryDir()}: ${(err as Error).message}` }
+        }
+      }),
     openAtStart: (path) => {
       atStart = path
     },
