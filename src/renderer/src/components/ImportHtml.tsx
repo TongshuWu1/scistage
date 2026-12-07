@@ -360,7 +360,7 @@ function Report({ summary: s, onReport, onEdit }: { summary: ImportSummary; onRe
           <div className="imp-kpi">
             <div className="imp-kpi-v">{s.clicks}</div>
             <div className="imp-kpi-k">clicks inside slides</div>
-            <div className="imp-kpi-s">{s.clicks === 0 ? 'every slide shows at once' : 'recorded; for now every slide shows at once'}</div>
+            <div className="imp-kpi-s">{s.clicks === 0 ? 'every slide shows at once' : s.beats >= s.clicks ? 'each plays in the slide show' : `${s.beats} play in the slide show; the rest are listed below`}</div>
           </div>
           <div className="imp-kpi">
             <div className="imp-kpi-v">{s.copied}</div>
@@ -414,8 +414,17 @@ function Report({ summary: s, onReport, onEdit }: { summary: ImportSummary; onRe
           </ul>
         </Section>
         <Section title="Scripts kept and dropped" count={`${s.scripts.kept} kept · ${s.scripts.dropped.length} dropped`}>
-          <p>The deck's own code does not come along yet: its live demos show as pictures of how they looked.</p>
-          <ul>{s.scripts.dropped.map((d, k) => <li key={k}>{d}</li>)}</ul>
+          {s.scripts.kept > 0 ? (
+            <p>
+              The deck's own code is kept with the deck{s.scripts.data > 0 ? `, with ${plural(s.scripts.data, 'data block')} it reads` : ''}. It never runs in the editor, and the
+              slide show can't run it yet, so its live demos show as pictures of how they looked.
+            </p>
+          ) : (
+            <p>No code of the deck's own is kept: its live demos show as pictures of how they looked.</p>
+          )}
+          {s.scripts.dropped.length > 0 && (
+            <ul>{s.scripts.dropped.map((d, k) => <li key={k}>{`${d.name}: ${d.why}`}</li>)}</ul>
+          )}
         </Section>
         {s.notMapped.length > 0 && (
           <Section title="Not brought in yet" count={String(s.notMapped.length)}>
