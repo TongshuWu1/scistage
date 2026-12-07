@@ -35,7 +35,7 @@ export const withAssetUrls = (css: string, assetUrl: (src: string) => string): s
 export function fixCss(deck: Deck): string {
   const { width, height } = deck.canvas
   const rem = deck.styles?.rem ?? 16
-  return `:host { all: initial; display: block; position: absolute; inset: 0; overflow: hidden; }
+  return `:host { all: initial; display: block; position: absolute; inset: 0; overflow: hidden; isolation: isolate; }
 .ss-frame { display: block !important; position: relative !important; inset: auto !important; width: ${width}px !important; height: ${height}px !important; min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important; transform: none !important; translate: none !important; scale: none !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; zoom: 1 !important; }
 .ss-html { container: ss / size; --ss-rem: ${rem}px; }
 [data-ss-root] { box-sizing: border-box !important; position: absolute !important; left: var(--ss-x) !important; top: var(--ss-y) !important; width: var(--ss-w) !important; height: var(--ss-h) !important; margin: 0 !important; transform: none !important; translate: none !important; scale: none !important; opacity: 1 !important; visibility: visible !important; transition: none !important; }
@@ -43,7 +43,9 @@ export function fixCss(deck: Deck): string {
 [data-ss-free] { box-sizing: border-box; margin: 0 !important; }
 :where([data-ss-freebox]) { position: relative; }
 [data-ss-hidden] { visibility: hidden !important; }
-.ss-paused, .ss-paused * { animation-play-state: paused !important; }`
+.ss-paused, .ss-paused * { animation-play-state: paused !important; }
+[data-ss-lifted] { opacity: .28 !important; transition: none !important; }
+[data-ss-ghost] { position: absolute !important; left: 0 !important; top: 0 !important; margin: 0 !important; box-sizing: border-box !important; max-width: none !important; max-height: none !important; pointer-events: none !important; z-index: 2147483000 !important; opacity: .85 !important; rotate: -1.5deg !important; box-shadow: var(--ss-ui-lift), 0 0 0 1.5px var(--ss-ui-accent) !important; transition: none !important; animation: none !important; }`
 }
 
 /** The deck's own colour variables (theme.extra) after its stylesheet, so a Theme change wins (spike finding 7). */

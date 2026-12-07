@@ -13,6 +13,7 @@ import { ThemeContext, useAssetUrl, useTheme } from './Theme'
 import { drawnAsHtml, HtmlSlide, isHtmlSlide } from '../html/HtmlSlide'
 import { HtmlEditLayer, LightHtmlObject } from '../html/HtmlEditing'
 import type { HtmlTextEditor } from '../html/HtmlTextEditor'
+import type { CommandId } from '@core/commands'
 
 /** A drawing tool picked from Insert > Shape or Line: the next drag on the slide draws it. */
 export type Tool = { kind: 'shape'; shape: (typeof SHAPES)[number] } | { kind: 'line'; arrow: boolean }
@@ -57,6 +58,11 @@ export interface StageEditing {
   /** Relink… on a missing picture or video. Missing files come from MissingMediaContext. */
   onRelink?: (src: string) => void
   onPreviewEnd: () => void
+  /**
+   * Run a command on the deck (spec I: objects of an imported deck are changed by their HTML identity).
+   * Commands with the same key in one gesture are one undo step. Returns whether it worked.
+   */
+  onCommand?: (id: CommandId, params: unknown, opts?: { label?: string; key?: string }) => boolean
 }
 
 interface Drag {
@@ -499,7 +505,7 @@ export function Stage(props: {
           </div>
         )}
 
-        {editing && htmlMode && <HtmlEditLayer host={htmlHost} stage={stageRef.current} scale={scale} slide={slide} editing={editing} />}
+        {editing && htmlMode && <HtmlEditLayer host={htmlHost} stage={stageRef.current} scale={scale} slide={slide} editing={editing} height={deck.canvas.height} />}
 
         {editing && (
           framed(<>

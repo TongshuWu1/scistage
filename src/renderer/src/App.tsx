@@ -1585,7 +1585,8 @@ export function App(): React.JSX.Element {
     onCropCancel: () => setCroppingId(null),
     previewId,
     onPreviewEnd: () => setPreviewId(null),
-    onRelink: preview ? undefined : (src) => void relink(src)
+    onRelink: preview ? undefined : (src) => void relink(src),
+    onCommand: (id, params, opts) => execute(id, params as never, opts ?? {}).ok
   }
 
   const sheets = sheet === 'shortcuts' ? <ShortcutsSheet onClose={() => setSheet(null)} /> : sheet === 'about' ? <AboutSheet onClose={() => setSheet(null)} /> : null

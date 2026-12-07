@@ -320,7 +320,7 @@ describe('flow layouts by hand (spec I 4)', () => {
     if (!parsed.ok) throw new Error(parsed.error)
     const a = run(parsed.deck, 'objects.moveInFlow', { slideId: 'slide-2', id: 'mine', parent: 'grid-2', index: 1 })
     const g = find(a, 'grid-2')
-    expect(g.type === 'group' && g.children.map((c) => c.id)).toEqual(['card-a', 'mine', 'card-b'])
+    expect(g.type === 'group' && g.children.map((c) => c.id)).toEqual(['card-a', 'mine', 'card-b', 'card-c'])
     expect(find(a, 'mine').html).toEqual({ tag: 'div', style: { width: '320px', 'box-sizing': 'border-box', 'font-size': '28px', color: '#ff0000', 'text-align': 'center', 'font-weight': '700' } })
     expect(error(htmlDeck, 'objects.moveInFlow', { slideId: 'slide-2', id: 'arrow-2', parent: 'grid-2', index: 0 })).toMatch(/Shapes and lines/)
   })
