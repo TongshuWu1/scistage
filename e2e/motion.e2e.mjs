@@ -285,14 +285,14 @@ const playLoop = async (page, name) => {
   t.equal(`${name}, start: the label is there, the boxes and arrows are not`, await shownOf(page), ['label'])
 
   await key('ArrowRight'); await stepIs(1)
-  t.equal(`${name}, click 1: Agent fades in`, await running(), [['agent', 'opacity']])
+  t.equal(`${name}, click 1: Agent fades in (and is hidden until it starts)`, await running(), [['agent', 'opacity'], ['agent', 'visibility']])
   await freeze(250)
   const o = Number(await styleOf(page, 'agent', 'opacity'))
   t.ok(`${name}, click 1: half-way it is half there`, o > 0.05 && o < 0.95, String(o))
   await finish()
 
   await key('ArrowRight'); await stepIs(2)
-  t.equal(`${name}, click 2: Environment flies in`, await running(), [['env', 'left'], ['env', 'opacity']])
+  t.equal(`${name}, click 2: Environment flies in`, await running(), [['env', 'left'], ['env', 'opacity'], ['env', 'visibility']])
   await freeze(200)
   const x = parseFloat(await styleOf(page, 'env', 'left'))
   t.ok(`${name}, click 2: it comes from the right`, x > 1220 && x < 1520, String(x))
@@ -320,7 +320,7 @@ const playLoop = async (page, name) => {
   t.equal(`${name}, click 4: and back to its own colour`, await page.locator('.presenter .stage > .comp[data-id="label"] .rt').evaluate((e) => getComputedStyle(e).color), 'rgb(68, 85, 102)')
 
   await key('ArrowRight'); await stepIs(5)
-  t.equal(`${name}, click 5: Agent moves and recolours, Environment fades out`, await running(), [['agent', 'fill'], ['agent', 'top'], ['env', 'opacity']])
+  t.equal(`${name}, click 5: Agent moves and recolours, Environment fades out`, await running(), [['agent', 'fill'], ['agent', 'top'], ['env', 'opacity'], ['env', 'visibility']])
   t.ok(`${name}, click 5: Environment is still drawn while it leaves`, (await shownOf(page)).includes('env'))
   t.ok(`${name}, click 5: then it is gone, and Agent is up`, await until(async () => !(await shownOf(page)).includes('env') && (await styleOf(page, 'agent', 'top')) === '200px', 2000))
   // The last hundredths of a move already read as 200px, so give the animations a moment to end.
@@ -340,7 +340,7 @@ const playLoop = async (page, name) => {
   await key('ArrowRight'); await until(async () => (await stepOf(page)).join() === '2,0')
   const lines = async () => ((await shownOf(page)).includes('list') ? (await page.locator('.presenter .stage > .comp[data-id="list"]').innerText()).split('\n').filter((l) => l.trim() !== '').length : 0)
   const seen = [await lines()]
-  for (let n = 1; n <= 4; n++) { await key('ArrowRight'); await until(async () => (await stepOf(page)).join() === `2,${n}`); seen.push(await lines()) }
+  for (let n = 1; n <= 4; n++) { await key('ArrowRight'); await until(async () => (await stepOf(page)).join() === `2,${n}`); await finish(); seen.push(await lines()) }
   t.equal(`${name}, one by one: a paragraph more on each of four clicks`, seen, [0, 1, 2, 3, 4])
   await key('ArrowRight'); await page.waitForTimeout(200)
   t.equal(`${name}, one by one: the fifth click has nowhere to go`, (await stepOf(page)).join(), '2,4')

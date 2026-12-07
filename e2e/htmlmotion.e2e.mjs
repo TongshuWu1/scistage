@@ -94,7 +94,7 @@ const playAll = async (page, name, doc = false) => {
   t.ok(`${name}, start: the page laid the slide out (title below the kicker's room)`, home.title[1] > home.kicker[1] && home.sub[1] > home.title[1], JSON.stringify(home))
 
   await key('ArrowRight'); await at(1, 1)
-  t.equal(`${name}, click 1: the subtitle flies in as a shift`, await running(), ['sub-1 opacity 0 replace', 'sub-1 translate 0 add'])
+  t.equal(`${name}, click 1: the subtitle flies in as a shift`, await running(), ['sub-1 opacity 0 replace', 'sub-1 translate 0 add', 'sub-1 visibility 0 replace'])
   t.equal(`${name}, click 1: it is shown, the kicker not yet`, await hidden(), ['kicker-1'])
   await freeze(150)
   const mid = await box('sub-1')
@@ -105,7 +105,7 @@ const playAll = async (page, name, doc = false) => {
   t.equal(`${name}, click 1: the subtitle lands in its place in the page`, [await box('sub-1'), await css('sub-1', 'translate')], [home.sub, 'none'])
 
   await key('ArrowRight'); await at(1, 2)
-  t.equal(`${name}, click 2: the title flashes its colour, the subtitle pulses, the kicker fades in 0.2 s later`, [await running(), await hidden()], [['kicker-1 opacity 200 replace', 'sub-1 scale 0 replace', 'title-1 color 0 replace'], []])
+  t.equal(`${name}, click 2: the title flashes its colour, the subtitle pulses, the kicker fades in 0.2 s later`, [await running(), await hidden()], [['kicker-1 opacity 200 replace', 'kicker-1 visibility 200 replace', 'sub-1 scale 0 replace', 'title-1 color 0 replace'], []])
   await freeze(100)
   t.equal(`${name}, click 2: the kicker waits unseen for its turn`, await css('kicker-1', 'opacity'), '0')
   t.equal(`${name}, click 2: the flash starts and ends on the page's own colour`, await read((root) => root.getAnimations().find((a) => a.effect.getKeyframes().some((k) => k.color)).effect.getKeyframes().map((k) => k.color ?? null)), [null, 'rgb(255, 170, 0)', null])
@@ -123,7 +123,7 @@ const playAll = async (page, name, doc = false) => {
   t.equal(`${name}, click 3: the page layout did not change for the others`, [await box('sub-1'), await box('kicker-1')], [home.sub, home.kicker])
 
   await key('ArrowRight'); await at(1, 4)
-  t.equal(`${name}, click 4: the kicker fades out, still shown while it does`, [await running(), await hidden()], [['kicker-1 opacity 0 replace'], []])
+  t.equal(`${name}, click 4: the kicker fades out, still shown while it does`, [await running(), await hidden()], [['kicker-1 opacity 0 replace', 'kicker-1 visibility 0 replace'], []])
   await finish()
   t.ok(`${name}, click 4: then it is hidden, and keeps its room`, await until(async () => (await hidden()).join() === 'kicker-1'), (await hidden()).join())
   t.equal(`${name}, click 4: the title stays moved`, await box('title-1'), [home.title[0] + 40, home.title[1] + 60, home.title[2], home.title[3]])
@@ -137,7 +137,7 @@ const playAll = async (page, name, doc = false) => {
   t.equal(`${name}, list: not there at the start`, await items(), ['-', '-', '-'])
   const listBox = await box('list-2')
   await key('ArrowRight'); await at(2, 1)
-  t.equal(`${name}, list, click 1: the list fades in with its first item`, [await running(), await items()], [['list-2 opacity 0 replace'], ['first', '-', '-']])
+  t.equal(`${name}, list, click 1: the list fades in with its first item`, [await running(), await items()], [['list-2 opacity 0 replace', 'list-2 visibility 0 replace'], ['first', '-', '-']])
   await finish()
   await key('ArrowRight'); await at(2, 2)
   t.equal(`${name}, list, click 2: the second item fades in by itself`, [await running(), await items()], [['list-2/1 opacity 0 replace'], ['first', 'second', '-']])
@@ -204,7 +204,7 @@ await win.screenshot({ path: join(outputDir, 'a1c-editor-click-2.png') })
 }
 await chip(1).click(); await win.waitForTimeout(150)
 await win.locator('.step-play').click()
-t.ok('editor, Play click 1: the fly-in plays on the page element', await until(async () => (await inPage(win, E, (root, el, names, idOf) => root.getAnimations().map((a) => idOf(a) + ' ' + names(a)).sort().join('; '))) === 'sub-1 opacity; sub-1 translate', 2000))
+t.ok('editor, Play click 1: the fly-in plays on the page element', await until(async () => (await inPage(win, E, (root, el, names, idOf) => root.getAnimations().map((a) => idOf(a) + ' ' + names(a)).sort().join('; '))) === 'sub-1 opacity; sub-1 translate; sub-1 visibility', 2000))
 t.ok('editor, Play click 1: then the editor is back', await until(async () => (await win.locator('.click-label').count()) === 1 && (await inPage(win, E, (root) => root.getAnimations().length)) === 0, 4000))
 
 // ============================================================ the slide show

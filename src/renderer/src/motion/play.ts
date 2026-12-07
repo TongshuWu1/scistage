@@ -127,13 +127,17 @@ function startHtml(el: Element, anims: Anim[], drawn: Component, theme: Theme, s
  * set, so an animation without keyframes keeps the time (delay, length, curve; it ends and is cancelled
  * like the others) and every frame the line is drawn for the moment that animation is at.
  */
-function moveEnds(el: HTMLElement, a: Anim, to: Component | null, redraw: (() => void)[]): Animation[] {
+function moveEnds(el: HTMLElement, a: Anim, to: Component | null, redraw: (() => void)[], t: Timing = {}): Animation[] {
   const svg = el.querySelector(':scope > svg.line')
   if (!svg || !to || to.type !== 'line') return []
   const ends = a.keyframes.map((k) => JSON.parse(String(k.value)) as [[number, number], [number, number]])
   const [from, till] = [ends[0]!, ends.at(-1)!]
   const origin = boundsOf(to)
-  const timer = svg.animate([], { delay: a.delay, duration: a.duration, easing: a.easing, fill: 'backwards' })
+  const timer = svg.animate([], { delay: a.delay, duration: a.duration, easing: a.easing, iterations: t.iterations ?? 1, direction: t.direction ?? 'normal', fill: t.fill ?? 'backwards' })
+  // A trigger (held at its end, turned round) leaves the line as React drew it when it is taken away; a click's
+  // stage already draws the line after the click, its end.
+  const drawn = [...svg.children].map((node) => ({ node, attrs: [...node.attributes].map((x) => [x.name, x.value] as const) }))
+  const held = t.fill === 'both'
   const set = (node: Element | null, values: Record<string, number | string>): void => {
     if (node) for (const [k, v] of Object.entries(values)) node.setAttribute(k, String(v))
   }
@@ -148,13 +152,18 @@ function moveEnds(el: HTMLElement, a: Anim, to: Component | null, redraw: (() =>
     }
   }
   let frame = 0
+  const rest = (): void => {
+    if (!held) return draw(1)
+    for (const { node, attrs } of drawn) for (const [k, v] of attrs) node.setAttribute(k, v)
+  }
   const tick = (): void => {
     const state = timer.playState
-    if (state === 'idle') return draw(1)
+    if (state === 'idle') return rest()
     // Held at a moment (the timeline's playhead): draw that moment once. There is no progress once the time is past the end.
     const timing = timer.effect?.getComputedTiming()
     const over = state === 'finished' || Number(timer.currentTime ?? 0) >= Number(timing?.endTime ?? 0)
-    draw(over ? 1 : (timing?.progress ?? 0))
+    // Past the end a held one (fill both) says where it stopped: at 1, or at 0 once turned round.
+    draw(over ? (held ? (timing?.progress ?? 1) : 1) : (timing?.progress ?? 0))
     if (state === 'running') frame = requestAnimationFrame(tick)
   }
   // Moved to another moment by hand: draw again, and follow if it runs.
@@ -164,10 +173,13 @@ function moveEnds(el: HTMLElement, a: Anim, to: Component | null, redraw: (() =>
   })
   const end = (): void => {
     cancelAnimationFrame(frame)
-    draw(1)
+    draw(held ? (timer.effect?.getComputedTiming().progress ?? 1) : 1)
   }
   timer.addEventListener('finish', end)
-  timer.addEventListener('cancel', end)
+  timer.addEventListener('cancel', () => {
+    cancelAnimationFrame(frame)
+    rest()
+  })
   tick()
   return [timer]
 }
@@ -217,102 +229,6 @@ function insideOf(c: Component | null, path: string[] | undefined): Component | 
   return at
 }
 
-/**
- * Play click `step` of a slide on a stage that already shows the state after that click (objects that
- * leave on it are still drawn as they were). `onLeft` is called for each leaving object when its
- * animations are over (`atOnce`: it had none). Returns what is playing: to end it, or to hold it at a moment.
- */
-export function playClick(stage: HTMLElement, slide: Slide, step: number, theme: Theme, lib: MotionLib, onLeft: (id: string, atOnce: boolean) => void, pageRoot?: ParentNode): Playing {
-  const beat = slide.beats[step - 1]
-  const running: Animation[] = []
-  const redraw: (() => void)[] = []
-  let stopped = false
-  const ownEl = (id: string): HTMLElement | undefined => [...stage.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id)
-  // The objects of an imported HTML slide are drawn in the shadow root of the slide's HTML layer
-  // (or, in an exported page, in the page itself: `pageRoot`).
-  const page = pageRoot ?? stage.querySelector(':scope > .html-host')?.shadowRoot ?? null
-  const pageEl = (id: string): Element | null => page?.querySelector(`[data-ss-id="${CSS.escape(id)}"]`) ?? null
-  for (const item of beat?.items ?? []) {
-    const def = clipDef(item.clip, lib)
-    const el = ownEl(item.target)
-    if (!def) continue
-    const from = isVisibleAt(slide, item.target, step - 1) ? objectAt(slide, item.target, step - 1) : null
-    const to = isVisibleAt(slide, item.target, step) ? objectAt(slide, item.target, step) : null
-    const leaves = def.kind === 'exit'
-    /** The element an animation runs on: the object's own, or that of an object inside it when it is a group. */
-    const elementOf = (a: Anim): HTMLElement | null => {
-      let at: HTMLElement | null = el ?? null
-      for (const id of a.inside ?? []) at = at ? ([...at.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id) ?? null) : null
-      return at
-    }
-    /** The animations of width and height, by the element they run on. */
-    const sizing = new Map<HTMLElement, { shape: Component | null; anims: Animation[] }>()
-    const mine = el
-      ? keyframesFor(item, def, from, to, lib).flatMap((a) => {
-          const on = elementOf(a)
-          if (!on) return []
-          if (a.part === 'line') return moveEnds(on, a, to, redraw)
-          const started = start(on, a, theme, leaves)
-          if (a.part === 'box' && (a.css === 'width' || a.css === 'height')) {
-            const known = sizing.get(on) ?? { shape: insideOf(to ?? from, a.inside), anims: [] }
-            known.anims.push(...started)
-            sizing.set(on, known)
-          }
-          return started
-        })
-      : []
-    for (const [on, { shape, anims }] of sizing) followSize(on, shape, anims)
-    const inPage = el ? null : pageEl(item.target)
-    const drawn = to ?? from
-    if (inPage && drawn) mine.push(...startHtml(inPage, keyframesFor(item, def, from, to, lib), drawn, theme, leaves, def.tracks === 'auto'))
-    running.push(...mine)
-    if (leaves) {
-      // With nothing to play (Disappear right on the click) it is gone at once, also while the click is held at a moment.
-      const atOnce = mine.length === 0
-      void Promise.all(mine.map((a) => a.finished)).then(
-        () => !stopped && onLeft(item.target, atOnce),
-        () => undefined
-      )
-    }
-  }
-  // A text box that shows its paragraphs one by one: the paragraph of this click comes in the way the box did.
-  for (const c of slide.components) {
-    const enter = paragraphEnter(slide, c, step, lib)
-    const def = enter ? clipDef(enter.item.clip, lib) : undefined
-    if (!enter || !def) continue
-    const shown = objectAt(slide, c.id, step)
-    const boxAnims = keyframesFor(enter.item, def, null, shown, lib).filter((a) => a.part === 'box')
-    const paragraph = ownEl(c.id)?.querySelectorAll<HTMLElement>(':scope > .rt-box > .rt > *')[enter.paragraph]
-    // What moves the whole box (fade, fly, zoom, wipe) moves the paragraph; the rest has no meaning for one paragraph.
-    if (paragraph) for (const a of boxAnims) running.push(...start(paragraph, a, theme, false))
-    // In an imported HTML slide the paragraph is its own element (a list item, a <p>) and carries its number.
-    const inPage = paragraph || !shown ? null : (pageEl(c.id)?.querySelector(`[data-ss-para="${enter.paragraph}"]`) ?? null)
-    if (inPage && shown) running.push(...startHtml(inPage, boxAnims, shown, theme, false, false))
-  }
-  const at = (ms: number, run: boolean): void => {
-    for (const a of running) {
-      a.pause()
-      a.currentTime = ms
-      // play() on an animation that is already over would start it again from the beginning.
-      const end = Number(a.effect?.getComputedTiming().endTime ?? 0)
-      if (run && ms < end) a.play()
-    }
-    for (const draw of redraw) draw()
-  }
-  return {
-    stop: () => {
-      stopped = true
-      for (const a of running) a.cancel()
-    },
-    hold: (ms) => at(ms, false),
-    runFrom: (ms) => at(ms, true)
-  }
-}
-
-// ---- triggers (spec A3) ------------------------------------------------------------------------
-// A trigger's items play like a click's, on the slide as React has drawn it for the current click.
-// That drawing never includes triggers (stateAt ignores them), so a trigger's animations hold their
-// last frame ("open") until they are played back, and are cancelled when the click or slide changes.
 
 /** One animation stretched over the whole period of a looping trigger, so that all items loop together. */
 function periodic(a: Anim, period: number): Anim {
@@ -372,28 +288,63 @@ export interface TriggerRun {
   cancel(): void
 }
 
+/** How a list of items is played: the parts in which a click and a trigger differ (cleanup C3.1). */
+interface PlayOptions {
+  theme: Theme
+  lib: MotionLib
+  /** Where an imported slide's objects are drawn, when not in the stage's HTML layer (the exported page). */
+  pageRoot?: ParentNode
+  /** Each item's object before and after it. */
+  ends: (item: ClipUse) => { from: Component | null; to: Component | null }
+  /**
+   * A trigger holds every animation at its end and can turn round (reverse); a click holds only what leaves,
+   * because the slide is already drawn as it is after the click.
+   */
+  hold: boolean
+  /** How many times it plays (Infinity = forever): a change then goes there and back each time. Triggers only (D6). */
+  loops?: number
+  /** For each object that leaves, once its animations are over (`atOnce`: it had none). Clicks: the stage takes it away. */
+  onLeft?: (id: string, atOnce: boolean) => void
+  /** The click whose one-by-one paragraphs come in. Only clicks pass it: a trigger brings a text in whole (D2). */
+  paragraphs?: { slide: Slide; step: number }
+  /**
+   * The importer's class changes switch classes at the item's time and the deck's own CSS transitions draw the
+   * motion (triggers). Clicks keep their way: the page is drawn again with the classes of that click (D5).
+   */
+  switchClasses?: boolean
+}
+
+/** What is playing: ended at once, held at a moment, let run from one, turned round, or jumped to its end. */
+export interface Run extends Playing, TriggerRun {}
+
 /**
- * Play a trigger's items on a stage that shows click `step` of the slide. `loops`: how many times an open
- * trigger plays (Infinity = forever); a change then goes there and back each time. Objects that a trigger
- * brings in are drawn hidden by the stage (.trigger-waiting / data-ss-waiting) and shown here.
+ * Play a list of animations on a stage, one way for click steps, open triggers and click triggers, in the
+ * editor and in the player (cleanup C3.1). The stage shows the slide as React draws it: for a click, as it is
+ * after the click; for a trigger, as the click left it (objects the trigger brings in are drawn hidden).
  */
-export function playTrigger(stage: HTMLElement, slide: Slide, step: number, items: ClipUse[], theme: Theme, lib: MotionLib, loops = 1, pageRoot?: ParentNode): TriggerRun {
+function playItems(stage: HTMLElement, items: ClipUse[], o: PlayOptions): Run {
+  const { theme, lib } = o
   const running: Animation[] = []
+  const redraw: (() => void)[] = []
+  let stopped = false
   const ownEl = (id: string): HTMLElement | undefined => [...stage.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id)
-  const page = pageRoot ?? stage.querySelector(':scope > .html-host')?.shadowRoot ?? null
+  // The objects of an imported HTML slide are drawn in the shadow root of the slide's HTML layer
+  // (or, in an exported page, in the page itself: `pageRoot`).
+  const page = o.pageRoot ?? stage.querySelector(':scope > .html-host')?.shadowRoot ?? null
   const pageEl = (id: string): Element | null => page?.querySelector(`[data-ss-id="${CSS.escape(id)}"]`) ?? null
+  const loops = o.loops ?? 1
   const looping = loops > 1 || loops === Infinity
   const period = looping ? Math.max(0, ...items.map((i) => i.at + itemLength(i, lib))) : 0
-  // Class changes of an imported element (spec I 8): SciStage only changes the classes, at the item's time,
-  // and the deck's own CSS transitions draw the motion. Played back, the classes go back the same way.
+  // Class changes of an imported element (spec I 8), when switched: SciStage only changes the classes, at the
+  // item's time, and the deck's own CSS transitions draw the motion. Played back, the classes go back the same way.
   const classOps: ClassOp[] = []
   let forward = true
-  /** Shapes whose size animates: followed again each time the trigger turns round. */
+  /** Shapes whose size animates: followed again each time it turns round. */
   const follows: (() => void)[] = []
   for (const item of items) {
     const def = clipDef(item.clip, lib)
     if (!def) continue
-    if (item.clip === 'classes') {
+    if (o.switchClasses && item.clip === 'classes') {
       const el = ownEl(item.target) ?? pageEl(item.target)
       if (!el) continue
       const add = classWords(item.params?.['add']).filter((c) => !el.classList.contains(c))
@@ -408,25 +359,35 @@ export function playTrigger(stage: HTMLElement, slide: Slide, step: number, item
       classOps.push(op)
       continue
     }
-    const { from, to } = triggerEnds(slide, step, item)
+    const { from, to } = o.ends(item)
+    const leaves = def.kind === 'exit'
     const change = def.kind === 'change'
-    const timing = { fill: 'both' as FillMode, iterations: looping ? (change ? loops * 2 : loops) : undefined, direction: (looping && change ? 'alternate' : 'normal') as PlaybackDirection }
+    const stay = o.hold || leaves
+    const timing: Timing = o.hold ? { fill: 'both', iterations: looping ? (change ? loops * 2 : loops) : undefined, direction: looping && change ? 'alternate' : 'normal' } : {}
     const anims = keyframesFor(item, def, from, to, lib).map((a) => (looping ? periodic(a, period) : a))
     const el = ownEl(item.target)
     const inPage = el ? null : pageEl(item.target)
     const target: Element | null = el ?? inPage
-    if (!target) continue
+    /** The element an animation runs on: the object's own, or that of an object inside it when it is a group. */
+    const elementOf = (a: Anim): HTMLElement | null => {
+      let at: HTMLElement | null = el ?? null
+      for (const id of a.inside ?? []) at = at ? ([...at.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id) ?? null) : null
+      return at
+    }
+    const mine: Animation[] = []
     if (el) {
-      // A shape that changes size is drawn again for each size, as on a click (followSize).
+      /** The animations of width and height, by the element they run on: a shape is drawn again for each size. */
       const sizing = new Map<HTMLElement, { shape: Component | null; anims: Animation[] }>()
       for (const a of anims) {
-        if (a.part === 'line') continue
-        // An object inside the animated group: its own element, found by the ids that lead to it.
-        let on: HTMLElement | null = el
-        for (const id of a.inside ?? []) on = on ? ([...on.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id) ?? null) : null
+        const on = elementOf(a)
         if (!on) continue
-        const started = start(on, a, theme, true, timing)
-        running.push(...started)
+        // A line's ends, in a click and in a trigger (D1).
+        if (a.part === 'line') {
+          mine.push(...moveEnds(on, a, to, redraw, timing))
+          continue
+        }
+        const started = start(on, a, theme, stay, timing)
+        mine.push(...started)
         if (a.part === 'box' && (a.css === 'width' || a.css === 'height')) {
           const known = sizing.get(on) ?? { shape: insideOf(to ?? from, a.inside), anims: [] }
           known.anims.push(...started)
@@ -437,21 +398,83 @@ export function playTrigger(stage: HTMLElement, slide: Slide, step: number, item
         followSize(on, shape, sized)
         follows.push(() => followSize(on, shape, sized))
       }
-    // The page draws the object as the click left it (from), so moves are measured from there; one that comes in is drawn where it lands.
-    } else if (inPage && (from ?? to)) running.push(...startHtml(inPage, anims, (from ?? to)!, theme, true, def.tracks === 'auto', timing))
-    // Coming in and leaving: shown from its start, hidden at its end, whatever the clip's own tracks do.
-    if (def.kind === 'enter' || def.kind === 'exit') {
+    } else if (inPage) {
+      // The page draws the object as React has drawn it: after the click for a click, as the click left it for a
+      // trigger (`from`), so moves are measured from there; one that comes in is drawn where it lands.
+      const drawn = o.hold ? (from ?? to) : (to ?? from)
+      if (drawn) mine.push(...startHtml(inPage, anims, drawn, theme, stay, def.tracks === 'auto', timing))
+    }
+    // Nothing to play (Disappear right on the click): it is gone at once, also while the click is held at a moment.
+    // Whether it has left is told by the clip's own animations, not by the visibility frame below.
+    const own = [...mine]
+    const atOnce = own.length === 0
+    // Coming in and leaving: hidden before its start, or after its end, whatever the clip's own tracks do (D3, D4).
+    // A click lets go of it afterwards: React draws what comes in, and takes away what left (onLeft).
+    // An Appear or Disappear right on a click has nothing to hide in between: React draws it, and no frame plays.
+    const instant = !o.hold && item.at <= 0 && itemLength(item, lib) === 0
+    if (target && !instant && (def.kind === 'enter' || def.kind === 'exit')) {
       const frames = def.kind === 'enter' ? [{ visibility: 'hidden' }, { visibility: 'visible' }] : [{ visibility: 'visible' }, { visibility: 'hidden' }]
-      running.push(target.animate(frames, { delay: item.at, duration: Math.max(1, itemLength(item, lib)), fill: 'both' }))
+      const length = Math.max(1, itemLength(item, lib))
+      mine.push(target.animate(frames, { delay: item.at, duration: length, fill: o.hold ? 'both' : def.kind === 'exit' ? 'forwards' : 'backwards' }))
+    }
+    running.push(...mine)
+    if (leaves && o.onLeft) {
+      const onLeft = o.onLeft
+      void Promise.all(own.map((a) => a.finished)).then(
+        () => !stopped && onLeft(item.target, atOnce),
+        () => undefined
+      )
+    }
+  }
+  // A text box that shows its paragraphs one by one: the paragraph of this click comes in the way the box did (clicks only, D2).
+  if (o.paragraphs) {
+    const { slide, step } = o.paragraphs
+    for (const c of slide.components) {
+      const enter = paragraphEnter(slide, c, step, lib)
+      const def = enter ? clipDef(enter.item.clip, lib) : undefined
+      if (!enter || !def) continue
+      const shown = objectAt(slide, c.id, step)
+      const boxAnims = keyframesFor(enter.item, def, null, shown, lib).filter((a) => a.part === 'box')
+      const paragraph = ownEl(c.id)?.querySelectorAll<HTMLElement>(':scope > .rt-box > .rt > *')[enter.paragraph]
+      // What moves the whole box (fade, fly, zoom, wipe) moves the paragraph; the rest has no meaning for one paragraph.
+      if (paragraph) for (const a of boxAnims) running.push(...start(paragraph, a, theme, false))
+      // In an imported HTML slide the paragraph is its own element (a list item, a <p>) and carries its number.
+      const inPage = paragraph || !shown ? null : (pageEl(c.id)?.querySelector(`[data-ss-para="${enter.paragraph}"]`) ?? null)
+      if (inPage && shown) running.push(...startHtml(inPage, boxAnims, shown, theme, false, false))
+    }
+  }
+  const at = (ms: number, run: boolean): void => {
+    for (const a of running) {
+      a.pause()
+      a.currentTime = ms
+      // play() on an animation that is already over would start it again from the beginning.
+      const end = Number(a.effect?.getComputedTiming().endTime ?? 0)
+      if (run && ms < end) a.play()
+    }
+    for (const draw of redraw) draw()
+  }
+  const cancel = (): void => {
+    stopped = true
+    for (const a of running) a.cancel()
+    // Back to the classes the page draws, at once: the deck's transitions jump to their end.
+    for (const op of classOps) {
+      if (!op.on) continue
+      setClasses(op, false)
+      jumpTransitions(op)
     }
   }
   return {
+    stop: cancel,
+    cancel,
+    hold: (ms) => at(ms, false),
+    runFrom: (ms) => at(ms, true),
     reverse: () => {
       // Flips direction from wherever each animation is; pressed again while closing, it opens again.
       // The caller decides what to do once it settles (the stage takes a closed trigger away).
       forward = !forward
       for (const a of running) a.reverse()
       for (const f of follows) f()
+      for (const draw of redraw) draw()
       // Closing: classes that were changed go back now, and the deck's transitions turn round from where they are.
       if (!forward) for (const op of classOps) if (op.on) setClasses(op, false)
       return Promise.all([...running.map((a) => a.finished), ...classOps.map(transitionsDone)]).then(
@@ -471,15 +494,28 @@ export function playTrigger(stage: HTMLElement, slide: Slide, step: number, item
         setClasses(op, forward)
         jumpTransitions(op)
       }
-    },
-    cancel: () => {
-      for (const a of running) a.cancel()
-      // Back to the classes the page draws, at once: the deck's transitions jump to their end.
-      for (const op of classOps) {
-        if (!op.on) continue
-        setClasses(op, false)
-        jumpTransitions(op)
-      }
     }
   }
+}
+
+/**
+ * Play click `step` of a slide on a stage that already shows the state after that click (objects that
+ * leave on it are still drawn as they were). `onLeft` is called for each leaving object when its
+ * animations are over (`atOnce`: it had none). Returns what is playing: to end it, or to hold it at a moment.
+ */
+export function playClick(stage: HTMLElement, slide: Slide, step: number, theme: Theme, lib: MotionLib, onLeft: (id: string, atOnce: boolean) => void, pageRoot?: ParentNode): Playing {
+  const ends = (item: ClipUse): { from: Component | null; to: Component | null } => ({
+    from: isVisibleAt(slide, item.target, step - 1) ? objectAt(slide, item.target, step - 1) : null,
+    to: isVisibleAt(slide, item.target, step) ? objectAt(slide, item.target, step) : null
+  })
+  return playItems(stage, slide.beats[step - 1]?.items ?? [], { theme, lib, pageRoot, ends, hold: false, onLeft, paragraphs: { slide, step } })
+}
+
+/**
+ * Play a trigger's items on a stage that shows click `step` of the slide. `loops`: how many times an open
+ * trigger plays (Infinity = forever); a change then goes there and back each time. Objects that a trigger
+ * brings in are drawn hidden by the stage (.trigger-waiting / data-ss-waiting) and shown here.
+ */
+export function playTrigger(stage: HTMLElement, slide: Slide, step: number, items: ClipUse[], theme: Theme, lib: MotionLib, loops = 1, pageRoot?: ParentNode): TriggerRun {
+  return playItems(stage, items, { theme, lib, pageRoot, ends: (item) => triggerEnds(slide, step, item), hold: true, loops, switchClasses: true })
 }

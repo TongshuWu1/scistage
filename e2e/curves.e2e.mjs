@@ -168,7 +168,7 @@ t.equal('a built-in curve has no such list', await win.locator('.context-menu').
 await s.menu('present'); await win.waitForSelector('.presenter .stage')
 await win.keyboard.press('ArrowRight')
 await until(async () => (await win.locator('.presenter').evaluate((p) => Number(p.dataset.step))) === 1)
-const played = await win.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest('.presenter .stage > .comp')).map((a) => [a.effect.target.closest('.comp').dataset.id, a.effect.getKeyframes()[0].easing, a.effect.getTiming().easing]))
+const played = await win.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest('.presenter .stage > .comp') && !('visibility' in a.effect.getKeyframes()[0])).map((a) => [a.effect.target.closest('.comp').dataset.id, a.effect.getKeyframes()[0].easing, a.effect.getTiming().easing]))
 const snap = read().eases.find((x) => x.name === 'Snap').bezier
 // A plain change (the robot) has the curve over its whole move; an animation with keys (the goal) has it on the
 // stretch between its keys, and runs evenly as a whole.
