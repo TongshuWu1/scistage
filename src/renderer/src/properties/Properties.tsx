@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Activity, ArrowUpRight, Circle, Diamond, Ellipsis, Group, Image, Layers, MousePointer2, Palette, Presentation, Search, Sigma, Slash, Square, Triangle, Type, Video, X, ChevronRight, GalleryVerticalEnd, Code, PenTool, Table, MonitorPlay, type LucideIcon } from 'lucide-react'
 import { toPlain } from '@core/richtext'
 import type { Component } from '@core/schema'
@@ -159,6 +159,17 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
   const tabs = useMemo(() => tabsFor(ctx, panels), [ctx, panels])
   const has = ctx.items.length > 0
   const tab = has ? (peek ?? tabToShow(objectTab, tabs, true)) : tabToShow(pageTab, tabs, false)
+  // Someone working on the Animation tab stays on it when the selection goes away: the build order of the click is still there.
+  const lastTab = useRef(tab)
+  // Before the screen is drawn, so that the Slide tab does not flash by.
+  useLayoutEffect(() => {
+    if (!has && lastTab.current === 'animation') setPageTab('animation')
+    // Only when the selection comes or goes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [has])
+  useEffect(() => {
+    lastTab.current = tab
+  }, [tab])
   const shown = panels.filter((p) => p.tab === tab && panelApplies(p, ctx))
   const pick = (t: TabId): void => {
     if (t === 'slide' || t === 'deck') {

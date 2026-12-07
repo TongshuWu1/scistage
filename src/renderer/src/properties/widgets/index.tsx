@@ -375,8 +375,8 @@ export function CurveField({ value, onChange, label, disabled: off }: { value: E
             </button>
           </Tooltip>
         ))}
+        <span className="prop-curve-name">{EASES[value].name}</span>
       </div>
-      <span className="prop-curve-name">{EASES[value].name}</span>
     </div>
   )
 }

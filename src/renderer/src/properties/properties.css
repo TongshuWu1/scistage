@@ -207,15 +207,17 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .ord .ord-more { flex: none; width: 22px; display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
 .ord .ord-more:hover { background: var(--bg-hover); color: var(--text); }
 .ord-detail { display: flex; flex-direction: column; gap: var(--sp-2); margin: 2px 0 6px 8px; padding-left: 8px; border-left: 2px solid var(--border); }
+.ord-stack { display: flex; flex-direction: column; gap: 4px; }
+.ord-stack > .prop-label { width: auto; text-align: left; }
 .ord-actions { display: flex; gap: 6px; margin-top: 4px; }
 
 /* The curve picker: small drawn curves, the picked one in the accent colour, and its name. */
 .prop-curves { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.prop-curve-row { display: flex; flex-wrap: wrap; gap: 3px; }
-.prop-curve { width: 28px; height: 24px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 5px; background: transparent; cursor: pointer; }
+.prop-curve-row { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.prop-curve { width: 26px; height: 24px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 5px; background: transparent; cursor: pointer; }
 .prop-curve path { fill: none; stroke: var(--text-muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .prop-curve:hover:not(:disabled) { background: var(--bg-hover); }
 .prop-curve.on { border-color: var(--accent); background: var(--accent-soft); }
 .prop-curve.on path { stroke: var(--accent); }
 .prop-curve:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.prop-curve-name { font-size: 11px; color: var(--text-muted); }
+.prop-curve-name { margin-left: 4px; font-size: 11px; color: var(--text-muted); white-space: nowrap; }

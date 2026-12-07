@@ -31,7 +31,7 @@ function setClip(ctx: PropsCtx, item: ClipUse, clip: string): void {
 }
 
 /** The knobs of a clip (direction, distance, colour, times) and how long it takes. `prefix` keeps the labels of two effects apart. */
-function Knobs({ ctx, item, prefix = '' }: { ctx: PropsCtx; item: ClipUse; prefix?: string }): React.JSX.Element | null {
+function Knobs({ ctx, item, prefix = '', of = '' }: { ctx: PropsCtx; item: ClipUse; prefix?: string; /** Whose knobs these are, for screen readers, when several effects are on screen: " of Reward". */ of?: string }): React.JSX.Element | null {
   const def = clipDef(item.clip)
   if (!def) return null
   const set = (name: string, value: number | string): void => patchItem(ctx, item, { params: { ...item.params, [name]: value } }, `param:${name}`)
@@ -45,18 +45,18 @@ function Knobs({ ctx, item, prefix = '' }: { ctx: PropsCtx; item: ClipUse; prefi
         return (
           <Row key={p.name} label={label} keywords="animation effect knob">
             {p.type === 'choice' ? (
-              <SelectField label={label} value={String(value)} options={p.choices ?? []} onChange={(v) => set(p.name, v)} />
+              <SelectField label={label + of} value={String(value)} options={p.choices ?? []} onChange={(v) => set(p.name, v)} />
             ) : p.type === 'color' ? (
-              <ColorField label={label} value={String(value)} plainOnly onChange={(v) => set(p.name, v)} />
+              <ColorField label={label + of} value={String(value)} plainOnly onChange={(v) => set(p.name, v)} />
             ) : (
-              <NumberField label={label} value={Number(value)} rules={{ min: p.min, max: p.max, step: 1 }} onChange={(v) => set(p.name, v)} />
+              <NumberField label={label + of} value={Number(value)} rules={{ min: p.min, max: p.max, step: 1 }} onChange={(v) => set(p.name, v)} />
             )}
           </Row>
         )
       })}
       {timed && (
         <Row label={`${prefix}Duration`} keywords="animation length time seconds how long">
-          <NumberField label={`${prefix}Duration`} value={seconds(item.ms ?? def.ms)} unit="s" rules={TIME} onChange={(v) => patchItem(ctx, item, { ms: Math.round(v * 1000) }, 'ms')} />
+          <NumberField label={`${prefix}Duration${of}`} value={seconds(item.ms ?? def.ms)} unit="s" rules={TIME} onChange={(v) => patchItem(ctx, item, { ms: Math.round(v * 1000) }, 'ms')} />
         </Row>
       )}
     </>
@@ -255,14 +255,14 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
                       <SelectField label={`Effect of ${name}`} value={item.clip} options={clipsOf(def.kind).map((x) => ({ value: x.id, label: x.name }))} onChange={(v) => setClip(ctx, item, v)} />
                     </Row>
                   )}
-                  <Knobs ctx={ctx} item={item} />
+                  <Knobs ctx={ctx} item={item} of={` of ${name}`} />
                   <Row label="Starts" keywords="delay with previous after previous timing when">
                     <SelectField
                       label={`Start of ${name}`}
                       value={starts}
                       options={[
-                        { value: 'with', label: index === 0 ? 'On the click' : 'With the one before' },
-                        ...(index > 0 ? [{ value: 'after', label: 'After the one before' }] : []),
+                        { value: 'with', label: index === 0 ? 'On the click' : 'With previous' },
+                        ...(index > 0 ? [{ value: 'after', label: 'After previous' }] : []),
                         { value: 'delay', label: 'After a delay' }
                       ]}
                       onChange={(v) => {
@@ -278,11 +278,12 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
                     </Row>
                   )}
                   {timed && (
-                    <Row label="Curve" keywords="ease easing speed smooth bounce overshoot">
+                    <div className="ord-stack">
+                      <span className="prop-label">Curve</span>
                       <CurveField label={`Curve of ${name}`} value={(item.ease ?? def.ease) as EaseId} onChange={(v) => patchItem(ctx, item, { ease: v }, 'ease')} />
-                    </Row>
+                    </div>
                   )}
-                  <Row label="Remove" keywords="delete animation">
+                  <div className="prop-row">
                     <RowButton
                       icon={Trash2}
                       onClick={() => {
@@ -292,7 +293,7 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
                     >
                       Remove this animation
                     </RowButton>
-                  </Row>
+                  </div>
                 </div>
               )}
             </div>
