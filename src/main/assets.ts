@@ -26,6 +26,12 @@ async function ensureDir(): Promise<string> {
   return assetDir
 }
 
+/** Where a file of the current project is on disk ("assets/<name>"), or null if the name is not a plain asset name. */
+export function assetFile(src: string): string | null {
+  const name = assetNameFromUrlPath('/' + src)
+  return name && assetDir ? join(assetDir, name) : null
+}
+
 /** A project folder was opened: serve its assets. */
 export function useProjectAssets(projectDir: string): void {
   assetDir = join(projectDir, 'assets')

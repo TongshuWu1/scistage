@@ -28,7 +28,7 @@ export type UpdateStatus =
   | { state: 'error'; message: string }
 
 export type MenuAction =
-  | 'new' | 'open' | 'save' | 'saveAs'
+  | 'new' | 'open' | 'save' | 'saveAs' | 'exportHtml'
   | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete' | 'bringFront' | 'sendBack'
   | 'selectAll' | 'bringForward' | 'sendBackward' | 'group' | 'ungroup'
   | 'alignLeft' | 'alignCenter' | 'alignRight' | 'alignTop' | 'alignMiddle' | 'alignBottom' | 'distributeH' | 'distributeV'
@@ -44,6 +44,7 @@ declare global {
       saveProject(deckJson: string): Promise<{ ok: true; folder: string } | Fail>
       saveProjectAs(deckJson: string): Promise<{ ok: true; folder: string } | Fail>
       newProject(): Promise<void>
+      exportHtml(deckJson: string): Promise<{ ok: true; path: string; kind: 'file' | 'folder'; bytes: number; missing: string[] } | Fail>
       pickMedia(kind: 'image' | 'video', multiple: boolean): Promise<AssetResult>
       importDropped(files: File[]): Promise<AssetResult>
       pasteMedia(): Promise<AssetResult>

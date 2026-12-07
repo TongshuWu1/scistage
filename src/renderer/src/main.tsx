@@ -11,6 +11,8 @@ import '@fontsource-variable/source-code-pro/wght-italic.css'
 import './styles.css'
 import { App } from './App'
 import { PresentWindow } from './components/Present'
+import { AssetUrlContext } from './components/Theme'
+import { assetUrl } from './mediaTools'
 
 // Extra slide show windows (the audience screen, the presenter window) load this page with ?mode=…
 const mode = new URLSearchParams(location.search).get('mode')
@@ -18,6 +20,6 @@ const extra = mode === 'audience' || mode === 'presenter'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {extra ? <PresentWindow /> : <App />}
+    <AssetUrlContext.Provider value={assetUrl}>{extra ? <PresentWindow /> : <App />}</AssetUrlContext.Provider>
   </StrictMode>
 )

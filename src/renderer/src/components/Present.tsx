@@ -33,7 +33,7 @@ export function usePresentKeys(active: boolean, send: Send): string {
 }
 
 /** The slides as the audience sees them: one slide filling the window. Click = forward, right-click = back. */
-export function AudienceView({ deck, state, send, digits }: { deck: Deck; state: PresentState; send: Send; digits: string }): React.JSX.Element {
+export function AudienceView({ deck, state, send, digits, hint = 'Esc to exit' }: { deck: Deck; state: PresentState; send: Send; digits: string; hint?: string }): React.JSX.Element {
   const slide = deck.slides[state.slide] ?? deck.slides[0]!
   return (
     <div
@@ -59,7 +59,7 @@ export function AudienceView({ deck, state, send, digits }: { deck: Deck; state:
       <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} />
       {state.black && <div className="blank-screen" data-blank={state.black} style={{ background: state.black === 'white' ? '#fff' : '#000' }} />}
       <div className="presenter-hud">
-        {digits ? `Go to slide ${digits} · Enter` : `Slide ${state.slide + 1} of ${deck.slides.length}${maxStep(slide) > 0 ? ` · click ${state.step} of ${maxStep(slide)}` : ''} · Esc to exit`}
+        {digits ? `Go to slide ${digits} · Enter` : `Slide ${state.slide + 1} of ${deck.slides.length}${maxStep(slide) > 0 ? ` · click ${state.step} of ${maxStep(slide)}` : ''} · ${hint}`}
       </div>
     </div>
   )

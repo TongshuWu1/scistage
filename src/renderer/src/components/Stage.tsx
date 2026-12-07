@@ -6,10 +6,9 @@ import { boundsOf, contains, HANDLES, hasMedia, intersects, moveBy, resize, setB
 import { CropOverlay, ImageView, VideoView, type VideoMode } from './Media'
 import { LineView, ShapeView } from './Shapes'
 import { RichTextView } from './RichText'
-import { RichEditor, type Committed } from './RichEditor'
+import type { Committed, RichEditor } from './RichEditor'
 import { backgroundCss, resolveColor, resolveFont } from '@core/theme'
-import { assetUrl } from './Media'
-import { ThemeContext, useTheme } from './Theme'
+import { ThemeContext, useAssetUrl, useTheme } from './Theme'
 
 /** A drawing tool picked from Insert > Shape or Line: the next drag on the slide draws it. */
 export type Tool = { kind: 'shape'; shape: (typeof SHAPES)[number] } | { kind: 'line'; arrow: boolean }
@@ -23,6 +22,8 @@ export interface StageEditing {
   editingId: string | null
   /** Characters typed on a selected shape that started text editing; added to its text. */
   editingSeed: string
+  /** The in-box text editor. Passed in rather than imported, so that a display-only build (the exported player) does not contain it. */
+  Editor: typeof RichEditor
   tool: Tool | null
   onSelect: (ids: string[]) => void
   onEnterGroup: (groupId: string | null, selectIds: string[]) => void
@@ -84,6 +85,7 @@ export function Stage(props: {
   const { deck, slide, step, editing, number } = props
   const { width, height } = deck.canvas
   const theme = deck.theme
+  const assetUrl = useAssetUrl()
   const outer = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(0.5)
@@ -211,9 +213,9 @@ export function Stage(props: {
         }}
       >
         {isEditingText && c.type === 'text' ? (
-          <RichEditor content={c.props.content} box={c.props} theme={theme} seed={editing.editingSeed} shrink={c.props.autofit === 'shrink'} onCommit={commit} />
+          <editing.Editor content={c.props.content} box={c.props} theme={theme} seed={editing.editingSeed} shrink={c.props.autofit === 'shrink'} onCommit={commit} />
         ) : isEditingText && c.type === 'shape' ? (
-          <ShapeView c={c} editor={<RichEditor content={c.props.content} box={c.props} theme={theme} seed={editing.editingSeed} shrink={false} onCommit={commit} />} />
+          <ShapeView c={c} editor={<editing.Editor content={c.props.content} box={c.props} theme={theme} seed={editing.editingSeed} shrink={false} onCommit={commit} />} />
         ) : (
           <Node c={c} showPlaceholder videoMode={videoMode(c)} onPreviewEnd={editing.onPreviewEnd} />
         )}

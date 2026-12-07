@@ -30,10 +30,11 @@ The editor follows the habits of PowerPoint, Google Slides and Canva, so there i
 - **Undo and redo** for everything, plus cut, copy, paste and duplicate
 - **Speaker notes:** a notes box under each slide; drag its top edge to resize
 - **Presenting:** fullscreen, with click, arrow keys, Space, Page Up/Down (so clickers work), Home/End, a slide number then Enter, and B or W for a black or white screen. With a second screen, the slides fill that screen and the SciStage window becomes a presenter view with the current slide, the next step, your notes, a timer and the clock. With one screen, Alt+P opens the presenter view in a window. Videos play on the audience screen only, and a video can keep one of its frames as a poster
+- **Export to a web page:** **File → Export → Single HTML File…** writes one `.html` file with the slides, pictures, video and fonts inside. It opens in any modern browser with a double-click, with no internet and without SciStage, and can be emailed or put on a website. Arrow keys, Space or a click move through it, **F** is full screen, **N** shows the notes, and adding `#7` to the address opens slide 7. A presentation that would be larger than about 100 MB can be exported as a folder instead
 - **Projects:** new, open and save a project folder (`project.json` plus `assets/`). Files are validated on open, saves are atomic, and closing with unsaved changes asks first.
 - **Update reminders** from GitHub Releases
 
-Not yet: plots, export to HTML/PDF, zoom.
+Not yet: plots, export to PDF, zoom.
 
 ### Keyboard shortcuts
 
@@ -74,6 +75,8 @@ npm run dev
 | `npm run dev` | Runs the app with live reload |
 | `npm test` | Unit tests for the file format, click steps and editing helpers |
 | `npm run typecheck` | TypeScript check |
+| `npm run build` | Builds the app and the player used by HTML export into `out/` |
+| `npm run e2e` | End-to-end tests in `e2e/`: they start the built app and drive it like a user (run `npm run build` first; on Linux without a screen use `xvfb-run -a npm run e2e`). Set `CHROMIUM_PATH` to an installed Chrome or Edge for the checks that open exported files in a browser |
 | `npm run dist:win` | Builds the installer and zip into `dist/` without publishing (run on Windows) |
 
 ## Releasing a new version

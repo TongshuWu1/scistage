@@ -6,6 +6,8 @@ const api = {
   saveProject: (deckJson: string) => ipcRenderer.invoke('project:save', deckJson),
   saveProjectAs: (deckJson: string) => ipcRenderer.invoke('project:saveAs', deckJson),
   newProject: () => ipcRenderer.invoke('project:new'),
+  /** Export the presentation as one web page that works anywhere. The main process asks where to save it. */
+  exportHtml: (deckJson: string) => ipcRenderer.invoke('export:html', deckJson),
   pickMedia: (kind: 'image' | 'video', multiple: boolean) => ipcRenderer.invoke('asset:pick', kind, multiple),
   /** Files dropped onto the window. Their paths are looked up here, so the page never handles paths. */
   importDropped: (files: File[]) =>

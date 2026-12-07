@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Deck, Slide } from '@core/schema'
 import { BUILT_IN_THEMES, BUNDLED_FONTS, COLOR_LABELS, FONT_FAMILIES, SYSTEM_FONTS, THEME_COLORS, backgroundCss, familyStack, sameTheme, type Background, type FontFamily, type Theme } from '@core/theme'
 import { ColorField } from './ColorPicker'
-import { assetUrl } from './Media'
+import { useAssetUrl } from './Theme'
 
 const num = (v: string, fallback: number): number => {
   const n = Number(v)
@@ -11,6 +11,7 @@ const num = (v: string, fallback: number): number => {
 
 /** A small picture of a theme: its background, heading, body text and accent colours. */
 function ThemePreview({ theme }: { theme: Theme }): React.JSX.Element {
+  const assetUrl = useAssetUrl()
   return (
     <div className="theme-preview" style={{ background: backgroundCss({ kind: 'theme' }, theme, assetUrl) }}>
       <div className="tp-title" style={{ color: theme.colors.heading, fontFamily: familyStack(theme.fonts[theme.headingFont]) }}>

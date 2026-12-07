@@ -7,3 +7,11 @@ import { CLEAN_LIGHT, type Theme } from '@core/theme'
  */
 export const ThemeContext = createContext<Theme>(CLEAN_LIGHT)
 export const useTheme = (): Theme => useContext(ThemeContext)
+
+/**
+ * Turns "assets/photo.png" into an address the page can load. The editor serves project
+ * files through its own protocol; an exported file uses data embedded in the page instead.
+ * The default leaves the name as it is, which is right next to an assets/ folder.
+ */
+export const AssetUrlContext = createContext<(src: string) => string>((src) => src)
+export const useAssetUrl = (): ((src: string) => string) => useContext(AssetUrlContext)

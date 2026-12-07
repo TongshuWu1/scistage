@@ -32,8 +32,8 @@ import { NotesPane } from './components/Notes'
 import { AudienceView, PresenterView, usePresentKeys } from './components/Present'
 import { Stage, type Drawn, type StageEditing, type Tool } from './components/Stage'
 import { DeckPanel, Inspector, MultiPanel, type MediaActions } from './components/Inspector'
-import { captureVideoFrame, measureMedia } from './components/Media'
-import { activeEditor, commitActiveEditor } from './components/RichEditor'
+import { captureVideoFrame, measureMedia } from './mediaTools'
+import { activeEditor, commitActiveEditor, RichEditor } from './components/RichEditor'
 import { clearMark } from '@core/richtext'
 import { FormatBar } from './components/FormatBar'
 import { ContextMenu, type MenuItem } from './components/ContextMenu'
@@ -121,6 +121,22 @@ export function App(): React.JSX.Element {
     } else if ('error' in r) {
       setStatus({ kind: 'error', text: r.error })
     }
+  }
+
+  /** File > Export > Single HTML File…: one web page with everything inside, for sending to anyone. */
+  const exportHtml = (): void => {
+    commitActiveEditor()
+    // The next tick, so that text just committed above is part of what is exported.
+    setTimeout(() => {
+      setStatus({ kind: 'info', text: 'Exporting…' })
+      void window.scistage.exportHtml(serializeDeck(live.current.deck)).then((r) => {
+        if (r.ok) {
+          const size = r.bytes >= 1024 * 1024 ? `${(r.bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(r.bytes / 1024))} KB`
+          const lost = r.missing.length > 0 ? ` ${r.missing.length} missing picture or video file${r.missing.length > 1 ? 's were' : ' was'} left out.` : ''
+          setStatus({ kind: r.missing.length > 0 ? 'error' : 'info', text: `Exported ${r.kind === 'folder' ? 'a folder' : 'one file'} (${size}): ${r.path}.${lost}` })
+        } else setStatus('error' in r ? { kind: 'error', text: r.error } : null)
+      })
+    }, 0)
   }
 
   const load = (d: Deck, f: string | null, message: string): void => {
@@ -481,6 +497,7 @@ export function App(): React.JSX.Element {
     open: () => void open(),
     save: () => void save(false),
     saveAs: () => void save(true),
+    exportHtml: () => exportHtml(),
     undo: textOr('undo', doUndo),
     redo: textOr('redo', doRedo),
     cut: textOr('cut', () => {
@@ -728,6 +745,7 @@ export function App(): React.JSX.Element {
     enteredGroupId: entered,
     editingId,
     editingSeed,
+    Editor: RichEditor,
     tool,
     // Text being edited is committed by the text box losing focus, not here.
     onSelect: setSelectedIds,

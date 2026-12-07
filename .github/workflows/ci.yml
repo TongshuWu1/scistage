@@ -14,8 +14,17 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - run: npm run typecheck
-      - run: npm test
+      # Build first: one unit test checks the built player used by HTML export.
       - run: npm run build
+      - run: npm test
+      # End-to-end: the real app on a virtual screen, and exported files in the runner's Chrome.
+      - run: xvfb-run -a npm run e2e
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-output
+          path: e2e/output
+          if-no-files-found: ignore
