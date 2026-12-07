@@ -7,7 +7,9 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checker, launchApp, outputDir } from './helpers.mjs'
+import { createRequire } from 'node:module'
+import { checker, launchApp, outputDir, root } from './helpers.mjs'
+const createRequireElectron = () => createRequire(import.meta.url)('electron')
 
 const t = checker('desktopConnect')
 const until = async (fn, ms = 8000) => {
@@ -177,6 +179,34 @@ await s.close()
   t.equal("Tony's layout: Remove leaves the old file, without our entry", JSON.parse(readFileSync(oldFile, 'utf8')), { mcpServers: {} })
   t.equal('no errors in the app', k.errors, [])
   await k.close()
+}
+
+// ---------- The extension is installed (Tony, after dragging it in): never a settings entry too
+{
+  const ext = mkdtempSync(join(tmpdir(), 'scistage-claude-ext-'))
+  const claudeDir = join(ext, 'Roaming', 'Claude')
+  mkdirSync(join(claudeDir, 'Claude Extensions', 'local.mcpb.tongshu-wu.scistage'), { recursive: true })
+  const settingsFile = join(claudeDir, 'claude_desktop_config.json')
+  // An entry from an earlier Connect is still there.
+  writeFileSync(settingsFile, JSON.stringify({ mcpServers: { scistage: { command: 'old.exe', args: [] } } }))
+  const eu = mkdtempSync(join(tmpdir(), 'scistage-userdata-'))
+  const x = await launchApp({ ...env, SCISTAGE_CLAUDE_HOME: ext, SCISTAGE_CLAUDE_PROCS: join(ext, 'none.txt') }, { userData: eu })
+  await x.menu('aiConnect')
+  await x.win.waitForSelector('.ai-connect')
+  await x.win.locator('.ai-connect .ui-toggle').click()
+  const xcard = x.win.locator('.ai-desktop')
+  t.ok('extension installed: the card says so', await until(async () => (await xcard.getAttribute('data-phase')) === 'extension'))
+  t.equal('extension installed: no Connect button (it would add every tool twice)', await xcard.getByRole('button', { name: 'Connect Claude Desktop' }).count(), 0)
+  t.match('extension installed: says where to remove it', await xcard.innerText(), /Extensions, then SciStage.s ⋯ menu › Uninstall/)
+  await dialogShot(x.win, 'm3-6-extension.png')
+  // Claude Desktop starts the extension's bridge.
+  const xd = await startDesktop({ command: createRequireElectron(), args: [join(root, 'resources', 'mcp', 'scistage-mcp.js')], env: { ELECTRON_RUN_AS_NODE: '1', SCISTAGE_MCP_ROUTE: 'claude-desktop-extension' } }, join(eu, 'mcp'))
+  t.ok('extension: connected', await until(async () => (await xcard.getAttribute('data-phase')) === 'connected'))
+  t.equal('extension: no Remove button that would claim to remove it', await xcard.getByRole('button', { name: 'Remove from Claude Desktop' }).count(), 0)
+  t.ok("extension: SciStage's old settings entry is taken out (two would show every tool twice)", await until(() => !existsSync(settingsFile) || !('scistage' in JSON.parse(readFileSync(settingsFile, 'utf8')).mcpServers)))
+  await xd.close()
+  t.equal('no errors in the app', x.errors, [])
+  await x.close()
 }
 
 // ---------- Frame 5: no Claude Desktop on this PC

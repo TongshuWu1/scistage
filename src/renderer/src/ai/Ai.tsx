@@ -524,7 +524,7 @@ export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onS
 /** How often the card looks for Claude Desktop's processes while it waits (a check takes about a second on Windows). */
 const RUNNING_EVERY_MS = 5000
 
-type Phase = 'ready' | 'none' | 'waiting' | 'connected' | 'fallback'
+type Phase = 'ready' | 'none' | 'waiting' | 'connected' | 'extension' | 'fallback'
 
 /** The extension file, ready to drag into Claude Desktop (spec M3). */
 function BundleChip({ bundle }: { bundle: boolean }): React.JSX.Element {
@@ -542,7 +542,7 @@ function BundleChip({ bundle }: { bundle: boolean }): React.JSX.Element {
       <span className="ai-file-badge">MCPB</span>
       <span>
         <b>SciStage extension</b>
-        <small>Drag me into the Claude Desktop window</small>
+        <small>Drag me onto Claude Desktop&apos;s Extensions page</small>
       </span>
     </div>
   )
@@ -577,7 +577,9 @@ function DesktopCard({ on, live, bundle }: { on: boolean; live: McpState['deskto
     ? null
     : (connected === 'settings' && d.added) || connected === 'extension'
       ? 'connected'
-      : failed || timedOut
+      : d.extension
+        ? 'extension'
+        : failed || timedOut
         ? 'fallback'
         : d.added
           ? 'waiting'
@@ -628,7 +630,7 @@ function DesktopCard({ on, live, bundle }: { on: boolean; live: McpState['deskto
     restartWait()
     const r = await window.scistage.mcpDesktopConnect(anyway)
     setStartedAt(Date.now())
-    setFailed(r.ok ? null : r.error === 'invalid' ? 'invalid' : 'failed')
+    setFailed(r.ok || r.error === 'extension' ? null : r.error === 'invalid' ? 'invalid' : 'failed')
     setMissedLive(r.ok && !!r.missedLive)
     await load()
     setBusy(false)
@@ -652,6 +654,7 @@ function DesktopCard({ on, live, bundle }: { on: boolean; live: McpState['deskto
     none: ['Not found on this PC', 'none'],
     waiting: ['Waiting for it to connect', 'wait'],
     connected: ['Connected', 'ok'],
+    extension: ['Extension installed', 'wait'],
     fallback: ['Not connected yet', 'wait']
   }
   return (
@@ -734,15 +737,22 @@ function DesktopCard({ on, live, bundle }: { on: boolean; live: McpState['deskto
             </p>
           )}
           <div className="ai-alt">
-            <span>Or drag this into Claude Desktop&apos;s Extensions page:</span>
+            <span>Or drag this onto Claude Desktop&apos;s Extensions page:</span>
             <BundleChip bundle={bundle} />
             <button type="button" className="ai-link quiet" disabled={!bundle} onClick={() => void window.scistage.mcpShowBundle()}>
               Show the file
             </button>
+            <span className="ai-where">In Claude Desktop: Settings › Desktop app › Extensions</span>
           </div>
           <button type="button" className="ai-link quiet" disabled={busy} onClick={() => void remove()}>
             Undo: remove SciStage from Claude Desktop
           </button>
+        </>
+      )}
+      {phase === 'extension' && (
+        <>
+          <p>The SciStage extension is installed in Claude Desktop, so nothing else is needed here. Open Claude Desktop: this turns green on its own; it can take a minute.</p>
+          <p className="ai-where">To remove it: in Claude Desktop open Settings › Desktop app › Extensions, then SciStage&apos;s ⋯ menu › Uninstall.</p>
         </>
       )}
       {phase === 'connected' && (
@@ -757,14 +767,14 @@ function DesktopCard({ on, live, bundle }: { on: boolean; live: McpState['deskto
             </div>
           </div>
           <code className="ai-try">What is on slide 1 of my open SciStage presentation?</code>
-          {d?.added ? (
+          {connected === 'settings' && d?.added ? (
             <div className="ai-actions">
               <Button variant="outline" disabled={busy} onClick={() => void remove()}>
                 Remove from Claude Desktop
               </Button>
             </div>
           ) : (
-            <p>It connected through the SciStage extension. Remove it in Claude Desktop&apos;s Extensions settings.</p>
+            <p>It connected through the SciStage extension. To remove it: in Claude Desktop open Settings › Desktop app › Extensions, then SciStage&apos;s ⋯ menu › Uninstall.</p>
           )}
         </>
       )}
@@ -774,17 +784,18 @@ function DesktopCard({ on, live, bundle }: { on: boolean; live: McpState['deskto
           {failed === 'failed' && <p className="ai-warn-text">SciStage couldn&apos;t change Claude Desktop&apos;s settings file.</p>}
           <p>Claude Desktop didn&apos;t pick up SciStage. Add it as an extension instead:</p>
           <BundleChip bundle={bundle} />
+          <p className="ai-where">In Claude Desktop: Settings › Desktop app › Extensions</p>
           <ol className="ai-steps numbered">
             <li>
               <span className="ai-step-mark">1</span>
               <div>
-                Drag the chip above into Claude Desktop, then click <b>Install</b>.
+                Open that page, drag the chip onto it, then click <b>Install</b>. This turns green on its own; it can take a minute.
               </div>
             </li>
             <li>
               <span className="ai-step-mark">2</span>
               <div>
-                If dragging does nothing: in Claude Desktop open <b>Settings › Desktop app › Extensions › Manage</b>, then <b>Advanced settings › Install Extension…</b> and pick the file.
+                If dragging does nothing: on that page choose <b>Advanced settings › Install Extension…</b> and pick the file.
                 <div className="ai-actions">
                   <Button variant="outline" disabled={!bundle} onClick={() => void window.scistage.mcpShowBundle()}>
                     Show the file

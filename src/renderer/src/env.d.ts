@@ -140,7 +140,7 @@ declare global {
       mcpStop(): Promise<McpState>
       mcpReconnect(): Promise<McpState>
       mcpDesktop(): Promise<DesktopInfo>
-      mcpDesktopConnect(anyway: boolean): Promise<{ ok: true; missedLive?: boolean } | { ok: false; error: 'none' | 'invalid' | 'failed' }>
+      mcpDesktopConnect(anyway: boolean): Promise<{ ok: true; missedLive?: boolean } | { ok: false; error: 'none' | 'invalid' | 'failed' | 'extension' }>
       mcpDesktopRemove(): Promise<DesktopInfo>
       mcpDesktopRunning(): Promise<number[]>
       mcpShowBundle(): Promise<boolean>

@@ -26,6 +26,7 @@ import {
   hasEntry,
   isDesktopClient,
   listClaudeProcesses,
+  extensionInstalled,
   liveFolder,
   userDataDirOf,
   type Look,
@@ -472,7 +473,12 @@ export function setupMcp(o: {
           // Only SciStage's entry in Claude Desktop's settings starts a bridge with this route, so the route alone says
           // Claude Desktop, whatever name it gives itself; the extension says so by its name.
           if (meta.route === DESKTOP_ROUTE) desktop = 'settings'
-          else if (isDesktopClient(meta.mcpClient)) desktop = desktop ?? 'extension'
+          else if (isDesktopClient(meta.mcpClient)) {
+            desktop = desktop ?? 'extension'
+            // Connected through the extension: an entry SciStage put in the settings earlier would give Claude every
+            // tool twice once Claude Desktop reads it, so SciStage takes its own entry out (only its own key).
+            void dropSettingsEntry()
+          }
           send({ ok: true, protocol: PROTOCOL_VERSION, app: app.getVersion() })
           announce()
           continue
@@ -617,7 +623,7 @@ export function setupMcp(o: {
   const desktopInfo = async (): Promise<DesktopInfo> => {
     const found = detect(places(), look)
     const added = (await Promise.all(found.candidates.map((c) => realFiles.read(c)))).some(hasEntry)
-    return { install: found.install, added, connected: desktop, waitMs: Number(process.env['SCISTAGE_DESKTOP_WAIT_MS']) || 120_000 }
+    return { install: found.install, added, connected: desktop, extension: extensionInstalled(places(), look), waitMs: Number(process.env['SCISTAGE_DESKTOP_WAIT_MS']) || 120_000 }
   }
   ipcMain.handle('mcp:desktop', async () => {
     const info = await desktopInfo()
@@ -634,6 +640,11 @@ export function setupMcp(o: {
     log.info(live ? `Claude Desktop uses ${live.folder}: ${live.how}` : 'Claude Desktop: which folder it uses is not known (not running, no files seen)')
     log.info(`Claude Desktop: ${found.install} install; writing ${found.targets.join(' and ')}`)
     if (found.install === 'none' && anyway !== true) return { ok: false, error: 'none' }
+    // The extension is there already: a settings entry as well would give Claude every tool twice.
+    if (desktop === 'extension' || extensionInstalled(p, look, live?.folder ?? null)) {
+      log.info('Claude Desktop: the SciStage extension is installed, so no settings entry is added')
+      return { ok: false, error: 'extension' }
+    }
     const r = await addToConfigs(found.targets, serverEntry(process.execPath, bridgeFile()), realFiles)
     for (const w of r.written) log.info(`Claude Desktop: added SciStage to ${w} (checked: the entry is there)`)
     if (!r.ok) log.warn(`Claude Desktop: did not change ${r.path}: ${r.error === 'invalid' ? 'it is not valid JSON, so SciStage left it alone' : r.message}`)
@@ -643,6 +654,10 @@ export function setupMcp(o: {
     if (missedLive) log.warn(`Claude Desktop reads ${liveFile}, which SciStage did not write`)
     return r.ok ? { ok: true, missedLive } : { ok: false, error: r.error }
   })
+  async function dropSettingsEntry(): Promise<void> {
+    const changed = await removeFromConfigs(detect(places(), look).candidates, realFiles).catch(() => [])
+    for (const c of changed) log.info(`Claude Desktop: removed SciStage's settings entry from ${c}, because the extension is installed (two would show every tool twice)`)
+  }
   ipcMain.handle('mcp:desktopRemove', async () => {
     const changed = await removeFromConfigs(detect(places(), look).candidates, realFiles)
     for (const c of changed) log.info(`Claude Desktop: removed SciStage from ${c} (the backup stays)`)

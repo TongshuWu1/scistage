@@ -98,6 +98,15 @@ export function liveFolder(p: Places, look: Look, running: string | null, envDir
   return best ? { folder: best.folder, how: `its files changed last (${new Date(best.at).toISOString()})` } : null
 }
 
+/**
+ * Is the SciStage extension installed in Claude Desktop? Claude Desktop unpacks extensions into "Claude Extensions"
+ * in its folder (Tony's PC: …\Claude Extensions\local.mcpb.tongshu-wu.scistage).
+ */
+export function extensionInstalled(p: Places, look: Look, live: string | null = null): boolean {
+  const folders = [...(live ? [live] : []), ...claudeFolders(p, look)]
+  return folders.some((f) => look.list(join(f, 'Claude Extensions')).some((n) => /(^|\.)scistage$/i.test(n)))
+}
+
 /** Which Claude Desktop is installed, and which settings files SciStage would write. */
 export interface Detected {
   install: Install
