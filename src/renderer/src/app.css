@@ -419,3 +419,18 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .section-head .section-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .section-head .section-count { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .section-head svg { transition: none; } }
+
+/* ---- the custom controls dialog (spec C2) ---- */
+.skin-dialog { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--sp-4); color: var(--text); }
+.skin-edit, .skin-side { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.skin-start { display: flex; flex-direction: column; gap: var(--sp-1); }
+.skin-start .ui-select { align-self: flex-start; }
+.skin-help { font-size: 12px; color: var(--text-muted); }
+.skin-help code, .skin-removed code { font-family: var(--font-code); font-size: 11px; }
+.skin-code { display: flex; flex-direction: column; gap: var(--sp-1); font: 600 11px var(--font-ui); color: var(--text-muted); }
+.skin-code textarea { height: 170px; resize: vertical; padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); font: 12px/1.5 var(--font-code); white-space: pre; tab-size: 2; }
+.skin-code textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* The transform makes the skin's position: fixed parts sit in the preview instead of the window. */
+.skin-preview { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--r-sm); background: var(--show-black); transform: translateZ(0); box-shadow: 0 0 0 1px var(--border); }
+.skin-preview-caption { font-size: 12px; color: var(--text-muted); }
+.skin-removed { margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-6); border-radius: var(--r-sm); background: var(--warning-soft); color: var(--text); font-size: 12px; line-height: 1.5; }
