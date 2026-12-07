@@ -10,7 +10,8 @@ import type { AlignMode } from '@core/arrange'
 import { runCommand, type CommandId, type CommandOutcome, type ParamsOf, type ResultOf } from '@core/commands'
 import { Component as ComponentSchema, SHAPES } from '@core/schema'
 import { cropFromBox, fitInsideSlide, uncroppedFrame } from '@core/assets'
-import { themeRef } from '@core/theme'
+import { COLOR_LABELS, THEME_COLORS, themeRef } from '@core/theme'
+import { setPath } from '@core/paths'
 import { ThemeContext } from './components/Theme'
 import { replaceItems, scopeItems, setScopeItems, starterObject } from '@core/edit'
 import type { ImportedAsset, MenuAction, PresentBroadcast, UpdateStatus } from './env'
@@ -22,6 +23,7 @@ import { Dock, storedDockWidth, type DockTab } from './properties/Dock'
 import { Properties } from './properties/Properties'
 import type { MediaActions, PropsCtx, TabId } from './properties/types'
 import { MiniToolbar } from './components/MiniToolbar'
+import { QuickWheel, type WheelColor, type WheelSlot } from './components/QuickWheel'
 import { captureVideoFrame, measureMedia } from './mediaTools'
 import { activeEditor, commitActiveEditor, onEditorChange, peekActiveEditor, RichEditor, type Committed } from './components/RichEditor'
 import { clearMark } from '@core/richtext'
@@ -29,7 +31,7 @@ import { FormatBar } from './components/FormatBar'
 import { ContextMenu, type MenuItem, type QuickItem } from './ui'
 import { joinsGesture } from './gesture'
 import { UpdateBanner } from './components/UpdateBanner'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, ArrowUpRight, BoxSelect, BringToFront, Check, ChevronRight, Circle, CircleDot, ClipboardPaste, Copy, CopyPlus, Crop, Diamond, Group, Image, Layers, Lock, LoaderCircle, Maximize, Palette, Play, Replace, RotateCcw, Scissors, SendToBack, Shapes, Sigma, Slash, Square, SquareRoundCorner, Trash2, Triangle, Type, Ungroup, Video, type LucideIcon } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, ArrowUpRight, BoxSelect, BringToFront, Check, ChevronRight, Circle, CircleDot, ClipboardPaste, Copy, CopyPlus, Crop, Diamond, Group, Image, Layers, Lock, LoaderCircle, Maximize, Palette, Play, Replace, RotateCcw, Scissors, SendToBack, Shapes, Sigma, Sparkles, Slash, Square, SquareRoundCorner, Trash2, Triangle, Type, Ungroup, Video, type LucideIcon } from 'lucide-react'
 import { AppMark, Home } from './components/Home'
 import { SavedVersion, VersionsPanel, versionName } from './components/Versions'
 import type { VersionEntry } from '@core/versions'
@@ -107,6 +109,10 @@ export function App(): React.JSX.Element {
   const [showPage, setShowPage] = useState<{ tab: TabId; token: number }>({ tab: 'deck', token: 0 })
   /** Something is being dragged on the slide: the mini toolbar stays out of the way. */
   const [stageBusy, setStageBusy] = useState(false)
+  /** The quick wheel, centred where the right mouse button went down. */
+  const [wheel, setWheel] = useState<{ x: number; y: number } | null>(null)
+  const closeWheel = useCallback(() => setWheel(null), [])
+  const wheelUsed = useCallback(() => localStorage.setItem(WHEEL_KEY, String(wheelUses() + 1)), [])
   /** View > Mini Toolbar. */
   const [miniOn, setMiniOn] = useState(() => localStorage.getItem(MINI_KEY) !== 'off')
   const [croppingId, setCroppingId] = useState<string | null>(null)
@@ -1110,6 +1116,44 @@ export function App(): React.JSX.Element {
 
   const closeMenu = useCallback(() => setMenu(null), [])
 
+  // ---- the right mouse button on the slide: click for the list, drag for the quick wheel ----
+  const rightPress = useRef<{ x: number; y: number; onObject: boolean; wheel: boolean } | null>(null)
+  const rightLive = useRef({ selectedIds, canWheel: false })
+  rightLive.current = { selectedIds, canWheel: view === 'editor' && !show && !preview && editingId === null && croppingId === null && tool === null }
+  useEffect(() => {
+    const down = (e: PointerEvent): void => {
+      rightPress.current = null
+      if (e.button !== 2 || !(e.target instanceof Element) || !e.target.closest('main.canvas .stage-outer')) return
+      // Inside a text box that is being typed in, the right button belongs to the text.
+      if (e.target.closest('[contenteditable=true]')) return
+      const id = e.target.closest<HTMLElement>('.comp.editable')?.dataset['id'] ?? null
+      if (id && !rightLive.current.selectedIds.includes(id)) setSelectedIds([id])
+      rightPress.current = { x: e.clientX, y: e.clientY, onObject: id !== null, wheel: false }
+    }
+    const move = (e: PointerEvent): void => {
+      const p = rightPress.current
+      if (!p || p.wheel || !p.onObject || !rightLive.current.canWheel || Math.hypot(e.clientX - p.x, e.clientY - p.y) <= 8) return
+      p.wheel = true
+      setMenu(null)
+      setWheel({ x: p.x, y: p.y })
+    }
+    const up = (e: PointerEvent): void => {
+      const p = rightPress.current
+      if (e.button !== 2 || !p) return
+      rightPress.current = null
+      // The wheel handles its own release.
+      if (!p.wheel) setMenu({ x: e.clientX, y: e.clientY, kind: p.onObject ? 'object' : 'canvas' })
+    }
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointermove', move, true)
+    window.addEventListener('pointerup', up, true)
+    return () => {
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('pointermove', move, true)
+      window.removeEventListener('pointerup', up, true)
+    }
+  }, [])
+
   // ---- presenting ----------------------------------------------------------
 
   if (show) {
@@ -1173,8 +1217,9 @@ export function App(): React.JSX.Element {
                   { label: 'Replace video…', icon: mi(Replace), onClick: mediaActions.replace }
                 ]
               : []),
-          { label: 'Group', icon: mi(Group), shortcut: 'Ctrl+G', separatorBefore: selected?.type === 'image' || selected?.type === 'video', disabled: !canGroup, onClick: groupSelected },
-          { label: 'Ungroup', icon: mi(Ungroup), shortcut: 'Ctrl+Shift+G', disabled: !canUngroup, onClick: ungroupSelected },
+          // Group and Ungroup are listed only when they can be used, to keep the list short.
+          ...(canGroup ? [{ label: 'Group', icon: mi(Group), shortcut: 'Ctrl+G', separatorBefore: true, onClick: groupSelected }] : []),
+          ...(canUngroup ? [{ label: 'Ungroup', icon: mi(Ungroup), shortcut: 'Ctrl+Shift+G', separatorBefore: !canGroup, onClick: ungroupSelected }] : []),
           { label: 'Align', icon: mi(AlignStartVertical), separatorBefore: true, submenu: alignItems },
           { label: 'Order', icon: mi(Layers), submenu: orderItems }
         ]
@@ -1188,6 +1233,31 @@ export function App(): React.JSX.Element {
           { label: 'Add line', icon: mi(Slash), onClick: actions.addLine },
           { label: 'Add arrow', icon: mi(ArrowUpRight), onClick: actions.addArrow }
         ]
+
+  /** What the Color slot of the quick wheel changes: the fill of shapes, the colour of text and equations, the line of lines. */
+  const wheelColorPath = (c: Component): string | null => (c.type === 'shape' ? 'props.fill' : c.type === 'text' || c.type === 'latex' ? 'props.color' : c.type === 'line' ? 'props.stroke.color' : null)
+  const colorable = selectedItems.filter((c) => wheelColorPath(c) !== null)
+  const groupSlot: WheelSlot = canUngroup && !canGroup ? { label: 'Ungroup', icon: Ungroup, run: ungroupSelected } : { label: 'Group', icon: Group, disabled: !canGroup, why: 'Select two or more objects to group them', run: groupSelected }
+  /** The eight slots of the quick wheel, clockwise from the top. Their places never change. */
+  const wheelSlots: WheelSlot[] = [
+    { label: 'Copy', icon: Copy, run: actions.copy },
+    { label: 'Duplicate', icon: CopyPlus, run: actions.duplicate },
+    { label: 'Bring forward', icon: ArrowUp, run: () => reorder('forward') },
+    groupSlot,
+    { label: 'Delete', icon: Trash2, danger: true, run: deleteSelected },
+    { label: 'Send backward', icon: ArrowDown, run: () => reorder('backward') },
+    { label: 'Color', icon: Palette, colors: true, disabled: colorable.length === 0, why: 'This object has no color to change' },
+    { label: 'Animate', icon: Sparkles, disabled: true, why: 'Coming with animations' }
+  ]
+  const wheelColors: WheelColor[] = THEME_COLORS.filter((n) => n !== 'background' && n !== 'surface').map((n) => ({
+    label: COLOR_LABELS[n],
+    css: deck.theme.colors[n],
+    pick: () => {
+      // One command, so one undo step, even when shapes and text are selected together.
+      const changed = colorable.flatMap((c) => setPath(c, wheelColorPath(c)!, themeRef(n)) ?? [])
+      changeItems(changed)
+    }
+  }))
 
   /** The toolbar's Arrange button: the same commands in one list. */
   const arrangeMenu: MenuItem[] = [
@@ -1237,10 +1307,10 @@ export function App(): React.JSX.Element {
       if (JSON.stringify(next) !== JSON.stringify(c)) changeItems([next])
     },
     onBusy: setStageBusy,
-    onContextMenu: (e, onObject) => {
-      e.preventDefault()
-      setMenu({ x: e.clientX, y: e.clientY, kind: onObject ? 'object' : 'canvas' })
-    },
+    // The right mouse button is followed from press to release (see the effect above): a plain click
+    // opens the list, a drag opens the quick wheel. Windows sends this event on release, other systems
+    // on press, so it is not used for either.
+    onContextMenu: (e) => e.preventDefault(),
     croppingId,
     onCropApply: applyCrop,
     onCropCancel: () => setCroppingId(null),
@@ -1613,7 +1683,7 @@ export function App(): React.JSX.Element {
       )}
       {dialogs}
 
-      {miniOn && selectedItems.length > 0 && !stageBusy && editingId === null && croppingId === null && tool === null && !preview && (
+      {miniOn && !wheel && selectedItems.length > 0 && !stageBusy && editingId === null && croppingId === null && tool === null && !preview && (
         <MiniToolbar
           ctx={propsCtx}
           onMore={(x, y) => setMenu({ x, y, kind: 'object' })}
@@ -1626,6 +1696,7 @@ export function App(): React.JSX.Element {
           }}
         />
       )}
+      {wheel && <QuickWheel x={wheel.x} y={wheel.y} slots={wheelSlots} colors={wheelColors} onUsed={wheelUsed} onClose={closeWheel} />}
       {menu && (
         <ContextMenu
           x={menu.x}

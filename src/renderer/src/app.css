@@ -77,6 +77,19 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .canvas-stage { flex: 1; min-height: 0; }
 /* The text format row floats in the room above the slide, only while text is being typed. */
 .canvas > .toolbar.format-row { position: absolute; z-index: 20; top: 6px; left: 50%; translate: -50% 0; width: max-content; max-width: calc(100% - 16px); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-pop); animation: ui-menu-in var(--t-fast); }
+/* The quick wheel: eight round buttons around the point where the right button went down. */
+.quick-wheel { position: fixed; z-index: 120; width: 0; height: 0; animation: wheel-in 100ms ease-out; }
+@keyframes wheel-in { from { opacity: 0; scale: .85; } }
+@media (prefers-reduced-motion: reduce) { .quick-wheel { animation: none; } }
+.quick-wheel button { position: absolute; display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; padding: 0; translate: -50% -50%; border: 1px solid var(--border); border-radius: 50%; background: var(--bg-surface); color: var(--text); box-shadow: var(--shadow-pop); cursor: default; transition: background var(--t-fast), color var(--t-fast), scale var(--t-fast); }
+.quick-wheel button.danger { color: var(--danger); }
+.quick-wheel button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); scale: 1.08; }
+.quick-wheel button.off { color: var(--text-disabled); box-shadow: none; }
+.quick-wheel button.on.off { background: var(--bg-hover); border-color: var(--border-control); color: var(--text-disabled); scale: 1; }
+.quick-wheel button.color { width: 36px; height: 36px; border: 2px solid var(--halo); box-shadow: 0 0 0 1px var(--border-control), var(--shadow-pop); cursor: pointer; }
+.quick-wheel button.color:hover, .quick-wheel button.color:focus-visible { scale: 1.2; outline: none; }
+.quick-wheel-middle { position: absolute; left: 0; top: 0; translate: -50% -50%; width: 150px; padding: 6px var(--sp-2); border-radius: var(--r-md); background: var(--bg-surface); box-shadow: var(--shadow-pop); border: 1px solid var(--border); color: var(--text); font: 600 12px/1.35 var(--font-ui); text-align: center; pointer-events: none; }
+.quick-wheel-middle.off { color: var(--text-muted); font-weight: 500; }
 /* The mini toolbar above the selection. */
 .mini-toolbar { position: fixed; z-index: 40; display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); box-shadow: var(--shadow-pop); animation: ui-menu-in var(--t-fast); }
 .mini-toolbar .ui-btn.danger { color: var(--danger); }

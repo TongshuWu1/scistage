@@ -31,10 +31,10 @@ t.ok('Inter is loaded from the app', await win.evaluate(async () => { await docu
 t.ok('Space Grotesk is loaded from the app', await win.evaluate(async () => { await document.fonts.load('700 15px "Space Grotesk"'); return [...document.fonts].some((f) => f.family.includes('Space Grotesk') && f.status === 'loaded') }))
 t.equal('bars have their heights', [await css('.topbar', 'height'), await css('header.toolbar', 'height'), await css('.status', 'height')], ['46px', '44px', '26px'])
 await win.locator('.thumb').nth(1).click(); await settle()
-// The row keeps its place when nothing is selected (so the slide never jumps), with its controls off.
+// The text format row shows only while text is being typed. Its room above the slide is always kept, so the slide never jumps.
 const slideTop = async () => Math.round((await win.locator('.canvas-stage .stage').boundingBox()).y)
 const topBefore = await slideTop()
-t.equal('text format row: controls are off while nothing is selected', await win.locator('.format-row select').first().isDisabled(), true)
+t.equal('text format row: not shown while nothing is selected', await win.locator('.format-row').count(), 0)
 const lightSlide = await stageShot()
 await win.screenshot({ path: join(outputDir, 'look-editor-light.png') })
 
@@ -52,10 +52,14 @@ if (darkSlide !== lightSlide) { writeFileSync(join(outputDir, 'look-slide-light.
 t.ok('the slide looks exactly the same in both themes', darkSlide === lightSlide, 'the two screenshots of the slide differ')
 await win.screenshot({ path: join(outputDir, 'look-editor-dark.png') })
 
-// With a text box selected the format row appears, and the panel on the right is readable in dark.
+// With a text box selected the mini toolbar appears, and the panel on the right is readable in dark.
 await win.locator('main.canvas .comp.editable').nth(1).click(); await settle()
-t.equal('text format row: controls are on while text is selected', await win.locator('.format-row select').first().isDisabled(), false)
+t.equal('selected text: the mini toolbar, and no format row yet', [await win.locator('.mini-toolbar').count(), await win.locator('.format-row').count()], [1, 0])
 t.equal('selecting text does not move the slide', await slideTop(), topBefore)
+await win.locator('main.canvas .comp.editable').nth(1).dblclick(); await settle()
+t.equal('typing in text: the format row with its controls on, and no mini toolbar', [await win.locator('.format-row select').first().isDisabled(), await win.locator('.mini-toolbar').count()], [false, 0])
+t.equal('opening the text does not move the slide', await slideTop(), topBefore)
+await win.keyboard.press('Escape'); await settle()
 await win.screenshot({ path: join(outputDir, 'look-editor-dark-text.png') })
 // A right-click menu, with the keyboard: the first Down arrow marks the first command.
 await win.locator('main.canvas .comp.editable').nth(1).click({ button: 'right' }); await win.waitForSelector('.context-menu [role=menuitem]')

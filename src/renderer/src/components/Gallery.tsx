@@ -70,6 +70,7 @@ const MENU: MenuItem[] = [
   { label: 'Copy', icon: <Icon of={Copy} />, shortcut: 'Ctrl+C', onClick: () => undefined },
   { label: 'Duplicate', icon: <Icon of={Layers} />, shortcut: 'Ctrl+D', onClick: () => undefined },
   { label: 'Bring to front', icon: <Icon of={Square} />, disabled: true, onClick: () => undefined },
+  { label: 'Align', icon: <Icon of={Layers} />, submenu: [{ label: 'Align left', onClick: () => undefined }] },
   { label: 'Delete', icon: <Icon of={Trash2} />, shortcut: 'Del', danger: true, separatorBefore: true, onClick: () => undefined }
 ]
 
@@ -175,7 +176,7 @@ function Board({ theme }: { theme: 'light' | 'dark' }): React.JSX.Element {
 
       <h3>Menu and ContextMenu</h3>
       <Row name="rest / hover row">
-        <div className="g-cell wide"><Menu items={MENU} onClose={() => undefined} autoFocus={false} /></div>
+        <div className="g-cell wide"><Menu items={MENU} quick={MENU.filter((m) => !m.submenu).map((m) => ({ label: m.label, icon: m.icon, disabled: m.disabled, danger: m.danger, onClick: () => undefined }))} footer="Tip: a line of help can go here" onClose={() => undefined} autoFocus={false} /></div>
       </Row>
 
       <h3>Tooltip</h3>

@@ -321,7 +321,8 @@ export function Menu({ items, quick, footer, onClose, onBack, className, style, 
           else if (e.key === 'ArrowLeft') all[(at - 1 + all.length) % all.length]?.focus()
           else if (e.key === 'ArrowDown') (ref.current?.focus(), move(-1, 1))
           else if (e.key === 'Escape') onClose()
-          else return
+          // Enter and Space press the button itself. They must not reach the editor behind the menu, where Enter opens a text box.
+          else return void ((e.key === 'Enter' || e.key === ' ') && e.stopPropagation())
         } else if (e.key === 'ArrowDown') move(active, 1)
         else if (e.key === 'ArrowUp') {
           // Up from the first row goes to the quick row.

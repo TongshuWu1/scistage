@@ -55,7 +55,8 @@ export function MiniToolbar(props: {
     const above = top - GAP - h
     const y = above >= area.top + 4 ? above : bottom + GAP + h <= area.bottom - 4 ? bottom + GAP : Math.max(area.top + 4, above)
     const x = Math.min(Math.max((left + right) / 2 - w / 2, area.left + 4), area.right - w - 4)
-    setPos((old) => (old && Math.abs(old.left - x) < 0.5 && Math.abs(old.top - y) < 0.5 ? old : { left: Math.round(x), top: Math.round(y) }))
+    const next = { left: Math.round(x), top: Math.round(y) }
+    setPos((old) => (old && old.left === next.left && old.top === next.top ? old : next))
   })
   // The window or the panels beside the slide changed size: measure again.
   useLayoutEffect(() => {
