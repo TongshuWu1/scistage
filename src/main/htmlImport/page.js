@@ -453,6 +453,8 @@
       // A SciStage export forbids fetch in its own policy, so the importer hands over the text it read.
       const text = typeof given === 'string' ? given : await (await fetch(location.href, { cache: 'force-cache' })).text()
       const doc = new DOMParser().parseFromString(text, 'text/html')
+      // A SciStage export takes away what the deck's code made before the code runs again (spec I 9).
+      for (const e of doc.querySelectorAll('[data-ss-made-by-code]')) e.remove()
       const found = sourceSlidesOf(doc)
       sourceSlides = found.map(structureOf)
       return { ok: true, slides: sourceSlides.length }

@@ -1,6 +1,7 @@
 import { authorCss } from './css'
 import { contentHash, stripBetween } from './htmlOut'
-import { HASH_META } from './playerDoc'
+import { HASH_META, canonicalAssets } from './playerDoc'
+import { MADE_BY_CODE } from './htmlImport'
 import type { Component, Deck, Slide } from './schema'
 
 /**
@@ -51,7 +52,7 @@ export function readExportedPage(page: string): ExportedPage | null {
 }
 
 /** The hash an element's markup is compared by: the same on export (from the DOM) and here (from the page source). */
-export const markupHash = (outerHtml: string): string => contentHash(stripBetween(outerHtml))
+export const markupHash = (outerHtml: string): string => contentHash(stripBetween(canonicalAssets(outerHtml)))
 
 /** CSS text compared without its indentation and blank lines. */
 const flat = (css: string | null | undefined): string =>
@@ -162,6 +163,17 @@ export function mergeRoundTrip(old: Deck, fresh: Deck, page: ExportedPage, src: 
     if (!oldSlides.has(fs.id) && fs.root) fs = { ...fs, root: { ...fs.root, html: withoutPlayerVars(fs.root.html) } }
     const os = oldSlides.get(fs.id)
     const components = mergeList(fs.components, fi)
+    // What the deck's code made is written into the page marked, and taken away before the code runs again, so the
+    // read never sees it: an old one still in the page as written comes back, where it was.
+    if (os) {
+      const have = idsIn(components)
+      os.components.forEach((c, at) => {
+        if (have.has(c.id) || c.html?.attrs?.[MADE_BY_CODE] === undefined || src.elements[c.id] === undefined) return
+        components.splice(Math.min(at, components.length), 0, c)
+        changes.kept += countAll(c)
+        idsIn([c], changes.fromOld)
+      })
+    }
     if (!os) {
       changes.notes.push(`Slide ${fi + 1} is new.`)
       return { ...fs, components, frame: old.frames?.[0]?.id ?? fs.frame }
@@ -245,6 +257,20 @@ export function embeddedFiles(page: string): { path: string; data: Buffer }[] {
   const safe = (p: string): boolean => /^assets\/(code\/)?(?!\.)[A-Za-z0-9._-]+$/.test(p)
   for (const m of page.matchAll(/<script type="application\/octet-stream" data-asset="([^"]*)" data-mime="[^"]*">([^<]*)<\/script>/g)) {
     if (safe(m[1]!)) out.push({ path: m[1]!, data: Buffer.from(m[2]!, 'base64') })
+  }
+  // Files written in place as data: URLs that carry their address (assetDataUrl in playerDoc.ts).
+  const seen = new Set(out.map((f) => f.path))
+  for (const m of page.matchAll(/data:[^;"'()\s,]*;name=([^;"'()\s,]+);base64,([A-Za-z0-9+/=]*)/g)) {
+    let path = ''
+    try {
+      path = decodeURIComponent(m[1]!)
+    } catch {
+      continue
+    }
+    if (safe(path) && !seen.has(path)) {
+      seen.add(path)
+      out.push({ path, data: Buffer.from(m[2]!, 'base64') })
+    }
   }
   for (const m of page.matchAll(/<script\b[^>]*\bdata-ss-file="([^"]*)"[^>]*>([\s\S]*?)<\/script>/g)) {
     if (safe(m[1]!)) out.push({ path: m[1]!, data: Buffer.from(unRaw(m[2]!), 'utf8') })

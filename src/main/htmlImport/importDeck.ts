@@ -12,7 +12,7 @@ import { headingOf, mapCapturedDeck, type MappingReport } from '../../core/htmlI
 import { reportHtml, type CapturedDeck, type ImportSummary, type ReportExtra } from '../../core/htmlCapture'
 import { comparePixels, sideBySide, PIXEL_LIMIT, type Bitmap } from '../../core/pixels'
 import { parseDeck, serializeDeck, type Deck } from '../../core/schema'
-import { unchangedExport } from '../../core/playerDoc'
+import { canonicalAssets, unchangedExport } from '../../core/playerDoc'
 import { deckAssets } from '../../core/exportHtml'
 import { changeLines, deckIds, objectCounts, embeddedFiles, mergeRoundTrip, readExportedPage, withoutEmbeddedFiles, type ExportedPage, type RoundTripChanges } from '../../core/roundTrip'
 import { dirname } from 'node:path'
@@ -146,7 +146,7 @@ export async function importHtmlDeck(file: string, o: DeckImportOptions): Promis
     if (parsed.ok) old = parsed.deck
   }
   if (old) await bringExportFiles(file, page, old, o.outDir)
-  const captured = await captureHtmlDeck(file, old ? { ...o, sourceText: withoutEmbeddedFiles(page) } : o)
+  const captured = await captureHtmlDeck(file, old ? { ...o, sourceText: canonicalAssets(withoutEmbeddedFiles(page)) } : o)
   if (!captured.ok) return captured
   const d = captured.deck
   const stopped = (): void => {
