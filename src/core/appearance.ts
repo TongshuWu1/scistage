@@ -3,7 +3,7 @@
  * This is the window's background before the page has drawn, so the window never flashes white.
  * Must equal --bg-app in theme/tokens.css (a unit test checks that).
  */
-export const WINDOW_BACKGROUND = '#121417'
+export const WINDOW_BACKGROUND = '#282828'
 
 /**
  * Reads the settings file's text. Anything unreadable or unknown gives the default.

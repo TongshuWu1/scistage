@@ -9,7 +9,13 @@
  * Shared by the bridge (src/mcp/bridge.ts) and the app (src/main/mcp.ts). Plain TypeScript, no Electron.
  */
 
-/** Raised when the wire format changes in a way an older bridge cannot follow. */
+/**
+ * Raised ONLY when the relay itself changes in a way an older bridge cannot follow: the line framing, the
+ * greeting and its answer, or the shape of a request `{ id, tool, args }` or an answer `{ id, content, isError? }`.
+ * NOT for a new or changed tool, a new guide, or new commands: the app sends the tool list and instructions
+ * itself (TOOLS_QUERY), and a bridge relays any tool name. A bump makes every installed bridge refuse to work
+ * until the user installs the extension again, so it should almost never happen.
+ */
 export const PROTOCOL_VERSION = 1
 
 /** A line longer than this is refused: no tool call needs more, and it keeps a stuck client from filling memory. */
@@ -65,13 +71,24 @@ export interface HelloMeta {
   mcpClient?: string
   /** How the bridge was set up: "claude-desktop-config" when SciStage added it to Claude Desktop's settings. */
   route?: string
+  /**
+   * The bridge relays the app's own tool list and instructions (TOOLS_QUERY) instead of a list of its own.
+   * Bridges built before this say nothing; an extension copy of one never learns new tools (BRIDGE_RELAY).
+   */
+  relay?: number
 }
+
+/** The `relay` a bridge that takes its tools from the app sends. */
+export const BRIDGE_RELAY = 1
+
+/** The version in a bridge's `client` ("scistage-mcp 0.23.22"), or null. */
+export const bridgeVersion = (client: string | undefined): string | null => /^scistage-mcp (\d+\.\d+\.\d+\S*)$/.exec(client ?? '')?.[1] ?? null
 
 export function parseHelloMeta(line: string): HelloMeta {
   try {
     const h = JSON.parse(line) as Record<string, unknown>
     const str = (k: string): string | undefined => (typeof h[k] === 'string' && (h[k] as string).length <= 200 ? (h[k] as string) : undefined)
-    return { client: str('client'), mcpClient: str('mcpClient'), route: str('route') }
+    return { client: str('client'), mcpClient: str('mcpClient'), route: str('route'), ...(typeof h['relay'] === 'number' ? { relay: h['relay'] } : {}) }
   } catch {
     return {}
   }
@@ -141,6 +158,15 @@ export interface McpState {
    * through the extension. Settings wins when both have.
    */
   desktop: 'settings' | 'extension' | null
+  /** "Keep SciStage in the tray when I close the window" (spec M4). */
+  keepInTray: boolean
+  /** The connected AI apps, one entry per connection (spec M4: the tray's status line). */
+  apps: ('desktop' | 'code' | 'other')[]
+  /**
+   * The Claude Desktop extension that connected is from before the bridge took its tools from the app, so it
+   * keeps an old tool list until it is installed again (drag the .mcpb in once more).
+   */
+  desktopOld: boolean
 }
 
 export interface McpInfo extends McpState {

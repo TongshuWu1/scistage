@@ -15,7 +15,8 @@ import { slideTitle } from './slideTitle'
 import { BUILT_IN_THEMES } from '../core/theme'
 import { checkSlide, describeProblems } from '../mcp/check'
 import guide from '../mcp/guide.md?raw'
-import { helloAccepted, LineReader, parseHelloMeta, parseRequest, PROTOCOL_VERSION, type ConnectionInfo, type Content, type DesktopInfo, type McpInfo, type McpState, type ToolAnswer } from '../mcp/protocol'
+import { guideFor, importedOnlyCommand, toolsFor, TOOLS_CHANGED, TOOLS_QUERY } from '../mcp/imported'
+import { BRIDGE_RELAY, bridgeVersion, helloAccepted, LineReader, parseHelloMeta, parseRequest, PROTOCOL_VERSION, type ConnectionInfo, type Content, type DesktopInfo, type McpInfo, type McpState, type ToolAnswer } from '../mcp/protocol'
 import { checkFile, decodeData, listMedia, realFolder, sameFolder } from '../mcp/media'
 import { importBytes, importFile, type ImportedAsset } from './assets'
 import {
@@ -39,6 +40,7 @@ import {
 } from './claudeDesktop'
 import type { Presentations } from './presentation'
 import type { SlideLook } from './exportPrint'
+import { appKind, type AppKind } from '../core/tray'
 
 /**
  * The app's end of the AI connection (spec M1): a local pipe that the bridge (src/mcp/bridge.ts) connects to.
@@ -81,6 +83,11 @@ export function setupMcp(o: {
   /** Folders the person always allows pictures and video from (spec M2). */
   folders: () => string[]
   setFolders: (folders: string[]) => void
+  /** "Keep SciStage in the tray when I close the window" (spec M4). */
+  keepInTray: () => boolean
+  setKeepInTray: (on: boolean) => void
+  /** The window is in the tray and a question needs the person: bring it back (spec M4, R8). */
+  needPerson: () => void
   /** The menus show whether AI access is on. */
   onChange: () => void
 }): { state: () => McpState; start: () => void; quit: () => void } {
@@ -98,12 +105,16 @@ export function setupMcp(o: {
   let server: Server | null = null
   const sockets = new Set<Socket>()
   const trusted = new Set<Socket>()
+  /** Which AI app each trusted connection is, for the tray's status line (spec M4). */
+  const kinds = new Map<Socket, AppKind>()
   let stopped = false
   let error: string | null = null
   /** Claude Desktop connected since SciStage started, and how (spec M3). */
   let desktop: McpState['desktop'] = null
+  /** The Claude Desktop extension that last connected keeps its own old tool list (installed before the relay). */
+  let desktopOld = false
 
-  const state = (): McpState => ({ enabled: o.setting(), listening: server !== null, clients: trusted.size, stopped, error, desktop })
+  const state = (): McpState => ({ enabled: o.setting(), listening: server !== null, clients: trusted.size, stopped, error, desktop, desktopOld, keepInTray: o.keepInTray(), apps: [...kinds.values()] })
   const announce = (): void => {
     o.getMain()?.webContents.send('mcp:state', state())
     o.onChange()
@@ -140,7 +151,20 @@ export function setupMcp(o: {
     if (!snap || !snap.open) return NOTHING_OPEN
     const parsed = parseDeck(snap.deckJson)
     if (!parsed.ok) return `SciStage could not read its own presentation: ${parsed.error}`
+    noteKind(!!parsed.deck.styles)
     return { snap, deck: parsed.deck }
+  }
+  /** Whether the open deck is an imported HTML deck, as the bridges last saw it (they assume a deck made in SciStage). */
+  let importedOpen = false
+  /** Another kind of deck is open: the bridges list other tools now, so they are told to ask again. */
+  const noteKind = (imported: boolean): void => {
+    if (importedOpen !== imported) for (const sk of trusted) if (!sk.destroyed) sk.write(JSON.stringify({ event: TOOLS_CHANGED }) + '\n')
+    importedOpen = imported
+  }
+  /** Is an imported deck open? Asked of the page; a deck made in SciStage (or none) is the default. */
+  const importedNow = async (): Promise<boolean> => {
+    const r = await openDeck()
+    return typeof r !== 'string' && !!r.deck.styles
   }
   const slideIndexOf = (deck: Deck, args: Record<string, unknown>): number | string => {
     const id = args['slideId']
@@ -184,6 +208,7 @@ export function setupMcp(o: {
 
   /** Ask the person whether Claude may use a file from a folder that is not allowed yet. */
   async function askForFolder(name: string, folder: string): Promise<'once' | 'always' | string> {
+    o.needPerson()
     const win = o.getMain()
     if (win && !win.isFocused()) {
       win.flashFrame(true)
@@ -328,10 +353,16 @@ export function setupMcp(o: {
 
   async function handle(tool: string, args: Record<string, unknown>): Promise<Omit<ToolAnswer, 'id'>> {
     switch (tool) {
+      case TOOLS_QUERY: {
+        const imported = await importedNow()
+        return { content: [text(JSON.stringify(toolsFor(imported)))] }
+      }
       case 'get_guide':
-        return { content: [text(guide)] }
-      case 'list_commands':
-        return { content: [text(JSON.stringify(describeCommands()))] }
+        return { content: [text(guideFor(guide, await importedNow()))] }
+      case 'list_commands': {
+        const imported = await importedNow()
+        return { content: [text(JSON.stringify(describeCommands().filter((c) => imported || !importedOnlyCommand(c.id))))] }
+      }
       case 'get_deck': {
         const r = await openDeck()
         if (typeof r === 'string') return fail(r)
@@ -472,12 +503,16 @@ export function setupMcp(o: {
           log.info(`AI connection: ${meta.client ?? 'a bridge'} for ${meta.mcpClient ?? 'an unnamed app'}${meta.route ? ` (${meta.route})` : ''}`)
           // Only SciStage's entry in Claude Desktop's settings starts a bridge with this route, so the route alone says
           // Claude Desktop, whatever name it gives itself; the extension says so by its name.
+          kinds.set(socket, appKind(meta, DESKTOP_ROUTE, isDesktopClient))
           if (meta.route === DESKTOP_ROUTE) desktop = 'settings'
           else if (isDesktopClient(meta.mcpClient)) {
             desktop = desktop ?? 'extension'
             // Connected through the extension: an entry SciStage put in the settings earlier would give Claude every
             // tool twice once Claude Desktop reads it, so SciStage takes its own entry out (only its own key).
             void dropSettingsEntry()
+            // An extension's bridge is a copy that SciStage updates don't replace; one from before the relay keeps its own tool list.
+            desktopOld = (meta.relay ?? 0) < BRIDGE_RELAY
+            if (desktopOld) log.warn(`AI connection: the Claude Desktop extension's bridge (${bridgeVersion(meta.client) ?? 'unknown version'}) is older than this SciStage's (${app.getVersion()}) and keeps its own tool list; drag the extension into Claude Desktop again to update it`)
           }
           send({ ok: true, protocol: PROTOCOL_VERSION, app: app.getVersion() })
           announce()
@@ -499,6 +534,7 @@ export function setupMcp(o: {
     socket.on('close', () => {
       clearTimeout(hello)
       sockets.delete(socket)
+      kinds.delete(socket)
       if (trusted.delete(socket)) announce()
     })
   }
@@ -558,6 +594,11 @@ export function setupMcp(o: {
     stopped = false
     if (on === true) await open()
     else close()
+    return state()
+  })
+  ipcMain.handle('mcp:setKeepInTray', (_e, on: unknown) => {
+    o.setKeepInTray(on === true)
+    announce()
     return state()
   })
   ipcMain.handle('mcp:stop', () => {

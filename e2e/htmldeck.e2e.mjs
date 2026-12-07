@@ -90,7 +90,12 @@ t.equal('everything on the slide fits inside it (nothing pushed out of a centred
   const box = root.querySelector('[data-ss-root]').getBoundingClientRect()
   return ['h2-2', 'grid-2', 'svg-2', 'tbl-2', 'canvas-2', 'html-2'].filter((id) => { const r = el(id).getBoundingClientRect(); return r.height < 1 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5 })
 }), [])
-t.ok('it is marked as live in the show', await until(async () => (await win.locator('main.canvas .live-badge').innerText()) === 'Live in the show'))
+t.ok('it is marked as the deck’s own code, live in the show (C2.4)', await until(async () => (await win.locator('main.canvas .live-badge').innerText()) === 'Original code · live in the show'))
+await win.getByRole('tab', { name: 'Objects', exact: true }).click()
+await win.waitForSelector('.objects-list')
+t.equal('the Objects list says the same on its row, and only there', await win.locator('.objects-list .object-row').filter({ has: win.locator('.object-code') }).evaluateAll((rows) => rows.map((r) => [r.dataset.object, r.querySelector('.object-code').textContent.trim()])), [['canvas-2', 'Original code']])
+await win.screenshot({ path: join(outputDir, 'html-deck-objects.png') })
+await win.getByRole('tab', { name: 'Slides', exact: true }).click()
 t.equal("SciStage's own object on the slide is drawn by the stage as always", await win.locator('main.canvas .comp.type-line').count(), 1)
 
 // ---------- clicking and selecting inside the layout

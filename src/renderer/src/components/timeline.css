@@ -26,10 +26,10 @@
 .tl-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline .tl-name:hover { background: var(--bg-hover); }
 .timeline .tl-name.selrow { background: var(--bg-active); }
-.tl-name:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tl-name:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 .tl-lanes { position: relative; flex: 1; touch-action: none; }
 .tl-lane { position: relative; box-sizing: border-box; height: 26px; border-bottom: 1px solid var(--bg-hover); }
-.tl-block { position: absolute; top: 3px; height: 20px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 7px; border: 1px solid var(--accent); border-radius: 5px; background: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--on-accent-soft); font: 600 11px var(--font-ui); white-space: nowrap; overflow: hidden; cursor: grab; user-select: none; touch-action: none; }
+.tl-block { position: absolute; top: 3px; height: 20px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 7px; border: 1px solid var(--accent-text); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--on-accent-soft); font: 600 11px var(--font-ui); white-space: nowrap; overflow: hidden; cursor: grab; user-select: none; touch-action: none; }
 .tl-block.sel { background: var(--accent); color: var(--on-accent); }
 .tl-block.instant { padding: 0; border-radius: 3px; }
 .tl-block.instant .tl-label { display: none; }
@@ -41,11 +41,11 @@
 .tl-edge { position: absolute; right: 0; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
 .tl-edge::after { content: ''; position: absolute; right: 1px; top: 3px; bottom: 3px; width: 3px; border-radius: 2px; background: currentColor; opacity: 0; }
 .tl-block:hover .tl-edge::after, .tl-block.sel .tl-edge::after { opacity: .6; }
-.tl-box { position: absolute; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; }
+.tl-box { position: absolute; border: 1px solid var(--accent-text); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; }
 .tl-guide { position: absolute; top: 24px; bottom: 0; width: 0; border-left: 1px dashed var(--warning); z-index: 2; pointer-events: none; }
 .tl-playhead { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--text-muted); z-index: 5; pointer-events: none; }
-.tl-playhead.held { border-left-color: var(--accent); }
-.tl-playhead b { position: sticky; top: 3px; display: block; width: 48px; padding: 2px 0; border-radius: 4px; background: var(--text-muted); color: var(--bg-sunken); font: 600 10px var(--font-code); text-align: center; }
+.tl-playhead.held { border-left-color: var(--accent-text); }
+.tl-playhead b { position: sticky; top: 3px; display: block; width: 48px; padding: 2px 0; border-radius: var(--r-sm); background: var(--text-muted); color: var(--bg-sunken); font: 600 10px var(--font-code); text-align: center; }
 .tl-playhead.held b { background: var(--accent); color: var(--on-accent); }
 
 /* The Timeline button at the right of the step strip. */
@@ -54,7 +54,7 @@
 /* On the slide's top-left corner while the playhead holds a moment, in place of the click label. */
 /* Inside a clip (spec A2, section 3): the open animation's row grows into lanes with keys. */
 .tl-crumb { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: 4px; font: 500 12px var(--font-ui); color: var(--text); white-space: nowrap; }
-.timeline .tl-back { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.timeline .tl-back { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); cursor: pointer; }
 .timeline .tl-back:hover { background: var(--bg-hover); color: var(--text); }
 .tl-crumb-uses { font-weight: 400; font-size: 11px; color: var(--text-muted); }
 .timeline .tl-name.lane { padding-left: 32px; background: var(--bg-sunken); color: var(--text-muted); font-size: 11px; cursor: default; box-sizing: border-box; }
@@ -62,11 +62,11 @@
 .tl-lane.keylane { background: var(--bg-sunken); }
 .tl-keyspan { position: absolute; top: 0; bottom: 0; }
 .tl-keyspan::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--border-control); }
-.timeline .tl-key { position: absolute; top: 50%; width: 9px; height: 9px; min-width: 0; margin: -4.5px 0 0 -4.5px; padding: 0; display: grid; place-items: center; border: 1.5px solid var(--accent); border-radius: 1.5px; background: var(--bg-sunken); rotate: 45deg; cursor: ew-resize; box-sizing: border-box; }
+.timeline .tl-key { position: absolute; top: 50%; width: 9px; height: 9px; min-width: 0; margin: -4.5px 0 0 -4.5px; padding: 0; display: grid; place-items: center; border: 1.5px solid var(--accent-text); border-radius: 1.5px; background: var(--bg-sunken); rotate: 45deg; cursor: ew-resize; box-sizing: border-box; }
 .timeline .tl-key::after { content: ''; position: absolute; inset: -3px; }
 .timeline .tl-key:hover:not(.sel) { background: var(--bg-sunken); }
 .timeline .tl-key.sel:hover { background: var(--accent); }
-.timeline .tl-key.sel { background: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.timeline .tl-key.sel { background: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-text) 35%, transparent); }
 .timeline .tl-key.locked { border-color: var(--text-muted); cursor: default; }
 .timeline .tl-key.locked.sel { background: var(--text-muted); }
 .timeline .tl-key:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
@@ -83,10 +83,10 @@
 .tl-kp-stack { display: flex; flex-direction: column; gap: 4px; }
 .tl-kp-stack > .tl-kp-label { width: auto; }
 .tl-kp-note { margin: 0; font-size: 11px; line-height: 1.45; color: var(--text-muted); }
-.timeline .tl-kp-link { flex: none; align-self: flex-start; height: 22px; padding: 0 6px; margin-left: -6px; border: 0; background: transparent; color: var(--accent); font: 500 11px var(--font-ui); cursor: pointer; }
+.timeline .tl-kp-link { flex: none; align-self: flex-start; height: 22px; padding: 0 6px; margin-left: -6px; border: 0; background: transparent; color: var(--accent-text); font: 500 11px var(--font-ui); cursor: pointer; }
 .timeline .tl-kp-delete { flex: none; align-self: flex-start; height: 24px; padding: 0 8px; gap: 6px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: transparent; color: var(--text); font: 500 11.5px var(--font-ui); cursor: pointer; }
 /* Recording: the object at the held moment can be moved; a key is written at the playhead. */
-.record-frame { position: absolute; z-index: 30; box-sizing: border-box; border: 2px dashed var(--danger); border-radius: 4px; cursor: move; touch-action: none; }
+.record-frame { position: absolute; z-index: 30; box-sizing: border-box; border: 2px dashed var(--danger); border-radius: var(--r-sm); cursor: move; touch-action: none; }
 .record-frame .handle { border-color: var(--danger); }
 .record-frame.moving { background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .rec-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--on-accent); }

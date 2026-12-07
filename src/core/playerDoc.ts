@@ -2,6 +2,7 @@ import { authorCss, originalUnits } from './css'
 import { contentHash, indentHtml } from './htmlOut'
 import { VOID_TAGS, type HtmlIdentity } from './html'
 import { serializeDeck, type Deck } from './schema'
+import { INERT_CODE, runsAsCode } from './codeLoader'
 
 /**
  * The exported page of an imported HTML deck (spec I 9 and 7.4): a real HTML deck people and AIs can read.
@@ -134,8 +135,11 @@ export function buildPlayerDocument(o: PlayerDocumentInput): string {
     extra ? `<style id="ss-theme">\n:root { ${rawText(extra, 'style')} }\n</style>` : ''
   ].filter(Boolean)
 
+  // The deck's running scripts are written inert: the player runs them at a fixed point of its boot
+  // (core/codeLoader, docs/export-load-order.md). Data blocks stay as written.
   const code = (deck.code ?? []).map((c) => {
-    const type = c.type ? ` type="${escAttr(c.type)}"` : ''
+    const inert = runsAsCode(c.type)
+    const type = inert ? ` type="${INERT_CODE}"${c.type ? ` data-ss-type="${escAttr(c.type)}"` : ''}` : c.type ? ` type="${escAttr(c.type)}"` : ''
     const idAttr = c.elementId ? ` id="${escAttr(c.elementId)}"` : ''
     const inline = c.file ? o.codeText?.[c.file] : undefined
     if (inline !== undefined) return `<script${type}${idAttr} data-ss-file="${escAttr(c.file!)}">${rawText(inline, 'script')}</script>`
@@ -151,9 +155,6 @@ export function buildPlayerDocument(o: PlayerDocumentInput): string {
     o.assetsMark ? ASSETS_MARK : '',
     o.player ? `<script type="module" id="ss-player">${rawText(o.player, 'script')}</script>` : '',
     o.runtime ? `<script id="ss-runtime">${rawText(o.runtime, 'script')}</script>` : '',
-    // What the deck's code made was kept as markup at import, so the page reads well without script.
-    // The code makes it again: take the kept copy away first, so there is one (a classic script: it runs before the code).
-    code.length > 0 ? `<script id="ss-before-code">for (const e of document.querySelectorAll('[data-ss-made-by-code]')) e.remove()</script>` : '',
     ...code
   ].filter(Boolean)
 

@@ -1,16 +1,16 @@
 // Import speed (0.24): one walk through the deck instead of two (record the clicks, then capture).
 // Imports each deck both ways and checks the results are the same: slides, objects, steps, clicks.
 // In CI it runs on the fixture deck. With real decks (not in the repository) it runs on those too:
-//   SCISTAGE_WALK_DECKS=/path/robots-learning-slide.html:/path/b-artifact.html node e2e/run.mjs importWalks
+//   SCISTAGE_WALK_DECKS=/path/robots-learning-slide.html:/path/b-artifact.html (';' between paths on Windows) node e2e/run.mjs importWalks
 // Tony's RL deck: slide 15 is a canvas demo that runs its own random, timed simulation, so its poster and
 // its picture can differ by a few percent from run to run (a fixed Math.random does not help: it is timing).
 // That slide is left out of the pixel count; every other slide must look the same, apart from slide 29's video.
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { basename, extname, join } from 'node:path'
+import { basename, delimiter, extname, join } from 'node:path'
 import { checker, fixture, launchApp } from './helpers.mjs'
 
 const c = checker('import walks')
-const decks = [fixture(join('html', 'steps-deck.html')), ...(process.env.SCISTAGE_WALK_DECKS ?? '').split(':').filter(Boolean)]
+const decks = [fixture(join('html', 'steps-deck.html')), ...(process.env.SCISTAGE_WALK_DECKS ?? '').split(delimiter).filter(Boolean)]
 
 /** Import every deck once, with or without the old two walks, and sum up each result. */
 async function importAll(twoWalks) {
@@ -63,6 +63,10 @@ for (const name of Object.keys(one)) {
   if (name === 'robots-learning-slide') {
     const counted = px.map((d, i) => ({ d, i })).filter(({ i }) => i !== 14)
     c.equal('RL: every slide but 15 (random demo) and 29 (video) looks the same', counted.filter(({ d }) => d > one[name].limit).map(({ i }) => i + 1), [29])
-  } else c.equal(`${name}: every slide looks the same`, px.filter((d) => d > one[name].limit).length, 0)
+  } else {
+    // Which slides and by how much (percent of pixels; the limit is the importer's), so a failure says where to look.
+    const over = px.map((d, i) => ({ d, i })).filter(({ d }) => d > one[name].limit).map(({ d, i }) => `slide ${i + 1}: ${d}`)
+    c.equal(`${name}: every slide looks the same (limit ${one[name].limit})`, over, [])
+  }
 }
 c.finish()

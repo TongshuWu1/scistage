@@ -279,7 +279,11 @@
         // Scrolling is not an animation, and a deck of scroll-snapped pages moves on by scrolling.
         const at = Math.round(scrollY) + Math.round(document.documentElement.scrollTop)
         // A picture that is on screen but not loaded yet would be missing from the screenshot.
-        const loading = [...document.images].some((img) => !img.complete && img.getClientRects().length > 0)
+        // Same for a font: showing a slide can start loading a face (an italic, a weight) that no earlier
+        // slide used, and until it arrives the text is drawn in a fallback.
+        const loading =
+          [...document.images].some((img) => !img.complete && img.getClientRects().length > 0) ||
+          (document.fonts && document.fonts.status === 'loading')
         const still = running.length === 0 && at === was && !loading
         was = at
         if (still || performance.now() - t0 > maxMs) return resolve(Math.round(performance.now() - t0))
@@ -519,7 +523,8 @@
     [...document.querySelectorAll('script')].filter((s) => !SCISTAGE_SCRIPTS.has(s.id) && s.type !== 'application/octet-stream').map((s) => ({
       src: s.src || null,
       id: s.id || null,
-      type: s.getAttribute('type') || '',
+      // A SciStage export writes the deck's running code inert (text/x-ss-code) with its own type beside it.
+      type: s.getAttribute('type') === 'text/x-ss-code' ? s.getAttribute('data-ss-type') || '' : s.getAttribute('type') || '',
       text: s.src ? null : (s.textContent || '').slice(0, 200000)
     }))
 
@@ -543,6 +548,11 @@
   // ---- step 4: capture one slide ----
 
   const NOTE_SELECTOR = 'aside.notes, .notes, .note, [data-notes]'
+  // The elements that only hold notes (not a [data-notes] attribute on content): their text goes to the slide's
+  // notes, and they are neither objects nor in the slide's copy. Deck code that looks for them must cope with
+  // none being there (RL's go() reads sl.querySelector('.note') with a null check, and SciStage never calls it).
+  const NOTE_ELEMENTS = 'aside.notes, .notes, .note'
+  const inNote = (slide, el) => { const n = el.closest(NOTE_ELEMENTS); return !!n && n !== slide && slide.contains(n) }
   const notesOf = (slide) => {
     const parts = []
     if (slide.dataset && slide.dataset.notes) parts.push(slide.dataset.notes)
@@ -630,7 +640,13 @@
     const posters = []
     const boxes = []
     for (const { el, path } of walk(slide)) {
-      if (el.closest('aside.notes')) continue
+      if (inNote(slide, el)) {
+        // Not an object, but still the file's own: it uses up its place, or an element the deck's code adds
+        // (RL's footer) would be taken for it and counted as the file's.
+        const depth = path === '' ? 0 : path.split('/').length
+        if (source && source.paths[path] === el.tagName) source.left[el.tagName + '@' + depth] = (source.left[el.tagName + '@' + depth] || 1) - 1
+        continue
+      }
       const c = getComputedStyle(el)
       const r = el.getBoundingClientRect()
       const item = {
@@ -729,7 +745,7 @@
       img.setAttribute('style', (src.getAttribute('style') || '') + `;width:${r.width / k}px;height:${r.height / k}px;display:${display === 'inline' ? 'inline-block' : display}`)
       target.replaceWith(img)
     })
-    clone.querySelectorAll('script,aside.notes').forEach((e) => e.remove())
+    clone.querySelectorAll(`script,${NOTE_ELEMENTS}`).forEach((e) => e.remove())
     absolutize(clone, urls)
     for (const el of [clone, ...clone.querySelectorAll('[data-ss-src]')]) {
       const src = el.getAttribute('data-ss-src')

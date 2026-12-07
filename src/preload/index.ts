@@ -50,6 +50,16 @@ const api = {
     return () => ipcRenderer.removeListener('app:closeRequest', fn)
   },
   closeReady: (ok: boolean) => ipcRenderer.send('app:closeReady', ok),
+  /** Spec M4: the window went to the tray, or came back from it. */
+  onTray: (cb: (e: 'hidden' | 'shown') => void) => {
+    const fn = (_e: unknown, what: 'hidden' | 'shown'): void => cb(what)
+    ipcRenderer.on('tray:event', fn)
+    return () => ipcRenderer.removeListener('tray:event', fn)
+  },
+  /** How many changes AI apps made since the window went to the tray, for the tray menu. */
+  trayChanges: (n: number) => ipcRenderer.send('tray:changes', n),
+  /** Something needs the person (a save problem): bring the window back from the tray. */
+  needPerson: () => ipcRenderer.send('app:needPerson'),
   reload: () => ipcRenderer.send('app:reload'),
   /** Export the presentation as one web page that works anywhere. The main process asks where to save it. */
   exportHtml: (deckJson: string, slides?: { id: string; markup: string; hashes?: Record<string, string> }[]) => ipcRenderer.invoke('export:html', deckJson, slides),
@@ -129,6 +139,7 @@ const api = {
   // ---- the AI connection (spec M1): the main process owns the pipe, the page runs the edits ----
   mcpInfo: () => ipcRenderer.invoke('mcp:info'),
   mcpSetEnabled: (on: boolean) => ipcRenderer.invoke('mcp:setEnabled', on),
+  mcpSetKeepInTray: (on: boolean) => ipcRenderer.invoke('mcp:setKeepInTray', on),
   mcpStop: () => ipcRenderer.invoke('mcp:stop'),
   mcpReconnect: () => ipcRenderer.invoke('mcp:reconnect'),
   mcpDesktop: () => ipcRenderer.invoke('mcp:desktop'),
