@@ -10,16 +10,22 @@ const app = await launchApp({ SCISTAGE_DEV_IMPORT: '1' }, { home: true })
 
 try {
   await app.stubOpen([deck])
-  await app.stubMessageBox(1) // the report box: "Close"
+  await app.stubMessageBox(2) // the report box: "Close"
   await app.clickMenu(['Help', 'Import HTML (developer)…'])
 
   const out = join(app.library, 'Imports', 'steps-deck')
   const jsonFile = join(out, '.scistage', 'import', 'captured.json')
+  // mapping.json is written last (after the mapping and the pixel check), then the box is shown
+  const doneFile = join(out, '.scistage', 'import', 'mapping.json')
   const until = Date.now() + 120_000
-  while (!existsSync(jsonFile) && Date.now() < until) await new Promise((r) => setTimeout(r, 500))
+  while (!existsSync(doneFile) && Date.now() < until) await new Promise((r) => setTimeout(r, 500))
+  let asked = []
+  while (asked.length === 0 && Date.now() < until) {
+    asked = await app.asked()
+    if (asked.length === 0) await new Promise((r) => setTimeout(r, 300))
+  }
   c.ok('the capture was written', existsSync(jsonFile), jsonFile)
   if (!existsSync(jsonFile)) {
-    const asked = await app.asked()
     console.log('message boxes:', JSON.stringify(asked))
     throw new Error('no capture')
   }
@@ -82,10 +88,35 @@ try {
   c.equal('nothing failed to copy', d.report.resources.failed, [])
   c.equal("the deck's own code logged no errors", d.report.pageErrors, [])
   c.ok('the import took under 60 s', d.report.seconds < 60, `${d.report.seconds} s`)
-  c.equal('the import left nothing else in the folder', readdirSync(out).sort(), ['.scistage', 'assets'])
+  c.equal('the import left nothing else in the folder', readdirSync(out).sort(), ['.scistage', 'assets', 'steps-deck.scistage'])
 
-  const asked = await app.asked()
-  c.match('the app said what came out', JSON.stringify(asked), /4 slides, 3 clicks/)
+  c.match('the app said what came out', JSON.stringify(asked), /4 slides, \d+ editable objects/)
+
+  // ---- the mapping (6.4, 6.5): a deck in the current format next to the capture ----
+  const deckFile = join(out, 'steps-deck.scistage')
+  const sd = JSON.parse(readFileSync(deckFile, 'utf8'))
+  if (process.env.DUMP_DECK) console.log(JSON.stringify(sd))
+  c.equal('the deck is in the current format (6) with four slides', [sd.schemaVersion, sd.slides.length], [6, 4])
+  c.equal('the frame chain went into the deck', sd.frames[0].chain.map((f) => f.tag), ['html', 'body', 'div'])
+  c.equal('every slide keeps its root box', sd.slides.map((s) => [s.root.html.tag, s.root.box.w, s.root.box.h, s.frame]), Array(4).fill(['section', 1600, 900, 'f1']))
+  c.equal('notes went across', sd.slides[0].notes, 'Say hello and name the three parts.')
+  const kinds = sd.slides.map((s) => s.components.map((o) => `${o.type}:${o.html?.tag}`))
+  c.equal('each element became the right kind of object', kinds, [
+    ['text:h1', 'text:p', 'html:p'],
+    ['text:h2', 'text:ul', 'text:p'],
+    ['text:h2', 'image:img'],
+    ['text:h2', 'canvas:canvas'],
+  ])
+  c.equal('the title text is editable text', sd.slides[0].components[0].props.content[0].runs[0].text, 'Steps Deck')
+  c.equal('the list kept its three items', sd.slides[1].components[1].props.content.length, 3)
+  c.equal('the picture points at the copy', sd.slides[2].components[1].props.src, 'assets/mark.svg')
+  c.ok('the canvas keeps its poster', existsSync(join(out, sd.slides[3].components[1].props.poster)), sd.slides[3].components[1].props.poster)
+  c.equal('what code made stays HTML (with its classes)', sd.slides[0].components[2].html.classes, ['by-code'])
+  const mapping = JSON.parse(readFileSync(doneFile, 'utf8'))
+  c.ok('the pixel check ran on every slide', Array.isArray(mapping.pixels) && mapping.pixels.length === 4, JSON.stringify(mapping.pixels))
+  const close = (mapping.pixels ?? []).filter((p) => p.differs <= mapping.pixelLimit)
+  c.ok('at least 3 of 4 slides draw like the original', close.length >= 3, JSON.stringify(mapping.pixels))
+  c.match('the report shows the pixel check', readFileSync(join(out, '.scistage', 'import-report.html'), 'utf8'), /pixel/i)
   c.equal('no errors in the app window', app.errors, [])
 } finally {
   await app.close()

@@ -2,6 +2,8 @@ import { useState } from 'react'
 import type { Component } from '@core/schema'
 import { contentAfterBoxChange, isMath, toggleListAll, toggleMarkAll, type RichText } from '@core/richtext'
 import { BUNDLED_FONTS, SYSTEM_FONTS, resolveColor } from '@core/theme'
+import { keyOf } from '@core/shortcuts'
+import { Tooltip } from '../ui'
 import { ColorPicker } from './ColorPicker'
 import { useTheme } from './Theme'
 import { activeEditorState, toggleList, useActiveEditor } from './RichEditor'
@@ -90,73 +92,87 @@ export function FormatBar(props: { comps: Component[]; slides: string[]; onChang
 
   return (
     <div className="group format-bar" aria-label="Formatting">
-      <select
-        className="font-select"
-        title="Font"
-        aria-label="Font"
-        disabled={noText}
-        value={font ?? ''}
-        onChange={(ev) => (ed ? style({ font: ev.target.value }) : setBox(texts, { font: ev.target.value }, 'font'))}
-      >
-        <option value="" hidden />
-        <optgroup label="Follows the theme">
-          <option value="sans">Body ({theme.fonts.sans})</option>
-          <option value="heading">Heading ({theme.fonts[theme.headingFont]})</option>
-          <option value="serif">Serif ({theme.fonts.serif})</option>
-          <option value="mono">Code ({theme.fonts.mono})</option>
-        </optgroup>
-        <optgroup label="Included with SciStage">
-          {BUNDLED_FONTS.map((f) => (
-            <option key={f} value={f}>
-              {f}
+      <Tooltip text="Font">
+        <select
+          className="font-select"
+          aria-label="Font"
+          disabled={noText}
+          value={font ?? ''}
+          onChange={(ev) => (ed ? style({ font: ev.target.value }) : setBox(texts, { font: ev.target.value }, 'font'))}
+        >
+          <option value="" hidden />
+          <optgroup label="Follows the theme">
+            <option value="sans">Body ({theme.fonts.sans})</option>
+            <option value="heading">Heading ({theme.fonts[theme.headingFont]})</option>
+            <option value="serif">Serif ({theme.fonts.serif})</option>
+            <option value="mono">Code ({theme.fonts.mono})</option>
+          </optgroup>
+          <optgroup label="Included with SciStage">
+            {BUNDLED_FONTS.map((f) => (
+              <option key={f} value={f}>
+                {f}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Windows fonts">
+            {SYSTEM_FONTS.map((f) => (
+              <option key={f} value={f}>
+                {f}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      </Tooltip>
+      <Tooltip text="Font size">
+        <select
+          className="size-select"
+          aria-label="Font size"
+          disabled={off}
+          value={size ?? ''}
+          onChange={(ev) => (ed ? style({ size: Number(ev.target.value) }) : setBox(sized, { fontSize: Number(ev.target.value) }, 'size'))}
+        >
+          <option value="" hidden />
+          {sizes.map((s) => (
+            <option key={s} value={s}>
+              {s}
             </option>
           ))}
-        </optgroup>
-        <optgroup label="Windows fonts">
-          {SYSTEM_FONTS.map((f) => (
-            <option key={f} value={f}>
-              {f}
-            </option>
-          ))}
-        </optgroup>
-      </select>
-      <select
-        className="size-select"
-        title="Font size"
-        aria-label="Font size"
-        disabled={off}
-        value={size ?? ''}
-        onChange={(ev) => (ed ? style({ size: Number(ev.target.value) }) : setBox(sized, { fontSize: Number(ev.target.value) }, 'size'))}
-      >
-        <option value="" hidden />
-        {sizes.map((s) => (
-          <option key={s} value={s}>
-            {s}
-          </option>
-        ))}
-      </select>
-      <button className={btn(bold)} title="Bold (Ctrl+B)" aria-pressed={bold} disabled={noText} {...keep} onClick={() => toggle('bold')}>
-        <b>B</b>
-      </button>
-      <button className={btn(italic)} title="Italic (Ctrl+I)" aria-pressed={italic} disabled={noText} {...keep} onClick={() => toggle('italic')}>
-        <i>I</i>
-      </button>
-      <button className={btn(simple('underline'))} title="Underline (Ctrl+U)" aria-pressed={simple('underline')} disabled={noText} {...keep} onClick={() => toggleSimple('underline')}>
-        <u>U</u>
-      </button>
-      <button className={btn(simple('strike'))} title="Strikethrough" aria-pressed={simple('strike')} disabled={noText} {...keep} onClick={() => toggleSimple('strike')}>
-        <s>S</s>
-      </button>
-      <button className={btn(simple('superscript'))} title="Superscript" aria-pressed={simple('superscript')} disabled={noText} {...keep} onClick={() => toggleSimple('superscript')}>
-        <span>
-          x<sup>2</sup>
-        </span>
-      </button>
-      <button className={btn(simple('subscript'))} title="Subscript" aria-pressed={simple('subscript')} disabled={noText} {...keep} onClick={() => toggleSimple('subscript')}>
-        <span>
-          x<sub>2</sub>
-        </span>
-      </button>
+        </select>
+      </Tooltip>
+      <Tooltip text="Bold" shortcut={keyOf('bold')}>
+        <button aria-label="Bold" className={btn(bold)} aria-pressed={bold} disabled={noText} {...keep} onClick={() => toggle('bold')}>
+          <b>B</b>
+        </button>
+      </Tooltip>
+      <Tooltip text="Italic" shortcut={keyOf('italic')}>
+        <button aria-label="Italic" className={btn(italic)} aria-pressed={italic} disabled={noText} {...keep} onClick={() => toggle('italic')}>
+          <i>I</i>
+        </button>
+      </Tooltip>
+      <Tooltip text="Underline" shortcut={keyOf('underline')}>
+        <button aria-label="Underline" className={btn(simple('underline'))} aria-pressed={simple('underline')} disabled={noText} {...keep} onClick={() => toggleSimple('underline')}>
+          <u>U</u>
+        </button>
+      </Tooltip>
+      <Tooltip text="Strikethrough">
+        <button aria-label="Strikethrough" className={btn(simple('strike'))} aria-pressed={simple('strike')} disabled={noText} {...keep} onClick={() => toggleSimple('strike')}>
+          <s>S</s>
+        </button>
+      </Tooltip>
+      <Tooltip text="Superscript">
+        <button aria-label="Superscript" className={btn(simple('superscript'))} aria-pressed={simple('superscript')} disabled={noText} {...keep} onClick={() => toggleSimple('superscript')}>
+          <span>
+            x<sup>2</sup>
+          </span>
+        </button>
+      </Tooltip>
+      <Tooltip text="Subscript">
+        <button aria-label="Subscript" className={btn(simple('subscript'))} aria-pressed={simple('subscript')} disabled={noText} {...keep} onClick={() => toggleSimple('subscript')}>
+          <span>
+            x<sub>2</sub>
+          </span>
+        </button>
+      </Tooltip>
       <ColorPicker
         className="color-btn"
         title="Text color"
@@ -180,12 +196,16 @@ export function FormatBar(props: { comps: Component[]; slides: string[]; onChang
         </span>
       </ColorPicker>
       <span className="mini-sep" />
-      <button className={btn(list === 'bullet')} title="Bulleted list (Ctrl+Shift+8)" aria-label="Bulleted list" aria-pressed={list === 'bullet'} disabled={noText} {...keep} onClick={() => setList('bullet')}>
-        <IconBullets />
-      </button>
-      <button className={btn(list === 'number')} title="Numbered list (Ctrl+Shift+7)" aria-label="Numbered list" aria-pressed={list === 'number'} disabled={noText} {...keep} onClick={() => setList('number')}>
-        <IconNumbers />
-      </button>
+      <Tooltip text="Bulleted list" shortcut={keyOf('bulletList')}>
+        <button className={btn(list === 'bullet')} aria-label="Bulleted list" aria-pressed={list === 'bullet'} disabled={noText} {...keep} onClick={() => setList('bullet')}>
+          <IconBullets />
+        </button>
+      </Tooltip>
+      <Tooltip text="Numbered list" shortcut={keyOf('numberList')}>
+        <button className={btn(list === 'number')} aria-label="Numbered list" aria-pressed={list === 'number'} disabled={noText} {...keep} onClick={() => setList('number')}>
+          <IconNumbers />
+        </button>
+      </Tooltip>
       {(
         [
           ['left', IconAlignLeft, 'Align text left'],
@@ -193,32 +213,33 @@ export function FormatBar(props: { comps: Component[]; slides: string[]; onChang
           ['right', IconAlignRight, 'Align text right']
         ] as const
       ).map(([value, Icon, label]) => (
-        <button
-          key={value}
-          className={btn(alignNow === value)}
-          title={label}
-          aria-label={label}
-          aria-pressed={alignNow === value}
-          disabled={noText}
-          {...keep}
-          onClick={() => (ed ? void ed.chain().focus().updateAttributes('paragraph', { align: value }).run() : setBox(texts, { align: value }, 'align'))}
-        >
-          <Icon />
-        </button>
+        <Tooltip key={value} text={label}>
+          <button
+            className={btn(alignNow === value)}
+            aria-label={label}
+            aria-pressed={alignNow === value}
+            disabled={noText}
+            {...keep}
+            onClick={() => (ed ? void ed.chain().focus().updateAttributes('paragraph', { align: value }).run() : setBox(texts, { align: value }, 'align'))}
+          >
+            <Icon />
+          </button>
+        </Tooltip>
       ))}
-      <button
-        className={btn(Boolean(e?.link))}
-        title={ed ? 'Link: select some text first' : 'Link: select some text while editing first'}
-        aria-label="Link"
-        disabled={!ed}
-        {...keep}
-        onClick={(ev) => {
-          const r = ev.currentTarget.getBoundingClientRect()
-          setLinkAt({ x: Math.min(r.left, window.innerWidth - 470), y: r.bottom + 4, href: e?.link ?? '' })
-        }}
-      >
-        <IconLink />
-      </button>
+      <Tooltip text={ed ? 'Link' : 'Link: select some text while editing first'}>
+        <button
+          className={btn(Boolean(e?.link))}
+          aria-label="Link"
+          disabled={!ed}
+          {...keep}
+          onClick={(ev) => {
+            const r = ev.currentTarget.getBoundingClientRect()
+            setLinkAt({ x: Math.min(r.left, window.innerWidth - 470), y: r.bottom + 4, href: e?.link ?? '' })
+          }}
+        >
+          <IconLink />
+        </button>
+      </Tooltip>
       {linkAt && ed && (
         <div className="link-popover" style={{ left: linkAt.x, top: linkAt.y }}>
           <input

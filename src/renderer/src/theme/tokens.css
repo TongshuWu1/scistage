@@ -27,11 +27,18 @@
   --success: #5fd08f;
   --warning: #f2b84b;
   --shadow-pop: 0 8px 24px rgba(0, 0, 0, .5);
+  /* An object lifted off a flow layout while it is dragged (spec I5). */
+  --shadow-lift: 0 14px 30px rgba(0, 0, 0, .55);
   --shadow-slide: 0 10px 30px rgba(0, 0, 0, .5);
   /* Derived surfaces: tinted backgrounds for banners, and the scrim behind dialogs. */
   --danger-soft: color-mix(in srgb, var(--danger) 14%, var(--bg-surface));
   --warning-soft: color-mix(in srgb, var(--warning) 14%, var(--bg-surface));
   --scrim: rgba(0, 0, 0, .55);
+  /* The canvas around the slide (spec V8): a soft lift in the middle that fades to the edges. */
+  --canvas-center: #171a1f;
+  --canvas-edge: #111316;
+  --slide-ring: rgba(255, 255, 255, .08);
+  --selection: color-mix(in srgb, var(--accent) 85%, transparent);
 }
 
 :root {

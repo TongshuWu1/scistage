@@ -34,6 +34,8 @@ export interface ObjectsListProps {
   onDelete: () => void
   /** Esc: hand the keyboard back to the slide. */
   onLeave: () => void
+  /** The clicks an object of the slide appears, changes and leaves on, for its small badge. */
+  badgeOf?: (id: string) => { appears: number; later: number | null; title: string } | null
 }
 
 interface RowInfo {
@@ -167,6 +169,7 @@ export function ObjectsList(props: ObjectsListProps): React.JSX.Element {
         const isGroup = c.type === 'group'
         const unfolded = isGroup && isOpen(c.id)
         const editing = renaming?.id === c.id
+        const badge = r.parent === null ? (props.badgeOf?.(c.id) ?? null) : null
         return (
           <div
             key={`${r.parent ?? ''}/${c.id}`}
@@ -257,9 +260,10 @@ export function ObjectsList(props: ObjectsListProps): React.JSX.Element {
                 {words && !c.name && <span className="object-words"> {words}</span>}
               </span>
             )}
-            {c.step > 0 && (
-              <span className="object-step" title={`Appears on click ${c.step}`}>
-                {c.step}
+            {badge && (
+              <span className="object-step" title={badge.title}>
+                {badge.appears > 0 ? badge.appears : ''}
+                {badge.later !== null ? `→${badge.later}` : ''}
               </span>
             )}
             <button

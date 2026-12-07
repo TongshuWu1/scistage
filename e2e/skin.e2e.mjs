@@ -38,7 +38,7 @@ const CSS = `.k { position: fixed; left: 12px; top: 12px; display: flex; gap: 8p
 @import "https://example.com/x.css";`
 
 // ---------- the dialog
-await win.getByRole('tab', { name: 'Presentation', exact: true }).click()
+await win.getByRole('tab', { name: 'Slide show', exact: true }).click()
 await win.getByRole('button', { name: /^Custom(…| skin| controls|: edit)/ }).click()
 const dialog = win.getByRole('dialog', { name: 'Custom controls' })
 await dialog.waitFor()

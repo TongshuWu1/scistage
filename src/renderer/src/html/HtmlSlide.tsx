@@ -1,13 +1,14 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import katex from 'katex'
 import type { CanvasComponent, Component, Deck, HtmlComponent, Slide, TableComponent, TextComponent, VectorComponent } from '@core/schema'
+import { backgroundCss } from '@core/theme'
 import { DEFAULT_TAG, VOID_TAGS, type Arrange, type HtmlIdentity } from '@core/html'
 import type { Paragraph, RichText } from '@core/richtext'
 import { RunView, reactStyle } from '../components/RichText'
 import { useAssetUrl, useTheme } from '../components/Theme'
 import { drawableHtml, drawableSvg } from './sanitize'
-import { extraCss, fixCss, katexCss, sheetFor, useDocCss, withAssetUrls } from './sheets'
+import { extraCss, fixCss, katexCss, sheetFor, useClassPreview, useDocCss, withAssetUrls } from './sheets'
 
 /**
  * The HTML renderer (spec I 3.6). A slide of an imported HTML deck is drawn in a shadow root, inside the
@@ -29,6 +30,8 @@ export const drawnAsHtml = (c: Component): boolean => c.html !== undefined && c.
 export interface HtmlDrawState {
   /** Current click step; null = everything (editor and thumbnails). */
   step: number | null
+  /** The objects of the slide that are not on it at that click (they come later, or have left). They keep their room. */
+  hidden?: string[]
   /** Drawn in the editor: objects hidden while editing are not shown, animations can be paused. */
   editing: boolean
   /** Videos play (the slide show) or show a still. */
@@ -83,7 +86,10 @@ export function HtmlSlide(props: {
   }, [])
 
   useDocCss(deck, assetUrl)
-  const deckCss = useMemo(() => withAssetUrls(deck.styles?.css ?? '', assetUrl), [deck.styles?.css, assetUrl])
+  // The slide being edited shows a class style before it is saved (Class styles, "Change all").
+  const preview = useClassPreview()
+  const shownCss = (state.editing ? preview?.css : null) ?? deck.styles?.css ?? ''
+  const deckCss = useMemo(() => withAssetUrls(shownCss, assetUrl), [shownCss, assetUrl])
   const fix = fixCss(deck)
   const extra = extraCss(deck)
   useLayoutEffect(() => {
@@ -124,12 +130,17 @@ export function HtmlSlide(props: {
   const stop = (e: React.SyntheticEvent): void => e.stopPropagation()
   const stopAll = state.editing ? { onPointerDown: stop, onPointerUp: stop, onPointerMove: stop, onClick: stop, onDoubleClick: stop, onContextMenu: stop, onKeyDown: stop } : {}
   // The frame from the outside in: <html> and <body> become divs with the classes the rewritten CSS looks for.
+  // A slide's own background (reveal's data-background-color, or one set in Properties) goes on the innermost
+  // frame element: it is the size of the slide and is painted over the rest of the frame, as reveal's layer is.
+  const ownBackground = slide.background.kind !== 'theme' ? backgroundCss(slide.background, deck.theme, assetUrl) : null
   const framed = [...chain].reverse().reduce<React.ReactNode>((children, h, i) => {
     const depth = chain.length - 1 - i
     const tag = h.tag === 'html' || h.tag === 'body' || !h.tag ? 'div' : h.tag
     const own = h.tag === 'html' ? 'ss-html' : h.tag === 'body' ? 'ss-body' : ''
+    const fh = frameStyle(h)
+    const withBg = i === 0 && ownBackground ? { ...fh, style: { ...(fh.style ?? {}), background: ownBackground } } : fh
     return (
-      <Element tag={tag} props={{ ...identityProps(frameStyle(h), {}, [own, 'ss-frame', depth === 0 && h.tag !== 'html' ? 'ss-html' : '', props.paused ? 'ss-paused' : ''].filter(Boolean).join(' ')), ...(i === chain.length - 1 ? stopAll : {}) }}>
+      <Element tag={tag} props={{ ...identityProps(withBg, {}, [own, 'ss-frame', depth === 0 && h.tag !== 'html' ? 'ss-html' : '', props.paused ? 'ss-paused' : ''].filter(Boolean).join(' ')), ...(i === chain.length - 1 ? stopAll : {}) }}>
         {children}
       </Element>
     )
@@ -165,7 +176,7 @@ function placement(c: Component, parent: Arrange, state: HtmlDrawState): { style
   }
   if (c.type !== 'line' && c.rotation !== 0) style.rotate = `${c.rotation}deg`
   // Hidden keeps its space, as fragments do, so the rest of a flow layout does not move.
-  const notYet = state.step !== null && c.step > state.step
+  const notYet = state.hidden?.includes(c.id) ?? false
   if (notYet || (state.editing && c.hidden)) attrs['data-ss-hidden'] = ''
   return { style, attrs }
 }
@@ -278,10 +289,11 @@ export function TextContent({ content, tag }: { content: RichText; tag: string }
         p.html ? (
           <ParaElement key={i} p={p} tag="p" />
         ) : (
-          <span key={i} style={{ display: 'contents' }}>
+          // No wrapper element: the deck's CSS counts children (span:first-child, span:last-child).
+          <Fragment key={i}>
             {i > 0 && !content[i - 1]!.html && <br />}
             <Runs p={p} />
-          </span>
+          </Fragment>
         )
       )}
     </>

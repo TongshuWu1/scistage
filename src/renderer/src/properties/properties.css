@@ -1,7 +1,9 @@
 /* The right dock and the Properties panels (spec P, section 5). Every colour is a token from theme/tokens.css. */
 
 /* ---- the dock: fixed to the right edge, resizable, one tab at a time ---- */
-.dock { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border); background: var(--bg-surface); }
+.dock { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border); background: var(--bg-surface); animation: dock-in var(--t-panel); }
+/* The dock slides in from the right edge when it opens (spec V8). */
+@keyframes dock-in { from { opacity: 0; translate: 16px 0; } }
 .dock-grip { position: absolute; left: -3px; top: 0; bottom: 0; z-index: 5; width: 6px; cursor: ew-resize; }
 .dock-grip:hover, .dock-grip:active { background: color-mix(in srgb, var(--accent) 40%, transparent); }
 .dock-grip:focus-visible { outline: none; background: var(--accent); }
@@ -41,8 +43,12 @@ input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid
 .props-panels::-webkit-scrollbar { width: 6px; }
 .props-panels::-webkit-scrollbar-thumb { border-radius: 3px; background: transparent; }
 .props-panels:hover::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text-muted) 55%, transparent); }
+.props-count { flex: none; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
 .props-none { margin: var(--sp-4) var(--sp-3); font-size: 12px; line-height: 1.45; color: var(--text-muted); }
 .props-panels:has(.prop-panel .prop-row, .prop-panel .prop-free, .prop-panel .prop-panel-extra) > .props-none { display: none; }
+/* A search that matches no row: only the empty state is drawn (pictures such as the theme cards hide too). */
+.props-panels.no-match > .prop-panel { display: none; }
+.props-panels.no-match > .props-none { display: block; }
 
 /* ---- a panel: 36 px header, rows 8 px apart, a line under it ---- */
 .prop-panel { border-bottom: 1px solid var(--border); }
@@ -59,14 +65,15 @@ input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid
 .prop-panel-body:empty { padding: 0; }
 .prop-panel-head { display: flex; align-items: center; padding-right: var(--sp-2); }
 .prop-panel-title { flex: 1; display: flex; align-items: center; justify-content: flex-start; gap: 6px; height: 36px; padding: 0 var(--sp-1) 0 10px; border: 0; border-radius: 0; background: transparent; color: var(--text); font: 600 13px var(--font-ui); text-align: left; cursor: pointer; user-select: none; }
-.prop-panel-title svg { flex: none; color: var(--text-muted); transition: rotate var(--t-panel); }
+.prop-panel-title svg { flex: none; color: var(--text-muted); transition: rotate var(--t-fast); }
 .prop-panel.closed .prop-panel-title svg { rotate: -90deg; }
 .prop-panel-title:hover { background: var(--bg-hover); }
 .prop-panel-title:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.prop-panel-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--t-panel); }
-.prop-panel.closed .prop-panel-fold { grid-template-rows: 0fr; }
+/* Folding animates height and opacity over --t-fast (spec V8); both tokens are 0 under reduced motion. */
+.prop-panel-fold { display: grid; grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows var(--t-fast), opacity var(--t-fast); }
+.prop-panel.closed .prop-panel-fold { grid-template-rows: 0fr; opacity: 0; }
 .prop-panel-body { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; overflow: hidden; padding: 2px 6px 14px var(--sp-3); }
-.prop-panel.closed .prop-panel-body { padding-top: 0; padding-bottom: 0; visibility: hidden; transition: padding var(--t-panel), visibility 0s var(--t-panel); }
+.prop-panel.closed .prop-panel-body { padding-top: 0; padding-bottom: 0; visibility: hidden; transition: padding var(--t-fast), visibility 0s var(--t-fast); }
 @media (prefers-reduced-motion: reduce) {
   .prop-panel-fold, .prop-panel-title svg, .prop-panel.closed .prop-panel-body { transition: none; }
 }
@@ -184,3 +191,92 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 /* Colour rows of the HTML style panel (spec I): a swatch in front of the value, struck through for "None". */
 .prop-field .html-swatch { flex: none; width: 14px; height: 14px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--border-control); }
 .prop-field .html-swatch.clear { background: linear-gradient(to top right, transparent calc(50% - 0.75px), var(--text-muted) calc(50% - 0.75px), var(--text-muted) calc(50% + 0.75px), transparent calc(50% + 0.75px)); }
+
+/* ---- Animation tab: the build order of a click (look: design/look-mockups/timeline-a1-a2.html) ---- */
+.ord-count { font: 400 11px var(--font-code); color: var(--text-muted); }
+.ord-list { display: flex; flex-direction: column; gap: 4px; }
+.ord-item { display: flex; flex-direction: column; gap: 4px; }
+.ord { display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 2px 0 2px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-sunken); font-size: 12px; }
+.ord.sel { border-color: var(--accent); background: var(--accent-soft); color: var(--on-accent-soft); }
+.ord.dragging { opacity: .55; }
+.ord.drop { box-shadow: 0 -2px 0 var(--accent); }
+.ord button { height: 24px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: 4px; }
+.ord button:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.ord-grip { flex: none; width: 16px; display: flex; align-items: center; justify-content: center; color: var(--text-muted); cursor: grab; touch-action: none; }
+.ord-grip:active { cursor: grabbing; }
+.ord-n { flex: none; width: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ord .ord-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; text-align: left; }
+.ord-name svg { flex: none; color: var(--text-muted); }
+.ord .ord-name { gap: 0; }
+.ord-name svg { margin-right: 4px; }
+.ord-obj { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ord-clip { flex: none; white-space: pre; }
+.ord-name:hover .ord-obj { text-decoration: underline; }
+.ord-time { flex: none; font: 400 11px var(--font-code); color: var(--text-muted); }
+.ord.sel .ord-time, .ord.sel .ord-n, .ord.sel .ord-grip, .ord.sel .ord-name svg { color: inherit; opacity: .8; }
+.ord .ord-more { flex: none; width: 18px; display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
+.ord .ord-more:hover { background: var(--bg-hover); color: var(--text); }
+.ord-detail { display: flex; flex-direction: column; gap: var(--sp-2); margin: 2px 0 6px 8px; padding-left: 8px; border-left: 2px solid var(--border); }
+.ord-stack { display: flex; flex-direction: column; gap: 4px; }
+.ord-stack > .prop-label { width: auto; text-align: left; }
+.ord-actions { display: flex; gap: 6px; margin-top: 4px; }
+
+/* The curve picker: small drawn curves, the picked one in the accent colour, and its name. */
+.prop-curves { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.prop-curve-row { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.prop-curve { width: 26px; height: 24px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 5px; background: transparent; cursor: pointer; }
+.prop-curve path { fill: none; stroke: var(--text-muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.prop-curve:hover:not(:disabled) { background: var(--bg-hover); }
+.prop-curve.on { border-color: var(--accent); background: var(--accent-soft); }
+.prop-curve.on path { stroke: var(--accent); }
+.prop-curve:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.prop-curve-name { margin-left: 4px; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+
+/* Flow layouts (spec I5, look-mockups/flow-layout-i5.html). */
+.flow-own { flex: 1; min-width: 0; display: flex; gap: 6px; border-radius: var(--r-sm); }
+.flow-own > * { flex: 1; min-width: 0; }
+/* A value this object sets itself: a 2 px accent edge on the left of its field. */
+.flow-own.own > .prop-field, .flow-own.own > .prop-seg, .flow-own.own > .flow-align { box-shadow: inset 2px 0 0 var(--accent); }
+.flow-note { font-size: 10.5px; font-weight: 500; color: var(--text-muted); white-space: nowrap; }
+.prop-seg.flow-direction button { gap: 4px; font: 500 11px var(--font-ui); }
+.prop-seg.flow-direction button[aria-checked=true] { flex: 1.8; }
+.flow-cols { flex: none; display: flex; gap: 2px; width: 64px; height: 20px; }
+.flow-cols > span { flex-basis: 0; min-width: 4px; border-radius: 3px; background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+.prop-row:has(.flow-align) { align-items: flex-start; }
+.prop-row:has(.flow-align) .prop-label { padding-top: 6px; }
+.prop-row:has(.flow-align) > .prop-controls { align-items: flex-start; }
+.flow-own:has(.flow-align) { flex: none; }
+.flow-align { display: grid; grid-template-columns: repeat(3, 20px); grid-template-rows: repeat(3, 20px); padding: 2px; border-radius: var(--r-sm); background: var(--bg-sunken); }
+.flow-align button { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
+.flow-align button:hover:not(:disabled) { background: var(--bg-hover); }
+.flow-align button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.flow-align .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--text-muted); }
+.flow-align .mark { width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+.flow-align .bar { width: 14px; height: 6px; border-radius: 2px; background: var(--accent); }
+.flow-align .bar.tall { width: 6px; height: 14px; }
+.flow-align-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.flow-align-side > .prop-seg { flex: none; }
+/* Stretch and Pack take the width of their words, so neither is cut. */
+.flow-align-side > .prop-seg.words button { flex: 1 0 auto; padding: 0 4px; font-size: 11px; white-space: nowrap; }
+.flow-align-says { margin: 0; font-size: 11px; line-height: 1.4; color: var(--text-muted); }
+
+/* Class styles (spec I5). */
+.class-chips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 0; }
+.class-chip { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 9px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--bg-sunken); color: var(--text); font: 500 11.5px var(--font-code); cursor: pointer; }
+.class-chip:hover:not(:disabled) { border-color: var(--border-control); }
+.class-chip[aria-pressed=true] { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--on-accent-soft); }
+.class-chip.add { border-style: dashed; background: transparent; color: var(--text-muted); font-family: var(--font-ui); }
+.class-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.class-chip-input { width: 110px; height: 22px; padding: 0 9px; border: 1px solid var(--accent); border-radius: var(--r-pill); background: var(--bg-sunken); color: var(--text); font: 500 11.5px var(--font-code); outline: none; }
+.class-rule { margin: 4px 0 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text-muted); font: 400 11.5px/1.6 var(--font-code); white-space: pre-wrap; overflow-wrap: anywhere; }
+.class-rule .sel { color: var(--accent); }
+.class-rule .changed { padding: 0 3px; border-radius: 3px; background: var(--accent-soft); color: var(--on-accent-soft); }
+.class-rule .empty { font-style: italic; }
+.class-warn { margin-top: 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent); border-radius: var(--r-sm); background: var(--warning-soft); color: var(--text); font-size: 12px; line-height: 1.45; }
+.class-warn b { color: var(--warning); font-weight: 600; }
+.class-actions { display: flex; gap: 8px; margin-top: 8px; }
+.class-btn { flex: 1; min-width: 0; height: var(--h-control); padding: 0 10px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--bg-surface); color: var(--text); font: 500 12px var(--font-ui); white-space: nowrap; cursor: pointer; }
+.class-btn:hover:not(:disabled) { background: var(--bg-hover); }
+.class-btn.primary { border-color: transparent; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.class-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
+.class-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

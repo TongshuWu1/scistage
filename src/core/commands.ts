@@ -3,7 +3,9 @@ import { align, distribute, type AlignMode } from './arrange'
 import { addSlide, starterObject, duplicateSlide, groupItems, groupPath, idMaker, setSlideLayout, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceAsset, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
 import { boundsOf, moveBy } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
-import { allIds, Component, Deck, SLIDE_LAYOUTS, type Slide } from './schema'
+import { allIds, ClipUse, Component, Deck, SLIDE_LAYOUTS, type Slide } from './schema'
+import { clipDef } from './clips'
+import { freeMotionId, insertBeat, oneByOneFromClick, motionProblem, moveItem, newBeatId, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
@@ -62,6 +64,24 @@ function pick(items: Component[], wanted: string[]): Component[] {
   if (missing.length > 0) fail(`No object with the id ${missing.map((m) => `"${m}"`).join(', ')} here.`)
   return items.filter((c) => wanted.includes(c.id))
 }
+
+/** Change one slide. */
+const onSlide = (deck: Deck, slideId: string, change: (s: Slide) => Slide): Deck => ({ ...deck, slides: deck.slides.map((s) => (s.id === slideId ? change(s) : s)) })
+
+/** The click with this number on a slide (1 = the first), or a plain-words error. */
+function clickOf(slide: Slide, click: number): number {
+  if (click > slide.beats.length) fail(slide.beats.length === 0 ? `Slide "${slide.id}" has no clicks yet. Use click: "new" to add the first one.` : `Slide "${slide.id}" has ${slide.beats.length} click${slide.beats.length === 1 ? '' : 's'}, so there is no click ${click}. Use click: "new" to add one at the end.`)
+  return click
+}
+
+const click = z.number().int().min(1).describe('The number of a click on the slide: 1 is the first click.')
+const MOTION_HELP =
+  'A slide plays in clicks. Each click has a list of animations ("items"); an item plays one clip on one object. ' +
+  'Clips: appear, fade-in, fly-in, zoom-in, wipe-in, draw (the object is hidden until that click); disappear, fade-out, fly-out, zoom-out (it is gone from that click on); ' +
+  'change (from that click on the object has the values in "set", such as { "layout.x": 900, "props.fill": "theme:accent3" }, and moves or recolours to them); ' +
+  'pulse, flash-color, spin, shake (it draws attention and ends as it began). ' +
+  'Example, "on click 2 the robot flies in from the left": motion.add { slideId, click: 2, item: { target: "robot", clip: "fly-in", params: { direction: "left" } } }. ' +
+  'An object appears at most once and leaves at most once, and only top-level objects of a slide (a group counts as one) can be animated.'
 
 const inScope = (deck: Deck, p: { slideId: string; groupId?: string | undefined }, items: Component[]): Deck => setScopeItems(deck, p.slideId, p.groupId ?? null, items)
 
@@ -209,7 +229,8 @@ export const commands = {
       slideId,
       groupId,
       objects: z.array(newObject).min(1),
-      avoidOverlap: z.boolean().default(true).describe('Shift the new objects together, diagonally, until none sits exactly on an object that is already there.')
+      avoidOverlap: z.boolean().default(true).describe('Shift the new objects together, diagonally, until none sits exactly on an object that is already there.'),
+      click: z.number().int().min(0).optional().describe('The new objects appear on this click (1 = the first click). Left out or 0: they are there when the slide opens. Not for objects inside a group.')
     }),
     run(deck, p) {
       const { items } = scopeOf(deck, p.slideId, p.groupId)
@@ -223,7 +244,10 @@ export const commands = {
       }
       const make = idMaker(deck)
       fresh = fresh.map((c) => reId(c, make))
-      return { deck: inScope(deck, p, [...items, ...fresh]), result: { ids: fresh.map((c) => c.id) } }
+      const added = inScope(deck, p, [...items, ...fresh])
+      if (!p.click) return { deck: added, result: { ids: fresh.map((c) => c.id) } }
+      if (p.groupId !== undefined) fail('Objects inside a group appear with their group, so "click" cannot be used together with "groupId".')
+      return { deck: onSlide(added, p.slideId, (sl) => setAppears(sl, fresh.map((c) => c.id), p.click!)), result: { ids: fresh.map((c) => c.id) } }
     }
   }),
 
@@ -358,6 +382,140 @@ export const commands = {
     }
   }),
 
+  'motion.add': define({
+    title: 'Add animation',
+    params: z.object({
+      slideId,
+      click: z.union([click, z.literal('new')]).describe('The click the animation plays on (1 = the first), or "new" for a new click after the last one.'),
+      item: ClipUse.omit({ id: true }).describe(MOTION_HELP),
+      index: z.number().int().min(0).optional().describe("The place in the click's list, counted from 0. Left out: at the end.")
+    }),
+    run(deck, p) {
+      let slide = slideOf(deck, p.slideId)
+      const def = clipDef(p.item.clip) ?? fail(`There is no clip called "${p.item.clip}".`)
+      const n = p.click === 'new' ? slide.beats.length + 1 : clickOf(slide, p.click)
+      slide = withClicks(slide, n)
+      const item = { ...p.item, id: freeMotionId(slide, `${p.item.target}-${def.id}`) }
+      const beats = slide.beats.map((b, i) => {
+        if (i !== n - 1) return b
+        const items = [...b.items]
+        items.splice(Math.min(p.index ?? items.length, items.length), 0, item)
+        return { ...b, items }
+      })
+      return { deck: onSlide(deck, p.slideId, () => ({ ...slide, beats })), result: { itemId: item.id, click: n } }
+    }
+  }),
+
+  'motion.update': define({
+    title: 'Change animation',
+    params: z.object({
+      slideId,
+      itemId: id,
+      patch: z.record(z.string(), z.unknown()).describe('Any of clip, at (milliseconds after the click), ms (how long it takes), ease, params and set. null for ms, ease, params or set goes back to what the clip has by itself.')
+    }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      const old = slide.beats.flatMap((b) => b.items).find((i) => i.id === p.itemId) ?? fail(`Slide "${p.slideId}" has no animation with the id "${p.itemId}".`)
+      const merged: Record<string, unknown> = { ...old }
+      for (const [k, v] of Object.entries(p.patch)) {
+        if (k === 'id' || k === 'target') fail(`An animation's ${k} cannot be changed. Remove it and add a new one.`)
+        if (v === null || v === undefined) delete merged[k]
+        else merged[k] = v
+      }
+      const parsed = ClipUse.safeParse(merged)
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0]
+        fail(`The animation would not fit the format: ${issue ? `${issue.path.join('.') || '(item)'}: ${issue.message}` : 'unknown problem'}`)
+      }
+      const item = parsed.data!
+      return { deck: onSlide(deck, p.slideId, (s) => ({ ...s, beats: s.beats.map((b) => ({ ...b, items: b.items.map((i) => (i.id === p.itemId ? item : i)) })) })), result: null }
+    }
+  }),
+
+  'motion.remove': define({
+    title: 'Remove animation',
+    params: z.object({ slideId, itemId: id }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      if (!slide.beats.some((b) => b.items.some((i) => i.id === p.itemId))) fail(`Slide "${p.slideId}" has no animation with the id "${p.itemId}".`)
+      return { deck: onSlide(deck, p.slideId, (s) => ({ ...s, beats: s.beats.map((b) => ({ ...b, items: b.items.filter((i) => i.id !== p.itemId) })) })), result: null }
+    }
+  }),
+
+  'motion.move': define({
+    title: 'Move animation',
+    params: z.object({ slideId, itemId: id, toClick: click, toIndex: z.number().int().min(0).optional().describe("The place in that click's list, counted from 0. Left out: at the end.") }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      if (!slide.beats.some((b) => b.items.some((i) => i.id === p.itemId))) fail(`Slide "${p.slideId}" has no animation with the id "${p.itemId}".`)
+      clickOf(slide, p.toClick)
+      return { deck: onSlide(deck, p.slideId, (s) => moveItem(s, p.itemId, p.toClick, p.toIndex ?? Number.MAX_SAFE_INTEGER)), result: null }
+    }
+  }),
+
+  'motion.appearOn': define({
+    title: 'Change when objects appear',
+    params: z.object({ slideId, ids, click: z.number().int().min(0).describe('0 = with the slide. Otherwise the click on which the objects appear; clicks that are missing are added.') }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      pick(slide.components, p.ids)
+      return { deck: onSlide(deck, p.slideId, (s) => setAppears(s, p.ids, p.click)), result: null }
+    }
+  }),
+
+  'motion.leaveOn': define({
+    title: 'Change when objects leave',
+    params: z.object({
+      slideId,
+      ids,
+      click: z.number().int().min(1).nullable().describe('The click on which the objects leave the slide, or null: they stay. It must be after the click they appear on. Clicks that are missing are added.'),
+      clip: z.string().optional().describe('How they leave when they did not leave before: disappear (the default), fade-out, fly-out or zoom-out. An object that already leaves keeps its way of leaving; change that with motion.update.')
+    }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      pick(slide.components, p.ids)
+      const clip = p.clip ?? 'disappear'
+      if (clipDef(clip)?.kind !== 'exit') fail(`"${clip}" is not a way of leaving. Use disappear, fade-out, fly-out or zoom-out.`)
+      return { deck: onSlide(deck, p.slideId, (s) => setLeaves(s, p.ids, p.click, clip)), result: null }
+    }
+  }),
+
+  'motion.stagger': define({
+    title: 'Stagger animations',
+    params: z.object({
+      slideId,
+      itemIds: z.array(id).min(2).describe('Animations of one click, which then start one after the other in the order of that click\'s list.'),
+      gap: z.number().min(0).max(60000).describe('Milliseconds between one start and the next. The first one keeps its start.')
+    }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      const beat = slide.beats.find((b) => b.items.some((i) => i.id === p.itemIds[0])) ?? fail(`Slide "${p.slideId}" has no animation with the id "${p.itemIds[0]}".`)
+      for (const itemId of p.itemIds) if (!beat.items.some((i) => i.id === itemId)) fail(`"${itemId}" is not an animation of the same click as "${p.itemIds[0]}". Stagger works on the animations of one click.`)
+      return { deck: onSlide(deck, p.slideId, (s) => staggerItems(s, p.itemIds, p.gap)), result: null }
+    }
+  }),
+
+  'beats.insert': define({
+    title: 'Add click',
+    params: z.object({ slideId, at: z.number().int().min(0).optional().describe('How many clicks come before the new one: 0 puts it first. Left out: after the last click.') }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      const at = p.at ?? slide.beats.length
+      if (at > slide.beats.length) fail(`Slide "${p.slideId}" has ${slide.beats.length} clicks, so a new one can be put at 0 to ${slide.beats.length}.`)
+      return { deck: onSlide(deck, p.slideId, (s) => insertBeat(s, at, newBeatId(s))), result: { click: at + 1 } }
+    }
+  }),
+
+  'beats.remove': define({
+    title: 'Delete click',
+    params: z.object({ slideId, click }).describe('What the click changed moves to the click before, so later clicks end as they did. Its other animations are removed: an object that appeared on it is then there from the start.'),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      clickOf(slide, p.click)
+      return { deck: onSlide(deck, p.slideId, (s) => removeBeat(s, p.click - 1)), result: null }
+    }
+  }),
+
   'deck.setTheme': define({
     title: 'Change theme',
     params: z.object({ theme: Theme.unwrap() }),
@@ -423,8 +581,24 @@ function deckProblem(deck: Deck): string | null {
       if (seen.has(key)) return `the id "${key}" would be used twice`
       seen.add(key)
     }
+    const motion = motionProblem(s)
+    if (motion) return motion
   }
   return null
+}
+
+/** After a command: the clicks of every slide whose objects changed follow them (see settleMotion and oneByOneFromClick). */
+function settled(before: Deck, after: Deck): Deck {
+  if (before.slides === after.slides) return after
+  const old = new Map(before.slides.map((s) => [s.id, s]))
+  let same = true
+  const slides = after.slides.map((s) => {
+    const b = old.get(s.id)
+    const next = b ? oneByOneFromClick(b, settleMotion(b, s)) : s
+    if (next !== s) same = false
+    return next
+  })
+  return same ? after : { ...after, slides }
 }
 
 /**
@@ -443,13 +617,36 @@ export function runCommand(deck: Deck, id: string, params: unknown): CommandOutc
   }
   try {
     const out = def.run(deck, parsed.data)
-    const problem = deckProblem(out.deck)
-    if (problem) return { ok: false, error: `${id} would break the presentation (${problem}), so nothing was changed.` }
-    return { ok: true, deck: out.deck, result: out.result, title: def.title }
+    const next = settled(deck, out.deck)
+    const problem = deckProblem(next)
+    if (problem) return { ok: false, error: /^(motion|beats)\./.test(id) ? problem : `${id} would break the presentation (${problem}), so nothing was changed.` }
+    return { ok: true, deck: next, result: out.result, title: def.title }
   } catch (e) {
     if (e instanceof CommandError || isHtmlCommandError(e)) return { ok: false, error: e.message }
     return { ok: false, error: `${id} failed: ${e instanceof Error ? e.message : String(e)}` }
   }
+}
+
+/**
+ * Run an `objects.…` command the way the editor does while click `click` of a slide is selected.
+ * The command works on the slide as it looks after that click. What it changed is then sorted by
+ * editTarget: changes to an object that was already on the slide become what it changes to on that
+ * click, the rest belongs to the object on every click, and new objects appear on that click.
+ * An edit inside a group changes the group itself, on every click. Commands on another slide, or with
+ * Start selected (click 0), run as usual.
+ */
+export function runCommandAt(deck: Deck, at: { slideId: string; click: number }, id: string, params: unknown): CommandOutcome<unknown> {
+  const p = params as { slideId?: unknown; groupId?: unknown } | null
+  const slide = deck.slides.find((s) => s.id === at.slideId)
+  if (at.click <= 0 || !slide || !id.startsWith('objects.') || p?.slideId !== at.slideId) return runCommand(deck, id, params)
+  const out = runCommand({ ...deck, slides: deck.slides.map((s) => (s === slide ? viewAt(slide, at.click) : s)) }, id, params)
+  if (!out.ok) return out
+  const edited = out.deck.slides.find((s) => s.id === at.slideId)
+  if (!edited) return out
+  const next: Deck = { ...out.deck, slides: out.deck.slides.map((s) => (s === edited ? recordEdits(slide, at.click, edited) : s)) }
+  const problem = deckProblem(next)
+  if (problem) return { ok: false, error: `${id} would break the presentation (${problem}), so nothing was changed.` }
+  return { ...out, deck: next }
 }
 
 /** Every command with its title and the JSON Schema of its parameters, for documentation and tools. */

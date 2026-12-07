@@ -123,13 +123,12 @@ describe('groups and rotation', () => {
 
   it('ungrouping a turned group leaves the same picture', () => {
     for (const r of [0, 25, 90, 213.5]) {
-      const g: GroupComponent = { ...makeGroup('g', [a, b, l]), rotation: r, step: 2 }
+      const g: GroupComponent = { ...makeGroup('g', [a, b, l]), rotation: r }
       const { items, ids } = ungroupItems([g], ['g'])
       expect(ids).toEqual(['a', 'b', 'l'])
       close(items.flatMap(drawnCorners), drawnCorners(g))
       expect(rotationOf(items[0]!)).toBeCloseTo((30 + r) % 360, 5)
       expect(rotationOf(items[1]!)).toBeCloseTo(r % 360, 5)
-      expect(items.every((c) => c.step === 2)).toBe(true)
     }
   })
 

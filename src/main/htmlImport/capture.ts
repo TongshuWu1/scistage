@@ -24,6 +24,8 @@ import {
   type CapturedDeck,
   type CapturedResource,
   type CapturedScript,
+  type CapturedElementNode,
+  type CapturedNode,
   type CapturedSlide,
   type ElementState,
   type FrameElement,
@@ -183,6 +185,7 @@ interface PageSlide {
   display: string
   box: { x: number; y: number; w: number; h: number }
   html: string
+  tree: CapturedElementNode
   frame: FrameElement[]
   elements: CapturedSlide['elements']
   posters: { path: string; kind: 'canvas' | 'video' | 'frame'; data: string | null }[]
@@ -392,8 +395,15 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       }
       const cap = JSON.parse(await h.js<string>(`JSON.stringify(window.__ss.capture(${i}, ${size.width}, ${size.height}))`)) as PageSlide
       pageSlides.push(cap)
-      const clip = { x: Math.max(0, Math.round(cap.screen.x)), y: Math.max(0, Math.round(cap.screen.y)), width: Math.max(1, Math.round(cap.screen.w)), height: Math.max(1, Math.round(cap.screen.h)), scale: 1 }
-      const shot = (await h.cdp('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: true })) as { data: string }
+      // The whole window, which is the slide's frame at the import size: what the check compares against.
+      // Fixed parts outside the slide (counters, progress bars, hints) are hidden for the picture only:
+      // they become SciStage's own controls, not part of the slide (6.4).
+      await h.js(`window.__ss.hideChrome(${i})`)
+      // The clip is in page coordinates, so a deck that scrolls from slide to slide needs its scroll position.
+      const at = await h.js<{ x: number; y: number }>('({ x: window.scrollX, y: window.scrollY })')
+      const clip = { x: at.x, y: at.y, width: size.width, height: size.height, scale: 1 }
+      const shot = (await h.cdp('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: false })) as { data: string }
+      await h.js('window.__ss.showChrome()')
       shots.push(Buffer.from(shot.data, 'base64'))
       // One more press moves on to the next slide, as a presenter would.
       if (driven !== 'direct' && i < n - 1) {
@@ -417,14 +427,16 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     const resources: CapturedResource[] = []
     const copied = new Map<string, string>()
     const taken = new Set<string>()
-    async function bring(rawUrl: string, kindHint?: CapturedResource['kind']): Promise<string | null> {
+    /** `always`: a data: address on an element (img src, video poster) becomes a file however small, so it can be a picture object. */
+    async function bring(rawUrl: string, kindHint?: CapturedResource['kind'], always = false): Promise<string | null> {
       const key = rawUrl
       if (copied.has(key)) return copied.get(key)!
-      if (rawUrl.startsWith('data:')) {
-        if (rawUrl.length <= DATA_URL_LIMIT) return null // small enough to stay where it is
-      }
-      const kind = kindHint ?? resourceKind(nameHint(rawUrl))
-      const folder = kind === 'font' ? 'fonts' : kind === 'script' ? 'code' : ''
+      const isData = rawUrl.startsWith('data:')
+      if (isData && !always && rawUrl.length <= DATA_URL_LIMIT) return null // small enough to stay where it is
+      const dataType = isData ? (/^data:([^;,]*)/.exec(rawUrl)?.[1] ?? '') : ''
+      const kind = kindHint ?? (isData ? (dataType.startsWith('image/') ? 'image' : dataType.startsWith('font/') ? 'font' : /^(video|audio)\//.test(dataType) ? 'media' : 'other') : resourceKind(nameHint(rawUrl)))
+      // Flat in assets/: an asset reference in a deck is a file directly inside assets/ (AssetRef).
+      const folder = ''
       try {
         const { bytes, type } = await readUrl(rawUrl)
         const ext = rawUrl.startsWith('data:') ? `.${(type.split('/')[1] ?? 'bin').replace(/[^\w]/g, '')}` : ''
@@ -495,7 +507,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     begin('copying resources')
     say('Copying pictures, fonts and code')
     for (const u of cssUrls) await bring(u)
-    for (const s of pageSlides) for (const u of s.urls) await bring(u)
+    for (const s of pageSlides) for (const u of s.urls) await bring(u, undefined, u.startsWith('data:'))
 
     /** Every address that was copied, longest first, so a shorter one never cuts a longer one in half. */
     const intoAssets = (text: string): string => {
@@ -536,10 +548,10 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
             await fs.writeFile(join(outDir, rel), Buffer.from(poster.data.slice(poster.data.indexOf(',') + 1), 'base64'))
           } else if (box) {
             // Not readable (a tainted canvas, a video that would not draw, an embedded page): cut it out of the screenshot.
-            const cut = whole.crop({ x: Math.max(0, Math.round(box.screen.x - p.screen.x)), y: Math.max(0, Math.round(box.screen.y - p.screen.y)), width: Math.max(1, Math.round(box.screen.w)), height: Math.max(1, Math.round(box.screen.h)) })
+            const cut = whole.crop({ x: Math.max(0, Math.round(box.screen.x)), y: Math.max(0, Math.round(box.screen.y)), width: Math.max(1, Math.round(box.screen.w)), height: Math.max(1, Math.round(box.screen.h)) })
             await fs.writeFile(join(outDir, rel), cut.toPNG())
           } else continue
-          posters.push({ path: poster.path, kind: poster.kind === 'video' ? 'video' : 'canvas', file: rel })
+          posters.push({ path: poster.path, kind: poster.kind, file: rel })
         } catch (err) {
           resources.push({ url: `poster ${poster.kind} on slide ${i + 1}`, file: null, kind: 'image', bytes: 0, error: (err as Error).message })
         }
@@ -558,6 +570,16 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
         return poster ? tag.replace(/^<img/, `<img src="${poster.file}"`) : tag
       })
 
+      // The tree gets the same addresses and posters as the HTML.
+      const fixTree = (n: CapturedNode): CapturedNode => {
+        if (typeof n === 'string') return n
+        const attrs: Record<string, string> = {}
+        for (const [k, v] of Object.entries(n.attrs)) attrs[k] = k === 'style' ? rewriteUnits(mapUrls(intoAssets(v), (u) => u)) : intoAssets(v)
+        const poster = n.tag === 'img' && attrs['data-ss-path'] !== undefined ? posters.find((x) => x.path === attrs['data-ss-path']) : undefined
+        if (poster) attrs['src'] = poster.file
+        return { ...n, attrs, ...(n.outer ? { outer: intoAssets(n.outer) } : {}), children: n.children.map(fixTree) }
+      }
+      const tree = fixTree(p.tree) as CapturedElementNode
       const frame = p.frame.map((f) => (f.style ? { ...f, style: rewriteUnits(mapUrls(intoAssets(f.style), (u) => u)) } : f))
       const key = JSON.stringify(frame)
       if (!frameKey.has(key)) {
@@ -567,6 +589,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       slides.push({
         index: i,
         html,
+        tree,
         tag: p.tag,
         ...(p.id ? { id: p.id } : {}),
         display: p.display,

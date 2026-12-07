@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runCommand } from '@core/commands'
@@ -16,7 +16,10 @@ let root: string
 let allowed: string
 let other: string
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), 'scistage-media-'))
+  // The code compares real paths (fs.realpath, the operating system's own answer). The temp folder may be named
+  // differently: on Windows os.tmpdir() can be an 8.3 short name (C:\\Users\\RUNNER~1\\…) whose real path is the long
+  // one. So the expected paths are made real the same way.
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'scistage-media-')))
   allowed = join(root, 'figures')
   other = join(root, 'private')
   mkdirSync(allowed)
@@ -66,6 +69,15 @@ describe('files Claude names', () => {
   it('".." is resolved before the folder is compared', async () => {
     const r = await checkFile(join(allowed, '..', 'private', 'secret.png'), 'image')
     expect(r.ok && r.folder).toBe(other)
+  })
+  it('another name for the same folder (a link, or an 8.3 short name on Windows) is the same folder', async () => {
+    const alias = join(root, 'figures-alias')
+    symlinkSync(allowed, alias, 'junction')
+    const viaAlias = await checkFile(join(alias, 'fig.png'), 'image')
+    const direct = await checkFile(join(allowed, 'fig.png'), 'image')
+    const folder = await realFolder(alias)
+    expect(viaAlias.ok && direct.ok && folder.ok && sameFolder(viaAlias.folder, direct.folder) && sameFolder(folder.real, direct.folder)).toBe(true)
+    rmSync(alias)
   })
   it('a folder inside an allowed one is a different folder', async () => {
     const r = await checkFile(join(allowed, 'inner', 'deep.png'), 'image')

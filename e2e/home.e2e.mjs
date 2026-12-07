@@ -28,7 +28,7 @@ let { win } = s
 
 // ---------- 1. first run
 t.equal('first run: no presentations listed', await cards(win), [])
-t.match('first run: a line that says what to do', await win.locator('.home-welcome').innerText(), /Make your first presentation/)
+t.match('first run: a welcome in the middle that says what to do', await win.locator('.home-first h2').innerText(), /Make your first presentation/)
 t.match('wordmark font is Space Grotesk', await win.evaluate(() => getComputedStyle(document.querySelector('.wordmark')).fontFamily), /Space Grotesk/)
 t.equal('first run: nothing on disk yet', readdirSync(library), [])
 t.equal('window title on Home', await s.title(), 'SciStage')
