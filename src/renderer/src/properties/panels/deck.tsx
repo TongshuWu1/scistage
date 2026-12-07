@@ -1,4 +1,4 @@
-import { Play } from 'lucide-react'
+import { Code, Play } from 'lucide-react'
 import { sectionsOf, type ControlStyle, type ControlsPatch } from '@core/controls'
 import { resolveColor } from '@core/theme'
 import { BUILT_IN_THEMES, BUNDLED_FONTS, COLOR_LABELS, FONT_FAMILIES, SYSTEM_FONTS, THEME_COLORS, backgroundCss, familyStack, sameTheme, type FontFamily, type Theme } from '@core/theme'
@@ -125,6 +125,9 @@ export const controlsPanel: PanelDef = {
               </button>
             ))}
           </div>
+          <RowButton icon={Code} on={custom} title="Write the controls yourself in HTML and CSS" onClick={ctx.act.editSkin}>
+            {custom ? 'Custom: edit…' : 'Custom…'}
+          </RowButton>
         </div>
         <Row label="Show" keywords="controls hide mouse always">
           <ChoiceField
