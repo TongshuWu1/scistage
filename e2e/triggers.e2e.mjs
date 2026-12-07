@@ -213,6 +213,45 @@ t.ok('Play: the loop plays in the editor', await win.evaluate(() => document.get
 await win.locator('.step-chip[data-click="0"]').click(); await win.waitForTimeout(100)
 t.equal('Start: picking another chip stops it', await win.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest?.('[data-id]')?.dataset.id === 'spinner').length), 0)
 
+// ============================================================ a trigger in the timeline drawer (spec A2d)
+{
+  const summary = () => win.getByTestId('timeline-summary').innerText()
+  const blocks = () => win.locator('.tl-block').evaluateAll((els) => els.map((e) => `${e.dataset.item} ${e.querySelector('.tl-label').textContent}`))
+  const laneNames = () => win.locator('.tl-name.lane').allInnerTexts()
+  const onLane = async (prop, share) => { const r = await win.locator(`.tl-lane.keylane[data-lane="${prop}"] .tl-keyspan`).boundingBox(); return [r.x + r.width * share, r.y + r.height / 2] }
+  await win.locator('.step-timeline').click(); await win.waitForTimeout(200)
+  t.equal('timeline, Start selected: nothing to show', await summary(), 'Start')
+  await win.locator('.step-chip.opens').click(); await win.waitForTimeout(200)
+  t.equal('timeline, Opens selected: it shows what plays when the slide opens, one pass, and says that it loops', [await summary(), await win.locator('.tl-loops').innerText(), await blocks()], ['When the slide opens · 1 animation · 0.60 s', 'loops 2×', ['o1 Change']])
+  t.equal('a trigger has no playhead yet: the drawer says to press Play, and has no Stagger', [await win.locator('.tl-playhead').count(), await win.locator('.tl-playhint').innerText(), await win.locator('.tl-tools').getByRole('button', { name: 'Stagger' }).count()], [0, 'Press Play to see it', 0])
+  await shot('timeline-opens')
+  // Its blocks are moved as a click's are.
+  const b = await win.locator('.tl-block[data-item="o1"]').boundingBox()
+  await win.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await win.mouse.down(); await win.mouse.move(b.x + b.width / 2 + 60, b.y + b.height / 2, { steps: 5 }); await win.mouse.up()
+  t.ok('drag a block: the animation starts later, in the trigger', await until(() => trigOf('open').items[0].at > 0), JSON.stringify(trigOf('open').items[0]))
+  await win.keyboard.press('Control+z')
+  t.ok('one undo step', await until(() => trigOf('open').items[0].at === 0))
+  await win.locator('.timeline').getByRole('button', { name: 'Play', exact: true }).click(); await win.waitForTimeout(100)
+  t.ok('Play in the drawer plays the trigger on the slide', await win.evaluate(() => document.getAnimations().some((a) => a.effect.target.closest('[data-id]')?.dataset.id === 'spinner')))
+  // A block opens into its lanes. The spinner's plain Change moves it up: a key in its lane makes an own animation.
+  await win.locator('.tl-block[data-item="o1"]').dblclick(); await win.waitForTimeout(200)
+  t.equal('open the block: the lane of what the change changes', await laneNames(), ['Position Y'])
+  await win.mouse.dblclick(...(await onLane('y', 0.5))); await win.waitForTimeout(200)
+  await win.getByRole('dialog').getByRole('button', { name: 'Make my own' }).click()
+  t.ok('Make my own: the trigger\'s animation plays an own copy with that lane and the new key', await until(() => trigOf('open').items[0].clip === 'c-change-1' && JSON.stringify(read().clips[0].tracks) === JSON.stringify([{ prop: 'y', keys: [{ t: 0, v: '$from' }, { t: 0.5, v: { $mix: 0.5 } }, { t: 1, v: '$to' }] }])), JSON.stringify([trigOf('open').items[0], read().clips]))
+  await win.waitForTimeout(150)
+  t.equal('the drawer still shows the trigger, with the clip open as one\'s own', [await summary(), (await win.getByTestId('timeline-clip').innerText()).replace(/\s+/g, ' ').trim()], ['When the slide opens · 1 animation · 0.60 s', '› Change (mine) Used once · on slide 1 Knobs Lane'])
+  await win.keyboard.press('Escape'); await win.waitForTimeout(100)
+  // An object's "If clicked" trigger.
+  await win.locator('.step-chip[data-click="0"]').click(); await win.waitForTimeout(100)
+  await win.mouse.click(...(await at(400, 150))); await win.waitForTimeout(200)
+  t.equal('timeline, the card selected: it shows what plays when the card is clicked', [await summary(), await blocks(), await win.locator('.tl-loops').count()], ['When Q-table card is clicked · 3 animations · 0.80 s', ['c1 Fade in', 'c2 Change', `${trigOf('card').items[2].id} Pulse x2`], 0])
+  await win.locator('.tl-block[data-item="c1"]').dblclick(); await win.waitForTimeout(200)
+  t.equal('a block of it opens into its lanes, and the drawer stays on the trigger', [await laneNames(), await summary()], [['Opacity'], 'When Q-table card is clicked · 3 animations · 0.80 s'])
+  await shot('timeline-clicked-lanes')
+  await win.locator('.step-timeline').click(); await win.waitForTimeout(150)
+}
+
 t.equal('no errors', s.errors, [])
 await s.close()
 

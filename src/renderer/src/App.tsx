@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { serializeDeck, type Component, type Deck, type Layout } from '@core/schema'
+import { serializeDeck, type ClipUse, type Component, type Deck, type Layout } from '@core/schema'
 import { blankDeck } from '@core/sample'
 import { LAYOUTS, type SlideLayout } from '@core/layouts'
 import { LayoutPopover } from './components/LayoutGrid'
@@ -37,7 +37,7 @@ import { Dock, storedDockWidth, type DockTab } from './properties/Dock'
 import { kindOf, Properties } from './properties/Properties'
 import { ObjectsList } from './components/ObjectsList'
 import type { MediaActions, PropsCtx, TabId, TriggerView } from './properties/types'
-import { clickTrigger, isOpen, openTrigger, triggersOf, viewWithTrigger } from '@core/triggers'
+import { clickTrigger, isOpen, openTrigger, triggerEnds, triggersOf, viewWithTrigger } from '@core/triggers'
 import { clipKind } from '@core/clips'
 import { playTrigger, type TriggerRun } from './motion/play'
 import { MiniToolbar } from './components/MiniToolbar'
@@ -271,6 +271,12 @@ export function App(): React.JSX.Element {
   }, [ownTrigger, realSlide.id])
   /** A click trigger shown closed: what only it brings in is not on the slide yet, so it is drawn as a ghost (spec A3). */
   const closedTrigger = trigView?.kind === 'click' && !trigView.open ? clickTrigger(realSlide, trigView.objectId) : null
+  /** What the timeline drawer shows instead of the click: the trigger picked under the slide or in the Animation tab. */
+  const drawerTrigger = trigView ? (trigView.kind === 'open' ? openTrigger(realSlide) : clickTrigger(realSlide, trigView.objectId)) : null
+  /** The animations in the drawer: the trigger's, or the click's. */
+  const drawerItems = trigView ? (drawerTrigger?.items ?? []) : (realSlide.beats[editStep - 1]?.items ?? [])
+  /** An object before and after one of the drawer's animations. */
+  const drawerEnds = (item: ClipUse): { from: Component | null; to: Component | null } => (trigView ? triggerEnds(realSlide, editStep, item) : { from: objectAt(realSlide, item.target, editStep - 1), to: objectAt(realSlide, item.target, editStep) })
   const ghostIds = useMemo(() => {
     const later = editStep > 0 ? realSlide.components.filter((c) => !isVisibleAt(realSlide, c.id, editStep)).map((c) => c.id) : []
     if (!closedTrigger) return later
@@ -292,7 +298,7 @@ export function App(): React.JSX.Element {
   // The same when a clip or a curve of the presentation's own changed: the click plays them.
   const heldRev = useRef({ slide: realSlide, clips: deck.clips, eases: deck.eases, n: 0 })
   if (heldRev.current.slide !== realSlide || heldRev.current.clips !== deck.clips || heldRev.current.eases !== deck.eases) heldRev.current = { slide: realSlide, clips: deck.clips, eases: deck.eases, n: heldRev.current.n + 1 }
-  const held = timelineOpen && editStep > 0 && !playingNow ? moment : null
+  const held = timelineOpen && editStep > 0 && !trigView && !playingNow ? moment : null
   // "Scope" is what the user is editing: the slide's objects, or the children of the group they double-clicked into.
   // Groups can sit inside groups: double-click goes one level deeper, Esc one level up. scopePath is the chain, outermost first.
   const scopePath = groupPath(slide, enteredGroupId)
@@ -1363,17 +1369,17 @@ export function App(): React.JSX.Element {
   }
   /** Changes to the keys of the clip an animation of this click plays. A built-in animation is never changed: the first change asks to make one's own version of it. */
   const clipEdits = (itemId: string, edits: ClipEdit[], label: string): void => {
-    const item = realSlide.beats[editStep - 1]?.items.find((i) => i.id === itemId)
+    const item = drawerItems.find((i) => i.id === itemId)
     if (!item) return
     const own = customClip(deck, item.clip)
     if (!own) return setOwnClip({ itemId, edits, label })
     const key = `clip:${Date.now()}`
     // An own copy of a plain Change that has no lanes yet gets the lanes the drawer shows for it, in the same undo step.
-    if (own.tracks === 'auto' && !execute('clips.update', { clipId: own.id, patch: { tracks: changeLanes(objectAt(realSlide, item.target, editStep - 1), objectAt(realSlide, item.target, editStep)) } }, { key, label }).ok) return
+    if (own.tracks === 'auto' && !execute('clips.update', { clipId: own.id, patch: { tracks: changeLanes(drawerEnds(item).from, drawerEnds(item).to) } }, { key, label }).ok) return
     editClip(item.clip, edits, label, key)
   }
-  // The open clip, while it is still there: on this click, with the timeline open.
-  const openItem = timelineOpen && editStep > 0 ? (realSlide.beats[editStep - 1]?.items.find((i) => i.id === openClip) ?? null) : null
+  // The open clip, while it is still there: on this click or in this trigger, with the timeline open.
+  const openItem = timelineOpen ? (drawerItems.find((i) => i.id === openClip) ?? null) : null
   const openDef = openItem ? clipDef(openItem.clip, deck) : undefined
   /** The moment of the open clip that the playhead holds: there, moving the object writes keys. */
   const recordAt = openItem && openDef && openDef.tracks !== 'auto' && held && !held.run && preview === null ? clipMoment(held.ms, openItem.at, itemLength(openItem, deck) / timesOf(openItem, deck)) : null
@@ -2387,6 +2393,17 @@ export function App(): React.JSX.Element {
               deck={deck}
               slide={realSlide}
               click={editStep}
+              trigger={
+                trigView
+                  ? {
+                      title: trigView.kind === 'open' ? 'When the slide opens' : `When ${triggerName(trigView.objectId)} is clicked`,
+                      items: drawerItems,
+                      loops: drawerTrigger && isOpen(drawerTrigger) && drawerTrigger.loop !== false ? (drawerTrigger.loop === true ? 'loops forever' : `loops ${drawerTrigger.loop}×`) : null,
+                      ends: drawerEnds,
+                      onPlay: () => drawerTrigger && playTriggerNow(drawerTrigger.id)
+                    }
+                  : null
+              }
               disabled={preview !== null}
               selectedIds={selectedIds}
               onSelect={(ids) => propsCtx.select(ids)}
@@ -2404,7 +2421,10 @@ export function App(): React.JSX.Element {
               onChange={(changes, label) => {
                 // One gesture, one undo step: the same key joins the changes.
                 const key = `timeline:${Date.now()}`
-                for (const c of changes) if (!execute('motion.update', { slideId: realSlide.id, itemId: c.itemId, patch: c.patch }, { key, label }).ok) break
+                for (const c of changes) {
+                  const r = drawerTrigger ? execute('triggers.updateItem', { slideId: realSlide.id, trigger: drawerTrigger.id, itemId: c.itemId, patch: c.patch }, { key, label }) : execute('motion.update', { slideId: realSlide.id, itemId: c.itemId, patch: c.patch }, { key, label })
+                  if (!r.ok) break
+                }
               }}
               onStagger={(itemIds, gap, order) => execute('motion.stagger', { slideId: realSlide.id, itemIds, gap, order }, { label: 'Stagger animations' })}
               openId={openItem?.id ?? null}
@@ -2425,7 +2445,7 @@ export function App(): React.JSX.Element {
           )}
           {ownClip && (
             <Dialog
-              title={`Make your own version of ${clipDef(realSlide.beats.flatMap((b) => b.items).find((i) => i.id === ownClip.itemId)?.clip ?? '', deck)?.name ?? 'this animation'}?`}
+              title={`Make your own version of ${clipDef(drawerItems.find((i) => i.id === ownClip.itemId)?.clip ?? '', deck)?.name ?? 'this animation'}?`}
               onClose={() => setOwnClip(null)}
               actions={
                 <>

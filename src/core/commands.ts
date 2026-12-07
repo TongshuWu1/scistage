@@ -10,7 +10,7 @@ import { changeLanes, freeMotionId, insertBeat, objectAt, oneByOneFromClick, mot
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
-import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, recordTriggerEdits, triggerProblem, triggersOf, viewWithTrigger, withTrigger } from './triggers'
+import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, recordTriggerEdits, triggerEnds, triggerProblem, triggersOf, viewWithTrigger, withTrigger } from './triggers'
 
 /**
  * Deck commands: every change to a presentation, as a named, checked, pure function.
@@ -781,16 +781,20 @@ export const commands = {
     params: z.object({ slideId, itemId: id }).describe('Gives one animation a clip of its own: a copy of the clip it plays (of a built-in one too). Other animations keep the clip they had. The copy of a plain "change" gets a lane from "$from" to "$to" for each of x, y, w, h, rotate, fill, color and stroke that this animation changes.'),
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
-      const item = slide.beats.flatMap((b) => b.items).find((i) => i.id === p.itemId) ?? fail(`Slide "${p.slideId}" has no animation with the id "${p.itemId}".`)
+      // An animation of a click, or of a trigger (when the slide opens, when an object is clicked).
+      const inTrigger = triggersOf(slide).find((t) => t.items.some((i) => i.id === p.itemId))
+      const item = [...slide.beats.flatMap((b) => b.items), ...(inTrigger?.items ?? [])].find((i) => i.id === p.itemId) ?? fail(`Slide "${p.slideId}" has no animation with the id "${p.itemId}".`)
       const from = clipDef(item.clip, deck) ?? fail(`There is no clip called "${item.clip}".`)
       let clip = newClip(deck, from, from.kind, undefined)
       // A plain Change has no lanes of its own. Its copy gets one for each thing this animation changes, from
-      // before the click to after it, so that it plays the same and has keys to shape.
+      // before to after, so that it plays the same and has keys to shape.
       if (clip.tracks === 'auto') {
         const click = slide.beats.findIndex((b) => b.items.some((i) => i.id === p.itemId)) + 1
-        clip = { ...clip, tracks: changeLanes(objectAt(slide, item.target, click - 1), objectAt(slide, item.target, click)) }
+        const ends = click > 0 ? { from: objectAt(slide, item.target, click - 1), to: objectAt(slide, item.target, click) } : triggerEnds(slide, 0, item)
+        clip = { ...clip, tracks: changeLanes(ends.from, ends.to) }
       }
-      const next = onSlide(deck, p.slideId, (s) => ({ ...s, beats: s.beats.map((b) => ({ ...b, items: b.items.map((i) => (i.id === p.itemId ? { ...i, clip: clip.id } : i)) })) }))
+      const use = (i: ClipUse): ClipUse => (i.id === p.itemId ? { ...i, clip: clip.id } : i)
+      const next = onSlide(deck, p.slideId, (s) => ({ ...s, beats: s.beats.map((b) => ({ ...b, items: b.items.map(use) })), ...(s.triggers ? { triggers: s.triggers.map((t) => ({ ...t, items: t.items.map(use) })) } : {}) }))
       return { deck: { ...next, clips: [...deck.clips, clip] }, result: { clipId: clip.id } }
     }
   }),

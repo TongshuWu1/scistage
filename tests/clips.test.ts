@@ -179,6 +179,15 @@ describe('the new kinds of key values', () => {
     const none = result<{ clipId: string }>(d, 'clips.separate', { slideId: 's', itemId: 'i2' })
     expect(none.deck.clips[1]!.tracks).toEqual([])
   })
+  it('"Make my own" also finds an animation of a trigger, and gives a plain Change its lanes', () => {
+    const d = deckOf([], {})
+    const withTrigger = { ...d, slides: d.slides.map((s, n) => (n === 0 ? { ...s, triggers: [{ id: 't-box', on: { click: 'box' }, mode: 'toggle' as const, items: [{ id: 'k1', target: 'dot', clip: 'change', at: 0, set: { 'layout.y': 400 } }, { id: 'k2', target: 'tag', clip: 'pulse', at: 0 }] }] } : s)) }
+    const made = result<{ clipId: string }>(withTrigger, 'clips.separate', { slideId: 's', itemId: 'k1' })
+    expect(made.deck.slides[0]!.triggers![0]!.items.map((i) => i.clip)).toEqual([made.result.clipId, 'pulse'])
+    expect(made.deck.clips[0]!.tracks).toEqual([{ prop: 'y', keys: [{ t: 0, v: '$from' }, { t: 1, v: '$to' }] }])
+    expect(usesOfClip(made.deck, made.result.clipId)).toHaveLength(1)
+    expect(error(withTrigger, 'clips.separate', { slideId: 's', itemId: 'nope' })).toContain('no animation with the id')
+  })
   it('$mix of a colour is the nearer of the two', () => {
     const def = custom({ id: 'c-change-2', kind: 'change', tracks: [{ prop: 'fill', keys: [{ t: 0, v: '$from' }, { t: 0.4, v: { $mix: 0.4 } }, { t: 0.6, v: { $mix: 0.6 } }, { t: 1, v: '$to' }] }] })
     const to = { ...b(), props: { ...(b() as { props: object }).props, fill: '#ff0000' } } as Component
