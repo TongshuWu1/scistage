@@ -355,7 +355,8 @@ const CURVE_PATHS: Record<EaseId, string> = {
   slowDown: 'M2 16 C 2 16, 5.6 2, 20 2',
   speedUp: 'M2 16 C 9.2 16, 20 2, 20 2',
   linear: 'M2 16 L 20 2',
-  overshoot: 'M2 16 C 8.1 -5.8, 13.5 2, 20 2',
+  // Drawn with its end a little lower than the others, so that going past the end shows.
+  overshoot: 'M2 16 C 7 -6, 12 0, 20 5',
   bounce: 'M2 16 Q 5.5 16, 8.5 2 Q 11.5 9, 14 2 Q 16 5.5, 17.5 2 Q 18.8 3.6, 20 2',
   hold: 'M2 16 H 20 V 2'
 }
