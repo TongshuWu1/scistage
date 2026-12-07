@@ -27,7 +27,7 @@ export function findObject(components: Component[], id: string): Component | nul
   return null
 }
 /** The group an object sits in, or null for a top-level object. */
-function parentOf(components: Component[], id: string, parent: Component | null = null): Component | null | undefined {
+export function parentOf(components: Component[], id: string, parent: Component | null = null): Component | null | undefined {
   for (const c of components) {
     if (c.id === id) return parent
     if (c.type === 'group') {
@@ -39,7 +39,7 @@ function parentOf(components: Component[], id: string, parent: Component | null 
 }
 
 /** What a click may animate: the top-level objects, and the objects inside groups that the page of an imported slide draws. */
-function targetsOf(slide: Slide): Set<string> {
+export function targetsOf(slide: Slide): Set<string> {
   const out = new Set(slide.components.map((c) => c.id))
   const walk = (cs: Component[]): void => {
     for (const c of cs) {
@@ -544,7 +544,14 @@ function alongPath(out: Anim[], path: NonNullable<ClipUse['path']>, home: { x: n
   const top: Anim['keyframes'] = []
   const turn: Anim['keyframes'] = []
   const turning = own('rotate')
+  // With "turn along path" the object turns as much as the path does, from the turn it has before the move,
+  // and whatever is left to the turn it has after the move is spread evenly: it starts and ends without a jump.
+  const [turnFrom, turnTo] = [at(turning, turnBase, 0), at(turning, turnBase, 1)]
+  const net = path.turn ? pathTurn(path) : 0
+  let rest = turnTo - turnFrom - net
+  rest -= Math.round(rest / 360) * 360
   let last = 0
+  let first = 0
   for (let i = 0; i <= PATH_SAMPLES; i++) {
     const offset = i / PATH_SAMPLES
     const p = { x: at(xs, home.x, offset) - start.x, y: at(ys, home.y, offset) - start.y }
@@ -552,19 +559,99 @@ function alongPath(out: Anim[], path: NonNullable<ClipUse['path']>, home: { x: n
     const along = (p.x * d.x + p.y * d.y) / length2
     const beside = (p.x * n.x + p.y * n.y) / length2
     const b = pathPoint(path, along)
+    const dir = pathDirection(path, along)
     left.push({ offset, value: `${round(start.x + b.u * d.x + (b.v + beside) * n.x)}px` })
     top.push({ offset, value: `${round(start.y + b.u * d.y + (b.v + beside) * n.y)}px` })
     if (path.turn) {
-      let angle = (Math.atan2(b.du * d.y + b.dv * n.y, b.du * d.x + b.dv * n.x) * 180) / Math.PI
+      let angle = (Math.atan2(dir.du * d.y + dir.dv * n.y, dir.du * d.x + dir.dv * n.x) * 180) / Math.PI
       // No jump from 179 to -179 degrees: keep to the turn nearest the sample before.
       while (i > 0 && angle - last > 180) angle -= 360
       while (i > 0 && angle - last < -180) angle += 360
       last = angle
-      turn.push({ offset, value: `${round(at(turning, turnBase, offset) + angle)}deg` })
+      if (i === 0) first = angle
+      turn.push({ offset, value: `${round(turnFrom + (angle - first) + rest * offset)}deg` })
     }
   }
   const sampled = (css: string, keyframes: Anim['keyframes']): Anim => ({ part: 'box', css, keyframes, ...base })
   return [...out.filter((x) => x !== xs && x !== ys && !(path.turn && x === turning)), sampled('left', left), sampled('top', top), ...(path.turn ? [sampled('rotate', turn)] : [])]
+}
+
+/** The direction of travel at a point of a path. A handle that lies on its end point gives none there: then it is taken just inside. */
+function pathDirection(path: { c1: [number, number]; c2: [number, number] }, s: number): { du: number; dv: number } {
+  const p = pathPoint(path, s)
+  if (Math.abs(p.du) + Math.abs(p.dv) > 1e-9) return p
+  return pathPoint(path, Math.min(1 - 1e-4, Math.max(1e-4, s)))
+}
+/**
+ * How far a path turns from its start to its end, in degrees, clockwise as on the slide: an arc to the left
+ * and back down turns clockwise. It does not depend on where the move starts and ends, only on the handles.
+ */
+export function pathTurn(path: { c1: [number, number]; c2: [number, number] }): number {
+  let last = 0
+  let first = 0
+  for (let i = 0; i <= PATH_SAMPLES; i++) {
+    const p = pathDirection(path, i / PATH_SAMPLES)
+    // v points to the left of travel, which on the slide (y down) is a turn against the clock.
+    let angle = (Math.atan2(-p.dv, p.du) * 180) / Math.PI
+    while (i > 0 && angle - last > 180) angle -= 360
+    while (i > 0 && angle - last < -180) angle += 360
+    last = angle
+    if (i === 0) first = angle
+  }
+  return Math.round((last - first) * 100) / 100
+}
+
+/**
+ * The way an object takes on a click, for drawing it on the slide while editing (spec A2, section 4):
+ * where its box is at the start and at the end, the corner points in between exactly as they are played,
+ * and where the two handles of its path are. Null when the animation does not move it (or by under 4 px).
+ */
+export interface Trail {
+  start: { x: number; y: number }
+  end: { x: number; y: number }
+  /** The box's top-left corner along the way, at even steps of the animation's own progress. */
+  points: { x: number; y: number }[]
+  /** The size of the object's box, to draw the way through its middle. */
+  size: { w: number; h: number }
+  /** The path's handles on the slide; on the straight way when it has no path. */
+  c1: { x: number; y: number }
+  c2: { x: number; y: number }
+  bent: boolean
+}
+export function trailOf(slide: Slide, item: ClipUse, click: number, lib: MotionLib): Trail | null {
+  const def = clipDef(item.clip, lib)
+  if (!def || !movesAlong(def)) return null
+  const from = isVisibleAt(slide, item.target, click - 1) ? objectAt(slide, item.target, click - 1) : null
+  const to = isVisibleAt(slide, item.target, click) ? objectAt(slide, item.target, click) : null
+  const home = from ?? to
+  if (!home) return null
+  const anims = keyframesFor(item, def, from, to, lib).filter((a) => a.part === 'box' && !a.inside)
+  const [xs, ys] = [anims.find((a) => a.css === 'left'), anims.find((a) => a.css === 'top')]
+  if (!xs && !ys) return null
+  const box = boundsOf(home)
+  const valueAt = (anim: Anim | undefined, still: number, offset: number): number => {
+    if (!anim) return still
+    const keys = anim.keyframes.map((k) => ({ t: k.offset, v: parseFloat(String(k.value)) }))
+    const next = keys.findIndex((k) => k.t >= offset)
+    if (next <= 0) return (next === 0 ? keys[0]! : keys.at(-1)!).v
+    const [p, q] = [keys[next - 1]!, keys[next]!]
+    return q.t === p.t ? q.v : p.v + ((q.v - p.v) * (offset - p.t)) / (q.t - p.t)
+  }
+  const points = Array.from({ length: PATH_SAMPLES + 1 }, (_, i) => ({ x: valueAt(xs, box.x, i / PATH_SAMPLES), y: valueAt(ys, box.y, i / PATH_SAMPLES) }))
+  const [start, end] = [points[0]!, points.at(-1)!]
+  const d = { x: end.x - start.x, y: end.y - start.y }
+  if (d.x * d.x + d.y * d.y < 16) return null
+  const onSlide = ([u, v]: [number, number]): { x: number; y: number } => ({ x: start.x + u * d.x + v * d.y, y: start.y + u * d.y - v * d.x })
+  return { start, end, points, size: { w: box.w, h: box.h }, c1: onSlide(item.path?.c1 ?? [1 / 3, 0]), c2: onSlide(item.path?.c2 ?? [2 / 3, 0]), bent: !!item.path }
+}
+/** A point on the slide in the frame of a move: how far along the straight way it is, and how far to its left (both as parts of the way's length). */
+export function inPathFrame(start: { x: number; y: number }, end: { x: number; y: number }, p: { x: number; y: number }): [number, number] {
+  const d = { x: end.x - start.x, y: end.y - start.y }
+  const length2 = d.x * d.x + d.y * d.y
+  if (length2 === 0) return [0, 0]
+  const q = { x: p.x - start.x, y: p.y - start.y }
+  const round = (v: number): number => Math.round(v * 1000) / 1000
+  return [round((q.x * d.x + q.y * d.y) / length2), round((q.x * d.y - q.y * d.x) / length2)]
 }
 
 /** Does this clip move the object from one place to another, so that its way there can be bent? */

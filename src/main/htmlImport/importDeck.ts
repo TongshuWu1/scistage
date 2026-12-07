@@ -84,8 +84,9 @@ export async function importHtmlDeck(file: string, o: DeckImportOptions): Promis
           const mine = bitmapOf(ours)
           const diff = comparePixels(original, mine)
           const entry: NonNullable<ReportExtra['pixels']>[number] = { slide: i, differs: Math.round(diff.differs * 10000) / 10000 }
-          await fs.writeFile(join(o.outDir, '.scistage', 'import', `drawn-${String(i + 1).padStart(2, '0')}.png`), ours)
           if (diff.differs > PIXEL_LIMIT) {
+            // SciStage's drawing is kept only where it differs, next to the side-by-side picture.
+            await fs.writeFile(join(o.outDir, '.scistage', 'import', `drawn-${String(i + 1).padStart(2, '0')}.png`), ours)
             const both = sideBySide(original, mine, diff.boxes)
             const name = `compare-${String(i + 1).padStart(2, '0')}.png`
             await fs.writeFile(join(o.outDir, '.scistage', 'import', name), nativeImage.createFromBitmap(Buffer.from(both.data), { width: both.width, height: both.height }).toPNG())

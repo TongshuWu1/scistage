@@ -178,6 +178,8 @@ export interface ImportReport {
   steps: number
   /** Slides whose steps could not be recorded by pressing Next. */
   slidesWithoutSteps: number[]
+  /** Slides with click handlers whose clicks were not tried: the deck showed a different number of steps the second time. */
+  clicksNotProbed?: number[]
   elements: number
   madeByCode: number
   canvases: number
@@ -267,19 +269,18 @@ export const DESIGN_SIZES = [
 // ---- the import's progress, as the import dialog shows it -------------------------------------
 
 /** The seven named steps of an import, in the order they run. */
-export const IMPORT_STEPS = ['open', 'find', 'clicks', 'capture', 'copy', 'objects', 'check'] as const
+export const IMPORT_STEPS = ['open', 'find', 'capture', 'copy', 'objects', 'check'] as const
 export type ImportStep = (typeof IMPORT_STEPS)[number]
 export const IMPORT_STEP_NAMES: Record<ImportStep, string> = {
   open: 'Open the deck',
   find: 'Find the slides',
-  clicks: 'Record the clicks',
-  capture: 'Capture slides',
+  capture: 'Reading slides and clicks',
   copy: 'Copy pictures, fonts and files',
   objects: 'Turn elements into objects',
   check: 'Check every slide against the original'
 }
 /** How long each step takes, in seconds, measured on the 31-slide RL deck: what the time left is guessed from. */
-export const IMPORT_STEP_WEIGHTS: Record<ImportStep, number> = { open: 4, find: 1, clicks: 9, capture: 15, copy: 4.5, objects: 2, check: 12 }
+export const IMPORT_STEP_WEIGHTS: Record<ImportStep, number> = { open: 4, find: 1, capture: 12, copy: 2, objects: 1, check: 6 }
 
 export type ImportEvent =
   | { kind: 'step'; step: ImportStep; state: 'start' | 'done'; note?: string }
@@ -411,7 +412,7 @@ ${list(x.sections)}
 <h3>Not brought in yet</h3>
 ${list(x.notMapped)}
 <h3>The deck's code</h3>
-<p>${x.code ? `${x.code.kept} ${x.code.kept === 1 ? 'script runs' : 'scripts run'} in the slide show (never in the editor).${x.code.data ? ` ${x.code.data} data ${x.code.data === 1 ? 'block is' : 'blocks are'} kept for the code to read.` : ''}` : 'Not looked at.'}</p>
+<p>${x.code ? `${x.code.kept} ${x.code.kept === 1 ? 'script is' : 'scripts are'} kept with the deck. ${x.code.kept === 1 ? 'It never runs' : 'They never run'} in the editor, and the slide show can’t run ${x.code.kept === 1 ? 'it' : 'them'} yet.${x.code.data ? ` ${x.code.data} data ${x.code.data === 1 ? 'block is' : 'blocks are'} kept for the code to read.` : ''}` : 'Not looked at.'}</p>
 ${x.code && x.code.dropped.length > 0 ? `<p>Left out:</p>\n${list(x.code.dropped.map((d) => `${d.name}: ${d.why}`))}` : ''}
 <h2>Check against the original</h2>
 <p>${esc(check)}</p>`

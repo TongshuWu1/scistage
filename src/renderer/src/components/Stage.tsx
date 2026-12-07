@@ -1,10 +1,11 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import katex from 'katex'
-import { allIds, normalizeRotation, SHAPES, type Component, type Deck, type Layout, type Slide } from '@core/schema'
+import { allIds, normalizeRotation, SHAPES, type ClipUse, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 import { clipKind } from '@core/clips'
 import { badgeOf, clickCount, isVisibleAt, itemLength, leavesOn, objectAt, stateAt, viewAt } from '@core/motion'
 import { playClick, playTrigger, type Playing, type TriggerRun } from '../motion/play'
 import { clickables, clickTrigger, enteringByTrigger, openTrigger } from '@core/triggers'
+import { MotionPaths } from './MotionPaths'
 import { groupPath } from '@core/groups'
 import { boundsOf, contains, HANDLES, hasMedia, hasRotation, intersects, moveBy, outOfGroup, resize, resizeRotated, resizeTogether, rotationOf, setBounds, snapAngle, snapMove, toLocal, unionBox, visualBounds, type Handle } from '@core/geometry'
 import { CropOverlay, ImageView, MissingMediaContext, VideoView, VideoWaitContext, type VideoMode } from './Media'
@@ -70,6 +71,8 @@ export interface StageEditing {
   clickLabel?: string
   /** Objects to outline for a moment (those a click animates, while the pointer is over that click). */
   markIds?: string[]
+  /** While a click is being edited: draw the ways its objects take, and let the selected one's be bent (spec A2). */
+  paths?: { click: number; onPath: (itemId: string, path: NonNullable<ClipUse['path']> | null, label: string) => void }
   /**
    * Run a command on the deck (spec I: objects of an imported deck are changed by their HTML identity).
    * Commands with the same key in one gesture are one undo step. Returns whether it worked.
@@ -386,17 +389,19 @@ export function Stage(props: {
   useLayoutEffect(() => {
     const root = htmlHost?.shadowRoot
     if (!root || clickIds.length === 0 || !interactiveTriggers) return
-    const marked: Element[] = []
+    // The deck's own tabindex and role (an imported card may already be a button) are put back afterwards.
+    const marked: { el: Element; had: (string | null)[] }[] = []
+    const attrs = ['data-ss-trigger', 'tabindex', 'role']
     for (const id of clickIds) {
       const el = root.querySelector(`[data-ss-id="${CSS.escape(id)}"]`)
       if (!el) continue
+      marked.push({ el, had: attrs.map((a) => el.getAttribute(a)) })
       el.setAttribute('data-ss-trigger', '')
       el.setAttribute('tabindex', '0')
       el.setAttribute('role', 'button')
-      marked.push(el)
     }
     return () => {
-      for (const el of marked) for (const a of ['data-ss-trigger', 'tabindex', 'role']) el.removeAttribute(a)
+      for (const { el, had } of marked) attrs.forEach((a, i) => (had[i] === null ? el.removeAttribute(a) : el.setAttribute(a, had[i]!)))
     }
     // Only when what can be clicked changes: taking tabindex off for a moment would take keyboard focus away.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -872,6 +877,9 @@ export function Stage(props: {
           <div className="click-label" role="status">
             {editing.clickLabel}
           </div>
+        )}
+        {editing?.paths && props.home && !editing.editingId && scope === null && (
+          <MotionPaths slide={props.home} click={editing.paths.click} lib={deck} selectedIds={editing.selectedIds} slidePoint={slidePoint} onPath={editing.paths.onPath} />
         )}
         {editing && htmlMode && <HtmlEditLayer host={htmlHost} stage={stageRef.current} scale={scale} slide={slide} editing={editing} height={deck.canvas.height} />}
 

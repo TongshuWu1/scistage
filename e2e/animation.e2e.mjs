@@ -120,6 +120,11 @@ t.match('an object that is not there yet: no emphasis row, and it says why', awa
 await chip(2).click(); await wait(200)
 t.equal('build order: one row per animation of click 2, with names and times', await rows(), ['i3 | Action · Draw | 0.50 s', 'i4 | Reward · Draw | +0.50', 'i5 | Reward label · Fade in | +0.80', 'i6 | Environment · Pulse x2 | +1.00'])
 t.equal('build order: the selected object is marked', await win.locator('.ord.sel').evaluateAll((els) => els.map((e) => e.dataset.item)), ['i3'])
+{
+  // A row has two lines (the object, its effect): both lie inside the row, selected or not.
+  const fit = await win.locator('.ord').evaluateAll((all) => all.map((r) => { const [row, lines] = [r.getBoundingClientRect(), r.querySelector('.ord-lines').getBoundingClientRect()]; return { sel: r.classList.contains('sel'), fits: lines.top >= row.top && lines.bottom <= row.bottom, row: row.height, lines: lines.height } }))
+  t.ok('build order: both lines of every row fit inside the row, the selected one too', fit.length === 4 && fit.some((r) => r.sel) && fit.every((r) => r.fits), JSON.stringify(fit))
+}
 await win.locator('.ord[data-item="i6"] .ord-name').click(); await wait(150)
 t.equal('build order: a click on a row selects its object', [await win.locator('.props-header').innerText().then((x) => x.split('\n')[0]), await win.locator('.ord.sel').evaluateAll((els) => els.map((e) => e.dataset.item))], ['Environment', ['i6']])
 

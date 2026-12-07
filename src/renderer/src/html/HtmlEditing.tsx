@@ -391,7 +391,8 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
     return badge ? [{ id: c.id, badge }] : []
   })
   /** Objects with a click trigger (spec A3): a hand next to their click badge. */
-  const hands = top.filter((c) => clickTrigger(slide, c.id)).map((c) => c.id)
+  // At any depth: an imported card inside its grid can be clicked on its own (spec A3 6).
+  const hands = all.filter((c) => drawnAsHtml(c) && !c.hidden && clickTrigger(slide, c.id)).map((c) => c.id)
   const frameIds = [...new Set([...hands, ...badges.map((b) => b.id), ...(editing.hideGhosts ? [] : ghostIds), ...top.filter((c) => editing.markIds?.includes(c.id)).map((c) => c.id)])]
   const want = useRef({ selIds, level, hoverIds, liveIds, frameIds })
   want.current = { selIds, level, hoverIds, liveIds, frameIds }
@@ -436,7 +437,7 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
         const badge = badges.find((x) => x.id === b.id)?.badge
         const ghost = !editing.hideGhosts && ghostIds.includes(b.id)
         return (
-          <div key={`m${b.id}`} className={'html-mark' + (ghost ? ' ghost' : '') + (editing.markIds?.includes(b.id) ? ' marked' : '') + (hands.includes(b.id) ? ' has-trigger' : '')} style={at(b)} data-html-mark={b.id}>
+          <div key={`m${b.id}`} className={'html-mark' + (ghost ? ' ghost' : '') + (editing.markIds?.includes(b.id) ? ' marked' : '') + (hands.includes(b.id) ? ' has-trigger' : '') + (hands.includes(b.id) && !slide.components.some((c) => c.id === b.id) ? ' nested' : '')} style={at(b)} data-html-mark={b.id}>
             {hands.includes(b.id) && (
               <span className="hand-badge editor" title="Clickable in the show. Point here to see what it plays." onPointerEnter={() => editing.onHandHover?.(b.id)} onPointerLeave={() => editing.onHandHover?.(null)}>
                 <HandIcon />

@@ -16,7 +16,7 @@ SciStage is a desktop editor for scientific slide presentations. You are editing
 - `line`: `props.points`, `stroke`, `startCap` / `endCap` ("none", "arrow", "dot"). Use it for arrows.
 - `image`, `video`: pictures and video, `props.src` is a file in the presentation's `assets/`. Add new ones with add_image / add_video (see Pictures and video below), never with objects.add.
 - `group`: `children` placed relative to the group's corner.
-- Every object may have `name`, `rotation`, `locked`, `hidden`. Objects have no `step`: to make new objects appear on a click, give `click` to objects.add (1 = the first click); for objects that exist, use motion.appearOn. Other animations on a click are motion.add (see list_commands). Timing is in milliseconds after the click: `motion.update` with patch `{ "at": 300, "ms": 800, "ease": "overshoot" }` (ease: a built-in name, a saved curve's id, or `cubic-bezier(a, b, c, d)`), and `motion.stagger` with `gap` and `order` (`build`, `leftToRight`, `topToBottom`) starts several one after the other. A move can follow a bent path: patch `{ "path": { "c1": [0.3, 0.5], "c2": [0.7, 0.5] } }` (handles as fractions of the move; the second number is how far to the left of the direction of travel). The presentation's own animations are in the `clips` list of the deck (`clips.create`, `clips.setKey`, `clips.separate`, `clips.remove`) and its own curves in the `eases` list of the deck (`eases.save`).
+- Every object may have `name`, `rotation`, `locked`, `hidden`. Objects have no `step`: to make new objects appear on a click, give `click` to objects.add (1 = the first click); for objects that exist, use motion.appearOn. Other animations on a click are motion.add (see list_commands). Timing is in milliseconds after the click: `motion.update` with patch `{ "at": 300, "ms": 800, "ease": "overshoot" }` (ease: a built-in name, a saved curve's id, or `cubic-bezier(a, b, c, d)`), and `motion.stagger` with `gap` and `order` (`build`, `leftToRight`, `topToBottom`) starts several one after the other. A move can follow a bent path: patch `{ "path": { "c1": [0.3, 0.5], "c2": [0.7, 0.5] } }` (handles as fractions of the move; the second number is how far to the left of the direction of travel). The presentation's own animations are in the `clips` list of the deck (`clips.create`, `clips.setKey`, `clips.separate`, `clips.remove`) and its own curves in the `eases` list of the deck (`eases.save`, `eases.rename`, `eases.remove`).
 - New objects need only `type` and their content; whatever else you leave out gets what Insert gives (a text box is 40 px, theme colours; shapes are accent-filled). Give `layout` to place them, and in `props` only what differs: `{ "type": "text", "layout": {…}, "props": { "content": […], "fontSize": 40 } }`. Lines need `props.points`, equations `props.latex`. SciStage assigns ids.
 
 ## Colours and fonts
@@ -61,6 +61,44 @@ Example: on a slide with no clicks yet, the result text appears on click 1 and t
 ]
 ```
 Three bullets that fade in one after another on a new click: motion.add three times with `clip: "fade-in"` (the first with `click: "new"`, the others with `click: "$1.click"`), then `motion.stagger { slideId, itemIds: ["$1.itemId", "$2.itemId", "$3.itemId"], gap: 300 }`. Use screenshot_slide with `step` to look at the slide after a number of clicks.
+
+## Your own animations, curves and paths
+When no built-in clip fits (a hop, a wobble, an overshoot), make a clip of the presentation's own. It is used like a built-in one, and every animation that plays it changes when it changes.
+- `clips.create { kind: "enter" | "exit" | "change" | "emphasis", name }` → `{ clipId }` makes an empty one; `clips.create { from: "fly-in" }` copies a clip. `clips.separate { slideId, itemId }` gives one animation its own copy. `clips.remove { clipId }` is refused while something plays it.
+- A clip has lanes, one per thing it animates (`x`, `y`, `w`, `h`, `rotate`, `scale`, `opacity`, `fill`, `color`, `stroke`), each with keys at moments `t` from 0 (start) to 1 (end): `clips.setKey { clipId, prop, t, value, ease? }`, `clips.removeKey { clipId, prop, t }`. A lane that is not there yet is added with its two end keys.
+- Write places, sizes and turns **relative to the object**, so the clip works on any object: `"$from"` (as before the click), `"$to"` (as on the slide after it), `{ "$from": true, "add": -60 }` (60 less than before: for `y` that is 60 px up), `{ "$to": true, "add": 200 }`, `{ "$from": true, "scale": 1.2 }` (1.2 times the value before, for `w` and `h`), and in a change clip `{ "$mix": 1.1 }` (a little past the end). `opacity` and `scale` take plain numbers (1 = as it is), colours take a colour.
+- The ends are fixed by the kind: an enter clip ends at `"$to"`, an exit clip starts at `"$from"`, an emphasis starts and ends at `"$from"`, a change goes from `"$from"` to `"$to"`. Set the keys in between.
+- **Knobs** let each use set a value: `clips.update { clipId, patch: { params: [{ name: "height", label: "Height", type: "number", default: 60 }] } }`, then a key value `{ "$from": true, "add": { "$param": "height" }, "times": -1 }` (or `{ "$param": "<a color knob>" }` for a colour), and `params: { "height": 90 }` on the animation that uses it.
+- **Curves.** `ease` on an animation, a clip or a key is a built-in name, `"cubic-bezier(a, b, c, d)"` (a and c between 0 and 1; b or d above 1 overshoots), or the id of a saved curve: `eases.save { name, bezier: [a, b, c, d] }` → `{ easeId }`. The curve shapes each stretch between two keys, so a key at `t: 0.5` is reached at half of the time.
+- **Paths.** An animation that moves an object (a `change` of `layout.x` / `layout.y`, `fly-in`, `fly-out`) can bend: `motion.update` with patch `{ "path": { "c1": [0.3, 0.5], "c2": [0.7, 0.5], "turn": true } }`. The handles are fractions of the move: the first number is how far along, the second how far to the left of the direction of travel. `turn` makes the object face along the path; `"path": null` straightens it.
+
+Example: a "Hop" with a Height knob on one object, and another object that moves to x = 1200 along an upward arc with a slight overshoot, both on a new click:
+```json
+[
+  { "id": "clips.create", "params": { "kind": "emphasis", "name": "Hop" } },
+  { "id": "clips.update", "params": { "clipId": "$1.clipId", "patch": { "params": [{ "name": "height", "label": "Height", "type": "number", "default": 60 }] } } },
+  { "id": "clips.setKey", "params": { "clipId": "$1.clipId", "prop": "y", "t": 0.5, "value": { "$from": true, "add": { "$param": "height" }, "times": -1 } } },
+  { "id": "motion.add", "params": { "slideId": "<id>", "click": "new", "item": { "target": "<first id>", "clip": "$1.clipId", "params": { "height": 90 } } } },
+  { "id": "eases.save", "params": { "name": "Soft overshoot", "bezier": [0.3, 1.4, 0.6, 1] } },
+  { "id": "motion.add", "params": { "slideId": "<id>", "click": "$4.click", "item": { "target": "<second id>", "clip": "change", "set": { "layout.x": 1200 }, "ms": 900, "ease": "$5.easeId" } } },
+  { "id": "motion.update", "params": { "slideId": "<id>", "itemId": "$6.itemId", "patch": { "path": { "c1": [0.3, 0.5], "c2": [0.7, 0.5] } } } }
+]
+```
+
+## Things that play without the presenter's click
+`get_slide` lists them as `triggers`. They never change what a click shows: thumbnails, PDF and `screenshot_slide` are decided by the clicks alone.
+- **When the slide opens:** `triggers.setOpen { slideId, loop?, items }` → `{ triggerId, itemIds }`. `loop`: false = once, true = forever, a number = that many times. A loop may hold only emphasis and change clips (a change then plays there and back). `items: []` removes it. One per slide.
+- **When an object is clicked in the show:** `triggers.setClick { slideId, objectId, mode, items }` → `{ triggerId, itemIds }`. `mode: "toggle"` = the first click plays the items and the next plays them back (a card that opens and closes); `"replay"` = every click plays them from the start (a pulse, a small demo); `null` removes it. The items may target any object of the slide. Clicking the object does not advance the talk. One per object.
+- Items are written as in motion.add (`{ target, clip, at?, ms?, ease?, params?, set? }`), with `at` counted from the moment the trigger plays. Change them later with `triggers.addItem { slideId, trigger, item, index? }`, `triggers.updateItem { slideId, trigger, itemId, patch }`, `triggers.removeItem` and `triggers.moveItem { slideId, trigger, itemId, toIndex }`.
+- **Click to reveal:** an object that only a click trigger brings in (an enter clip in its items, and no enter on any click) is hidden in the show until its trigger plays. Handouts and thumbnails still show it.
+
+Example: an arrow that keeps pulsing while the slide is open, and a card that reveals its answer when clicked and hides it on the next click:
+```json
+[
+  { "id": "triggers.setOpen", "params": { "slideId": "<id>", "loop": true, "items": [{ "target": "<arrow id>", "clip": "pulse", "at": 0 }] } },
+  { "id": "triggers.setClick", "params": { "slideId": "<id>", "objectId": "<card id>", "mode": "toggle", "items": [{ "target": "<answer id>", "clip": "fade-in", "at": 0 }] } }
+]
+```
 
 ## Presentations imported from HTML
 A presentation imported from an HTML deck keeps the deck's own HTML and CSS, so it looks exactly as it did in the browser. Its objects differ in two ways:
