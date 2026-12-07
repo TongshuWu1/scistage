@@ -1,0 +1,158 @@
+import { useCallback, useEffect, useRef } from 'react'
+import { flushSync } from 'react-dom'
+import { serializeDeck, type Deck } from '@core/schema'
+import { retryDelayMs } from '@core/library'
+import { replaceItems, setScopeItems } from '@core/edit'
+import { commitActiveEditor, onEditorChange, peekActiveEditor } from '../components/RichEditor'
+import { autosaveStopped, setBeforeClose } from '../session'
+import { withText } from './shared'
+import type { DocCtx } from './useDocument'
+
+/** App wiring and autosave: every change is written a moment later; flush() writes now, settle() before leaving. */
+export function useAutosave(c: DocCtx) {
+  const { deck, live, pres, previewRef, setAsk, setPres, setSaveError, setSaveState, setToast, toast, view } = c
+  // ---- autosave --------------------------------------------------------------
+  // Every change is written to the presentation's file a moment later: 0.8 s after the last
+  // edit, and at least every 5 s while edits keep coming. There is no Save command.
+
+  const auto = useRef({
+    /** The deck that is on disk, and the text of an open text box that was written with it. */
+    saved: null as Deck | null,
+    draft: null as string | null,
+    timer: null as ReturnType<typeof setTimeout> | null,
+    /** When the oldest change that is not on disk yet was made. */
+    since: 0,
+    attempt: 0,
+    retrying: false,
+    /** Writing waits for the user's answer: the file changed outside SciStage. */
+    blocked: false,
+    writing: null as Promise<boolean> | null,
+    /** The number given to the presentation that is open, at the moment it was loaded. See History.owner. */
+    owner: 0
+  })
+
+  /** The deck as it should be on disk: with the text of a text box that is still open, so typing is saved too. */
+  const deckToWrite = (): { deck: Deck; base: Deck; draft: string | null } => {
+    const l = live.current
+    const r = l.editingId ? peekActiveEditor() : null
+    // The objects as they are saved, not as a selected click shows them: words belong to the object on every click.
+    const c = r ? l.savedItems.find((x) => x.id === l.editingId) : undefined
+    if (!r || !c) return { deck: l.deck, base: l.deck, draft: null }
+    return { deck: setScopeItems(l.deck, l.slideId, l.entered, replaceItems(l.savedItems, [withText(c, r)])), base: l.deck, draft: JSON.stringify(r) }
+  }
+
+  /** Write now. Resolves true when everything is on disk. */
+  const flush = useCallback(async (): Promise<boolean> => {
+    const a = auto.current
+    if (a.timer) clearTimeout(a.timer)
+    a.timer = null
+    if (a.writing) await a.writing
+    const l = live.current
+    // While an old version is being looked at there is nothing to write: the working copy is untouched.
+    if (autosaveStopped() || !l.pres || previewRef.current) return true
+    // The one place that writes checks whose deck it holds. A deck that was not loaded from this presentation
+    // (the empty one behind Home, a version being looked at) is never written over it, whatever path led here.
+    if (l.owner !== a.owner) {
+      console.error(`Autosave skipped: the deck on screen (owner ${String(l.owner)}) does not belong to the open presentation (owner ${a.owner}).`)
+      return true
+    }
+    const next = deckToWrite()
+    if (next.base === a.saved && next.draft === a.draft) return true
+    if (l.pres.readOnly || a.blocked) return false
+    setSaveState('saving')
+    a.writing = window.scistage.writePresentation(serializeDeck(next.deck)).then(
+      (r) => {
+        a.writing = null
+        if (r.ok) {
+          a.saved = next.base
+          a.draft = next.draft
+          a.attempt = 0
+          a.retrying = false
+          a.since = 0
+          const now = deckToWrite()
+          if (now.base !== a.saved || now.draft !== a.draft) scheduleRef.current()
+          else setSaveState('saved')
+          return true
+        }
+        if (r.reason === 'outside') {
+          a.blocked = true
+          setSaveState('outside')
+        } else if (r.reason === 'readonly') {
+          setPres((p) => (p ? { ...p, readOnly: true } : p))
+          setSaveState('saved')
+        } else {
+          // Keep the work in memory and try again after 1, 2, 5, then every 10 seconds.
+          // A save problem needs the person: a window in the tray comes back (spec M4, R8). Once, not at every retry.
+          if (!a.retrying) window.scistage.needPerson()
+          setSaveState('failed')
+          setSaveError(r.error)
+          a.retrying = true
+          a.timer = setTimeout(() => void flush(), retryDelayMs(a.attempt++))
+        }
+        return false
+      },
+      () => {
+        a.writing = null
+        return false
+      }
+    )
+    return a.writing
+  }, [])
+
+  /** Something changed: write soon. */
+  const schedule = (): void => {
+    const a = auto.current
+    const l = live.current
+    if (autosaveStopped() || previewRef.current || l.view !== 'editor' || !l.pres || l.pres.readOnly || a.blocked || a.retrying) return
+    const next = deckToWrite()
+    if (next.base === a.saved && next.draft === a.draft) return
+    const now = Date.now()
+    if (!a.since) a.since = now
+    if (a.timer) clearTimeout(a.timer)
+    a.timer = setTimeout(() => void flush(), Math.max(0, Math.min(800, a.since + 5000 - now)))
+    setSaveState((st) => (st === 'saved' ? 'saving' : st))
+  }
+  const scheduleRef = useRef(schedule)
+  scheduleRef.current = schedule
+
+  useEffect(() => scheduleRef.current(), [deck, view, pres])
+  useEffect(() => onEditorChange(() => scheduleRef.current()), [])
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 10000)
+    return () => clearTimeout(t)
+  }, [toast])
+  // Leaving the window is a good moment to write: another program may be about to read the file.
+  useEffect(() => {
+    const onBlur = (): void => void flush()
+    window.addEventListener('blur', onBlur)
+    return () => window.removeEventListener('blur', onBlur)
+  }, [flush])
+
+  /** Close an open text box and take its text into the deck right now, not on the next tick. */
+  const commitText = (): void => flushSync(() => commitActiveEditor())
+
+  /** Close open text, write, and say whether everything is on disk. */
+  const settle = async (): Promise<boolean> => {
+    commitText()
+    const ok = await flush()
+    if (ok) return true
+    const l = live.current
+    // A read-only presentation that was not changed has nothing to lose.
+    return !!l.pres?.readOnly && l.deck === auto.current.saved
+  }
+
+  // The window is closing: write the last changes first. Only if that fails is the user asked.
+  useEffect(() => {
+    setBeforeClose(async () => {
+      if (live.current.view !== 'editor' || (await settle())) return true
+      setAsk({ kind: 'leave', go: () => window.scistage.closeReady(true) })
+      return false
+    })
+    return () => setBeforeClose(null)
+  }, [])
+
+  return { auto, deckToWrite, flush, schedule, scheduleRef, commitText, settle }
+}
+
+export type AutosaveCtx = DocCtx & ReturnType<typeof useAutosave>
