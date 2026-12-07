@@ -457,7 +457,7 @@ export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onS
           Claude can read and change the presentation you have open, look at its slides, and start new presentations. It can copy a picture or video from your PC into the presentation only after you allow its folder. It cannot open other files, use the internet through SciStage, or run code. Every change is one step you can undo.
         </p>
         {info?.error && <p className="ai-error">{info.error}</p>}
-        <DesktopCard on={on} live={info?.desktop ?? null} bundle={!!info?.bundle} />
+        <DesktopCard on={on} live={info?.desktop ?? null} bundle={!!info?.bundle} old={!!info?.desktopOld} />
         <section className={'ai-row' + (on ? '' : ' off') + (open.code ? ' open' : '')}>
           <button type="button" className="ai-row-head" aria-expanded={open.code} onClick={() => setOpen((o) => ({ ...o, code: !o.code }))}>
             <b>Claude Code</b>
@@ -552,7 +552,7 @@ function BundleChip({ bundle }: { bundle: boolean }): React.JSX.Element {
  * The Claude Desktop card (spec M3). SciStage adds itself to Claude Desktop's settings, then waits until Claude
  * Desktop really connects; if it doesn't, it offers the extension file to drag in.
  */
-function DesktopCard({ on, live, bundle }: { on: boolean; live: McpState['desktop']; bundle: boolean }): React.JSX.Element {
+function DesktopCard({ on, live, bundle, old }: { on: boolean; live: McpState['desktop']; bundle: boolean; old: boolean }): React.JSX.Element {
   const [d, setD] = useState<DesktopInfo | null>(null)
   const [failed, setFailed] = useState<'invalid' | 'failed' | null>(null)
   const [busy, setBusy] = useState(false)
@@ -774,7 +774,16 @@ function DesktopCard({ on, live, bundle }: { on: boolean; live: McpState['deskto
               </Button>
             </div>
           ) : (
-            <p>It connected through the SciStage extension. To remove it: in Claude Desktop open Settings › Desktop app › Extensions, then SciStage&apos;s ⋯ menu › Uninstall.</p>
+            <>
+              <p>It connected through the SciStage extension. To remove it: in Claude Desktop open Settings › Desktop app › Extensions, then SciStage&apos;s ⋯ menu › Uninstall.</p>
+              {/* An extension from before the bridge took its tools from the app keeps an old tool list (McpState.desktopOld). */}
+              {old && (
+                <>
+                  <p className="ai-old-extension">Your SciStage extension in Claude Desktop is from an older version. Drag this in again to update it.</p>
+                  <BundleChip bundle={bundle} />
+                </>
+              )}
+            </>
           )}
         </>
       )}
