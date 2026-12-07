@@ -74,3 +74,33 @@ describe('the exported page of an imported deck (spec I 9)', () => {
     expect(identityAttrs({ id: 'a"b', classes: ['x', 'y'], attrs: { 'data-n': '<1>', hidden: '' }, style: { width: '10cqw', 'font-size': 'calc(2 * var(--ss-rem))' } })).toBe(' id="a&quot;b" class="x y" data-n="&lt;1>" hidden style="width: 10vw; font-size: 2rem"')
   })
 })
+
+describe('element hashes (ss-hashes, spec I 9)', () => {
+  it('survive the page: indenting, then parsing as the importer does', async () => {
+    const { Window } = await import('happy-dom')
+    const { elementHashes, indentHtml } = await import('@core/htmlOut')
+    const markup =
+      '<section data-ss-root="" data-ss-slide="s1" data-ss-id="root"><div class="row" data-ss-id="row"><div class="card" data-ss-id="a"><h3 data-ss-id="a-h">Scale <b>up</b></h3><p data-ss-id="a-p">10^130 possible</p></div><pre data-ss-id="code">  x\n    y</pre><svg data-ss-id="pic" viewBox="0 0 2 2"><g><rect width="1" height="1"></rect></g></svg></div><table data-ss-id="t"><tbody><tr><td>1</td></tr></tbody></table></section>'
+    const win = new Window()
+    const tpl = win.document.createElement('template')
+    tpl.innerHTML = markup
+    const before = elementHashes(tpl.content as unknown as ParentNode)
+    expect(Object.keys(before).sort()).toEqual(['a', 'a-h', 'a-p', 'code', 'pic', 'root', 'row', 't'])
+    const page = `<!doctype html><html><body>\n  ${indentHtml(markup)}\n</body></html>`
+    expect(page).toContain('\n') // it was indented
+    const parsed = new win.DOMParser().parseFromString(page, 'text/html')
+    expect(elementHashes(parsed as unknown as ParentNode)).toEqual(before)
+    // An edit by hand changes the hash of that element and the ones around it, not of its neighbours.
+    const edited = new win.DOMParser().parseFromString(page.replace('10^130 possible', '10^130 sequences'), 'text/html')
+    const after = elementHashes(edited as unknown as ParentNode)
+    expect(Object.keys(after).filter((k) => after[k] !== before[k]).sort()).toEqual(['a', 'a-p', 'root', 'row'])
+  })
+  it('are written next to the deck JSON, inside the page hash', () => {
+    const page = buildPlayerDocument({ deck: htmlDeck, slides: htmlDeck.slides.map((s, i) => ({ id: s.id, markup: `<div data-ss-root="" data-ss-slide="${s.id}"></div>`, hashes: { [`x${i}`]: 'abc' } })) })
+    const m = /<script type="application\/json" id="ss-deck">[\s\S]*?<\/script>\n?\s*<script type="application\/json" id="ss-hashes">([^<]*)<\/script>/.exec(page)
+    expect(m).not.toBeNull()
+    expect(Object.keys(JSON.parse(m![1]!))).toContain('x0')
+    expect(unchangedExport(page)).toBe(true)
+    expect(unchangedExport(page.replace('"abc"', '"abd"'))).toBe(false)
+  })
+})

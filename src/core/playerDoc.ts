@@ -42,7 +42,8 @@ const openTag = (tag: string, h: HtmlIdentity | undefined, extra = ''): string =
 export interface PlayerDocumentInput {
   deck: Deck
   /** Each slide's root element with its objects, as the renderer draws it for export (data-ss-id on every object). */
-  slides: { id: string; markup: string }[]
+  /** Each slide's markup; `hashes` = elementHashes of what that markup parses to (data-ss-id → hash). */
+  slides: { id: string; markup: string; hashes?: Record<string, string> }[]
   /** @font-face rules for the fonts SciStage itself uses (Source Sans 3 and the others), ready to embed. */
   fontCss?: string
   /** KaTeX's stylesheet, when a slide shows math. */
@@ -115,8 +116,12 @@ export function buildPlayerDocument(o: PlayerDocumentInput): string {
     if (c.file) return `<script${type}${idAttr} src="${escAttr((o.base ?? '') + c.file)}" crossorigin></script>`
     return `<script${type}${idAttr}>${rawText(c.text ?? '', 'script')}</script>`
   })
+  // Per element hashes (data-ss-id → hash), for the re-import to tell which elements were edited by hand.
+  const withHashes = o.slides.filter((x) => x.hashes)
+  const hashes = withHashes.length > 0 ? Object.assign({}, ...withHashes.map((x) => x.hashes)) as Record<string, string> : null
   const tail = [
     `<script type="application/json" id="ss-deck">${rawText(serializeDeck(deck), 'script')}</script>`,
+    hashes ? `<script type="application/json" id="ss-hashes">${rawText(JSON.stringify(hashes), 'script')}</script>` : '',
     o.assetsMark ? ASSETS_MARK : '',
     o.player ? `<script type="module" id="ss-player">${rawText(o.player, 'script')}</script>` : '',
     o.runtime ? `<script id="ss-runtime">${rawText(o.runtime, 'script')}</script>` : '',

@@ -52,7 +52,7 @@ const api = {
   closeReady: (ok: boolean) => ipcRenderer.send('app:closeReady', ok),
   reload: () => ipcRenderer.send('app:reload'),
   /** Export the presentation as one web page that works anywhere. The main process asks where to save it. */
-  exportHtml: (deckJson: string, slides?: { id: string; markup: string }[]) => ipcRenderer.invoke('export:html', deckJson, slides),
+  exportHtml: (deckJson: string, slides?: { id: string; markup: string; hashes?: Record<string, string> }[]) => ipcRenderer.invoke('export:html', deckJson, slides),
   /** Export as PDF or as one PNG picture per slide. The main process asks where to save. */
   exportPdf: (deckJson: string) => ipcRenderer.invoke('export:pdf', deckJson),
   exportPng: (deckJson: string) => ipcRenderer.invoke('export:png', deckJson),

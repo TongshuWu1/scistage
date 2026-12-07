@@ -119,8 +119,10 @@ async function writeFolder(dir: string, deck: Deck, found: Found[]): Promise<num
 export interface SlideMarkup {
   id: string
   markup: string
+  hashes?: Record<string, string>
 }
-const isSlideMarkup = (v: unknown): v is SlideMarkup[] => Array.isArray(v) && v.every((x) => typeof x === 'object' && x !== null && typeof (x as SlideMarkup).id === 'string' && typeof (x as SlideMarkup).markup === 'string')
+const isHashes = (h: unknown): boolean => h === undefined || (typeof h === 'object' && h !== null && Object.values(h).every((v) => typeof v === 'string'))
+const isSlideMarkup = (v: unknown): v is SlideMarkup[] => Array.isArray(v) && v.every((x) => typeof x === 'object' && x !== null && typeof (x as SlideMarkup).id === 'string' && typeof (x as SlideMarkup).markup === 'string' && isHashes((x as SlideMarkup).hashes))
 
 /** The deck's code files (assets/code/…) on disk. */
 async function codeFiles(deck: Deck): Promise<{ src: string; file: string }[]> {

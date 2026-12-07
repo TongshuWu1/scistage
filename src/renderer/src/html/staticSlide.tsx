@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
+import { elementHashes } from '@core/htmlOut'
 import type { Deck, Slide } from '@core/schema'
 import { AssetUrlContext, ThemeContext } from '../components/Theme'
 import { DrawState, SlideBody, type HtmlDrawState } from './HtmlSlide'
@@ -28,4 +29,12 @@ export function staticSlideMarkup(deck: Deck, slide: Slide, assetUrl: (src: stri
       </AssetUrlContext.Provider>
     </ThemeContext.Provider>
   )
+}
+
+/** A slide's markup for the exported page, with the hash of each identified element as the browser parses it (spec I 9). */
+export function staticSlide(deck: Deck, slide: Slide): { id: string; markup: string; hashes: Record<string, string> } {
+  const markup = staticSlideMarkup(deck, slide)
+  const tpl = document.createElement('template')
+  tpl.innerHTML = markup
+  return { id: slide.id, markup, hashes: elementHashes(tpl.content) }
 }

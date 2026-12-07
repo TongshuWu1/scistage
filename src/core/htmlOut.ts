@@ -128,6 +128,21 @@ export function stripBetween(html: string): string {
  * A short fingerprint of a text: two 32-bit FNV-1a hashes with different seeds, as 16 hex digits. Not for
  * security; it only tells whether the exported markup is still exactly what SciStage wrote.
  */
+/**
+ * A hash for each element that carries a SciStage identity (data-ss-id), over its whole subtree:
+ * contentHash(stripBetween(el.outerHTML)). Written into the exported page (script#ss-hashes) from the DOM
+ * the page's markup parses to, before indenting; the importer recomputes it from DOMParser output and
+ * treats an element whose hash still matches as unedited (spec I 9).
+ */
+export function elementHashes(root: ParentNode): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const el of root.querySelectorAll('[data-ss-id]')) {
+    const id = el.getAttribute('data-ss-id')
+    if (id) out[id] = contentHash(stripBetween(el.outerHTML))
+  }
+  return out
+}
+
 export function contentHash(text: string): string {
   const s = text.replace(/\r\n?/g, '\n')
   let a = 0x811c9dc5

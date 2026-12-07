@@ -78,6 +78,9 @@ const ids = [...page.slice(0, page.indexOf('id="ss-deck"')).matchAll(/ id="([^"]
 t.equal('no id is written twice', ids.filter((x, i) => ids.indexOf(x) !== i), [])
 t.ok('the markup is indented, one block per line', /\n {4,}<div[^>]*data-ss-id="card-a"[^>]*>\n/.test(page))
 t.ok('the deck JSON, then the player, at the bottom', page.indexOf('id="ss-deck"') > page.indexOf('data-ss-slide') && page.indexOf('id="ss-player"') > page.indexOf('id="ss-deck"'))
+const hashBlock = /<script type="application\/json" id="ss-hashes">([^<]*)<\/script>/.exec(page)
+const pageIds = [...new Set([...pageTop.matchAll(/ data-ss-id="([^"]+)"/g)].map((m) => m[1]))].sort()
+t.equal('a hash for every element with an identity, next to the deck JSON', hashBlock ? Object.keys(JSON.parse(hashBlock[1])).sort() : null, pageIds)
 t.ok('no asset:// address is left', !page.includes('asset://'))
 
 const folder = mkdtempSync(join(outDir, 'as-folder-'))

@@ -44,7 +44,7 @@ import { AiActivityDialog, AiChip, AiConnectDialog, AiConsentDialog, useAi } fro
 import { activeEditor, commitActiveEditor, onEditorChange, peekActiveEditor, RichEditor, type Committed } from './components/RichEditor'
 import { HtmlTextEditor } from './html/HtmlTextEditor'
 import { isHtmlSlide } from './html/HtmlSlide'
-import { staticSlideMarkup } from './html/staticSlide'
+import { staticSlide } from './html/staticSlide'
 import { editedElement } from './html/computed'
 import { boxInBlock, flowTargetUnder } from './html/flowDrag'
 import { flowParentOf, isPlaced } from './properties/panels/flow'
@@ -531,9 +531,9 @@ export function App(): React.JSX.Element {
       const deck = live.current.deck
       // An imported HTML deck is exported as the deck's own page (spec I 9): its slides drawn as markup here, by the editor's own components.
       // If that ever fails, the export falls back to the earlier player rather than failing.
-      let slides: { id: string; markup: string }[] | undefined
+      let slides: { id: string; markup: string; hashes: Record<string, string> }[] | undefined
       try {
-        slides = deck.styles ? deck.slides.map((s) => ({ id: s.id, markup: staticSlideMarkup(deck, s) })) : undefined
+        slides = deck.styles ? deck.slides.map((s) => staticSlide(deck, s)) : undefined
       } catch (e) {
         console.warn('static slide markup failed; exporting with the earlier player', e)
       }
