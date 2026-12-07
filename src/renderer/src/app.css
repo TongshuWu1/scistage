@@ -155,6 +155,8 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .state-pill button.on { background: var(--trigger-border); color: var(--trigger-bg); font-weight: 600; cursor: default; }
 .state-pill button:focus-visible { outline: calc(2px * var(--inv)) solid var(--trigger-text); outline-offset: calc(1px * var(--inv)); }
 .thumb .state-pill { display: none; }
+/* On an object narrower than the pill: the hand and the state it is in, which a click switches. */
+.state-pill.small button.on { cursor: pointer; }
 /* An object inside a group (an imported card in its grid): the hand sits inside its top-right corner (content starts top-left), off its neighbour. */
 .html-mark.nested > .hand-badge { right: calc(6px * var(--inv)); top: calc(6px * var(--inv)); }
 .comp.type-line > .step-badge { right: auto; left: 50%; top: 50%; translate: -50% calc(-100% - 8px * var(--inv)); }

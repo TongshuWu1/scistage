@@ -5,7 +5,7 @@ import { badgeOf } from '@core/motion'
 import { clickTrigger } from '@core/triggers'
 import { boxInBlock, dropTargetAt, elementOf, kindLabel, type DropTarget, type Rect } from './flowDrag'
 import type { Component, Layout, Slide } from '@core/schema'
-import { HandIcon, StatePill, type StageEditing } from '../components/Stage'
+import { HandIcon, passPress, StatePill, type StageEditing } from '../components/Stage'
 import { drawnAsHtml, IsolatedObject } from './HtmlSlide'
 import { setEditedHost } from './computed'
 import { useClassPreview } from './sheets'
@@ -491,6 +491,8 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
     return () => cancelAnimationFrame(frame)
   }, [host, stage, scale])
 
+  /** The page's own element of an object, for a press on a mark over it that turns into a drag. */
+  const pageEl = (id: string): Element | null => host?.shadowRoot?.querySelector(`[data-ss-id="${CSS.escape(id)}"]`) ?? null
   const at = (b: Layout): React.CSSProperties => ({ left: b.x, top: b.y, width: b.w, height: b.h })
   const lockedOrHidden = (id: string): string => {
     const c = all.find((x) => x.id === id)
@@ -521,9 +523,9 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
         return (
           <div key={`m${b.id}`} className={'html-mark' + (ghost ? ' ghost' + (editing.triggerGhostIds?.includes(b.id) ? ' trigger-ghost' : '') : '') + (editing.markIds?.includes(b.id) ? ' marked' : '') + (hands.includes(b.id) ? ' has-trigger' : '') + (hands.includes(b.id) && !slide.components.some((c) => c.id === b.id) ? ' nested' : '')} style={at(b)} data-html-mark={b.id}>
             {hands.includes(b.id) && editing.statePill?.ids.includes(b.id) ? (
-              <StatePill id={b.id} pill={editing.statePill} onHover={editing.onHandHover} />
+              <StatePill id={b.id} pill={editing.statePill} onHover={editing.onHandHover} target={() => pageEl(b.id)} />
             ) : hands.includes(b.id) && (
-              <span className="hand-badge editor" title="Clickable in the show. Point here to see what it plays." onPointerEnter={() => editing.onHandHover?.(b.id)} onPointerLeave={() => editing.onHandHover?.(null)}>
+              <span className="hand-badge editor" title="Clickable in the show. Point here to see what it plays." onPointerDown={(e) => passPress(e, () => pageEl(b.id))} onPointerEnter={() => editing.onHandHover?.(b.id)} onPointerLeave={() => editing.onHandHover?.(null)}>
                 <HandIcon />
               </span>
             )}

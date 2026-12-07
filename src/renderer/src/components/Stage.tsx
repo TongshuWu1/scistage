@@ -95,21 +95,87 @@ export interface StatePillProps {
   onShow: (id: string, open: boolean) => void
 }
 
-/** Closed | Open on an object with a click trigger (C2.1): the same switch as Show as in the Animation tab. */
-export function StatePill({ id, pill, onHover }: { id: string; pill: StatePillProps; onHover?: (id: string | null) => void }): React.JSX.Element {
+/**
+ * A press on a mark drawn over an object (the pill, a hand badge) that moves on is a press on the object: the
+ * same gesture starts there (a move, or a nudge in an imported layout), from where the press began. The marks
+ * would otherwise make the part of a small object under them impossible to grab (C2.1, RL's cards).
+ */
+export function passPress(e: React.PointerEvent, target: () => Element | null, onClick?: (at: EventTarget | null) => void): void {
+  if (e.button !== 0) return
+  e.stopPropagation()
+  e.preventDefault()
+  const [x0, y0, pointerId, pointerType, pressed] = [e.clientX, e.clientY, e.pointerId, e.pointerType, e.target]
+  const done = (): void => {
+    window.removeEventListener('pointermove', move, true)
+    window.removeEventListener('pointerup', up, true)
+    window.removeEventListener('pointercancel', done, true)
+  }
+  const move = (m: PointerEvent): void => {
+    if (Math.hypot(m.clientX - x0, m.clientY - y0) < 3) return
+    done()
+    const el = target()
+    if (!el) return
+    const init = { bubbles: true, composed: true, cancelable: true, clientX: x0, clientY: y0, screenX: m.screenX - (m.clientX - x0), screenY: m.screenY - (m.clientY - y0), button: 0, buttons: 1, pointerId, pointerType, isPrimary: true }
+    el.dispatchEvent(new PointerEvent('pointerdown', init))
+    // Where the pointer is now, so the object follows at once.
+    el.dispatchEvent(new PointerEvent('pointermove', { ...init, clientX: m.clientX, clientY: m.clientY, screenX: m.screenX, screenY: m.screenY }))
+  }
+  const up = (u: PointerEvent): void => {
+    done()
+    if (Math.hypot(u.clientX - x0, u.clientY - y0) < 3) onClick?.(pressed)
+  }
+  window.addEventListener('pointermove', move, true)
+  window.addEventListener('pointerup', up, true)
+  window.addEventListener('pointercancel', done, true)
+}
+
+/**
+ * Closed | Open on an object with a click trigger (C2.1): the same switch as Show as in the Animation tab. A press
+ * that moves drags the object (passPress). On an object narrower than the pill it shows only the state it is in,
+ * and a click switches it.
+ */
+export function StatePill({ id, pill, onHover, target }: { id: string; pill: StatePillProps; onHover?: (id: string | null) => void; target?: () => Element | null }): React.JSX.Element {
   const open = pill.openId === id
+  const ref = useRef<HTMLSpanElement>(null)
+  const full = useRef(0)
+  const [small, setSmall] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    const room = el?.parentElement?.getBoundingClientRect().width ?? 0
+    if (!el || room === 0) return
+    if (!small) full.current = el.getBoundingClientRect().width
+    const next = full.current > room - 8
+    if (next !== small) setSmall(next)
+  })
   const stop = (e: React.SyntheticEvent): void => e.stopPropagation()
+  const choose = (want: boolean) => (e: React.MouseEvent) => {
+    // The pointer is handled by passPress; this is the keyboard's Enter or Space.
+    if (e.detail === 0) pill.onShow(id, want)
+  }
+  const pressed = (at: EventTarget | null): void => {
+    const b = at instanceof Element ? at.closest('button[data-show]') : null
+    if (small) pill.onShow(id, !open)
+    else if (b) pill.onShow(id, b.getAttribute('data-show') === 'open')
+  }
   return (
-    <span className={'state-pill' + (open ? ' is-open' : '')} role="group" aria-label="Show as" onPointerDown={stop} onPointerUp={stop} onDoubleClick={stop} onContextMenu={stop}>
+    <span ref={ref} className={'state-pill' + (open ? ' is-open' : '') + (small ? ' small' : '')} role="group" aria-label="Show as" onPointerDown={(e) => passPress(e, target ?? (() => ref.current?.parentElement ?? null), pressed)} onPointerUp={stop} onDoubleClick={stop} onContextMenu={stop}>
       <span className="sp-hand" title="Clickable in the show. Point here to see what it plays." onPointerEnter={() => onHover?.(id)} onPointerLeave={() => onHover?.(null)}>
         <HandIcon />
       </span>
-      <button type="button" className={open ? '' : 'on'} aria-pressed={!open} title="Show it as it is before the click (Esc)" onClick={() => pill.onShow(id, false)}>
-        Closed
-      </button>
-      <button type="button" className={open ? 'on' : ''} aria-pressed={open} title="Show it as it is after the click: changes you make then happen when it is clicked" onClick={() => pill.onShow(id, true)}>
-        Open
-      </button>
+      {small ? (
+        <button type="button" className="on" data-show={open ? 'open' : 'closed'} title={open ? 'Shown open: click to show it closed' : 'Shown closed: click to show it open'} onClick={(e) => e.detail === 0 && pill.onShow(id, !open)}>
+          {open ? 'Open' : 'Closed'}
+        </button>
+      ) : (
+        <>
+          <button type="button" className={open ? '' : 'on'} data-show="closed" aria-pressed={!open} title="Show it as it is before the click (Esc)" onClick={choose(false)}>
+            Closed
+          </button>
+          <button type="button" className={open ? 'on' : ''} data-show="open" aria-pressed={open} title="Show it as it is after the click: changes you make then happen when it is clicked" onClick={choose(true)}>
+            Open
+          </button>
+        </>
+      )}
     </span>
   )
 }
