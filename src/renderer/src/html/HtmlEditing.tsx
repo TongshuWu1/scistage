@@ -391,7 +391,8 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
     return badge ? [{ id: c.id, badge }] : []
   })
   /** Objects with a click trigger (spec A3): a hand next to their click badge. */
-  const hands = top.filter((c) => clickTrigger(slide, c.id)).map((c) => c.id)
+  // At any depth: an imported card inside its grid can be clicked on its own (spec A3 6).
+  const hands = all.filter((c) => drawnAsHtml(c) && !c.hidden && clickTrigger(slide, c.id)).map((c) => c.id)
   const frameIds = [...new Set([...hands, ...badges.map((b) => b.id), ...(editing.hideGhosts ? [] : ghostIds), ...top.filter((c) => editing.markIds?.includes(c.id)).map((c) => c.id)])]
   const want = useRef({ selIds, level, hoverIds, liveIds, frameIds })
   want.current = { selIds, level, hoverIds, liveIds, frameIds }

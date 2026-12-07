@@ -27,7 +27,7 @@ export function findObject(components: Component[], id: string): Component | nul
   return null
 }
 /** The group an object sits in, or null for a top-level object. */
-function parentOf(components: Component[], id: string, parent: Component | null = null): Component | null | undefined {
+export function parentOf(components: Component[], id: string, parent: Component | null = null): Component | null | undefined {
   for (const c of components) {
     if (c.id === id) return parent
     if (c.type === 'group') {
@@ -39,7 +39,7 @@ function parentOf(components: Component[], id: string, parent: Component | null 
 }
 
 /** What a click may animate: the top-level objects, and the objects inside groups that the page of an imported slide draws. */
-function targetsOf(slide: Slide): Set<string> {
+export function targetsOf(slide: Slide): Set<string> {
   const out = new Set(slide.components.map((c) => c.id))
   const walk = (cs: Component[]): void => {
     for (const c of cs) {

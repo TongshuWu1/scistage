@@ -14,6 +14,7 @@ import { DEFAULT_CONTROLS, DEFAULT_FOOTER } from './controls'
 import { parseCss } from './css'
 import type { CapturedDeck, CapturedElement, CapturedElementNode, CapturedNode, CapturedSlide } from './htmlCapture'
 import { currentFragmentStyler, nameOf, stepsToBeats, type StepPlace } from './htmlSteps'
+import { clicksToTriggers } from './htmlClicks'
 import { deckCodeFrom, type DroppedScript } from './deckCode'
 
 // ---- the report -------------------------------------------------------------------
@@ -33,7 +34,7 @@ export interface MappingReport {
   /** What 6.4 says to map and this importer leaves for later, with a reason. */
   notMapped: string[]
   /** The recorded presses of Next as clicks (spec I 8): how many clicks and animations, and what was left out, by reason. */
-  clicks: { beats: number; animations: number; left: string[]; interactions: string[] }
+  clicks: { beats: number; animations: number; left: string[]; interactions: string[]; /** Clicks on elements that became click triggers (spec A3 6). */ triggers: number }
   /** The deck's scripts (spec I 7.1): how many are kept to run in the slide show, and which were left out and why. */
   code: { kept: number; data: number; dropped: DroppedScript[] }
 }
@@ -556,7 +557,7 @@ const shortName = (s: string): string => (s.length > 80 ? s.slice(0, 79) + '…'
 
 /** Turn a captured deck into a format 5 deck. Throws only if the result fails the model, which would be a bug here. */
 export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingReport } {
-  const report: MappingReport = { objects: {}, editable: 0, keptAsHtml: 0, htmlBecause: {}, madeByCode: 0, sections: [], notMapped: [], code: { kept: 0, data: 0, dropped: [] }, clicks: { beats: 0, animations: 0, left: [], interactions: [] } }
+  const report: MappingReport = { objects: {}, editable: 0, keptAsHtml: 0, htmlBecause: {}, madeByCode: 0, sections: [], notMapped: [], code: { kept: 0, data: 0, dropped: [] }, clicks: { beats: 0, animations: 0, left: [], interactions: [], triggers: 0 } }
   const styledCurrent = /\.current-fragment\b/.test(d.css.slide) ? currentFragmentStyler(d.css.slide) : undefined
   const reveal = d.source.how.startsWith('reveal')
   const frames = d.frames.map((chain, i) => ({ id: `f${i + 1}`, chain: chain.map((f) => identityOf({ tag: f.tag, attrs: { ...f.attrs, ...(f.classes.length ? { class: f.classes.join(' ') } : {}), ...(f.id ? { id: f.id } : {}), ...(f.style ? { style: f.style } : {}) } })) }))
@@ -574,8 +575,11 @@ export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingR
     report.clicks.beats += steps.beats.length
     report.clicks.animations += steps.beats.reduce((k, b) => k + b.items.length, 0)
     for (const l of steps.left) report.clicks.left.push(`Slide ${i + 1}, ${nameOf(s, l.path)}: ${l.why}.`)
-    // Things that change when clicked (the RL card that opens): kept for A3 click triggers.
-    for (const c of s.clicks ?? []) report.clicks.interactions.push(`Slide ${i + 1}, ${nameOf(s, c.path)}: ${clickWords(c)} when clicked; kept for later, when clicks on objects come.`)
+    // Things that change when clicked (the RL card that opens) become click triggers (spec A3 6).
+    const taken = steps.beats.flatMap((b) => [b.id, ...b.items.map((x) => x.id)])
+    const clicked = clicksToTriggers(s, ctx.places, taken)
+    report.clicks.triggers += clicked.triggers.length
+    for (const l of clicked.left) report.clicks.interactions.push(`Slide ${i + 1}, ${nameOf(s, l.path)}: ${clickWords(l.click)} when clicked; not kept, because ${l.why}.`)
     const bg = tree?.attrs['data-background-color']
     if (tree?.attrs['data-background-image']) report.notMapped.push(`Slide ${i + 1}: a reveal background picture (data-background-image) is not brought in yet.`)
     if (tree && elementsOf(tree).some((k) => hasClass(k, 'foot') || hasClass(k, 'footer'))) footerSeen = true
@@ -596,7 +600,8 @@ export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingR
       },
       frame: frames[s.frame]?.id ?? 'f1',
       components,
-      beats: steps.beats
+      beats: steps.beats,
+      ...(clicked.triggers.length > 0 ? { triggers: clicked.triggers } : {})
     } as Slide
   })
   if (footerSeen) report.notMapped.push('The deck draws its own footer on each slide; it is kept as it is on every slide, not turned into the SciStage footer yet.')
