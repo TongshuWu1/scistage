@@ -198,7 +198,8 @@ function inlineParagraphs(ctx: Ctx, n: CapturedElementNode, pre: boolean): RichT
           if (line !== '' || span) push({ text: line, ...marks, ...(span ? { span } : {}) } as Run)
         })
       } else {
-        const text = node.replace(/\s+/g, ' ')
+        // Only HTML's own white space folds: no-break, en and em spaces are the author's and stay.
+        const text = node.replace(/[ \t\n\r\f]+/g, ' ')
         if (text !== '') push({ text, ...marks, ...(span ? { span } : {}) } as Run)
       }
       return
@@ -215,6 +216,8 @@ function inlineParagraphs(ctx: Ctx, n: CapturedElementNode, pre: boolean): RichT
       return
     }
     if (!isInline(ctx, node)) throw new Fallback('a picture or a box inside a line of text')
+    // A run is either subscript or superscript, one level deep: nested ones (a_{H-1}) keep their exact look as HTML.
+    if ((node.tag === 'sub' || node.tag === 'sup') && ((marks as { subscript?: true }).subscript || (marks as { superscript?: true }).superscript || span?.tag === 'sub' || span?.tag === 'sup')) throw new Fallback('nested sub/superscript')
     const plain = PLAIN_MARK[node.tag]
     const bare = !node.attrs['class'] && !node.attrs['style'] && !node.attrs['id']
     if (plain && bare && !ctx.styledTags.has(node.tag)) {
@@ -601,6 +604,7 @@ export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingR
   })
   if (footerSeen) report.notMapped.push('The deck draws its own footer on each slide; it is kept as it is on every slide, not turned into the SciStage footer yet.')
   report.notMapped.push('Navigation bars, counters and progress bars outside the slides are not brought in: the deck gets SciStage’s own controls.')
+  for (const i of d.report.clicksNotProbed ?? []) report.notMapped.push(`Slide ${i + 1}: what clicking its objects does was not tried, because the deck showed a different number of steps the second time.`)
   // Each one named, so the person can fix it by hand.
   report.notMapped.push(...report.clicks.left, ...report.clicks.interactions)
 

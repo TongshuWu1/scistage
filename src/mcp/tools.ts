@@ -41,8 +41,15 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'get_slide',
     title: 'One slide',
-    description: 'One slide as compact JSON, exactly as stored: background, notes and every object with its id, layout and props. Its clicks are in beats (each click a list of animations). Objects of a presentation imported from HTML also have their HTML identity (html) and flow groups (arrange); see get_guide.',
+    description: 'One slide as compact JSON: background, notes and every object with its id, layout and props. Its clicks are in beats (each click a list of animations). Objects of a presentation imported from HTML also have their HTML identity (html), with inline-style lengths in the units the deck was written in (vh, rem), and flow groups (arrange); see get_guide.',
     inputSchema: { type: 'object', properties: { slideId }, required: ['slideId'] },
+    readOnly: true
+  },
+  {
+    name: 'get_styles',
+    title: 'The deck stylesheet',
+    description: 'Imported HTML decks only: the deck\'s own CSS, in the form its author wrote it (:root, body, vh, rem). Give a selector such as ".card" to get only the rules that mention it, each with how many objects it names directly. Read this before css.setRule, so a change fits the rules that are there.',
+    inputSchema: { type: 'object', properties: { selector: { type: 'string', description: 'Optional: a selector such as ".card" or "h2". Left out: the whole stylesheet.' } } },
     readOnly: true
   },
   {

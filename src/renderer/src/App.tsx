@@ -44,6 +44,7 @@ import { AiActivityDialog, AiChip, AiConnectDialog, AiConsentDialog, useAi } fro
 import { activeEditor, commitActiveEditor, onEditorChange, peekActiveEditor, RichEditor, type Committed } from './components/RichEditor'
 import { HtmlTextEditor } from './html/HtmlTextEditor'
 import { isHtmlSlide } from './html/HtmlSlide'
+import { staticSlide } from './html/staticSlide'
 import { editedElement } from './html/computed'
 import { boxInBlock, flowTargetUnder } from './html/flowDrag'
 import { flowParentOf, isPlaced } from './properties/panels/flow'
@@ -529,7 +530,16 @@ export function App(): React.JSX.Element {
     // The next tick, so that text just committed above is part of what is exported.
     setTimeout(() => {
       setStatus({ kind: 'info', text: 'Exporting…' })
-      void window.scistage.exportHtml(serializeDeck(live.current.deck)).then((r) => {
+      const deck = live.current.deck
+      // An imported HTML deck is exported as the deck's own page (spec I 9): its slides drawn as markup here, by the editor's own components.
+      // If that ever fails, the export falls back to the earlier player rather than failing.
+      let slides: { id: string; markup: string; hashes: Record<string, string> }[] | undefined
+      try {
+        slides = deck.styles ? deck.slides.map((s) => staticSlide(deck, s)) : undefined
+      } catch (e) {
+        console.warn('static slide markup failed; exporting with the earlier player', e)
+      }
+      void window.scistage.exportHtml(serializeDeck(deck), slides).then((r) => {
         if (r.ok) {
           const size = r.bytes >= 1024 * 1024 ? `${(r.bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(r.bytes / 1024))} KB`
           const lost = r.missing.length > 0 ? ` ${r.missing.length} missing picture or video file${r.missing.length > 1 ? 's were' : ' was'} left out.` : ''
@@ -1563,7 +1573,8 @@ export function App(): React.JSX.Element {
         ) : (
           <PresenterView deck={deck} state={show.state} send={sendIntent} digits={presentDigits} codeErrors={show.codeErrors} />
         )}
-        <CodeNotice deck={deck} />
+        {/* Only when the deck's code really runs in this window (spec I 7.3): until SciStage builds the show page (I6), it does not. */}
+        {showCode && <CodeNotice deck={deck} />}
       </ThemeContext.Provider>
     )
   }

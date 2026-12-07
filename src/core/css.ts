@@ -467,6 +467,40 @@ export function rewriteDeckCss(css: string, o: RewriteOptions): Rewritten {
   return { css: serializeCss(out), docCss: serializeCss(doc), imports, urls: [...new Set(urls)] }
 }
 
+// ---- back to the author's form (spec I 9: readable export, agents) -------------------------
+
+/** The reverse of rule 1: `.ss-html` reads as `:root`, `.ss-body` as `body`. (`html` also reads back as `:root`.) */
+export function authorSelector(sel: string): string {
+  const parts: string[] = []
+  let rest = sel
+  while (rest.length > 0) {
+    const m = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\[[^\]]*\]/.exec(rest)
+    const plain = m ? rest.slice(0, m.index) : rest
+    parts.push(plain.replace(/\.ss-html(?![\w-])/g, ':root').replace(/(^|[\s,>+~(])\.ss-body(?![\w-])/g, '$1body').replace(/\.ss-body(?![\w-])/g, ':is(body)'))
+    if (!m) break
+    parts.push(m[0])
+    rest = rest.slice(m.index + m[0].length)
+  }
+  return parts.join('')
+}
+
+/**
+ * A stored deck stylesheet (rules 1 and 2 applied) in the form its author wrote: `:root` and `body`, vw/vh
+ * and rem. What the rewrite decided for good (size @media at import size, @import inlined, @font-face moved
+ * to the document) stays decided. rewriteDeckCss(authorCss(css)).css gives back `css`.
+ */
+export function authorCss(css: string): string {
+  const decls = (ds: Decl[]): Decl[] => ds.map((d) => ({ ...d, value: originalUnits(d.value) }))
+  const walk = (nodes: CssNode[]): CssNode[] =>
+    nodes.map((n): CssNode => {
+      if (n.kind === 'rule') return { ...n, head: authorSelector(n.head), decls: decls(n.decls), rules: walk(n.rules) }
+      if (n.head === 'keyframes' || n.head === '-webkit-keyframes') return { ...n, rules: n.rules.map((k) => ({ ...k, decls: decls(k.decls) })) }
+      if (n.head === 'property') return n
+      return { ...n, decls: decls(n.decls), rules: walk(n.rules) }
+    })
+  return serializeCss(walk(parseCss(css)))
+}
+
 // ---- edits (css.setRule, css.setVar) ------------------------------------------------------
 
 const sameSelector = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').replace(/\s*([,>+~])\s*/g, '$1').trim() === b.replace(/\s+/g, ' ').replace(/\s*([,>+~])\s*/g, '$1').trim()

@@ -1,13 +1,13 @@
 {
   "name": "scistage",
-  "version": "0.23.10",
+  "version": "0.23.16",
   "description": "Desktop studio for interactive scientific presentations",
   "license": "Apache-2.0",
   "private": true,
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build && vite build -c vite.player.config.ts && node scripts/player-resources.mjs && vite build -c vite.mcp.config.ts && node scripts/mcp-bundle.mjs",
+    "build": "electron-vite build && vite build -c vite.player.config.ts && vite build -c vite.playerdoc.config.ts && node scripts/player-resources.mjs && vite build -c vite.mcp.config.ts && node scripts/mcp-bundle.mjs",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
