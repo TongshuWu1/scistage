@@ -264,6 +264,14 @@ describe('clips of one\'s own, through the commands', () => {
     // A knob that a key follows cannot be taken away.
     expect(error(d, 'clips.update', { clipId: id, patch: { params: [] } })).toMatch(/uses a knob the clip does not have/)
   })
+  it('a new lane made from its first key has both ends as the object is, for every kind', () => {
+    for (const [kind, key, ends] of [['enter', { t: 0, value: '$to' }, ['$to', '$to']], ['exit', { t: 1, value: '$from' }, ['$from', '$from']], ['emphasis', { t: 0, value: '$from' }, ['$from', '$from']]] as const) {
+      const made = result<{ clipId: string }>(deckOf(), 'clips.create', { kind, name: 'Mine' })
+      const d = run(made.deck, 'clips.setKey', { clipId: made.result.clipId, prop: 'rotate', ...key })
+      const def = clipDef(made.result.clipId, d)!
+      expect(def.tracks === 'auto' ? [] : def.tracks.find((t) => t.prop === 'rotate')!.keys.map((k) => [k.t, k.v])).toEqual([[0, ends[0]], [1, ends[1]]])
+    }
+  })
   it('does not copy the clip that belongs to imported HTML slides', () => {
     expect(error(deckOf(), 'clips.create', { from: 'classes' })).toBe("This change comes from the imported deck's own styles and can't be saved as your own animation.")
   })

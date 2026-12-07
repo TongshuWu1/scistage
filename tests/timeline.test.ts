@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { clipDef, NO_LIB, type ClipTrack } from '../src/core/clips'
-import { amountOf, clipMoment, recordedValue, clipTitle, fitHeight, fitScale, formOf, formsFor, inSeconds, knobOf, knobsFor, knobValue, newKnob, usesOfKnob, isTimed, keyRoom, lanesOf, valueOfForm, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '../src/core/timeline'
+import { amountOf, clipMoment, recordedValue, clipTitle, fitHeight, fitScale, firstKeyOf, formOf, formsFor, inSeconds, lanesToAdd, knobOf, knobsFor, knobValue, newKnob, usesOfKnob, isTimed, keyRoom, lanesOf, valueOfForm, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '../src/core/timeline'
 import type { ClipUse } from '../src/core/schema'
 import { keyframesFor } from '../src/core/motion'
 
@@ -240,5 +240,17 @@ describe('knobs of a clip of one\'s own', () => {
     const anims = keyframesFor({ id: 'i', target: 'box', clip: hop.id, at: 0, params: { amount: 90 } }, hop, box as never, box as never, lib)
     expect(anims.find((a) => a.css === 'top')!.keyframes.map((k) => k.value)).toEqual(['300px', '210px', '300px'])
     expect(anims.find((a) => a.css === 'fill')!.keyframes[1]!.value).toBe('#ff0000')
+  })
+})
+
+describe('a new lane', () => {
+  it('offers what the clip does not animate yet', () => {
+    expect(lanesToAdd(clipDef('pulse', NO_LIB)!)).toEqual(['x', 'y', 'w', 'h', 'rotate', 'opacity', 'fill', 'color', 'stroke'])
+    // Fly in moves along x or y by its Direction knob: neither is offered a second time.
+    expect(lanesToAdd(clipDef('fly-in', NO_LIB)!)).toEqual(['w', 'h', 'scale', 'rotate', 'fill', 'color', 'stroke'])
+    expect(lanesToAdd(clipDef('change', NO_LIB)!)).toEqual([])
+  })
+  it('starts a lane that changes nothing, for every kind', () => {
+    expect([firstKeyOf('enter'), firstKeyOf('exit'), firstKeyOf('emphasis'), firstKeyOf('change')]).toEqual([{ t: 0, value: '$to' }, { t: 1, value: '$from' }, { t: 0, value: '$from' }, { t: 0, value: '$from' }])
   })
 })

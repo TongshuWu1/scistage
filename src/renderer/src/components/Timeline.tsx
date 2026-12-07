@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, Link2, Pause, Play, Repeat, X, type LucideIcon } from 'lucide-react'
+import { ChevronLeft, Link2, Pause, Play, Plus, Repeat, X, type LucideIcon } from 'lucide-react'
 import { bezierOf, clipDef, EASES, type ClipParam, type ClipTrack, type EaseId, type MotionLib, type TrackProp, type Value } from '@core/clips'
 import { isLockedKey, usesInWords, usesOfClip } from '@core/clipEdit'
 import { beatLength, itemLength, objectAt, type StaggerOrder } from '@core/motion'
 import type { ClipUse, Component, Deck, Slide } from '@core/schema'
-import { clipMoment, clipTitle, fitHeight, fitScale, inSeconds, isTimed, keyRoom, LANE_NAMES, lanesOf, ROW_PX as ROW, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '@core/timeline'
+import { clipMoment, clipTitle, firstKeyOf, fitHeight, fitScale, inSeconds, isTimed, keyRoom, LANE_NAMES, lanesOf, lanesToAdd, ROW_PX as ROW, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '@core/timeline'
 import { Button, ContextMenu, Field, IconButton, Select, type MenuItem } from '../ui'
 import { CURVE_PATHS, type MyCurves } from '../properties/widgets'
 import { KeyPanel, KnobsPanel } from './KeyPanel'
@@ -132,6 +132,8 @@ export function Timeline(props: {
   const [keySel, setKeySel] = useState<KeyAt | null>(null)
   /** The list of the open clip's knobs is shown where the selected key's panel goes. */
   const [knobsOpen, setKnobsOpen] = useState(false)
+  /** The list of lanes that can be added to the open clip, under its button. */
+  const [laneMenu, setLaneMenu] = useState<{ x: number; y: number } | null>(null)
   const [keyDrag, setKeyDrag] = useState<(KeyAt & { x: number; span: number; to: number; moved: boolean }) | null>(null)
   /** The key that was copied (Ctrl+C on a key): pasted into a lane of the same property. */
   const copied = useRef<{ prop: TrackProp; v: Value; ease?: string } | null>(null)
@@ -547,6 +549,21 @@ export function Timeline(props: {
                 Knobs{openDef.params.length > 0 ? ` · ${openDef.params.length}` : ''}
               </Button>
             )}
+            {!disabled && !openDef.importOnly && lanesToAdd(openDef).length > 0 && (
+              <Button
+                className="tl-btn"
+                icon={<Plus size={12} />}
+                aria-haspopup="menu"
+                aria-expanded={laneMenu !== null}
+                tooltip="Animate one more thing: a lane for its place, size, turn, see-through or a color"
+                onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect()
+                  setLaneMenu(laneMenu ? null : { x: r.left, y: r.bottom + 4 })
+                }}
+              >
+                Lane
+              </Button>
+            )}
             {openDef.custom && usesOfClip(deck, open.clip).length > 1 && !disabled && (
               <Button className="tl-btn" tooltip="Give this animation its own copy, so that changes here leave the others as they are" onClick={() => props.onSeparate(open.id)}>
                 Make separate copy
@@ -738,6 +755,14 @@ export function Timeline(props: {
         </div>
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />}
+      {laneMenu && open && openDef && (
+        <ContextMenu
+          x={laneMenu.x}
+          y={laneMenu.y}
+          items={lanesToAdd(openDef).map((prop) => ({ label: LANE_NAMES[prop], onClick: () => props.onClipEdit(open.id, [{ op: 'set', prop, ...firstKeyOf(openDef.kind) }], 'Add lane') }))}
+          onClose={() => setLaneMenu(null)}
+        />
+      )}
     </section>
   )
 }

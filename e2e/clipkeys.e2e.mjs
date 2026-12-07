@@ -64,7 +64,7 @@ await win.locator('.step-timeline').click(); await wait(200)
 t.equal('closed: no lanes', [await laneNames(), await win.getByTestId('timeline-clip').count()], [[], 0])
 await block('i1').dblclick(); await wait(200)
 t.equal('double-click a block: its row grows into the lanes this animation plays (it flies in from the left)', await laneNames(), ['Position X', 'Opacity'])
-t.equal('the header says which clip is open, and that it is a built-in one', await crumb(), '› Fly in Built in Knobs · 2')
+t.equal('the header says which clip is open, and that it is a built-in one', await crumb(), '› Fly in Built in Knobs · 2 Lane')
 t.equal('the last key of a lane of an entrance is fixed (the object as it is on the slide), the first is free', [await keys('x'), await keys('opacity')], [['0 free', '1 fixed'], ['0 free', '1 fixed']])
 t.ok('a fixed key says why', (await key('x', 1).getAttribute('title')).includes('ends as it is on the slide'))
 {
@@ -90,7 +90,7 @@ t.ok('Make my own: a copy is saved in the presentation and this animation plays 
   t.equal('the key that was asked for is in it, as a copy of the key before it', xLane(mine).keys.map((k) => [k.t, JSON.stringify(k.v)]), [[0, '{"$to":true,"add":{"$param":"distance"},"times":-1}'], [0.5, '{"$to":true,"add":{"$param":"distance"},"times":-1}'], [1, '"$to"']])
   t.equal('the other animation still plays the built-in one', item('i2').clip, 'fly-in')
 }
-t.equal('the drawer shows the new key, selected, and the clip as one\'s own', [await keys('x'), await key('x', 0.5).getAttribute('aria-pressed'), await crumb()], [['0 free', '0.5 free', '1 fixed'], 'true', '› Fly in (mine) Used once · on slide 1 Knobs · 2'])
+t.equal('the drawer shows the new key, selected, and the clip as one\'s own', [await keys('x'), await key('x', 0.5).getAttribute('aria-pressed'), await crumb()], [['0 free', '0.5 free', '1 fixed'], 'true', '› Fly in (mine) Used once · on slide 1 Knobs · 2 Lane'])
 await undo()
 t.ok('the copy and the key are one undo step', await until(() => read().clips.length === 1 && item('i1').clip === 'fly-in'), JSON.stringify([read().clips.length, item('i1').clip]))
 await win.keyboard.press('Control+y')
@@ -193,7 +193,7 @@ t.equal('Enter on the block closes the clip', [await laneNames(), await win.getB
 // ============================================================ a clip used by several animations
 await chip(2).click(); await wait(200)
 await block('j1').focus(); await win.keyboard.press('Enter'); await wait(200)
-t.equal('Enter opens it too. A clip of one\'s own says how often it is used', [await laneNames(), await crumb()], [['Position Y'], '› Hop Used 2 times · on slide 1 Knobs Make separate copy'])
+t.equal('Enter opens it too. A clip of one\'s own says how often it is used', [await laneNames(), await crumb()], [['Position Y'], '› Hop Used 2 times · on slide 1 Knobs Lane Make separate copy'])
 t.equal('an emphasis starts and ends as the object is: both ends are fixed', await keys('y'), ['0 fixed', '0.5 free', '1 fixed'])
 {
   const from = await key('y', 0.5).boundingBox()
@@ -203,7 +203,7 @@ t.equal('an emphasis starts and ends as the object is: both ends are fixed', awa
 }
 await win.getByRole('button', { name: 'Make separate copy' }).click()
 t.ok('Make separate copy: this animation gets a clip of its own, the other keeps the first', await until(() => item('j1').clip === 'c-emphasis-2' && item('j2').clip === 'c-emphasis-1'), JSON.stringify([item('j1').clip, item('j2').clip]))
-t.equal('the copy is used once, so the button is gone', await crumb(), '› Hop copy Used once · on slide 1 Knobs')
+t.equal('the copy is used once, so the button is gone', await crumb(), '› Hop copy Used once · on slide 1 Knobs Lane')
 await block('j3').dblclick(); await wait(200)
 t.equal('a plain Change has no lanes, and says why', [await laneNames(), (await win.locator('.tl-nolanes').innerText()).startsWith('This change works out by itself')], [['No lanes'], true])
 await block('j3').dblclick(); await wait(150)
@@ -336,6 +336,30 @@ await chip(2).click(); await wait(200)
   t.equal('the Animation tab shows the knob for this use, with what it starts as', await height.inputValue(), '60')
   await height.fill('90'); await height.press('Enter')
   t.ok('set it for this use', await until(() => item('j1').params?.amount === 90), JSON.stringify(item('j1')))
+}
+
+// ============================================================ a new lane
+// Hop copy is still open (the Agent's, on click 2): it gets a Turn lane.
+{
+  const hopCopy = () => clip('c-emphasis-2')
+  await win.getByRole('tab', { name: 'Animation', exact: true }).click().catch(() => {})
+  const laneButton = win.getByTestId('timeline-clip').getByRole('button', { name: 'Lane', exact: true })
+  await laneButton.click(); await wait(150)
+  t.equal('"Lane" lists what the animation does not animate yet', await win.locator('.context-menu [role="menuitem"]').allInnerTexts(), ['Position X', 'Width', 'Height', 'Size', 'Turn', 'Opacity', 'Fill', 'Text color', 'Outline'])
+  await win.getByRole('menuitem', { name: 'Turn', exact: true }).click()
+  t.ok('pick Turn: the clip has a Turn lane whose two ends are the object as it is', await until(() => JSON.stringify(hopCopy().tracks.find((k) => k.prop === 'rotate')?.keys) === JSON.stringify([{ t: 0, v: '$from' }, { t: 1, v: '$from' }])), JSON.stringify(hopCopy().tracks))
+  t.equal('the drawer shows it, with its fixed ends', [await laneNames(), await keys('rotate')], [['Position Y', 'Turn'], ['0 fixed', '1 fixed']])
+  await win.mouse.dblclick(...(await onLane('rotate', 0.5))); await wait(200)
+  t.ok('double-click the new lane: a key at half of the clip, as the object is so far', await until(() => { const k = hopCopy().tracks.find((x) => x.prop === 'rotate').keys; return k.length === 3 && k[1].t === 0.5 }), JSON.stringify(hopCopy().tracks))
+  const turnPanel = win.getByRole('complementary', { name: 'Selected key' })
+  await turnPanel.getByLabel('Value of the Turn key').selectOption('fromAdd')
+  const plusTurn = turnPanel.getByLabel('Plus of the Turn key')
+  await plusTurn.fill('15'); await plusTurn.press('Enter')
+  t.ok('give it a value: 15 degrees more than the object has', await until(() => JSON.stringify(hopCopy().tracks.find((x) => x.prop === 'rotate').keys[1].v) === '{"$from":true,"add":15}'), JSON.stringify(hopCopy().tracks))
+  await win.screenshot({ path: join(outputDir, 'a2d-lane.png') })
+  await laneButton.click(); await wait(150)
+  t.ok('Turn is no longer offered', !(await win.locator('.context-menu [role="menuitem"]').allInnerTexts()).includes('Turn'))
+  await win.keyboard.press('Escape'); await wait(100)
 }
 
 // ============================================================ the show plays the keys

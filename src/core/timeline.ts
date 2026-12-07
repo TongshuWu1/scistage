@@ -263,6 +263,32 @@ export function startAmount(form: ValueForm, prop: TrackProp, old: Value): numbe
 }
 export const START_KEY_COLOR = '#f5a623'
 
+// ============================================================ a new lane
+
+/** The lanes a "+ Lane" list offers, in its order. Reveal and Draw are left out: their values are not ones a key panel can set. */
+const ADDABLE: readonly TrackProp[] = ['x', 'y', 'w', 'h', 'scale', 'rotate', 'opacity', 'fill', 'color', 'stroke']
+
+/**
+ * The lanes that can be added to the clip an animation plays: what it does not animate yet. A property that
+ * the clip animates only for some choice of a knob (Fly in moves along x from the left, along y from the top)
+ * is left out, because a second lane without a choice would play together with that one.
+ */
+export function lanesToAdd(def: ClipDef): TrackProp[] {
+  if (def.tracks === 'auto') return []
+  const has = new Set(def.tracks.map((t) => t.prop))
+  return ADDABLE.filter((p) => !has.has(p))
+}
+
+/**
+ * The key that makes a new lane: one of its two ends, as the object is. The other end is given by the kind,
+ * so the lane changes nothing until a key is added in between or a free end is changed.
+ */
+export function firstKeyOf(kind: ClipKind): { t: number; value: Value } {
+  if (kind === 'enter') return { t: 0, value: '$to' }
+  if (kind === 'exit') return { t: 1, value: '$from' }
+  return { t: 0, value: '$from' }
+}
+
 // ============================================================ knobs (spec A2, 3.4)
 
 /** How a value follows a knob: which knob, the form the value has without it, and what an offset is multiplied by. */
