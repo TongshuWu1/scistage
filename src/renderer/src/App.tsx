@@ -294,13 +294,17 @@ export function App(): React.JSX.Element {
   const closedTrigger = trigView?.kind === 'click' && !trigView.open ? clickTrigger(realSlide, trigView.objectId) : null
   // With the timeline open on an object's click trigger (shown closed) at Start, the slide is framed and labelled
   // as that trigger, so it is clear what the drawer edits. On a click, the click's own frame stays: edits on the slide go there.
-  const closedInDrawer = closedTrigger && timelineOpen && editStep === 0 ? closedTrigger : null
-  /** What the timeline drawer shows instead of the click: the trigger picked under the slide or in the Animation tab. */
-  const drawerTrigger = trigView ? (trigView.kind === 'open' ? openTrigger(realSlide) : clickTrigger(realSlide, trigView.objectId)) : null
+  const closedInDrawer = STUDIO_IN_EDITOR && closedTrigger && timelineOpen && editStep === 0 ? closedTrigger : null
+  /**
+   * What the timeline drawer shows instead of the click: the trigger picked under the slide or in the Animation tab.
+   * Triggers in the drawer are part of the in-editor Studio (cleanup C1.1): with the switch off it shows the click, as before.
+   */
+  const drawerView = STUDIO_IN_EDITOR ? trigView : null
+  const drawerTrigger = drawerView ? (drawerView.kind === 'open' ? openTrigger(realSlide) : clickTrigger(realSlide, drawerView.objectId)) : null
   /** The animations in the drawer: the trigger's, or the click's. */
-  const drawerItems = trigView ? (drawerTrigger?.items ?? []) : (realSlide.beats[editStep - 1]?.items ?? [])
+  const drawerItems = drawerView ? (drawerTrigger?.items ?? []) : (realSlide.beats[editStep - 1]?.items ?? [])
   /** An object before and after one of the drawer's animations. */
-  const drawerEnds = (item: ClipUse): { from: Component | null; to: Component | null } => (trigView ? triggerEnds(realSlide, editStep, item) : { from: objectAt(realSlide, item.target, editStep - 1), to: objectAt(realSlide, item.target, editStep) })
+  const drawerEnds = (item: ClipUse): { from: Component | null; to: Component | null } => (drawerView ? triggerEnds(realSlide, editStep, item) : { from: objectAt(realSlide, item.target, editStep - 1), to: objectAt(realSlide, item.target, editStep) })
   const ghostIds = useMemo(() => {
     const later = editStep > 0 ? realSlide.components.filter((c) => !isVisibleAt(realSlide, c.id, editStep)).map((c) => c.id) : []
     if (!closedTrigger) return later
@@ -322,7 +326,7 @@ export function App(): React.JSX.Element {
   // The same when a clip or a curve of the presentation's own changed: the click plays them.
   const heldRev = useRef({ slide: realSlide, clips: deck.clips, eases: deck.eases, n: 0 })
   if (heldRev.current.slide !== realSlide || heldRev.current.clips !== deck.clips || heldRev.current.eases !== deck.eases) heldRev.current = { slide: realSlide, clips: deck.clips, eases: deck.eases, n: heldRev.current.n + 1 }
-  const held = timelineOpen && editStep > 0 && !trigView && !playingNow ? moment : null
+  const held = timelineOpen && editStep > 0 && !drawerView && !playingNow ? moment : null
   // "Scope" is what the user is editing: the slide's objects, or the children of the group they double-clicked into.
   // Groups can sit inside groups: double-click goes one level deeper, Esc one level up. scopePath is the chain, outermost first.
   const scopePath = groupPath(slide, enteredGroupId)
@@ -2443,9 +2447,9 @@ export function App(): React.JSX.Element {
               slide={realSlide}
               click={editStep}
               trigger={
-                trigView
+                drawerView
                   ? {
-                      title: trigView.kind === 'open' ? 'When the slide opens' : `When ${triggerName(trigView.objectId)} is clicked`,
+                      title: drawerView.kind === 'open' ? 'When the slide opens' : `When ${triggerName(drawerView.objectId)} is clicked`,
                       items: drawerItems,
                       loops: drawerTrigger && isOpen(drawerTrigger) && drawerTrigger.loop !== false ? (drawerTrigger.loop === true ? 'loops forever' : `loops ${drawerTrigger.loop}×`) : null,
                       ends: drawerEnds,
