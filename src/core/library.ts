@@ -136,7 +136,20 @@ export interface PresInfo {
 }
 
 type Fail = { ok: false; error: string } | { ok: false; canceled: true }
-export type OpenResult = { ok: true; deck: Deck; info: PresInfo; /** SciStage did not close properly last time. */ crashed: boolean; /** An older project.json was converted. */ migrated: boolean } | Fail
+export type OpenResult =
+  | {
+      ok: true
+      deck: Deck
+      info: PresInfo
+      /** SciStage did not close properly last time. */
+      crashed: boolean
+      /** An older project.json was converted. */
+      migrated: boolean
+      /** The newest numbered version (the 7 of "V7"), or null; and whether the deck differs from it. */
+      latest: number | null
+      edited: boolean
+    }
+  | Fail
 export type WriteResult = { ok: true } | { ok: false; reason: 'outside' | 'readonly' | 'error'; error: string }
 export type CopyResult = { ok: true; path: string; name: string } | Fail
 
@@ -150,6 +163,10 @@ export interface HomeItem extends RecentEntry {
   parent: string
   /** The first slide as a data: URL, or null if there is no thumbnail yet. */
   thumb: string | null
+  /** The newest numbered version (the 7 of "V7"), or null if none was saved yet. */
+  latest: number | null
+  /** Its milestones, newest first: the name, and the version file to preview. */
+  milestones: { n: number; name: string; file: string }[]
 }
 export interface HomeData {
   libraryDir: string

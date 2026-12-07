@@ -42,6 +42,8 @@ import { ContextMenu, type MenuItem } from './components/ContextMenu'
 import { UpdateBanner } from './components/UpdateBanner'
 import { Check, CircleDot, Lock, LoaderCircle, Palette } from 'lucide-react'
 import { AppMark, Home } from './components/Home'
+import { SavedVersion, VersionsPanel, versionName } from './components/Versions'
+import type { VersionEntry } from '@core/versions'
 import { autosaveStopped, setBeforeClose } from './session'
 import { IconArrange, IconArrow, IconChevron, IconEquation, IconImage, IconLine, IconOpen, IconPlay, IconRedo, IconShape, IconSlide, IconText, IconUndo, IconVideo } from './components/Icons'
 import { Banner, Button, Chip, Dialog, Icon, IconButton, Thumbnail, Toast, Toasts } from './ui'
@@ -73,6 +75,16 @@ export function App(): React.JSX.Element {
   const [homeError, setHomeError] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  // ---- versions: the newest numbered one, the deck it holds (while known), the panel, and a version being looked at ----
+  const [latest, setLatest] = useState<number | null>(null)
+  /** The deck object that equals the newest version, or null when the working copy is known to differ. */
+  const [versionDeck, setVersionDeck] = useState<Deck | null>(null)
+  const [versionsOpen, setVersionsOpen] = useState(false)
+  const [justSaved, setJustSaved] = useState<{ n: number; file: string } | null>(null)
+  /** Looking at an old version, read-only. `back` is the editing state to return to. */
+  const [preview, setPreview] = useState<{ entry: VersionEntry; back: History; backSlide: number } | null>(null)
+  const previewRef = useRef(preview)
+  previewRef.current = preview
   /** A question in the middle of the window. `leave` holds what to do if the user goes on without saving. */
   const [ask, setAsk] = useState<{ kind: 'leave'; go: () => void } | { kind: 'notSaved' } | { kind: 'copied'; path: string; name: string } | null>(null)
   const [slideIndex, setSlideIndex] = useState(0)
@@ -99,6 +111,8 @@ export function App(): React.JSX.Element {
   const clipboard = useRef<Component[]>([])
 
   const deck = hist.present
+  const histRef = useRef(hist)
+  histRef.current = hist
   const index = Math.min(slideIndex, deck.slides.length - 1)
   const slide = deck.slides[index]!
   // "Scope" is what the user is editing: the slide's objects, or the children of the group they double-clicked into.
@@ -111,7 +125,10 @@ export function App(): React.JSX.Element {
   const selected = selectedItems.length === 1 ? selectedItems[0]! : null
 
   /** Apply an edit. Edits sharing a key within a second (typing, nudging) merge into one undo step. */
-  const edit = useCallback((d: Deck, key: string | null = null): void => setHist((h) => commit(h, d, key)), [])
+  const edit = useCallback((d: Deck, key: string | null = null): void => {
+    // A version that is only being looked at cannot be changed.
+    if (!previewRef.current) setHist((h) => commit(h, d, key))
+  }, [])
 
   /** Replace the objects in scope. */
   const commitItems = (next: Component[], key: string | null = null): void => edit(setScopeItems(deck, slide.id, entered, next), key)
@@ -167,7 +184,8 @@ export function App(): React.JSX.Element {
     a.timer = null
     if (a.writing) await a.writing
     const l = live.current
-    if (autosaveStopped() || !l.pres) return true
+    // While an old version is being looked at there is nothing to write: the working copy is untouched.
+    if (autosaveStopped() || !l.pres || previewRef.current) return true
     const next = deckToWrite()
     if (next.base === a.saved && next.draft === a.draft) return true
     if (l.pres.readOnly || a.blocked) return false
@@ -213,7 +231,7 @@ export function App(): React.JSX.Element {
   const schedule = (): void => {
     const a = auto.current
     const l = live.current
-    if (autosaveStopped() || l.view !== 'editor' || !l.pres || l.pres.readOnly || a.blocked || a.retrying) return
+    if (autosaveStopped() || previewRef.current || l.view !== 'editor' || !l.pres || l.pres.readOnly || a.blocked || a.retrying) return
     const next = deckToWrite()
     if (next.base === a.saved && next.draft === a.draft) return
     const now = Date.now()
@@ -304,6 +322,10 @@ export function App(): React.JSX.Element {
     setSaveState('saved')
     setHomeError(null)
     setRenaming(isNew ? r.deck.title : null)
+    setLatest(r.latest)
+    setVersionDeck(r.edited ? null : r.deck)
+    setPreview(null)
+    setJustSaved(null)
     setToast(r.crashed ? 'SciStage closed unexpectedly last time. Your work was autosaved.' : null)
     setSlideIndex(0)
     setSelectedId(null)
@@ -322,12 +344,15 @@ export function App(): React.JSX.Element {
   }
 
   /** Open through the main process: a file dialog, a new folder, or a listed presentation. */
-  const openWith = (request: () => Promise<OpenResult>, isNew = false): void =>
+  const openWith = (request: () => Promise<OpenResult>, isNew = false, then?: () => void): void =>
     leaving(() => {
       setOpening(true)
       void request()
         .then((r) => {
-          if (r.ok) load(r, isNew)
+          if (r.ok) {
+            load(r, isNew)
+            then?.()
+          }
           else if ('error' in r) {
             if (live.current.view === 'editor') setStatus({ kind: 'error', text: r.error })
             else setHomeError(r.error)
@@ -338,12 +363,16 @@ export function App(): React.JSX.Element {
   const open = (): void => openWith(() => window.scistage.openPresentation())
   const newPresentation = (kind: 'blank' | 'sample' = 'blank', folder: string | null = null): void => openWith(() => window.scistage.newPresentation(kind, folder), kind === 'blank')
   const openDropped = (files: File[]): void => openWith(() => window.scistage.openDropped(files))
-  const openListed = (path: string): void => openWith(() => window.scistage.openListed(path))
+  /** `version`: go straight to looking at that version (a milestone picked on Home). */
+  const openListed = (path: string, version?: string): void => openWith(() => window.scistage.openListed(path), false, version ? () => previewVersion(version) : undefined)
 
   const goHome = (): void =>
     leaving(() => {
       // Home shows at once; the main process finishes with the presentation (its thumbnail, its folder name) meanwhile.
       void window.scistage.closePresentation()
+      setPreview(null)
+      setVersionsOpen(false)
+      setJustSaved(null)
       setPres(null)
       setView('home')
       setHist(initHistory(blankDeck()))
@@ -359,6 +388,91 @@ export function App(): React.JSX.Element {
     edit({ ...deck, title })
     void window.scistage.renamePresentation(title).then((info) => info && setPres(info))
   }
+
+  // ---- versions ----
+
+  /** Ctrl+S: keep the presentation as it is now as the next numbered version. */
+  const saveVersion = (): void => {
+    if (previewRef.current || !live.current.pres) return
+    if (live.current.pres.readOnly) return setStatus({ kind: 'error', text: 'This presentation is read-only here, so versions cannot be saved. Save a copy first.' })
+    commitText()
+    const a = auto.current
+    if (a.timer) clearTimeout(a.timer)
+    a.timer = null
+    const deckNow = live.current.deck
+    void (a.writing ?? Promise.resolve(true))
+      .then(() => window.scistage.saveVersion(serializeDeck(deckNow)))
+      .then((r) => {
+        if (!r.ok) return setStatus({ kind: 'error', text: r.error })
+        // Saving a version writes the working copy too.
+        a.saved = deckNow
+        a.draft = null
+        a.since = 0
+        setLatest(r.n)
+        setVersionDeck(deckNow)
+        if (live.current.deck === deckNow) setSaveState('saved')
+        else scheduleRef.current()
+        if (r.unchanged) setToast(`No changes since V${r.n}`)
+        else {
+          setToast(null)
+          setJustSaved({ n: r.n, file: r.file })
+        }
+      })
+  }
+
+  /** Look at an old version without changing anything. */
+  const previewVersion = (file: string): void => {
+    commitText()
+    void flush().then(() =>
+      window.scistage.readVersion(file).then((r) => {
+        if (!r.ok) return setStatus({ kind: 'error', text: r.error })
+        setPreview((p) => ({ entry: r.entry, back: p?.back ?? histRef.current, backSlide: p?.backSlide ?? live.current.index }))
+        setHist(initHistory(r.deck))
+        setSlideIndex(0)
+        setSelectedIds([])
+        setEnteredGroupId(null)
+        setTool(null)
+        setStatus(null)
+      })
+    )
+  }
+  const backToCurrent = (): void => {
+    const p = previewRef.current
+    if (!p) return
+    setPreview(null)
+    setHist(p.back)
+    setSlideIndex(p.backSlide)
+    setSelectedIds([])
+    setEnteredGroupId(null)
+  }
+  /** Restore: the old version becomes the working copy and a new version on top. What was current is kept as an automatic version. */
+  const restoreVersion = (v: VersionEntry): void => {
+    commitText()
+    const current = previewRef.current ? previewRef.current.back.present : live.current.deck
+    void flush().then(() =>
+      window.scistage.restoreVersion(v.file, serializeDeck(current)).then((r) => {
+        if (!r.ok) return setStatus({ kind: 'error', text: r.error })
+        const a = auto.current
+        a.saved = r.deck
+        a.draft = null
+        a.since = 0
+        setPreview(null)
+        setHist(initHistory(r.deck))
+        setSlideIndex(0)
+        setSelectedIds([])
+        setEnteredGroupId(null)
+        setLatest(r.n)
+        setVersionDeck(r.deck)
+        setSaveState('saved')
+        setStatus({ kind: 'info', text: `Restored ${v.kind === 'manual' ? `V${v.n}` : 'the automatic version'} as V${r.n}. What you had before is kept as an automatic version.` })
+      })
+    )
+  }
+  const saveVersionAsNew = (file: string): void =>
+    void window.scistage.saveVersionAsNew(file).then((r) => {
+      if (r.ok) setAsk({ kind: 'copied', path: r.path, name: r.name })
+      else if ('error' in r) setStatus({ kind: 'error', text: r.error })
+    })
 
   /** File > Save a Copy…, and "Save a copy" on the read-only and not-saved messages. */
   const saveCopy = (where: 'ask' | 'library'): void => {
@@ -737,6 +851,8 @@ export function App(): React.JSX.Element {
     open: () => open(),
     home: () => goHome(),
     saveCopy: () => saveCopy('ask'),
+    saveVersion: () => saveVersion(),
+    versions: () => setVersionsOpen((o) => !o),
     exportHtml: () => exportHtml(),
     exportPdf: () => exportPrint('pdf'),
     exportPng: () => exportPrint('png'),
@@ -799,10 +915,6 @@ export function App(): React.JSX.Element {
       setTimeout(() => actionsRef.current[k](), 0)
     }
   }
-  const saveNow = (): void =>
-    void flush().then((ok) => {
-      if (ok) setStatus({ kind: 'info', text: 'Saved. SciStage saves your work as you go.' })
-    })
   const actionsRef = useRef(actions)
   actionsRef.current = actions
   const escape = (): void => {
@@ -815,7 +927,7 @@ export function App(): React.JSX.Element {
       setSelectedId(entered)
     } else setSelectedIds([])
   }
-  const liveNow = { view, pres, editingId, entered, slideId: slide.id, saveNow, presenting, showRole: show?.role ?? null, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
+  const liveNow = { view, pres, editingId, entered, slideId: slide.id, presenting, showRole: show?.role ?? null, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
   const live = useRef(liveNow)
   live.current = liveNow
 
@@ -839,8 +951,8 @@ export function App(): React.JSX.Element {
       if (s.presenting || s.view !== 'editor') return
 
       // Shortcuts that work everywhere, including inside text boxes.
-      // Ctrl+S is a habit: it writes right away and says that saving happens by itself.
-      if (ctrl && k === 's') return void (e.preventDefault(), s.saveNow())
+      // Ctrl+S saves a numbered version. The work itself is saved all the time anyway.
+      if (ctrl && k === 's') return void (e.preventDefault(), run.saveVersion())
       if (k === 'F5') return void (e.preventDefault(), e.shiftKey ? run.presentCurrent() : run.present())
       if (ctrl && k === 'm') return void (e.preventDefault(), run.addSlide())
 
@@ -1102,7 +1214,7 @@ export function App(): React.JSX.Element {
   const unsaved = saveState === 'failed' || saveState === 'outside' || (!!pres?.readOnly && deck !== auto.current.saved)
   return (
     <ThemeContext.Provider value={deck.theme}>
-    <div className="app">
+    <div className={versionsOpen ? 'app versions-open' : 'app'}>
       <div className="topbar">
         <button type="button" className="home-link" title="Home" aria-label="Home" onClick={goHome}>
           <AppMark />
@@ -1127,7 +1239,7 @@ export function App(): React.JSX.Element {
             }}
           />
         ) : (
-          <button type="button" className="deck-title" title={pres?.readOnly ? deck.title : 'Rename'} disabled={!!pres?.readOnly} onClick={() => setRenaming(deck.title)}>
+          <button type="button" className="deck-title" title={pres?.readOnly || preview ? deck.title : 'Rename'} disabled={!!pres?.readOnly || !!preview} onClick={() => setRenaming(deck.title)}>
             {deck.title || UNTITLED}
           </button>
         )}
@@ -1145,14 +1257,19 @@ export function App(): React.JSX.Element {
                 Not saved
               </Chip>
             </button>
-          ) : saveState === 'saving' ? (
-            <Chip icon={<Icon of={LoaderCircle} size={14} />} title={pres?.folder}>
-              Saving…
-            </Chip>
           ) : (
-            <Chip tone="success" icon={<Icon of={Check} size={14} />} title={pres?.folder}>
-              Saved
-            </Chip>
+            <span className="chip-anchor">
+              <button type="button" className="chip-button" title="Versions" aria-expanded={versionsOpen} onClick={() => setVersionsOpen((o) => !o)}>
+                {preview ? (
+                  <Chip icon={<Icon of={Lock} size={14} />}>Viewing {preview.entry.kind === 'manual' ? `V${preview.entry.n}` : 'an automatic version'}</Chip>
+                ) : (
+                  <Chip tone={saveState === 'saving' ? 'info' : 'success'} icon={<Icon of={saveState === 'saving' ? LoaderCircle : Check} size={14} />} title={pres?.folder}>
+                    {latest === null ? (saveState === 'saving' ? 'Saving…' : 'Saved') : `V${latest}${deck !== versionDeck ? ' · edited' : ''}`}
+                  </Chip>
+                )}
+              </button>
+              {justSaved && <SavedVersion key={justSaved.file} n={justSaved.n} file={justSaved.file} onClose={() => setJustSaved(null)} />}
+            </span>
           )}
           <Button variant="primary" size={32} icon={<IconPlay />} tooltip="Present from this slide" shortcut="Shift+F5" onClick={() => present(index)}>
             Present
@@ -1250,6 +1367,23 @@ export function App(): React.JSX.Element {
       </div>
 
       <UpdateBanner status={update} onDismiss={() => setUpdate({ state: 'idle' })} />
+      {preview && (
+        <Banner
+          actions={
+            <>
+              <Button disabled={!!pres?.readOnly} onClick={() => restoreVersion(preview.entry)}>
+                Restore this version
+              </Button>
+              <Button onClick={() => saveVersionAsNew(preview.entry.file)}>Save as new presentation…</Button>
+              <Button variant="primary" onClick={backToCurrent}>
+                Back to current
+              </Button>
+            </>
+          }
+        >
+          Viewing {versionName(preview.entry)}, read-only.
+        </Banner>
+      )}
       {saveState === 'outside' && (
         <Banner
           tone="warning"
@@ -1334,6 +1468,19 @@ export function App(): React.JSX.Element {
           )}
         </aside>
       </div>
+
+      {versionsOpen && (
+        <VersionsPanel
+          tick={`${saveState}:${latest}:${preview?.entry.file ?? ''}`}
+          readOnly={!!pres?.readOnly}
+          previewing={preview?.entry.file ?? null}
+          onClose={() => setVersionsOpen(false)}
+          onPreview={previewVersion}
+          onRestore={restoreVersion}
+          onSaveAsNew={saveVersionAsNew}
+          onBack={backToCurrent}
+        />
+      )}
 
       <footer className="status">
         <span>

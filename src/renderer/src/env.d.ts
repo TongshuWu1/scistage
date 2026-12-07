@@ -1,6 +1,7 @@
 import type { Deck } from '@core/schema'
 import type { Intent, PresentState } from '@core/present'
 import type { PrintSteps } from '@core/print'
+import type { SaveVersionResult, VersionEntry, VersionList } from '@core/versions'
 import type { CopyResult, HomeData, HomeOps, OpenResult, PresInfo, WriteResult } from '@core/library'
 
 export type PresentRole = 'audience' | 'presenter'
@@ -30,7 +31,7 @@ export type UpdateStatus =
   | { state: 'error'; message: string }
 
 export type MenuAction =
-  | 'new' | 'open' | 'home' | 'saveCopy' | 'exportHtml' | 'exportPdf' | 'exportPng'
+  | 'new' | 'open' | 'home' | 'saveCopy' | 'saveVersion' | 'versions' | 'exportHtml' | 'exportPdf' | 'exportPng'
   | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete' | 'bringFront' | 'sendBack'
   | 'selectAll' | 'bringForward' | 'sendBackward' | 'group' | 'ungroup'
   | 'alignLeft' | 'alignCenter' | 'alignRight' | 'alignTop' | 'alignMiddle' | 'alignBottom' | 'distributeH' | 'distributeV'
@@ -57,6 +58,13 @@ declare global {
       renamePresentation(title: string): Promise<PresInfo | null>
       closePresentation(): Promise<void>
       saveCopy(deckJson: string, where: 'ask' | 'library'): Promise<CopyResult>
+      versions(): Promise<VersionList | null>
+      saveVersion(deckJson: string): Promise<SaveVersionResult>
+      editVersion(file: string, change: { description?: string; milestone?: { name: string } | null }): Promise<boolean>
+      readVersion(file: string): Promise<{ ok: true; deck: Deck; entry: VersionEntry } | { ok: false; error: string }>
+      restoreVersion(file: string, deckJson: string): Promise<{ ok: true; deck: Deck; n: number } | { ok: false; error: string }>
+      saveVersionAsNew(file: string): Promise<CopyResult>
+      onVersionsChanged(cb: () => void): () => void
       onOpenRequest(cb: (path: string) => void): () => void
       onCloseRequest(cb: () => void): () => void
       closeReady(ok: boolean): void

@@ -31,6 +31,22 @@ import {
 } from '../core/library'
 import { resetAssets, useProjectAssets } from './assets'
 import { atomicWrite, copyPresentation, setupHomeLibrary } from './homeLibrary'
+import {
+  addAuto,
+  addManual,
+  editVersion,
+  emptyIndex,
+  latestManual,
+  parseIndex,
+  reconcile,
+  thin,
+  thumbFile,
+  type SaveVersionResult,
+  type VersionEntry,
+  type VersionIndex,
+  type VersionList,
+  type VersionRow
+} from '../core/versions'
 
 /** The presentation that is open. One at a time for now; everything about it lives here, so several windows stay a small change. */
 interface Presentation {
@@ -48,11 +64,18 @@ interface Presentation {
   thumbAt: number
   /** The thumbnail being drawn right now, if any. */
   thumbJob: Promise<void> | null
+  /** The file as it was when opened. Kept as an automatic version at the first change of this session, then null. */
+  openedText: string | null
+  /** When the last automatic version was made. */
+  autoAt: number
 }
 
 /** Holds the title a folder still has to be renamed to, when Windows refused the rename. */
 const RENAME_NOTE = 'rename-to.txt'
 const THUMB_WIDTH = 480
+const VERSION_THUMB_WIDTH = 320
+/** While editing, an automatic version is kept this often. */
+const AUTO_EVERY_MS = 15 * 60_000
 const THUMB_EVERY_MS = 60_000
 
 const stampOf = async (file: string): Promise<FileStamp | null> => {
@@ -147,16 +170,96 @@ export function setupPresentations(o: {
     }
   }
 
-  /** Keep a copy of a deck file as an automatic version (a whole-file copy, whatever it contains). */
-  async function keepAutoVersion(p: Presentation, text: string): Promise<void> {
-    const dir = join(metaDir(p), 'versions')
+  // ---- versions (spec T5): whole copies of the deck file in .scistage/versions, with an index ----
+
+  const versionsDir = (p: Presentation): string => join(metaDir(p), 'versions')
+
+  /** The index, checked against the files that are really there. A lost or broken index is made again from them. */
+  async function loadIndex(p: Presentation): Promise<VersionIndex> {
+    const dir = versionsDir(p)
+    const files: { name: string; mtime: string }[] = []
+    for (const name of await fs.readdir(dir).catch(() => [] as string[])) {
+      if (!/^(v\d{4,}|a-[\dT-]+)\.json$/.test(name)) continue
+      const st = await fs.stat(join(dir, name)).catch(() => null)
+      if (st) files.push({ name, mtime: st.mtime.toISOString() })
+    }
+    return reconcile(parseIndex(await fs.readFile(join(dir, 'index.json'), 'utf8').catch(() => null)) ?? emptyIndex(), files)
+  }
+  async function saveIndex(p: Presentation, index: VersionIndex): Promise<void> {
+    await atomicWrite(join(versionsDir(p), 'index.json'), JSON.stringify(index, null, 2))
+    o.getMain()?.webContents.send('ver:changed')
+  }
+  /** A small picture of a version's first slide, drawn in the background. */
+  function drawVersionThumb(p: Presentation, file: string, text: string): void {
+    void o
+      .thumbnail(text, VERSION_THUMB_WIDTH)
+      .then((png) => atomicWrite(join(versionsDir(p), thumbFile(file)), png))
+      .then(() => o.getMain()?.webContents.send('ver:changed'))
+      .catch(() => undefined)
+  }
+  const newestText = async (p: Presentation, index: VersionIndex): Promise<string | null> => (index.versions[0] ? fs.readFile(join(versionsDir(p), index.versions[0].file), 'utf8').catch(() => null) : null)
+
+  /** Keep `text` as an automatic version. Skipped when it is the same as the newest version there is. Old ones are thinned out. */
+  async function keepAutoVersion(p: Presentation, text: string, reason: string): Promise<void> {
+    const dir = versionsDir(p)
     await fs.mkdir(dir, { recursive: true })
+    let index = await loadIndex(p)
+    if ((await newestText(p, index)) === text) return
     const now = new Date()
+    let file = ''
     for (let n = 0; ; n++) {
-      const file = join(dir, autoVersionName(now, n))
-      if (await exists(file)) continue
-      await fs.writeFile(file, text, { encoding: 'utf8', flag: 'wx' })
-      return
+      file = autoVersionName(now, n)
+      if (!(await exists(join(dir, file)))) break
+    }
+    await fs.writeFile(join(dir, file), text, { encoding: 'utf8', flag: 'wx' })
+    const thinned = thin(addAuto(index, now.toISOString(), file, reason), now)
+    index = thinned.index
+    for (const f of thinned.remove) {
+      await fs.rm(join(dir, f), { force: true }).catch(() => undefined)
+      await fs.rm(join(dir, thumbFile(f)), { force: true }).catch(() => undefined)
+    }
+    await saveIndex(p, index)
+    p.autoAt = Date.now()
+    if (index.versions.some((v) => v.file === file)) drawVersionThumb(p, file, text)
+  }
+
+  /** Keep `text` as the next numbered version. */
+  async function keepManualVersion(p: Presentation, text: string, opts: { description?: string; restoredFrom?: number } = {}): Promise<VersionEntry> {
+    const dir = versionsDir(p)
+    await fs.mkdir(dir, { recursive: true })
+    const added = addManual(await loadIndex(p), new Date().toISOString(), opts)
+    await atomicWrite(join(dir, added.entry.file), text)
+    await saveIndex(p, added.index)
+    drawVersionThumb(p, added.entry.file, text)
+    return added.entry
+  }
+
+  /** Write the working copy. Shared by autosave, Save version and Restore. */
+  async function writeDeck(p: Presentation, deck: Deck): Promise<WriteResult> {
+    if (p.readOnly) return { ok: false, reason: 'readonly', error: 'This presentation is read-only here.' }
+    const text = serializeDeck(deck)
+    try {
+      if (!(await exists(p.dir))) return { ok: false, reason: 'error', error: `The folder of this presentation is gone: ${p.dir}` }
+      const now = await stampOf(p.file)
+      // A deleted file with its folder still there is simply written again.
+      if (now && changedOutside(p.stamp, now) && (await fs.readFile(p.file, 'utf8')) !== p.text) return { ok: false, reason: 'outside', error: 'This presentation was changed outside SciStage.' }
+      if (text === p.text && now) return { ok: true }
+      // The first change of a session: what was there when it was opened is kept as an automatic version.
+      if (p.openedText !== null) {
+        const opened = p.openedText
+        p.openedText = null
+        await keepAutoVersion(p, opened, 'opened').catch(() => undefined)
+      }
+      await atomicWrite(p.file, text)
+      p.stamp = await stampOf(p.file)
+      p.text = text
+      p.title = deck.title
+      p.thumbDirty = true
+      if (Date.now() - p.thumbAt > THUMB_EVERY_MS) void renderThumb(p)
+      if (Date.now() - p.autoAt > AUTO_EVERY_MS) await keepAutoVersion(p, text, 'editing').catch(() => undefined)
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, reason: 'error', error: (err as Error).message }
     }
   }
 
@@ -301,7 +404,7 @@ export function setupPresentations(o: {
       }
     }
 
-    const p: Presentation = { dir, file, readOnly, stamp: await stampOf(file), text, title: parsed.deck.title, syncedTitle: parsed.deck.title, thumbDirty: false, thumbAt: 0, thumbJob: null }
+    const p: Presentation = { dir, file, readOnly, stamp: await stampOf(file), text, title: parsed.deck.title, syncedTitle: parsed.deck.title, thumbDirty: false, thumbAt: 0, thumbJob: null, openedText: readOnly ? null : text, autoAt: Date.now() }
     p.thumbDirty = !readOnly && !(await exists(join(metaDir(dir), 'thumb.png')))
     // A rename that Windows refused last time is done now, before anything in the folder is in use.
     if (!readOnly && (await fs.readFile(join(metaDir(dir), RENAME_NOTE), 'utf8').catch(() => null)) === p.title) await matchName(p, p.title)
@@ -312,7 +415,10 @@ export function setupPresentations(o: {
     // The taskbar's jump list on Windows.
     app.addRecentDocument(p.file)
     if (p.thumbDirty) void renderThumb(p)
-    return { ok: true, deck: parsed.deck, info, crashed, migrated }
+    const index = await loadIndex(p)
+    const latest = latestManual(index)
+    const edited = latest ? (await fs.readFile(join(versionsDir(p), latest.file), 'utf8').catch(() => null)) !== p.text : true
+    return { ok: true, deck: parsed.deck, info, crashed, migrated, latest: latest?.n ?? null, edited }
   }
 
   /** Make a new presentation folder next to the others and open it. */
@@ -390,25 +496,136 @@ export function setupPresentations(o: {
       // Re-validate in the trusted process: never write something we could not open again.
       const parsed = parseDeck(deckJson)
       if (!parsed.ok) return { ok: false, reason: 'error', error: parsed.error }
-      if (p.readOnly) return { ok: false, reason: 'readonly', error: 'This presentation is read-only here.' }
-      const text = serializeDeck(parsed.deck)
+      return writeDeck(p, parsed.deck)
+    })
+  )
+
+  // ---- versions and milestones ----
+
+  /** A version file name that is in the index, or null. The page only ever names files this way. */
+  const versionNamed = async (p: Presentation, file: unknown): Promise<VersionEntry | null> => (typeof file === 'string' ? ((await loadIndex(p)).versions.find((v) => v.file === file) ?? null) : null)
+
+  ipcMain.handle('ver:list', (): Promise<VersionList | null> =>
+    serial(async () => {
+      const p = current
+      if (!p) return null
+      const index = await loadIndex(p)
+      const latest = latestManual(index)
+      const latestText = latest ? await fs.readFile(join(versionsDir(p), latest.file), 'utf8').catch(() => null) : null
+      const versions: VersionRow[] = []
+      for (const v of index.versions) {
+        const png = versions.length < 80 ? await fs.readFile(join(versionsDir(p), thumbFile(v.file))).catch(() => null) : null
+        versions.push({ ...v, thumb: png ? `data:image/png;base64,${png.toString('base64')}` : null })
+      }
+      const st = await fs.stat(p.file).catch(() => null)
+      return { versions, latest: latest?.n ?? null, edited: latestText !== p.text, currentAt: (st?.mtime ?? new Date()).toISOString() }
+    })
+  )
+
+  /** Ctrl+S: write the working copy, then keep it as the next numbered version, unless nothing changed since the last one. */
+  ipcMain.handle('ver:save', (_e, deckJson: unknown): Promise<SaveVersionResult> =>
+    serial(async () => {
+      const p = current
+      if (!p || typeof deckJson !== 'string') return { ok: false, error: 'No presentation is open.' }
+      const parsed = parseDeck(deckJson)
+      if (!parsed.ok) return { ok: false, error: parsed.error }
+      const w = await writeDeck(p, parsed.deck)
+      if (!w.ok) return { ok: false, error: w.error }
       try {
-        if (!(await exists(p.dir))) return { ok: false, reason: 'error', error: `The folder of this presentation is gone: ${p.dir}` }
-        const now = await stampOf(p.file)
-        // A deleted file with its folder still there is simply written again.
-        if (now && changedOutside(p.stamp, now) && (await fs.readFile(p.file, 'utf8')) !== p.text) return { ok: false, reason: 'outside', error: 'This presentation was changed outside SciStage.' }
-        await atomicWrite(p.file, text)
-        p.stamp = await stampOf(p.file)
-        p.text = text
-        p.title = parsed.deck.title
-        p.thumbDirty = true
-        if (Date.now() - p.thumbAt > THUMB_EVERY_MS) void renderThumb(p)
-        return { ok: true }
+        const latest = latestManual(await loadIndex(p))
+        if (latest && (await fs.readFile(join(versionsDir(p), latest.file), 'utf8').catch(() => null)) === p.text) return { ok: true, n: latest.n, file: latest.file, unchanged: true }
+        const entry = await keepManualVersion(p, p.text)
+        return { ok: true, n: entry.n, file: entry.file, unchanged: false }
       } catch (err) {
-        return { ok: false, reason: 'error', error: (err as Error).message }
+        return { ok: false, error: `Could not save the version: ${(err as Error).message}` }
       }
     })
   )
+
+  ipcMain.handle('ver:edit', (_e, file: unknown, change: unknown): Promise<boolean> =>
+    serial(async () => {
+      const p = current
+      const entry = p && !p.readOnly ? await versionNamed(p, file) : null
+      if (!p || !entry || typeof change !== 'object' || change === null) return false
+      const c = change as { description?: unknown; milestone?: unknown }
+      const m = c.milestone as { name?: unknown } | null | undefined
+      await saveIndex(
+        p,
+        editVersion(await loadIndex(p), entry.file, {
+          ...(typeof c.description === 'string' ? { description: c.description } : {}),
+          ...(m === null ? { milestone: null } : m && typeof m.name === 'string' ? { milestone: { name: m.name } } : {})
+        })
+      )
+      return true
+    })
+  )
+
+  /** A version's deck, to look at without changing anything. */
+  ipcMain.handle('ver:read', (_e, file: unknown): Promise<{ ok: true; deck: Deck; entry: VersionEntry } | { ok: false; error: string }> =>
+    serial(async () => {
+      const p = current
+      const entry = p ? await versionNamed(p, file) : null
+      if (!p || !entry) return { ok: false, error: 'This version is no longer there.' }
+      const parsed = parseDeck(await fs.readFile(join(versionsDir(p), entry.file), 'utf8').catch(() => ''))
+      return parsed.ok ? { ok: true, deck: parsed.deck, entry } : { ok: false, error: `This version cannot be opened: ${parsed.error}` }
+    })
+  )
+
+  /**
+   * Restore: the current state is kept as an automatic version, the old version becomes the working
+   * copy, and that is kept as a new numbered version. History only grows.
+   */
+  ipcMain.handle('ver:restore', (_e, file: unknown, deckJson: unknown): Promise<{ ok: true; deck: Deck; n: number } | { ok: false; error: string }> =>
+    serial(async () => {
+      const p = current
+      const entry = p ? await versionNamed(p, file) : null
+      if (!p || !entry || typeof deckJson !== 'string') return { ok: false, error: 'This version is no longer there.' }
+      if (p.readOnly) return { ok: false, error: 'This presentation is read-only here.' }
+      const mine = parseDeck(deckJson)
+      if (!mine.ok) return { ok: false, error: mine.error }
+      try {
+        const text = await fs.readFile(join(versionsDir(p), entry.file), 'utf8')
+        const parsed = parseDeck(text)
+        if (!parsed.ok) return { ok: false, error: `This version cannot be opened: ${parsed.error}` }
+        const name = entry.kind === 'manual' ? `V${entry.n}` : 'an automatic version'
+        p.openedText = null
+        await keepAutoVersion(p, serializeDeck(mine.deck), `before restoring ${name}`)
+        const w = await writeDeck(p, parsed.deck)
+        if (!w.ok) return { ok: false, error: w.error }
+        const made = await keepManualVersion(p, p.text, entry.kind === 'manual' ? { restoredFrom: entry.n } : { description: 'Restored from an automatic version' })
+        return { ok: true, deck: parsed.deck, n: made.n }
+      } catch (err) {
+        return { ok: false, error: `Could not restore: ${(err as Error).message}` }
+      }
+    })
+  )
+
+  /** Save as new presentation…: a version becomes a presentation of its own, without history. */
+  ipcMain.handle('ver:saveAsNew', async (e, file: unknown): Promise<CopyResult> => {
+    const p = current
+    const entry = p ? await versionNamed(p, file) : null
+    if (!p || !entry) return { ok: false, error: 'This version is no longer there.' }
+    const parsed = parseDeck(await fs.readFile(join(versionsDir(p), entry.file), 'utf8').catch(() => ''))
+    if (!parsed.ok) return { ok: false, error: parsed.error }
+    const lib = libraryDir()
+    await fs.mkdir(lib, { recursive: true }).catch(() => undefined)
+    const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender)!, {
+      title: 'Save as new presentation',
+      buttonLabel: 'Save',
+      defaultPath: join(lib, `${safeFileName(parsed.deck.title)} ${entry.kind === 'manual' ? `V${entry.n}` : 'earlier'}${DECK_EXT}`),
+      filters: [{ name: 'SciStage presentations', extensions: [DECK_EXT.slice(1)] }]
+    })
+    if (r.canceled || !r.filePath) return { ok: false, canceled: true }
+    return serial(async () => {
+      try {
+        const copy = await copyPresentation(parsed.deck, join(p.dir, 'assets'), dirname(r.filePath), safeFileName(basename(r.filePath).replace(/\.scistage$/i, '')))
+        offered.add(copy.file)
+        return { ok: true, path: copy.file, name: copy.name }
+      } catch (err) {
+        return { ok: false, error: `Could not save it: ${(err as Error).message}` }
+      }
+    })
+  })
 
   /**
    * The file changed outside SciStage and the user chose a side. The other side is first kept as an
@@ -425,14 +642,16 @@ export function setupPresentations(o: {
         if (choice === 'theirs') {
           const parsed = theirs === null ? null : parseDeck(theirs)
           if (!parsed?.ok) return { ok: false, error: `Their version cannot be opened${parsed ? `: ${parsed.error}` : ''}. Keep yours instead.` }
-          await keepAutoVersion(p, serializeDeck(mine.deck))
+          p.openedText = null
+          await keepAutoVersion(p, serializeDeck(mine.deck), 'before loading a change made outside SciStage')
           p.stamp = await stampOf(p.file)
           p.text = theirs!
           p.title = parsed.deck.title
           p.thumbDirty = true
           return { ok: true, deck: parsed.deck }
         }
-        if (theirs !== null) await keepAutoVersion(p, theirs)
+        p.openedText = null
+        if (theirs !== null) await keepAutoVersion(p, theirs, 'changed outside SciStage')
         const text = serializeDeck(mine.deck)
         await atomicWrite(p.file, text)
         p.stamp = await stampOf(p.file)

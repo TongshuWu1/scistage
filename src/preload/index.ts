@@ -41,6 +41,18 @@ const api = {
   renamePresentation: (title: string) => ipcRenderer.invoke('pres:rename', title),
   closePresentation: () => ipcRenderer.invoke('pres:close'),
   saveCopy: (deckJson: string, where: 'ask' | 'library') => ipcRenderer.invoke('pres:saveCopy', deckJson, where),
+  // ---- versions and milestones of the open presentation ----
+  versions: () => ipcRenderer.invoke('ver:list'),
+  saveVersion: (deckJson: string) => ipcRenderer.invoke('ver:save', deckJson),
+  editVersion: (file: string, change: { description?: string; milestone?: { name: string } | null }) => ipcRenderer.invoke('ver:edit', file, change),
+  readVersion: (file: string) => ipcRenderer.invoke('ver:read', file),
+  restoreVersion: (file: string, deckJson: string) => ipcRenderer.invoke('ver:restore', file, deckJson),
+  saveVersionAsNew: (file: string) => ipcRenderer.invoke('ver:saveAsNew', file),
+  onVersionsChanged: (cb: () => void) => {
+    const fn = (): void => cb()
+    ipcRenderer.on('ver:changed', fn)
+    return () => ipcRenderer.removeListener('ver:changed', fn)
+  },
   onOpenRequest: (cb: (path: string) => void) => {
     const fn = (_e: unknown, p: string): void => cb(p)
     ipcRenderer.on('pres:openRequest', fn)

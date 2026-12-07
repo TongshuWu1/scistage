@@ -72,6 +72,8 @@ t.equal('nothing was put in a temp asset folder or asked', await s.asked(), [])
 
 // ---------- 8. changed outside SciStage
 const versions = join(dir, '.scistage', 'versions')
+/** The automatic versions, newest first: why each was kept, and the text of its file. */
+const autos = () => read(join(versions, 'index.json')).versions.filter((v) => v.kind === 'auto').map((v) => ({ reason: v.reason, text: readFileSync(join(versions, v.file), 'utf8') }))
 const outside = (marker) => { const d = read(file); d.slides[0].notes = marker; writeFileSync(file, JSON.stringify(d, null, 2)) }
 await win.waitForTimeout(1100)
 outside('THEIR NOTES 1')
@@ -81,7 +83,7 @@ t.equal('outside change: their file is not overwritten', read(file).slides[0].no
 t.equal('outside change: chip', await chip(win), 'Not saved')
 await win.getByRole('button', { name: 'Keep mine' }).click()
 t.ok('keep mine: my deck is written', await until(() => read(file).slides[0].notes !== 'THEIR NOTES 1' && read(file).slides[0].components.some((c) => c.type === 'latex')))
-t.equal('keep mine: their version was kept', readdirSync(versions).map((n) => read(join(versions, n)).slides[0].notes), ['THEIR NOTES 1'])
+t.equal('keep mine: their version was kept', autos().filter((v) => v.reason === 'changed outside SciStage').map((v) => JSON.parse(v.text).slides[0].notes), ['THEIR NOTES 1'])
 t.ok('keep mine: banner gone, saved', await until(async () => (await win.locator('.ui-banner').count()) === 0 && (await chip(win)) === 'Saved'))
 const mineCount = read(file).slides[0].components.length
 await win.waitForTimeout(1100)
@@ -91,8 +93,9 @@ await win.getByRole('button', { name: 'Load their version' }).waitFor()
 await win.getByRole('button', { name: 'Load their version' }).click()
 t.ok('load theirs: the editor shows their notes', await until(async () => (await win.locator('.notes-pane textarea').inputValue()) === 'THEIR NOTES 2'))
 t.equal('load theirs: the file is theirs', [read(file).slides[0].notes, read(file).slides[0].components.length], ['THEIR NOTES 2', mineCount])
-t.ok('load theirs: my version was kept', readdirSync(versions).some((n) => readFileSync(join(versions, n), 'utf8').includes('MINE ONLY')))
-t.equal('two automatic versions now', readdirSync(versions).length, 2)
+t.ok('load theirs: my version was kept', autos().some((v) => v.reason === 'before loading a change made outside SciStage' && v.text.includes('MINE ONLY')))
+t.equal('automatic versions so far, newest first', autos().map((v) => v.reason), ['before loading a change made outside SciStage', 'changed outside SciStage', 'opened'])
+t.ok('the first one is the presentation as it was when opened', JSON.parse(autos().at(-1).text).title === 'Untitled presentation')
 
 // ---------- closing writes the last changes, without asking
 await s.menu('addText'); await win.waitForSelector('.rt-mount .rt'); await win.waitForTimeout(300); await win.keyboard.type('LAST WORDS')

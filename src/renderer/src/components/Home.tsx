@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, House, LayoutGrid, Library, List, MoreHorizontal, Pin, Plus, Search, SearchX } from 'lucide-react'
+import { ChevronDown, ChevronRight, Flag, Folder, FolderOpen, FolderPlus, House, LayoutGrid, Library, List, MoreHorizontal, Pin, Plus, Search, SearchX } from 'lucide-react'
 import { matchesQuery, timeAgo, type FolderNode, type FolderView, type HomeData, type HomeItem, type HomeResult } from '@core/library'
 import { sampleDeck } from '@core/sample'
-import { Banner, Button, ContextMenu, Dialog, Field, Icon, IconButton, Segmented, Toast, Toasts, type MenuItem } from '../ui'
+import { Banner, Button, ContextMenu, Dialog, Icon, IconButton, Segmented, Toast, Toasts, type MenuItem } from '../ui'
+import { NameDialog } from './NameDialog'
 import { Stage } from './Stage'
 import { ThemeContext } from './Theme'
 
@@ -98,6 +99,12 @@ function Card({ item, now, withFolder, act }: { item: HomeItem; now: Date; withF
       <div className="home-card-line">
         <span>{editedLine(item, now, withFolder)}</span>
       </div>
+      {item.milestones[0] && (
+        <span className="home-flag" title={`Milestone: V${item.milestones[0].n}`}>
+          <Icon of={Flag} size={12} />
+          {item.milestones[0].name}
+        </span>
+      )}
       <span className="home-card-more" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
         <IconButton
           label="More"
@@ -120,6 +127,8 @@ function Rows({ items, now, act }: { items: HomeItem[]; now: Date; act: CardActi
           <th>Name</th>
           <th>Folder</th>
           <th>Edited</th>
+          <th>Latest version</th>
+          <th>Milestone</th>
           <th aria-label="More" />
         </tr>
       </thead>
@@ -153,6 +162,8 @@ function Rows({ items, now, act }: { items: HomeItem[]; now: Date; act: CardActi
             </td>
             <td>{item.parent || 'Library'}</td>
             <td>{item.missing ? 'Can’t find this presentation' : timeAgo(item.editedAt, now)}</td>
+            <td>{item.latest ? `V${item.latest}` : ''}</td>
+            <td>{item.milestones[0]?.name ?? ''}</td>
             <td className="more" onClick={(e) => e.stopPropagation()}>
               {item.missing ? (
                 <>
@@ -231,39 +242,6 @@ function TreeRow(props: { node: FolderNode; depth: number; place: string | null;
   )
 }
 
-/** A small dialog that asks for one name. */
-function NameDialog({ title, label, initial, action, onSubmit, onClose }: { title: string; label: string; initial: string; action: string; onSubmit: (name: string) => void; onClose: () => void }): React.JSX.Element {
-  const [name, setName] = useState(initial)
-  const ok = name.trim() !== ''
-  return (
-    <Dialog
-      title={title}
-      onClose={onClose}
-      actions={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!ok} onClick={() => onSubmit(name.trim())}>
-            {action}
-          </Button>
-        </>
-      }
-    >
-      <Field
-        aria-label={label}
-        autoFocus
-        value={name}
-        maxLength={80}
-        spellCheck={false}
-        onFocus={(e) => e.currentTarget.select()}
-        onChange={(e) => setName(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && ok) onSubmit(name.trim())
-        }}
-      />
-    </Dialog>
-  )
-}
-
 const flatten = (nodes: FolderNode[], depth = 0): { node: FolderNode; depth: number }[] => nodes.flatMap((n) => [{ node: n, depth }, ...flatten(n.children, depth + 1)])
 
 type Ask =
@@ -282,7 +260,8 @@ export function Home(props: {
   error: string | null
   onNew: (kind: 'blank' | 'sample', folder: string | null) => void
   onOpen: () => void
-  onOpenItem: (path: string) => void
+  /** `version`: a version file to look at right away (a milestone). */
+  onOpenItem: (path: string, version?: string) => void
   onOpenDropped: (files: File[]) => void
 }): React.JSX.Element {
   const [data, setData] = useState<HomeData | null>(null)
@@ -359,7 +338,9 @@ export function Home(props: {
         y,
         items: [
           { label: 'Open', onClick: () => act.open(item) },
-          { label: item.pinned ? 'Unpin' : 'Pin', onClick: () => void window.scistage.homePin(item.path, !item.pinned).then(refresh) },
+          // Milestones open straight into a read-only preview of that version.
+          ...item.milestones.slice(0, 6).map((m) => ({ label: `Open milestone “${m.name}” (V${m.n})`, onClick: () => !props.busy && props.onOpenItem(item.path, m.file) })),
+          { label: item.pinned ? 'Unpin' : 'Pin', separatorBefore: item.milestones.length > 0, onClick: () => void window.scistage.homePin(item.path, !item.pinned).then(refresh) },
           { label: 'Rename', separatorBefore: true, onClick: () => setAsk({ kind: 'rename', item }) },
           { label: 'Duplicate', onClick: () => run(window.scistage.homeOp('duplicate', item.path)) },
           { label: 'Move to folder…', onClick: () => setAsk({ kind: 'move', item }) },

@@ -187,6 +187,8 @@ function buildMenu(): void {
         { label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', enabled: editing, click: act('home') },
         { label: 'Close Presentation', accelerator: 'CmdOrCtrl+W', enabled: editing, click: act('home') },
         { type: 'separator' },
+        { ...shown('Save Version', 'CmdOrCtrl+S', 'saveVersion'), enabled: editing },
+        { label: 'Versions…', enabled: editing, click: act('versions') },
         { label: 'Save a Copy…', enabled: editing, click: act('saveCopy') },
         { type: 'separator' },
         {

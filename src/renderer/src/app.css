@@ -320,3 +320,37 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .home-list tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .home-move { display: flex; flex-direction: column; gap: 2px; min-width: 320px; max-height: 320px; overflow-y: auto; }
 .home-move button { justify-content: flex-start; gap: 10px; height: 32px; font-size: 13px; }
+
+/* ---- Versions (spec T5): the panel over the right side, and the box under the status chip ---- */
+.chip-anchor { position: relative; display: flex; }
+.saved-version { position: absolute; top: calc(100% + 8px); right: 0; z-index: 200; display: flex; flex-direction: column; gap: var(--sp-2); width: 300px; padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-surface); box-shadow: var(--shadow-pop); }
+.saved-version-title { font: 600 13px var(--font-ui); color: var(--text); }
+.saved-version-actions { display: flex; justify-content: flex-end; }
+.app { position: relative; }
+/* The panel is docked: the toolbars, banners and workspace give it room, so nothing sits under it. */
+.app.versions-open > .toolbar, .app.versions-open > .ui-banner, .app.versions-open > .workspace { margin-right: 320px; }
+.versions { position: absolute; top: 47px; right: 0; bottom: 26px; z-index: 150; display: flex; flex-direction: column; gap: var(--sp-3); width: 320px; padding: var(--sp-3) 14px; border-left: 1px solid var(--border); background: var(--bg-surface); }
+.versions-head { display: flex; align-items: center; justify-content: space-between; }
+.versions .ui-segmented { align-self: flex-start; }
+.versions-list { flex: 1; min-height: 0; margin: 0 -8px; padding: 0 8px; overflow-y: auto; }
+.versions-list h3 { margin: var(--sp-4) 0 var(--sp-1); font: 500 11px var(--font-ui); color: var(--text-muted); }
+.versions-empty { margin: var(--sp-4) 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+.version-row { position: relative; display: flex; align-items: flex-start; justify-content: flex-start; gap: 10px; width: 100%; height: auto; padding: var(--sp-2); border: 1px solid transparent; border-radius: var(--r-md); background: none; text-align: left; cursor: pointer; }
+.version-row:hover { background: var(--bg-hover); }
+.version-row.on { background: var(--bg-active); border-color: var(--accent); }
+.version-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.version-thumb { flex: none; width: 96px; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--border); border-radius: 4px; background: var(--bg-sunken); }
+.version-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.version-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.version-n { display: flex; align-items: center; gap: var(--sp-2); font: 600 13px var(--font-ui); color: var(--text); }
+.version-row.auto .version-n { font-weight: 500; font-size: 12px; color: var(--text-muted); }
+.version-flag { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 1px 6px; border-radius: var(--r-pill); background: var(--accent-soft); color: var(--on-accent-soft); font: 500 11px var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.version-flag svg { flex: none; }
+.version-desc { font-size: 12px; line-height: 1.35; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.version-desc.none, .version-row.current .version-desc { color: var(--text-muted); }
+.version-time { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.version-more { position: absolute; top: 4px; right: 4px; opacity: 0; transition: opacity var(--t-fast); }
+.version-row:hover .version-more, .version-row:focus-within .version-more { opacity: 1; }
+/* Milestone flag on a Home card */
+.home-flag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; margin-top: 6px; padding: 2px 8px; border-radius: var(--r-pill); background: var(--accent-soft); color: var(--on-accent-soft); font: 500 11px var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-flag svg { flex: none; }

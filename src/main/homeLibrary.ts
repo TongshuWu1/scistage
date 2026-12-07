@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { parseDeck, serializeDeck, type Deck } from '../core/schema'
 import { deckAssets } from '../core/exportHtml'
+import { latestManual, milestones, parseIndex } from '../core/versions'
 import {
   DECK_EXT,
   isInside,
@@ -83,7 +84,16 @@ export function setupHomeLibrary(ctx: LibraryContext): void {
   async function itemFor(base: RecentEntry): Promise<HomeItem> {
     const st = await fs.stat(base.path).catch(() => null)
     const png = st ? await fs.readFile(join(dirname(base.path), META_DIR, 'thumb.png')).catch(() => null) : null
-    return { ...base, missing: !st, editedAt: st ? st.mtime.toISOString() : '', parent: parentName(base.path), thumb: png ? `data:image/png;base64,${png.toString('base64')}` : null }
+    const index = st ? parseIndex(await fs.readFile(join(dirname(base.path), META_DIR, 'versions', 'index.json'), 'utf8').catch(() => null)) : null
+    return {
+      ...base,
+      missing: !st,
+      editedAt: st ? st.mtime.toISOString() : '',
+      parent: parentName(base.path),
+      thumb: png ? `data:image/png;base64,${png.toString('base64')}` : null,
+      latest: index ? (latestManual(index)?.n ?? null) : null,
+      milestones: index ? milestones(index).map((v) => ({ n: v.n, name: v.milestone!.name, file: v.file })) : []
+    }
   }
 
   /** The page may act on a presentation it was shown: one in the recent list, or a .scistage file inside the library. */
