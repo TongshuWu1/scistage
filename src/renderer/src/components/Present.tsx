@@ -4,6 +4,7 @@ import { maxStep, next } from '@core/steps'
 import { presentKey, type Intent, type PresentState } from '@core/present'
 import type { PresentBroadcast } from '../env'
 import { Stage } from './Stage'
+import { Controls, useMouseActivity, type PlayerButtons } from './Controls'
 
 type Send = (intent: Intent) => void
 
@@ -18,6 +19,9 @@ export function usePresentKeys(active: boolean, send: Send): string {
     buffer.current = ''
     setDigits('')
     const onKey = (e: KeyboardEvent): void => {
+      // Enter or Space on a focused control presses that control, as everywhere else.
+      const target = e.composedPath()[0]
+      if ((e.key === 'Enter' || e.key === ' ') && !buffer.current && target instanceof Element && target.closest('button, [data-action]') && target.closest('[data-controls]')) return
       const r = presentKey(e, buffer.current)
       if (!r.handled) return
       e.preventDefault()
@@ -32,12 +36,18 @@ export function usePresentKeys(active: boolean, send: Send): string {
   return digits
 }
 
-/** The slides as the audience sees them: one slide filling the window. Click = forward, right-click = back. */
-export function AudienceView({ deck, state, send, digits, hint = 'Esc to exit' }: { deck: Deck; state: PresentState; send: Send; digits: string; hint?: string }): React.JSX.Element {
+/**
+ * The slides as the audience sees them: one slide filling the window, and the deck's controls over it.
+ * Click = forward, right-click = back. `player` brings the buttons only the exported file has.
+ */
+export function AudienceView({ deck, state, send, digits, player, countTitle = 'Esc ends the show', children }: { deck: Deck; state: PresentState; send: Send; digits: string; player?: PlayerButtons; countTitle?: string; children?: React.ReactNode }): React.JSX.Element {
   const slide = deck.slides[state.slide] ?? deck.slides[0]!
+  const { active, hold } = useMouseActivity()
   return (
     <div
-      className="presenter audience"
+      className={'presenter audience' + (active ? ' pointer-on' : '')}
+      data-slide={state.slide + 1}
+      data-step={state.step}
       onClick={(e) => {
         // A click on a link follows it: "#slide-id" jumps to that slide, web links open in the browser.
         const link = e.target instanceof Element ? e.target.closest('a[data-href]') : null
@@ -57,10 +67,15 @@ export function AudienceView({ deck, state, send, digits, hint = 'Esc to exit' }
       }}
     >
       <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} />
+      {/* Things of the player's own, such as the notes panel: under the controls, above the slide. */}
+      {children}
+      <Controls deck={deck} state={state} send={send} active={active} hold={hold} player={player} countTitle={countTitle} />
+      {digits && (
+        <div className="sc-goto" data-theme="dark" role="status">
+          Go to slide {digits} · Enter
+        </div>
+      )}
       {state.black && <div className="blank-screen" data-blank={state.black} />}
-      <div className="presenter-hud">
-        {digits ? `Go to slide ${digits} · Enter` : `Slide ${state.slide + 1} of ${deck.slides.length}${maxStep(slide) > 0 ? ` · click ${state.step} of ${maxStep(slide)}` : ''} · ${hint}`}
-      </div>
     </div>
   )
 }

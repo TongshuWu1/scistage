@@ -1,7 +1,10 @@
+import { Play } from 'lucide-react'
+import { sectionsOf, type ControlStyle, type ControlsPatch } from '@core/controls'
+import { resolveColor } from '@core/theme'
 import { BUILT_IN_THEMES, BUNDLED_FONTS, COLOR_LABELS, FONT_FAMILIES, SYSTEM_FONTS, THEME_COLORS, backgroundCss, familyStack, sameTheme, type FontFamily, type Theme } from '@core/theme'
 import { useAssetUrl } from '../../components/Theme'
 import type { PanelDef, PropsCtx } from '../types'
-import { ColorField, Hint, Row, SelectField, SwitchField, TextField } from '../widgets'
+import { ChoiceField, ColorField, Hint, Row, RowButton, SelectField, SwitchField, TextField } from '../widgets'
 import { BackgroundRows } from './slide'
 
 /** A small picture of a theme: its background, heading, body text and accent colours. */
@@ -45,16 +48,146 @@ export const presentationPanel: PanelDef = {
         {/* An empty title is not sent: the presentation keeps its name until something is typed. */}
         <TextField label="Presentation title" value={ctx.deck.title} onChange={(v) => v.trim() !== '' && ctx.execute('deck.set', { title: v }, { key: 'deck:title', label: 'Rename presentation' })} />
       </Row>
-      <Row label="Numbers" keywords="slide numbers page">
-        <SwitchField label="Show slide numbers" value={ctx.deck.slideNumbers} on="On every slide" off="Hidden" onChange={(v) => ctx.execute('deck.set', { slideNumbers: v }, { label: v ? 'Show slide numbers' : 'Hide slide numbers' })} />
-      </Row>
       <Row label="Slide size" keywords="aspect ratio dimensions 16:9">
         <span className="prop-static">
           {ratio(ctx.deck.canvas.width, ctx.deck.canvas.height)} · {ctx.deck.canvas.width} × {ctx.deck.canvas.height}
         </span>
       </Row>
+      <FooterRows ctx={ctx} />
     </>
   )
+}
+
+/** The footer: printed at the bottom of every slide that shows it (spec C, section 2). */
+function FooterRows({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
+  const f = ctx.deck.footer
+  return (
+    <>
+      <h4 className="prop-subhead">Footer</h4>
+      <Row label="Text" keywords="footer course name date bottom">
+        <TextField label="Footer text" placeholder="e.g. course name · date" value={f.text} onChange={(text) => ctx.execute('deck.set', { footer: { text } }, { key: 'deck:footer-text', label: 'Change footer' })} />
+      </Row>
+      <Row label="Numbers" keywords="footer slide numbers page">
+        <SwitchField label="Show slide numbers" value={f.number} on="On each slide" off="Hidden" onChange={(v) => ctx.execute('deck.set', { footer: { number: v } }, { label: v ? 'Show slide numbers' : 'Hide slide numbers' })} />
+      </Row>
+      <Row label="Color" keywords="footer color">
+        <ColorField label="Footer color" value={f.color} onChange={(color) => ctx.execute('deck.set', { footer: { color } }, { key: 'deck:footer-color', label: 'Change footer color' })} />
+      </Row>
+    </>
+  )
+}
+
+const STYLE_TILES: { value: Exclude<ControlStyle, 'custom'>; label: string; title: string }[] = [
+  { value: 'minimal', label: 'Minimal', title: 'A small pill in the corner' },
+  { value: 'bar', label: 'Bar', title: 'A bar across the window, with the progress in the middle' },
+  { value: 'line', label: 'Line', title: 'A thin progress line that is always there, and the pill when the mouse moves' },
+  { value: 'none', label: 'None', title: 'Nothing on screen. Keys, clicker and clicks still work' }
+]
+
+/** A tiny drawing of a style: the slide in grey, the control in the accent colour. */
+function StylePic({ style, position, accent }: { style: ControlStyle; position: 'top' | 'bottom'; accent: string }): React.JSX.Element {
+  return (
+    <span className={`ctl-pic ${position}`} style={{ ['--tile-accent' as string]: accent }} aria-hidden>
+      <i className="slide-lines" />
+      {style === 'minimal' && <i className="pill" />}
+      {style === 'bar' && <i className="bar" />}
+      {style === 'line' && (
+        <>
+          <i className="line" />
+          <i className="pill" style={{ [position]: 6 }} />
+        </>
+      )}
+    </span>
+  )
+}
+
+/** "Controls while presenting": how the slide show controls look (spec C, section 5). */
+export const controlsPanel: PanelDef = {
+  id: 'deck.controls',
+  tab: 'deck',
+  title: 'Controls while presenting',
+  render: (ctx) => {
+    const c = ctx.deck.controls
+    const set = (patch: ControlsPatch, label: string, key?: string): void => void ctx.execute('deck.set', { controls: patch }, { label, ...(key ? { key } : {}) })
+    const accent = resolveColor(c.color, ctx.deck.theme)
+    const none = c.style === 'none'
+    const custom = c.style === 'custom'
+    const fewSections = sectionsOf(ctx.deck).length < 2
+    const progress = c.style === 'line' && c.progress === 'none' ? 'slides' : c.progress
+    return (
+      <>
+        <div className="prop-free" data-row="Style">
+          <div className="ctl-styles" role="radiogroup" aria-label="Control style">
+            {STYLE_TILES.map((t) => (
+              <button key={t.value} type="button" role="radio" className="ctl-tile" aria-checked={c.style === t.value} title={t.title} disabled={ctx.disabled} onClick={() => c.style !== t.value && set({ style: t.value }, `Controls: ${t.label}`)}>
+                <StylePic style={t.value} position={c.position} accent={accent} />
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <Row label="Show" keywords="controls hide mouse always">
+          <ChoiceField
+            label="When the controls show"
+            value={c.show}
+            disabled={none}
+            options={[
+              { value: 'move', label: 'On move', title: 'Appear when the mouse moves, hide after 2 seconds still' },
+              { value: 'always', label: 'Always' }
+            ]}
+            onChange={(show) => set({ show }, 'Change when controls show')}
+          />
+        </Row>
+        <Row label="Position" keywords="controls top bottom">
+          <ChoiceField
+            label="Where the controls sit"
+            value={c.position}
+            disabled={none || custom}
+            options={[
+              { value: 'bottom', label: 'Bottom' },
+              { value: 'top', label: 'Top' }
+            ]}
+            onChange={(position) => set({ position }, 'Move controls')}
+          />
+        </Row>
+        <Row label="Progress" keywords="controls progress sections bar">
+          <ChoiceField
+            label="Progress"
+            value={progress}
+            disabled={none || custom}
+            options={[
+              ...(c.style === 'line' ? [] : [{ value: 'none' as const, label: 'None' }]),
+              { value: 'slides', label: 'Slides' },
+              { value: 'sections', label: 'Sections', disabled: fewSections, title: fewSections ? 'Add sections in the slide list' : 'One segment per section' }
+            ]}
+            onChange={(p) => set({ progress: p }, 'Change progress')}
+          />
+        </Row>
+        {fewSections && c.progress === 'sections' && <Hint>This presentation has fewer than 2 sections, so the progress counts slides. Add sections in the slide list.</Hint>}
+        <Row label="Count" keywords="controls slide count number 7 / 31">
+          <SwitchField label="Show the slide count" value={c.count} on="7 / 31" off="Hidden" disabled={none || custom} onChange={(count) => set({ count }, count ? 'Show slide count' : 'Hide slide count')} />
+        </Row>
+        <Row label="Section" keywords="controls section name">
+          <SwitchField label="Show the section name" value={c.sectionName} on="Shown" off="Hidden" disabled={none || custom} onChange={(sectionName) => set({ sectionName }, sectionName ? 'Show section name' : 'Hide section name')} />
+        </Row>
+        <Row label="Color" keywords="controls accent color">
+          <ColorField label="Controls color" value={c.color} disabled={none} onChange={(color) => set({ color }, 'Change controls color', 'deck:controls-color')} />
+        </Row>
+        <h4 className="prop-subhead">Buttons in the exported file</h4>
+        <Row label="Notes" keywords="controls speaker notes button export">
+          <SwitchField label="Notes button" value={c.buttons.notes} on="Shown" off="Hidden" disabled={none || custom} onChange={(notes) => set({ buttons: { notes } }, notes ? 'Show notes button' : 'Hide notes button')} />
+        </Row>
+        <Row label="Full screen" keywords="controls full screen button export">
+          <SwitchField label="Full screen button" value={c.buttons.fullscreen} on="Shown" off="Hidden" disabled={none || custom} onChange={(fullscreen) => set({ buttons: { fullscreen } }, fullscreen ? 'Show full screen button' : 'Hide full screen button')} />
+        </Row>
+        <Row label="" keywords="try present slide show preview">
+          <RowButton icon={Play} title="Start the slide show from this slide (Shift+F5)" onClick={ctx.act.presentHere}>
+            Try it
+          </RowButton>
+        </Row>
+      </>
+    )
+  }
 }
 
 export const themePanel: PanelDef = {

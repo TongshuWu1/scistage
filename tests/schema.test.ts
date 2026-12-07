@@ -27,7 +27,7 @@ describe('deck format', () => {
     const t = r.deck.slides[0]!.components[0]!
     expect(t.type === 'text' && t.props.italic).toBe(false)
     expect(t.type === 'text' && t.props.font).toBe('sans')
-    expect(r.deck.slideNumbers).toBe(true)
+    expect(r.deck.footer).toEqual({ text: '', number: true, color: 'theme:muted' })
   })
 
   it('fills defaults for optional fields', () => {
@@ -50,13 +50,13 @@ describe('deck format', () => {
   })
 
   it('says so when the file comes from a newer SciStage', () => {
-    const r = parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 3 }))
-    expect(r).toEqual({ ok: false, error: 'This presentation was made with a newer SciStage (format 3). Update SciStage to open it.' })
+    const r = parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 4 }))
+    expect(r).toEqual({ ok: false, error: 'This presentation was made with a newer SciStage (format 4). Update SciStage to open it.' })
     expect(parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 0 })).ok).toBe(false)
     expect(parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 'two' })).ok).toBe(false)
   })
 
-  it('opens a format 1 file as format 2, with the new fields at their defaults', () => {
+  it('opens a format 1 file as format 3, with the new fields at their defaults', () => {
     const old = {
       schemaVersion: 1,
       title: 'Format one',
@@ -74,7 +74,7 @@ describe('deck format', () => {
     }
     const r = parseDeck(JSON.stringify(old))
     if (!r.ok) throw new Error(r.error)
-    expect(r.deck.schemaVersion).toBe(2)
+    expect(r.deck.schemaVersion).toBe(3)
     expect(r.deck.slides[0]!.layout).toBeNull()
     const [t, sh, l, g] = r.deck.slides[0]!.components as [Component, Component, Component, Component]
     expect(t).toMatchObject({ rotation: 0, locked: false, hidden: false, props: { padding: { t: 0, r: 0, b: 0, l: 0 }, shadow: null } })
@@ -85,10 +85,10 @@ describe('deck format', () => {
     expect('rotation' in l).toBe(false)
     expect(g).toMatchObject({ rotation: 0, locked: false, hidden: false })
     expect(g.type === 'group' && g.children[0]).toMatchObject({ rotation: 0, locked: false, hidden: false })
-    // What is written is format 2, and reads back the same.
+    // What is written is format 3, and reads back the same.
     const again = parseDeck(serializeDeck(r.deck))
     expect(again.ok && again.deck).toEqual(r.deck)
-    expect(JSON.parse(serializeDeck(r.deck)).schemaVersion).toBe(2)
+    expect(JSON.parse(serializeDeck(r.deck)).schemaVersion).toBe(3)
   })
 
   it('keeps the angle of a turned object between 0 and 360, to one decimal', () => {

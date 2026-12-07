@@ -1,11 +1,12 @@
 import { z } from 'zod'
 import { migrateTextProps, RichText } from './richtext'
 import { AssetRef, Background, FontChoice, Theme } from './theme'
+import { Controls, Footer } from './controls'
 
 export { AssetRef }
 
 /** Current on-disk format version. Bump it and add a migration when the format changes. */
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
 const id = z.string().min(1)
 
@@ -266,6 +267,10 @@ export const Slide = z.object({
   notes: z.string().default(''),
   /** The layout the slide was made with or last changed to. Null for slides older than layouts. */
   layout: z.enum(SLIDE_LAYOUTS).nullable().default(null),
+  /** A new section starts at this slide, with this name. Left out: the slide is in the section of the slides before it. */
+  section: z.string().max(80).optional(),
+  /** Draw the deck's footer on this slide. Off for title slides, say. */
+  showFooter: z.boolean().default(true),
   components: z.array(Component)
 })
 
@@ -275,8 +280,10 @@ export const Deck = z.object({
   canvas: z
     .object({ width: z.number().positive(), height: z.number().positive() })
     .default({ width: 1920, height: 1080 }),
-  /** Show the slide number in the bottom-right corner of every slide. */
-  slideNumbers: z.boolean().default(true),
+  /** Text and slide number at the bottom of every slide. Part of the slide: shown in the editor, the show and every export. */
+  footer: Footer.prefault({}),
+  /** How the slide show controls look (spec C). Drawn over the window during a show, never on the slide. */
+  controls: Controls.prefault({}),
   /** Named colours, fonts and the default background. Colours anywhere may point at it with "theme:<name>". */
   theme: Theme,
   slides: z.array(Slide).min(1)
@@ -312,11 +319,11 @@ export function parseDeck(text: string): ParseResult {
   } catch (e) {
     return { ok: false, error: `Not valid JSON: ${(e as Error).message}` }
   }
-  // Older formats are brought up to date first. Format 1 to 2 changes nothing: every field that is new in 2 has a default.
+  // Older formats are brought up to date first.
   if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
     const v = (raw as Record<string, unknown>)['schemaVersion']
     if (typeof v === 'number' && v > SCHEMA_VERSION) return { ok: false, error: `This presentation was made with a newer SciStage (format ${v}). Update SciStage to open it.` }
-    if (v === 1) raw = { ...raw, schemaVersion: SCHEMA_VERSION }
+    if (v === 1 || v === 2) raw = migrateTo3(raw as Record<string, unknown>)
   }
   const result = Deck.safeParse(raw)
   if (!result.success) {
@@ -334,6 +341,15 @@ export function parseDeck(text: string): ParseResult {
     }
   }
   return { ok: true, deck: result.data }
+}
+
+/**
+ * Formats 1 and 2 to 3. Format 1 to 2 changes nothing (every field new in 2 has a default).
+ * 2 to 3: "slideNumbers" becomes the footer's number; controls, sections and showFooter get their defaults.
+ */
+function migrateTo3(raw: Record<string, unknown>): Record<string, unknown> {
+  const { slideNumbers, ...rest } = raw
+  return { ...rest, schemaVersion: 3, footer: { text: '', number: typeof slideNumbers === 'boolean' ? slideNumbers : true } }
 }
 
 export function serializeDeck(deck: Deck): string {
