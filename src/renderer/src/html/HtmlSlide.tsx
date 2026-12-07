@@ -1,14 +1,15 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import katex from 'katex'
 import type { CanvasComponent, Component, Deck, HtmlComponent, Slide, TableComponent, TextComponent, VectorComponent } from '@core/schema'
+import { backgroundCss } from '@core/theme'
 import { DEFAULT_TAG, VOID_TAGS, type Arrange, type HtmlIdentity } from '@core/html'
 import type { Paragraph, RichText } from '@core/richtext'
 import { drawnByPage } from '@core/motion'
 import { RunView, reactStyle } from '../components/RichText'
 import { useAssetUrl, useTheme } from '../components/Theme'
 import { drawableHtml, drawableSvg } from './sanitize'
-import { extraCss, fixCss, katexCss, sheetFor, useDocCss, withAssetUrls } from './sheets'
+import { extraCss, fixCss, katexCss, sheetFor, useClassPreview, useDocCss, withAssetUrls } from './sheets'
 
 /**
  * The HTML renderer (spec I 3.6). A slide of an imported HTML deck is drawn in a shadow root, inside the
@@ -99,7 +100,10 @@ export function HtmlSlide(props: {
   }, [shadow, onDrawn])
 
   useDocCss(deck, assetUrl)
-  const deckCss = useMemo(() => withAssetUrls(deck.styles?.css ?? '', assetUrl), [deck.styles?.css, assetUrl])
+  // The slide being edited shows a class style before it is saved (Class styles, "Change all").
+  const preview = useClassPreview()
+  const shownCss = (state.editing ? preview?.css : null) ?? deck.styles?.css ?? ''
+  const deckCss = useMemo(() => withAssetUrls(shownCss, assetUrl), [shownCss, assetUrl])
   const fix = fixCss(deck)
   const extra = extraCss(deck)
   useLayoutEffect(() => {
@@ -140,12 +144,17 @@ export function HtmlSlide(props: {
   const stop = (e: React.SyntheticEvent): void => e.stopPropagation()
   const stopAll = state.editing ? { onPointerDown: stop, onPointerUp: stop, onPointerMove: stop, onClick: stop, onDoubleClick: stop, onContextMenu: stop, onKeyDown: stop } : {}
   // The frame from the outside in: <html> and <body> become divs with the classes the rewritten CSS looks for.
+  // A slide's own background (reveal's data-background-color, or one set in Properties) goes on the innermost
+  // frame element: it is the size of the slide and is painted over the rest of the frame, as reveal's layer is.
+  const ownBackground = slide.background.kind !== 'theme' ? backgroundCss(slide.background, deck.theme, assetUrl) : null
   const framed = [...chain].reverse().reduce<React.ReactNode>((children, h, i) => {
     const depth = chain.length - 1 - i
     const tag = h.tag === 'html' || h.tag === 'body' || !h.tag ? 'div' : h.tag
     const own = h.tag === 'html' ? 'ss-html' : h.tag === 'body' ? 'ss-body' : ''
+    const fh = frameStyle(h)
+    const withBg = i === 0 && ownBackground ? { ...fh, style: { ...(fh.style ?? {}), background: ownBackground } } : fh
     return (
-      <Element tag={tag} props={{ ...identityProps(frameStyle(h), {}, [own, 'ss-frame', depth === 0 && h.tag !== 'html' ? 'ss-html' : '', props.paused ? 'ss-paused' : ''].filter(Boolean).join(' ')), ...(i === chain.length - 1 ? stopAll : {}) }}>
+      <Element tag={tag} props={{ ...identityProps(withBg, {}, [own, 'ss-frame', depth === 0 && h.tag !== 'html' ? 'ss-html' : '', props.paused ? 'ss-paused' : ''].filter(Boolean).join(' ')), ...(i === chain.length - 1 ? stopAll : {}) }}>
         {children}
       </Element>
     )
@@ -186,7 +195,7 @@ function placement(c: Component, parent: Arrange, state: HtmlDrawState): { style
   const notYet = state.hidden?.includes(c.id) ?? false
   const ghost = state.ghosts?.ids.includes(c.id) ?? false
   if (notYet || (state.editing && c.hidden) || (ghost && state.ghosts!.hide)) attrs['data-ss-hidden'] = ''
-  else if (ghost) attrs['data-ss-ghost'] = ''
+  else if (ghost) attrs['data-ss-later'] = ''
   return { style, attrs }
 }
 
@@ -272,6 +281,17 @@ function ParaElement({ p, tag, mark, children }: { p: Paragraph; tag: string; ma
   )
 }
 
+/** A paragraph that is plain runs: nothing around it, unless it has to be found again (one by one). */
+function Para({ mark, children }: { mark: Record<string, string> | undefined; children: React.ReactNode }): React.JSX.Element {
+  return mark ? (
+    <span style={{ display: 'contents' }} {...mark}>
+      {children}
+    </span>
+  ) : (
+    <>{children}</>
+  )
+}
+
 /**
  * The words of a text object inside its element:
  * - in ul/ol, each paragraph is an li (its classes kept), deeper levels as nested lists;
@@ -306,10 +326,12 @@ export function TextContent({ content, tag, shown }: { content: RichText; tag: s
         p.html ? (
           <ParaElement key={i} p={p} tag="p" mark={mark(p)} />
         ) : (
-          <span key={i} style={{ display: 'contents' }} {...mark(p)}>
+          // No wrapper element: the deck's CSS counts children (span:first-child, span:last-child).
+          // Only a text that shows its paragraphs one by one needs one, to bring each in on its click.
+          <Para key={i} mark={mark(p)}>
             {i > 0 && !content[i - 1]!.html && <br />}
             <Runs p={p} />
-          </span>
+          </Para>
         )
       )}
     </>

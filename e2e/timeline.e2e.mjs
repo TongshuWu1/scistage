@@ -443,6 +443,12 @@ await tl.getByRole('button', { name: 'Close the timeline', exact: true }).click(
 t.equal('closed with its own button', await win.locator('.timeline').count(), 0)
 await win.keyboard.press('t'); await wait(150)
 t.equal('on Start, T does not open it', await win.locator('.timeline').count(), 0)
+// The build order of a click with a curve that is not one of the seven built-in ones (here the saved curve of an animation of one's own).
+await win.locator('.thumb').nth(1).click(); await wait(200)
+await chip(1).click(); await wait(150)
+await win.getByRole('tab', { name: 'Animation', exact: true }).click(); await wait(150)
+await win.getByRole('button', { name: /^Show the details of Goal/ }).click(); await wait(200)
+t.equal('the details of an animation with a saved curve open: it is marked among the curves and named', [await win.getByRole('radiogroup', { name: 'Curve of Goal' }).locator('.prop-curve.on').getAttribute('aria-label'), await win.getByRole('radiogroup', { name: 'Curve of Goal' }).locator('.prop-curve-name').innerText()], ['Snap', 'Snap'])
 t.equal('no errors', s.errors, [])
 await s.close()
 t.finish()

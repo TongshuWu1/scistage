@@ -16,6 +16,7 @@ import { ThemeContext, useAssetUrl, useTheme } from './Theme'
 import { drawnAsHtml, HtmlSlide, isHtmlSlide } from '../html/HtmlSlide'
 import { HtmlEditLayer, LightHtmlObject } from '../html/HtmlEditing'
 import type { HtmlTextEditor } from '../html/HtmlTextEditor'
+import type { CommandId } from '@core/commands'
 
 /** A drawing tool picked from Insert > Shape or Line: the next drag on the slide draws it. */
 export type Tool = { kind: 'shape'; shape: (typeof SHAPES)[number] } | { kind: 'line'; arrow: boolean }
@@ -70,6 +71,11 @@ export interface StageEditing {
   markIds?: string[]
   /** While a click is being edited: draw the ways its objects take, and let the selected one's be bent (spec A2). */
   paths?: { click: number; onPath: (itemId: string, path: NonNullable<ClipUse['path']> | null, label: string) => void }
+  /**
+   * Run a command on the deck (spec I: objects of an imported deck are changed by their HTML identity).
+   * Commands with the same key in one gesture are one undo step. Returns whether it worked.
+   */
+  onCommand?: (id: CommandId, params: unknown, opts?: { label?: string; key?: string }) => boolean
 }
 
 interface Drag {
@@ -633,7 +639,7 @@ export function Stage(props: {
         {editing?.paths && props.home && !editing.editingId && scope === null && (
           <MotionPaths slide={props.home} click={editing.paths.click} lib={deck} selectedIds={editing.selectedIds} slidePoint={slidePoint} onPath={editing.paths.onPath} />
         )}
-        {editing && htmlMode && <HtmlEditLayer host={htmlHost} stage={stageRef.current} scale={scale} slide={slide} editing={editing} />}
+        {editing && htmlMode && <HtmlEditLayer host={htmlHost} stage={stageRef.current} scale={scale} slide={slide} editing={editing} height={deck.canvas.height} />}
 
         {editing && (
           framed(<>

@@ -173,7 +173,7 @@ const marks = () => win.evaluate(() => {
     return [id, m.querySelector('.step-badge')?.textContent ?? '', m.classList.contains('ghost') ? 'ghost' : '', m.classList.contains('marked') ? 'marked' : '', on ? 'on its element' : 'OFF'].filter(Boolean).join(' | ')
   }).sort()
 })
-const look = (id) => inPage(win, E, (root, el, names, idOf, id) => [el(id).hasAttribute('data-ss-ghost') ? 'ghost' : el(id).hasAttribute('data-ss-hidden') ? 'hidden' : 'shown', getComputedStyle(el(id)).opacity].join(' '), id)
+const look = (id) => inPage(win, E, (root, el, names, idOf, id) => [el(id).hasAttribute('data-ss-later') ? 'ghost' : el(id).hasAttribute('data-ss-hidden') ? 'hidden' : 'shown', getComputedStyle(el(id)).opacity].join(' '), id)
 const settle = () => win.waitForTimeout(250)
 await chip(1).click(); await win.mouse.move(5, 5); await settle()
 t.equal('editor, click 1: each animated element has its badge; the kicker, which comes on click 2, is a ghost', await marks(), ['kicker-1 | 2→4 | ghost | on its element', 'sub-1 | 1 | on its element', 'title-1 | →3 | on its element'])
