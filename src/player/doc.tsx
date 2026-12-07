@@ -218,17 +218,23 @@ async function boot(deck: Deck): Promise<{ urls: Map<string, string>; show: Page
   return { urls, show }
 }
 
+const POSTER_WAIT_MS = 1500
+
 /** A canvas still blank after the deck's code ran gets its poster, filling its pixels whatever transform its context has. */
 async function posterOn(c: HTMLCanvasElement): Promise<void> {
   const src = c.dataset['ssPoster']
   if (!src) return
+  // Wait for the load event, never img.decode(): in the app's show frame decode() can stay pending forever
+  // although the picture has loaded, and the boot would stop here (slide 15's demo of the RL deck never started).
+  // A poster that takes longer than POSTER_WAIT_MS is left out rather than holding up the show.
   const img = new Image()
-  img.src = src
-  try {
-    await img.decode()
-  } catch {
-    return
-  }
+  const loaded = await new Promise<boolean>((done) => {
+    const t = setTimeout(() => done(false), POSTER_WAIT_MS)
+    img.onload = () => (clearTimeout(t), done(true))
+    img.onerror = () => (clearTimeout(t), done(false))
+    img.src = src
+  })
+  if (!loaded) return
   const x = c.getContext('2d')
   if (!x || !blank(c, x)) return
   x.save()

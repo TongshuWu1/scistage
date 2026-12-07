@@ -39,7 +39,8 @@ What the page holds, top to bottom: the deck CSS, the slides (light DOM, one fra
 6. **load-listeners**: listeners for `DOMContentLoaded` and `load` that the scripts added (to document or
    window), and `window.onload`, are called: DOMContentLoaded first, then load, then onload.
 7. **posters**: a canvas still blank after the code ran gets its poster, filling its pixels whatever
-   transform the code set on its context. A canvas the code drew keeps its drawing.
+   transform the code set on its context. A canvas the code drew keeps its drawing. The poster is awaited
+   through its load event, at most 1.5 s, never `img.decode()` (that can stay pending in the app's show frame).
 8. **show**: the first position (from the address, else slide 1): the slide root gets `data-ss-current`,
    its click state is drawn, and the runtime fires `ss:enter` for the deck's code.
 9. **ready**: window gets `ss:code-ran` (also on a deck without code). The deck's controls are drawn.
