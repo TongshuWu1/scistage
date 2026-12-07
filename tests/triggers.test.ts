@@ -119,8 +119,8 @@ describe('trigger rules (spec A3 1.2), with plain words', () => {
   })
   it('one click trigger per object and one open trigger per slide (also from a file)', () => {
     const two = slideOf(deckWith()) as Slide
-    expect(triggerProblem({ ...two, triggers: [{ id: 'a', on: { open: true }, loop: false, items: [] }, { id: 'b', on: { open: true }, loop: false, items: [] }] })).toMatch(/at most one/)
-    expect(triggerProblem({ ...two, triggers: [{ id: 'a', on: { click: 'card' }, mode: 'toggle', items: [] }, { id: 'b', on: { click: 'card' }, mode: 'replay', items: [] }] })).toMatch(/already has something/)
+    expect(triggerProblem({ ...two, triggers: [{ id: 'a', on: { open: true }, loop: false, items: [] }, { id: 'b', on: { open: true }, loop: false, items: [] }] }, deckWith())).toMatch(/at most one/)
+    expect(triggerProblem({ ...two, triggers: [{ id: 'a', on: { click: 'card' }, mode: 'toggle', items: [] }, { id: 'b', on: { click: 'card' }, mode: 'replay', items: [] }] }, deckWith())).toMatch(/already has something/)
   })
   it('deleting an object takes its trigger and every animation of it along, in one step', () => {
     let d = run(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'toggle', items: [{ target: 'answer', clip: 'fade-in' }, { target: 'card', clip: 'pulse' }] })
@@ -220,7 +220,7 @@ describe('imported slides: cards inside their group, opened by a class (spec A3 
   it('a page-drawn object inside a group can be clicked, and its classes change', () => {
     const d = html()
     const s = { ...d.slides[1]!, triggers: [card] }
-    expect(triggerProblem(s)).toBeNull()
+    expect(triggerProblem(s, d)).toBeNull()
     expect(clickables(s).map((c) => c.id)).toEqual(['card-b'])
     const open = stateWithTrigger(s, 0, stateAt(s, 0), card)
     const grid = open.find((c) => c.id === 'grid-2')

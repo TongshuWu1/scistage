@@ -8,6 +8,7 @@ import { retryDelayMs, UNTITLED, type OpenResult, type PresInfo } from '@core/li
 import { next, prev, maxStep, type Position } from '@core/steps'
 import { badgeOf, beatLength, changedPaths, clickCount, drawnByPage, findObject, isVisibleAt, itemLength, appearsOn, viewAt } from '@core/motion'
 import { StepStrip } from './components/StepStrip'
+import { Timeline, type Moment } from './components/Timeline'
 import { commit, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
 import { boundsOf, intoGroup, moveBy, outOfGroup, setBounds, turn } from '@core/geometry'
 import type { AlignMode } from '@core/arrange'
@@ -86,6 +87,7 @@ function withText(c: Component, r: Committed): Component {
 const EVERY_CLICK_KEY = 'scistage.everyClickTold'
 const MINI_KEY = 'scistage.miniToolbar'
 const LEFT_TAB_KEY = 'scistage.leftTab'
+const TIMELINE_KEY = 'scistage.timeline'
 /** How often the quick wheel was used on this computer. The right-click list stops pointing to it after three times. */
 const WHEEL_KEY = 'scistage.wheel.uses'
 /** Holding the right button still on an object this long opens the quick wheel; the ring that shows the hold starts earlier. */
@@ -207,6 +209,10 @@ export function App(): React.JSX.Element {
   const [hideGhosts, setHideGhosts] = useState(false)
   /** A click playing on the editor's slide, as a preview. */
   const [playingClick, setPlayingClick] = useState<{ slideId: string; click: number; token: number } | null>(null)
+  /** The timeline drawer under the slide (spec A2). Remembered, like the left panel's tab. */
+  const [timelineOpen, setTimelineOpen] = useState(() => localStorage.getItem(TIMELINE_KEY) === '1')
+  /** The moment of the click that the timeline's playhead shows on the slide. null = the click's end state, which can be edited. */
+  const [moment, setMoment] = useState<Moment | null>(null)
   /** The click whose chip the pointer is over: its objects are outlined. */
   const [hoverClick, setHoverClick] = useState<number | null>(null)
   /** The trigger the editor is looking at (spec A3). It belongs to one slide, like `edit`. */
@@ -267,13 +273,19 @@ export function App(): React.JSX.Element {
   }, [realSlide, editStep, closedTrigger])
   // A click played as a preview ends by itself. (Hooks stay up here: further down the slide show returns early.)
   const playingNow = playingClick && playingClick.slideId === realSlide.id && playingClick.click <= clickCount(realSlide) ? playingClick : null
-  const playLength = playingNow ? beatLength(realSlide, playingNow.click) : 0
+  const playLength = playingNow ? beatLength(realSlide, playingNow.click, deck) : 0
   const playToken = playingNow?.token ?? 0
   useEffect(() => {
     if (playToken === 0) return
     const t = setTimeout(() => setPlayingClick(null), playLength + 250)
     return () => clearTimeout(t)
   }, [playToken, playLength])
+  // The playhead belongs to one click of one slide: anywhere else, and with the drawer closed, the slide shows the end state again.
+  useEffect(() => setMoment(null), [realSlide.id, editStep, timelineOpen])
+  // After a change (a block dragged while the playhead is held), the held animations are made again from the new slide.
+  const heldRev = useRef({ slide: realSlide, n: 0 })
+  if (heldRev.current.slide !== realSlide) heldRev.current = { slide: realSlide, n: heldRev.current.n + 1 }
+  const held = timelineOpen && editStep > 0 && !playingNow ? moment : null
   // "Scope" is what the user is editing: the slide's objects, or the children of the group they double-clicked into.
   // Groups can sit inside groups: double-click goes one level deeper, Esc one level up. scopePath is the chain, outermost first.
   const scopePath = groupPath(slide, enteredGroupId)
@@ -1323,7 +1335,18 @@ export function App(): React.JSX.Element {
     setEnteredGroupId(groupId)
     setSelectedIds(left ? [left.id] : [])
   }
+  const toggleTimeline = (): void => {
+    const open = !timelineOpen
+    setTimelineOpen(open)
+    try {
+      localStorage.setItem(TIMELINE_KEY, open ? '1' : '0')
+    } catch {
+      // Forgetting it is harmless.
+    }
+  }
   const escape = (): void => {
+    // Esc first lets go of the timeline's playhead: the slide shows the click's end state again.
+    if (held) return setMoment(null)
     if (tool) {
       setTool(null)
       setStatus(null)
@@ -1338,7 +1361,7 @@ export function App(): React.JSX.Element {
     else if (editStep > 0) setEdit({ slideId: realSlide.id, click: 0 })
     else if (trigView?.kind === 'open') setTrig(null)
   }
-  const liveNow = { savedItems: scopeItems(realSlide, entered), openShortcuts: () => setSheet('shortcuts'), pasteFromEvent, toggleLock, owner: hist.owner, view, pres, editingId, entered, slideId: slide.id, presenting, showRole: show?.role ?? null, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
+  const liveNow = { savedItems: scopeItems(realSlide, entered), openShortcuts: () => setSheet('shortcuts'), pasteFromEvent, toggleLock, owner: hist.owner, view, pres, editingId, entered, slideId: slide.id, presenting, showRole: show?.role ?? null, timelineOpen, editStep, toggleTimeline, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
   const live = useRef(liveNow)
   live.current = liveNow
 
@@ -1415,6 +1438,10 @@ export function App(): React.JSX.Element {
             return s.selected && s.selected.type !== 'group' ? (s.startEdit(s.selected.id), true) : false
           case 'shortcuts':
             return s.openShortcuts(), true
+          case 'timeline':
+            // T opens it on a click; on Start it would have nothing to show (and closes it anywhere).
+            if (!s.timelineOpen && s.editStep === 0) return false
+            return s.toggleTimeline(), true
         }
         const act = run[sc.id as keyof typeof run] as (() => void) | undefined
         if (!act) return false
@@ -1745,8 +1772,8 @@ export function App(): React.JSX.Element {
     if (editingId !== null) commitText()
     stopTrigger()
     const loops = isOpen(t) && t.loop !== false ? (t.loop === true ? Infinity : t.loop) : 1
-    const run = playTrigger(stageEl, slide, editStep, t.items, deck.theme, loops)
-    const length = Math.max(0, ...t.items.map((i) => i.at + itemLength(i)))
+    const run = playTrigger(stageEl, slide, editStep, t.items, deck.theme, deck, loops)
+    const length = Math.max(0, ...t.items.map((i) => i.at + itemLength(i, deck)))
     // Held at the end for a moment, then the slide is as the editor draws it again.
     const timer = loops === Infinity ? null : setTimeout(stopTrigger, length * loops * (isOpen(t) && t.items.some((i) => clipKind(i.clip) === 'change') ? 2 : 1) + 600)
     trigRun.current = { run, timer }
@@ -2229,12 +2256,27 @@ export function App(): React.JSX.Element {
             </div>
           )}
           <div className={'canvas-stage' + (shownOpen || trigView?.kind === 'open' ? ' at-trigger' : editStep > 0 ? ' at-click' : '')}>
-            {playingNow ? (
+            {held ? (
+              <Stage key={`held:${editStep}:${heldRev.current.n}`} deck={deck} slide={realSlide} number={index + 1} step={editStep}
+                fromStep={editStep - 1}
+                moment={held}
+                stillVideos
+                // While the playhead holds a moment the slide is a picture of that moment: it says so, and how to get back.
+                note={
+                  <span className="held-chip">
+                    Click {editStep} at {(Math.round(held.ms) / 1000).toFixed(2)} s
+                    <button type="button" onClick={() => setMoment(null)} title="Show the end of the click again, where objects can be edited (Esc)">
+                      Back to editing
+                    </button>
+                  </span>
+                }
+              />
+            ) : playingNow ? (
               <Stage key={playingNow.token} deck={deck} slide={realSlide} number={index + 1} step={playingNow.click} fromStep={playingNow.click - 1} stillVideos />
             ) : (
               <Stage deck={deck} slide={slide} home={realSlide} number={index + 1} step={null} editing={editing} />
             )}
-            {hiddenHere.length > 0 && !preview && (
+            {hiddenHere.length > 0 && !preview && !held && (
               <div className="hidden-chip" role="status">
                 {hiddenHere.length} hidden
                 <button type="button" onClick={showAll} title="Hidden objects still show in the slide show and in exports">
@@ -2265,9 +2307,39 @@ export function App(): React.JSX.Element {
             }}
             onPlay={playClickNow}
             onToggleGhosts={() => setHideGhosts((v) => !v)}
+            timeline={timelineOpen}
+            onTimeline={toggleTimeline}
             onHover={setHoverClick}
             onMenu={(click, at) => setMenu({ x: at.x, y: at.y, kind: 'click', click })}
           />
+          {timelineOpen && (
+            <Timeline
+              deck={deck}
+              slide={realSlide}
+              click={editStep}
+              disabled={preview !== null}
+              selectedIds={selectedIds}
+              onSelect={(ids) => propsCtx.select(ids)}
+              kindOf={kindOf}
+              moment={held}
+              onMoment={(m) => {
+                if (m?.run && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                  setStatus({ kind: 'info', text: 'Animations are turned off in the system settings, so the preview has nothing to play. The slide show still plays them.' })
+                  return
+                }
+                if (m && editingId !== null) commitText()
+                if (m) setPlayingClick(null)
+                setMoment(m)
+              }}
+              onChange={(changes, label) => {
+                // One gesture, one undo step: the same key joins the changes.
+                const key = `timeline:${Date.now()}`
+                for (const c of changes) if (!execute('motion.update', { slideId: realSlide.id, itemId: c.itemId, patch: c.patch }, { key, label }).ok) break
+              }}
+              onStagger={(itemIds, gap, order) => execute('motion.stagger', { slideId: realSlide.id, itemIds, gap, order }, { label: 'Stagger animations' })}
+              onClose={toggleTimeline}
+            />
+          )}
           <NotesPane
             value={slide.notes}
             onChange={(notes) => execute('slides.set', { slideId: slide.id, notes }, { key: `${slide.id}:notes`, label: 'Edit notes' })}

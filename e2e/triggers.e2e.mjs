@@ -105,6 +105,7 @@ await shot('card-opening')
 await finish()
 t.equal('card open: the detail stays shown', await visibility('detail'), 'visible')
 t.equal('card open: the card stays grown', await comp('card').evaluate((e) => getComputedStyle(e).height), '340px')
+t.ok('card open: its outline is drawn again at the grown size, not stretched', await until(() => comp('card').evaluate((e) => e.querySelector(':scope > .shape > svg')?.getAttribute('height') === '340')))
 
 await comp('card').click()
 await win.waitForTimeout(50)
@@ -115,6 +116,7 @@ await until(async () => (await animsOn('card')).length === 0)
 t.equal('card closed: its animations are taken away', [(await animsOn('card')).length, (await animsOn('detail')).length], [0, 0])
 t.equal('card closed: the detail is hidden again', await visibility('detail'), 'hidden')
 t.equal('card closed: the card is back to its size', await comp('card').evaluate((e) => getComputedStyle(e).height), '300px')
+t.ok('card closed: and so is its outline', await until(() => comp('card').evaluate((e) => e.querySelector(':scope > .shape > svg')?.getAttribute('height') === '300')))
 
 // ---------- toggle pressed again while closing opens it again from there
 await comp('card').click(); await win.waitForTimeout(80)

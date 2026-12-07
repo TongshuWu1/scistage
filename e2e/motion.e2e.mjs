@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { checker, FORMAT, launchApp, launchBrowser, outputDir } from './helpers.mjs'
+import { checker, launchApp, launchBrowser, outputDir, FORMAT } from './helpers.mjs'
 
 const t = checker('motion')
 const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
@@ -432,8 +432,25 @@ await s.menu('present'); await win.waitForSelector('.presenter .stage')
 await win.keyboard.press('ArrowRight'); await until(async () => (await stepOf(win))[1] === 1)
 const pairAnims = await win.evaluate(() => document.getAnimations().map((a) => [a.effect.target.dataset.id, Object.keys(a.effect.getKeyframes()[0]).filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k))[0]].join(':')).sort())
 t.equal('show: the group grows, and the objects inside go to their new place and size with it', pairAnims, ['p1:width', 'p2:left', 'p2:width', 'pair:width'])
+// Halfway through, a shape is drawn as big as its box is then: its outline is an SVG path, made again as the box grows.
+const halfway = await win.evaluate(async () => {
+  for (const a of document.getAnimations()) { a.pause(); a.currentTime = Number(a.effect.getComputedTiming().duration) / 2 }
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  const el = document.querySelector('.presenter .comp[data-id="pair"] [data-id="p1"]')
+  const [svg, path] = [el.querySelector('svg'), el.querySelector('path')]
+  const k = el.getBoundingClientRect().width / parseFloat(getComputedStyle(el).width)
+  return { box: parseFloat(getComputedStyle(el).width), svg: Number(svg.getAttribute('width')), path: path.getBoundingClientRect().width / k }
+})
+t.ok('show: halfway, a shape that grows is drawn at the size its box has then, not at its end size', halfway.box > 110 && halfway.box < 190 && Math.abs(halfway.svg - halfway.box) < 0.5 && Math.abs(halfway.path - halfway.box) < 6, JSON.stringify(halfway))
+await win.evaluate(async () => { for (const a of document.getAnimations()) a.finish(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))) })
+t.equal('show: and at its end size when the click is over', await win.evaluate(() => { const el = document.querySelector('.presenter .comp[data-id="pair"] [data-id="p1"]'); return [parseFloat(getComputedStyle(el).width), Number(el.querySelector('svg').getAttribute('width'))] }), [200, 200])
+// Leaving the show while the shape is still growing: nothing is drawn for a shape that is no longer there.
+await win.keyboard.press('ArrowLeft'); await until(async () => (await stepOf(win))[1] === 0)
+await win.keyboard.press('ArrowRight'); await until(async () => (await stepOf(win))[1] === 1)
+await win.evaluate(() => { for (const a of document.getAnimations()) a.pause() })
 await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
-t.equal('no errors with the group', s.errors, [])
+await win.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+t.equal('no errors with the group, also after leaving the show halfway through the click', s.errors, [])
 await s.close()
 
 t.finish()

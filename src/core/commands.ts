@@ -3,8 +3,9 @@ import { align, distribute, type AlignMode } from './arrange'
 import { addSlide, starterObject, duplicateSlide, groupItems, groupPath, idMaker, setSlideLayout, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceAsset, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
 import { boundsOf, moveBy } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
-import { allIds, ClipUse, Component, Deck, SLIDE_LAYOUTS, type ClickTrigger, type OpenTrigger, type Slide, type Trigger } from './schema'
-import { clipDef } from './clips'
+import { allIds, ClipUse, Component, CustomClip, Deck, SLIDE_LAYOUTS, type ClickTrigger, type OpenTrigger, type Slide, type Trigger } from './schema'
+import { bezierOf, clipDef, type MotionLib, type TrackProp, type Value } from './clips'
+import { clipProblem, customClip, newClip, usesInWords, usesOfClip, usesOfEase, withKey, withoutKey } from './clipEdit'
 import { freeMotionId, insertBeat, oneByOneFromClick, motionProblem, moveItem, newBeatId, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
@@ -82,7 +83,36 @@ const MOTION_HELP =
   'change (from that click on the object has the values in "set", such as { "layout.x": 900, "props.fill": "theme:accent3" }, and moves or recolours to them); ' +
   'pulse, flash-color, spin, shake (it draws attention and ends as it began). ' +
   'Example, "on click 2 the robot flies in from the left": motion.add { slideId, click: 2, item: { target: "robot", clip: "fly-in", params: { direction: "left" } } }. ' +
-  'An object appears at most once and leaves at most once, and only top-level objects of a slide (a group counts as one) can be animated.'
+  'An object appears at most once and leaves at most once, and only top-level objects of a slide (a group counts as one) can be animated. ' +
+  'ease is smooth, slowDown, speedUp, linear, overshoot, bounce, hold, the id of a saved curve, or "cubic-bezier(a,b,c,d)". ' +
+  'path bends a move (change, fly-in, fly-out): { c1: [u, v], c2: [u, v], turn? }, the two handles of a curve in a frame where the straight way runs from (0,0) to (1,0) and v points to the left of the direction of travel; { c1: [0.3, 0.4], c2: [0.7, 0.4] } is an arc to the left.'
+
+const CLIPS_HELP =
+  'A clip of the presentation\'s own, used like a built-in one: motion.add { …, item: { target, clip: "<clipId>" } }. Every animation that uses it changes when the clip changes. ' +
+  'A clip has kind, ms, ease, params (knobs) and tracks: [{ prop, keys: [{ t, v, ease? }] }], t from 0 to 1. prop is opacity, x, y, w, h, scale, rotate, clip, fill, color or stroke. ' +
+  'Write positions, sizes and turns relative, so the clip works on any object: { "$from": true, "add": -40 } (40 less than before the click), { "$to": true, "add": 200 }, { "$mix": 1.1 } (a little past the end of a change), { "$from": true, "scale": 1.2 }. ' +
+  'The ends are fixed: an enter clip ends at "$to", an exit clip starts at "$from", a change goes from "$from" to "$to", an emphasis starts and ends at "$from". ' +
+  'Example, a hop: clips.create { kind: "emphasis", name: "Hop" }, then clips.setKey { clipId, prop: "y", t: 0.5, value: { "$from": true, "add": -60 } }.'
+
+/** Why a command for the presentation's own clips cannot work on this id. */
+const builtIn = (deck: Deck, clipId: string): string =>
+  clipDef(clipId, deck) ? `"${clipId}" is a built-in clip and cannot be changed. Make a copy first: clips.create { from: "${clipId}" }, or clips.separate for one animation.` : `This presentation has no clip with the id "${clipId}".`
+
+/** Check a clip against the format. */
+function fits(raw: unknown): CustomClip {
+  const r = CustomClip.safeParse(raw)
+  if (r.success) return r.data
+  const issue = r.error.issues[0]
+  return fail(`The clip would not fit the format: ${issue ? `${issue.path.join('.') || '(clip)'}: ${issue.message}` : 'unknown problem'}`)
+}
+/** Run a clip edit; what it refuses becomes the command's answer. */
+function guarded<T>(edit: () => T): T {
+  try {
+    return edit()
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e))
+  }
+}
 
 
 const TRIGGER_ITEM_HELP = 'Items are clips as in motion.add (target, clip, at, ms, ease, params, set); "at" counts from the moment the trigger plays.'
@@ -93,10 +123,10 @@ function triggerOf(slide: Slide, triggerId: string): Trigger {
 }
 
 /** New items with ids the slide does not use yet. */
-function namedItems(slide: Slide, items: Omit<ClipUse, 'id'>[], taken: string[]): ClipUse[] {
+function namedItems(slide: Slide, items: Omit<ClipUse, 'id'>[], taken: string[], lib: MotionLib): ClipUse[] {
   const out: ClipUse[] = []
   for (const item of items) {
-    const def = clipDef(item.clip) ?? fail(`There is no clip called "${item.clip}".`)
+    const def = clipDef(item.clip, lib) ?? fail(`There is no clip called "${item.clip}".`)
     if (!targetsOf(slide).has(item.target)) fail(`"${item.target}" is not an object of this slide. Objects inside a group are animated as one, through their group.`)
     out.push({ ...item, at: item.at ?? 0, id: freeTriggerId(slide, `${item.target}-${def.id}`, [...taken, ...out.map((o) => o.id)]) } as ClipUse)
   }
@@ -412,7 +442,7 @@ export const commands = {
     }),
     run(deck, p) {
       let slide = slideOf(deck, p.slideId)
-      const def = clipDef(p.item.clip) ?? fail(`There is no clip called "${p.item.clip}".`)
+      const def = clipDef(p.item.clip, deck) ?? fail(`There is no clip called "${p.item.clip}".`)
       const n = p.click === 'new' ? slide.beats.length + 1 : clickOf(slide, p.click)
       slide = withClicks(slide, n)
       const item = { ...p.item, id: freeMotionId(slide, `${p.item.target}-${def.id}`) }
@@ -431,7 +461,7 @@ export const commands = {
     params: z.object({
       slideId,
       itemId: id,
-      patch: z.record(z.string(), z.unknown()).describe('Any of clip, at (milliseconds after the click), ms (how long it takes), ease, params and set. null for ms, ease, params or set goes back to what the clip has by itself.')
+      patch: z.record(z.string(), z.unknown()).describe('Any of clip, at (milliseconds after the click), ms (how long it takes), ease, params, set and path. null for ms, ease, params, set or path goes back to what the clip has by itself (a straight way, for path).')
     }),
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
@@ -495,7 +525,7 @@ export const commands = {
       const slide = slideOf(deck, p.slideId)
       pick(slide.components, p.ids)
       const clip = p.clip ?? 'disappear'
-      if (clipDef(clip)?.kind !== 'exit') fail(`"${clip}" is not a way of leaving. Use disappear, fade-out, fly-out or zoom-out.`)
+      if (clipDef(clip, deck)?.kind !== 'exit') fail(`"${clip}" is not a way of leaving. Use disappear, fade-out, fly-out or zoom-out.`)
       return { deck: onSlide(deck, p.slideId, (s) => setLeaves(s, p.ids, p.click, clip)), result: null }
     }
   }),
@@ -505,13 +535,14 @@ export const commands = {
     params: z.object({
       slideId,
       itemIds: z.array(id).min(2).describe('Animations of one click, which then start one after the other in the order of that click\'s list.'),
-      gap: z.number().min(0).max(60000).describe('Milliseconds between one start and the next. The first one keeps its start.')
+      gap: z.number().min(0).max(60000).describe('Milliseconds between one start and the next. The first one keeps its start.'),
+      order: z.enum(['build', 'leftToRight', 'topToBottom']).optional().describe('Which one goes first: "build" (the default) is the order of the click\'s list; "leftToRight" and "topToBottom" go by where the objects are on the slide, starting at the earliest start among them.')
     }),
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
       const beat = slide.beats.find((b) => b.items.some((i) => i.id === p.itemIds[0])) ?? fail(`Slide "${p.slideId}" has no animation with the id "${p.itemIds[0]}".`)
       for (const itemId of p.itemIds) if (!beat.items.some((i) => i.id === itemId)) fail(`"${itemId}" is not an animation of the same click as "${p.itemIds[0]}". Stagger works on the animations of one click.`)
-      return { deck: onSlide(deck, p.slideId, (s) => staggerItems(s, p.itemIds, p.gap)), result: null }
+      return { deck: onSlide(deck, p.slideId, (s) => staggerItems(s, p.itemIds, p.gap, p.order ?? 'build')), result: null }
     }
   }),
 
@@ -548,7 +579,7 @@ export const commands = {
       const slide = slideOf(deck, p.slideId)
       const old = openTrigger(slide)
       if (p.items && p.items.length === 0) return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, isOpen, null)), result: null }
-      const items = p.items ? namedItems(slide, p.items, []) : (old?.items ?? [])
+      const items = p.items ? namedItems(slide, p.items, [], deck) : (old?.items ?? [])
       const t: OpenTrigger = { id: old?.id ?? freeTriggerId(slide, 'slide-opens', items.map((i) => i.id)), on: { open: true }, loop: p.loop ?? old?.loop ?? false, items }
       return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, isOpen, t)), result: { triggerId: t.id, itemIds: items.map((i) => i.id) } }
     }
@@ -569,7 +600,7 @@ export const commands = {
       if (p.mode === null) return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, mine, null)), result: null }
       const old = clickTrigger(slide, p.objectId)
       const first: Omit<ClipUse, 'id'>[] = p.mode === 'replay' ? [{ target: p.objectId, clip: 'pulse', at: 0 }] : [{ target: p.objectId, clip: 'change', at: 0, ms: 300 }]
-      const items = p.items ? namedItems(slide, p.items, []) : old ? old.items : namedItems(slide, first, [])
+      const items = p.items ? namedItems(slide, p.items, [], deck) : old ? old.items : namedItems(slide, first, [], deck)
       const t: ClickTrigger = { id: old?.id ?? freeTriggerId(slide, `${p.objectId}-clicked`, items.map((i) => i.id)), on: { click: p.objectId }, mode: p.mode, items }
       return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, mine, t)), result: { triggerId: t.id, itemIds: items.map((i) => i.id) } }
     }
@@ -586,7 +617,7 @@ export const commands = {
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
       const t = triggerOf(slide, p.trigger)
-      const [item] = namedItems(slide, [p.item], [])
+      const [item] = namedItems(slide, [p.item], [], deck)
       const items = [...t.items]
       items.splice(Math.min(p.index ?? items.length, items.length), 0, item!)
       return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, (x) => x.id === t.id, { ...t, items })), result: { itemId: item!.id } }
@@ -642,6 +673,131 @@ export const commands = {
       const items = t.items.filter((i) => i.id !== p.itemId)
       items.splice(Math.min(p.toIndex, items.length), 0, item)
       return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, (x) => x.id === t.id, { ...t, items })), result: null }
+    }
+  }),
+
+  'clips.create': define({
+    title: 'New clip',
+    params: z
+      .object({
+        from: id.optional().describe('Copy this clip: a built-in one (such as "fly-in") or one of the presentation\'s own. Left out: an empty clip.'),
+        kind: z.enum(['enter', 'exit', 'change', 'emphasis']).optional().describe('For an empty clip: enter (brings an object in), exit (takes it away), change, or emphasis (the default). A copy has the kind of what it copies.'),
+        name: z.string().min(1).max(80).optional()
+      })
+      .describe(CLIPS_HELP),
+    run(deck, p) {
+      const from = p.from === undefined ? null : (clipDef(p.from, deck) ?? fail(`There is no clip called "${p.from}".`))
+      // The importer's own clip (classes of an imported element) has knobs a clip of one's own cannot have.
+      if (from?.importOnly) fail("This change comes from the imported deck's own styles and can't be saved as your own animation.")
+      const clip = newClip(deck, from, p.kind ?? 'emphasis', p.name)
+      return { deck: { ...deck, clips: [...deck.clips, clip] }, result: { clipId: clip.id } }
+    }
+  }),
+
+  'clips.update': define({
+    title: 'Change clip',
+    params: z.object({
+      clipId: id,
+      patch: z.record(z.string(), z.unknown()).describe('Any of name, ms (its own length), ease, params (its knobs), tracks, repeat, easeEachPart, and kind (only while nothing uses the clip; the clip then gets a new id, given in the answer). Every animation that uses the clip changes with it.')
+    }),
+    run(deck, p) {
+      const old = customClip(deck, p.clipId) ?? fail(builtIn(deck, p.clipId))
+      const merged: Record<string, unknown> = { ...old }
+      for (const [k, v] of Object.entries(p.patch)) {
+        if (k === 'id' || k === 'custom' || k === 'from') fail(`A clip's ${k} cannot be changed.`)
+        if (v === null || v === undefined) delete merged[k]
+        else merged[k] = v
+      }
+      let next = deck
+      if (merged['kind'] !== old.kind) {
+        const uses = usesOfClip(deck, old.id)
+        if (uses.length > 0) fail(`"${old.name}" is in use (${usesInWords(uses).toLowerCase()}), so its kind cannot change. Make a new clip instead.`)
+        // The kind is part of the id, so the clip moves to a new one. Nothing uses it, so nothing else changes.
+        next = { ...deck, clips: deck.clips.filter((c) => c.id !== old.id) }
+        merged['id'] = newClip(next, null, CustomClip.shape.kind.parse(merged['kind']), undefined).id
+      }
+      const clip = fits(merged)
+      return { deck: { ...next, clips: next === deck ? deck.clips.map((c) => (c.id === old.id ? clip : c)) : [...next.clips, clip] }, result: { clipId: clip.id } }
+    }
+  }),
+
+  'clips.setKey': define({
+    title: 'Set key',
+    params: z.object({
+      clipId: id,
+      prop: z.enum(['opacity', 'x', 'y', 'w', 'h', 'scale', 'rotate', 'clip', 'draw', 'fill', 'color', 'stroke']).describe('The lane: what the key animates. A lane the clip does not have yet is added.'),
+      t: z.number().min(0).max(1).describe('The moment in the clip, from 0 (its start) to 1 (its end).'),
+      value: z.unknown().optional().describe('The value at that moment. Needed for a new key. A number or colour, "$from", "$to", { "$from": true, "add": 40 }, { "$to": true, "add": -200 }, { "$mix": 1.1 }, { "$from": true, "scale": 1.2 } or { "$param": "<knob>" }.'),
+      ease: z.string().nullable().optional().describe('The curve from this key to the next one. null takes it away.'),
+      when: z.object({ param: z.string(), is: z.string() }).optional().describe('Only for a lane that plays when a choice knob has this value.')
+    }),
+    run(deck, p) {
+      const old = customClip(deck, p.clipId) ?? fail(builtIn(deck, p.clipId))
+      const clip = fits(guarded(() => withKey(old, p.prop as TrackProp, p.t, { ...(p.value !== undefined ? { value: p.value as Value } : {}), ...(p.ease !== undefined ? { ease: p.ease } : {}) }, p.when)))
+      return { deck: { ...deck, clips: deck.clips.map((c) => (c.id === old.id ? clip : c)) }, result: null }
+    }
+  }),
+
+  'clips.removeKey': define({
+    title: 'Remove key',
+    params: z.object({ clipId: id, prop: z.string(), t: z.number().min(0).max(1), when: z.object({ param: z.string(), is: z.string() }).optional() }),
+    run(deck, p) {
+      const old = customClip(deck, p.clipId) ?? fail(builtIn(deck, p.clipId))
+      const clip = guarded(() => withoutKey(old, p.prop as TrackProp, p.t, p.when))
+      return { deck: { ...deck, clips: deck.clips.map((c) => (c.id === old.id ? clip : c)) }, result: null }
+    }
+  }),
+
+  'clips.separate': define({
+    title: 'Make separate copy',
+    params: z.object({ slideId, itemId: id }).describe('Gives one animation a clip of its own: a copy of the clip it plays (of a built-in one too). Other animations keep the clip they had.'),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      const item = slide.beats.flatMap((b) => b.items).find((i) => i.id === p.itemId) ?? fail(`Slide "${p.slideId}" has no animation with the id "${p.itemId}".`)
+      const from = clipDef(item.clip, deck) ?? fail(`There is no clip called "${item.clip}".`)
+      const clip = newClip(deck, from, from.kind, undefined)
+      const next = onSlide(deck, p.slideId, (s) => ({ ...s, beats: s.beats.map((b) => ({ ...b, items: b.items.map((i) => (i.id === p.itemId ? { ...i, clip: clip.id } : i)) })) }))
+      return { deck: { ...next, clips: [...deck.clips, clip] }, result: { clipId: clip.id } }
+    }
+  }),
+
+  'clips.remove': define({
+    title: 'Delete clip',
+    params: z.object({ clipId: id }),
+    run(deck, p) {
+      const old = customClip(deck, p.clipId) ?? fail(builtIn(deck, p.clipId))
+      const uses = usesOfClip(deck, old.id)
+      if (uses.length > 0) fail(`"${old.name}" is still in use (${usesInWords(uses).toLowerCase()}). Remove those animations first, or switch them to another clip with motion.update.`)
+      return { deck: { ...deck, clips: deck.clips.filter((c) => c.id !== old.id) }, result: null }
+    }
+  }),
+
+  'eases.save': define({
+    title: 'Save curve',
+    params: z.object({
+      name: z.string().min(1).max(80).describe('What the curve is called under "My curves". Saving under a name that exists replaces that curve everywhere it is used.'),
+      bezier: z.union([z.tuple([z.number(), z.number(), z.number(), z.number()]), z.string()]).describe('The four numbers of a cubic Bezier, as [a, b, c, d] or "cubic-bezier(a,b,c,d)". a and c lie between 0 and 1; b and d may go below 0 or above 1 for an overshoot.')
+    }),
+    run(deck, p) {
+      const bezier = typeof p.bezier === 'string' ? (bezierOf(p.bezier) ?? fail(`"${p.bezier}" is not a curve. Write "cubic-bezier(a,b,c,d)" with a and c between 0 and 1.`)) : p.bezier
+      if (bezier[0] < 0 || bezier[0] > 1 || bezier[2] < 0 || bezier[2] > 1) fail('The first and third number of a curve must lie between 0 and 1 (time cannot run backwards).')
+      if (Math.min(bezier[1], bezier[3]) < -2 || Math.max(bezier[1], bezier[3]) > 3) fail('The second and fourth number of a curve must lie between -2 and 3.')
+      const old = deck.eases.find((e) => e.name === p.name)
+      if (old) return { deck: { ...deck, eases: deck.eases.map((e) => (e === old ? { ...e, bezier } : e)) }, result: { easeId: old.id } }
+      let n = 1
+      while (deck.eases.some((e) => e.id === `e-${n}`)) n++
+      return { deck: { ...deck, eases: [...deck.eases, { id: `e-${n}`, name: p.name, bezier }] }, result: { easeId: `e-${n}` } }
+    }
+  }),
+
+  'eases.remove': define({
+    title: 'Delete curve',
+    params: z.object({ easeId: id }),
+    run(deck, p) {
+      const old = deck.eases.find((e) => e.id === p.easeId) ?? fail(`This presentation has no saved curve with the id "${p.easeId}".`)
+      const uses = usesOfEase(deck, old.id)
+      if (uses > 0) fail(`"${old.name}" is still used ${uses === 1 ? 'once' : `${uses} times`}. Give those animations another curve first.`)
+      return { deck: { ...deck, eases: deck.eases.filter((e) => e !== old) }, result: null }
     }
   }),
 
@@ -704,13 +860,21 @@ function deckProblem(deck: Deck): string | null {
     const issue = r.error.issues[0]
     return issue ? `${issue.path.join('.') || '(presentation)'}: ${issue.message}` : 'unknown problem'
   }
+  const clipIds = new Set<string>()
+  for (const c of deck.clips) {
+    if (clipIds.has(c.id) || clipDef(c.id, { clips: [], eases: [] })) return `the clip id "${c.id}" would be used twice`
+    clipIds.add(c.id)
+    const problem = clipProblem(c, deck)
+    if (problem) return problem
+  }
+  if (new Set(deck.eases.map((e) => e.id)).size !== deck.eases.length) return 'two saved curves would have the same id'
   const seen = new Set<string>()
   for (const s of deck.slides) {
     for (const key of [s.id, ...allIds(s.components)]) {
       if (seen.has(key)) return `the id "${key}" would be used twice`
       seen.add(key)
     }
-    const motion = motionProblem(s) ?? triggerProblem(s)
+    const motion = motionProblem(s, deck) ?? triggerProblem(s, deck)
     if (motion) return motion
   }
   return null
@@ -748,7 +912,7 @@ export function runCommand(deck: Deck, id: string, params: unknown): CommandOutc
     const out = def.run(deck, parsed.data)
     const next = settled(deck, out.deck)
     const problem = deckProblem(next)
-    if (problem) return { ok: false, error: /^(motion|beats|triggers)\./.test(id) ? problem : `${id} would break the presentation (${problem}), so nothing was changed.` }
+    if (problem) return { ok: false, error: /^(motion|beats|triggers|clips|eases)\./.test(id) ? problem : `${id} would break the presentation (${problem}), so nothing was changed.` }
     return { ok: true, deck: next, result: out.result, title: def.title }
   } catch (e) {
     if (e instanceof CommandError || isHtmlCommandError(e)) return { ok: false, error: e.message }

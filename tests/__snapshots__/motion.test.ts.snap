@@ -107,10 +107,11 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
     "css": "strokeDashoffset",
     "delay": 0,
     "duration": 500,
-    "easing": "cubic-bezier(.4,0,.2,1)",
+    "easing": "linear",
     "iterations": 1,
     "keyframes": [
       {
+        "easing": "cubic-bezier(.4,0,.2,1)",
         "offset": 0,
         "value": 1,
       },
@@ -130,10 +131,11 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
     "css": "opacity",
     "delay": 0,
     "duration": 500,
-    "easing": "cubic-bezier(.4,0,.2,1)",
+    "easing": "linear",
     "iterations": 1,
     "keyframes": [
       {
+        "easing": "cubic-bezier(.4,0,.2,1)",
         "offset": 0,
         "value": 0,
       },
@@ -153,10 +155,11 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
     "css": "opacity",
     "delay": 0,
     "duration": 500,
-    "easing": "cubic-bezier(.4,0,.2,1)",
+    "easing": "linear",
     "iterations": 1,
     "keyframes": [
       {
+        "easing": "cubic-bezier(.4,0,.2,1)",
         "offset": 0,
         "value": 1,
       },
@@ -253,10 +256,11 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
     "css": "left",
     "delay": 0,
     "duration": 500,
-    "easing": "cubic-bezier(0,0,.2,1)",
+    "easing": "linear",
     "iterations": 1,
     "keyframes": [
       {
+        "easing": "cubic-bezier(0,0,.2,1)",
         "offset": 0,
         "value": "-100px",
       },
@@ -271,10 +275,11 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
     "css": "opacity",
     "delay": 0,
     "duration": 500,
-    "easing": "cubic-bezier(0,0,.2,1)",
+    "easing": "linear",
     "iterations": 1,
     "keyframes": [
       {
+        "easing": "cubic-bezier(0,0,.2,1)",
         "offset": 0,
         "value": 0,
       },
@@ -294,10 +299,11 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
     "css": "left",
     "delay": 0,
     "duration": 500,
-    "easing": "cubic-bezier(.4,0,1,1)",
+    "easing": "linear",
     "iterations": 1,
     "keyframes": [
       {
+        "easing": "cubic-bezier(.4,0,1,1)",
         "offset": 0,
         "value": "100px",
       },
@@ -312,10 +318,11 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
     "css": "opacity",
     "delay": 0,
     "duration": 500,
-    "easing": "cubic-bezier(.4,0,1,1)",
+    "easing": "linear",
     "iterations": 1,
     "keyframes": [
       {
+        "easing": "cubic-bezier(.4,0,1,1)",
         "offset": 0,
         "value": 1,
       },
@@ -368,22 +375,27 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
     "iterations": 1,
     "keyframes": [
       {
+        "easing": "linear",
         "offset": 0,
         "value": "100px",
       },
       {
+        "easing": "linear",
         "offset": 0.2,
         "value": "110px",
       },
       {
+        "easing": "linear",
         "offset": 0.4,
         "value": "90px",
       },
       {
+        "easing": "linear",
         "offset": 0.6,
         "value": "110px",
       },
       {
+        "easing": "linear",
         "offset": 0.8,
         "value": "90px",
       },
@@ -403,10 +415,11 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
     "css": "rotate",
     "delay": 0,
     "duration": 500,
-    "easing": "cubic-bezier(.4,0,.2,1)",
+    "easing": "linear",
     "iterations": 1,
     "keyframes": [
       {
+        "easing": "cubic-bezier(.4,0,.2,1)",
         "offset": 0,
         "value": "0deg",
       },
@@ -426,10 +439,11 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
     "css": "clipPath",
     "delay": 0,
     "duration": 500,
-    "easing": "cubic-bezier(.4,0,.2,1)",
+    "easing": "linear",
     "iterations": 1,
     "keyframes": [
       {
+        "easing": "cubic-bezier(.4,0,.2,1)",
         "offset": 0,
         "value": "inset(0 100% 0 0)",
       },
@@ -449,10 +463,11 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
     "css": "scale",
     "delay": 0,
     "duration": 500,
-    "easing": "cubic-bezier(0,0,.2,1)",
+    "easing": "linear",
     "iterations": 1,
     "keyframes": [
       {
+        "easing": "cubic-bezier(0,0,.2,1)",
         "offset": 0,
         "value": 0.6,
       },
@@ -467,10 +482,11 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
     "css": "opacity",
     "delay": 0,
     "duration": 500,
-    "easing": "cubic-bezier(0,0,.2,1)",
+    "easing": "linear",
     "iterations": 1,
     "keyframes": [
       {
+        "easing": "cubic-bezier(0,0,.2,1)",
         "offset": 0,
         "value": 0,
       },
@@ -490,10 +506,11 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
     "css": "scale",
     "delay": 0,
     "duration": 500,
-    "easing": "cubic-bezier(.4,0,1,1)",
+    "easing": "linear",
     "iterations": 1,
     "keyframes": [
       {
+        "easing": "cubic-bezier(.4,0,1,1)",
         "offset": 0,
         "value": 1,
       },
@@ -508,10 +525,11 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
     "css": "opacity",
     "delay": 0,
     "duration": 500,
-    "easing": "cubic-bezier(.4,0,1,1)",
+    "easing": "linear",
     "iterations": 1,
     "keyframes": [
       {
+        "easing": "cubic-bezier(.4,0,1,1)",
         "offset": 0,
         "value": 1,
       },

@@ -309,13 +309,16 @@ export interface ImportSummary {
   editable: number
   keptAsHtml: number
   clicks: number
+  /** Of those clicks, how many became click steps with animations in the SciStage deck (spec I4). */
+  beats: number
   copied: number
   missing: string[]
   /** Slides that look different, worst first, with small pictures (PNG data URLs) and the areas as fractions of the slide. */
   different: { slide: number; name: string; differs: number; why: string; original: string; ours: string; boxes: { x: number; y: number; w: number; h: number }[] }[]
   madeByCode: { objects: number; slides: number; lines: string[] }
   keptBecause: { why: string; count: number }[]
-  scripts: { kept: number; dropped: string[] }
+  /** The deck's scripts kept in the deck (code that runs, data blocks it reads), and those left out with why. */
+  scripts: { kept: number; data: number; dropped: { name: string; why: string }[] }
   notMapped: string[]
 }
 

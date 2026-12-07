@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, GripVertical, Play, Plus, Trash2 } from 'lucide-react'
-import { CLIPS, clipDef, paramOf, type ClipDef, type ClipKind, type EaseId } from '@core/clips'
+import { CLIPS, clipDef, paramOf, type ClipDef, type ClipKind, type EaseId, type MotionLib } from '@core/clips'
 import { appearsOn, clickCount, clipLabel, delayFor, drawnByPage, findObject, isVisibleAt, itemLength, leavesOn, startsOf } from '@core/motion'
 import type { ClickTrigger, ClipUse, Component, OpenTrigger } from '@core/schema'
 import { toPlain } from '@core/richtext'
@@ -34,7 +34,7 @@ function setClip(ctx: PropsCtx, item: ClipUse, clip: string): void {
 
 /** The knobs of a clip (direction, distance, colour, times) and how long it takes. `prefix` keeps the labels of two effects apart. */
 function Knobs({ ctx, item, prefix = '', of = '', onPatch = (i, patch, field) => patchItem(ctx, i, patch, field) }: { ctx: PropsCtx; item: ClipUse; prefix?: string; /** Whose knobs these are, for screen readers, when several effects are on screen: " of Reward". */ of?: string; /** How a change is made: a click step's command by default, a trigger's in its list. */ onPatch?: ListOps['patch'] }): React.JSX.Element | null {
-  const def = clipDef(item.clip)
+  const def = clipDef(item.clip, ctx.deck)
   if (!def) return null
   const set = (name: string, value: number | string): void => onPatch(item, { params: { ...item.params, [name]: value } }, `param:${name}`)
   // Appear and Disappear have nothing to tune.
@@ -96,11 +96,11 @@ export const objectMotionPanel: PanelDef = {
     const count = clickCount(ctx.slide)
     // Offer one more click than the slide uses now.
     const clicks = Array.from({ length: count + 1 }, (_, i) => i + 1)
-    const enter = one ? itemsFor(ctx, one.id).find((f) => clipDef(f.item.clip)?.kind === 'enter')?.item : undefined
-    const exit = one ? itemsFor(ctx, one.id).find((f) => clipDef(f.item.clip)?.kind === 'exit')?.item : undefined
+    const enter = one ? itemsFor(ctx, one.id).find((f) => clipDef(f.item.clip, ctx.deck)?.kind === 'enter')?.item : undefined
+    const exit = one ? itemsFor(ctx, one.id).find((f) => clipDef(f.item.clip, ctx.deck)?.kind === 'exit')?.item : undefined
     const click = ctx.click
     // What the selection does on the selected click, beside coming and going.
-    const here = click > 0 ? ids.map((id) => ctx.slide.beats[click - 1]?.items.find((i) => i.target === id && clipDef(i.clip)?.kind === 'emphasis')) : []
+    const here = click > 0 ? ids.map((id) => ctx.slide.beats[click - 1]?.items.find((i) => i.target === id && clipDef(i.clip, ctx.deck)?.kind === 'emphasis')) : []
     const there = click > 0 && ids.every((id) => isVisibleAt(ctx.slide, id, click))
     const setEmphasis = (clip: string): void => {
       const key = `emphasis:${click}:${ids.join(',')}`
@@ -404,7 +404,7 @@ function objectLabel(ctx: PropsCtx, c: Component | undefined, id: string): strin
 }
 
 /** The text at the right of a row: how long it takes, or when it starts after the click. */
-const timeOf = (item: ClipUse): string => (item.at > 0 ? `+${seconds(item.at).toFixed(2)}` : item.clip === 'classes' ? '' : `${seconds(itemLength(item)).toFixed(2)} s`)
+const timeOf = (item: ClipUse, lib: MotionLib): string => (item.at > 0 ? `+${seconds(item.at).toFixed(2)}` : item.clip === 'classes' ? '' : `${seconds(itemLength(item, lib)).toFixed(2)} s`)
 
 /** An imported object has no name of its own: its first words tell rows apart ("Q-table card"), else its kind. */
 export function wordsOfImported(c: Component): string {
@@ -424,8 +424,8 @@ export function wordsOfImported(c: Component): string {
 }
 
 /** The name of what a row animates, such as "Pulse x2" for a pulse that plays twice. */
-function clipName(item: ClipUse): string {
-  return clipLabel(item)
+function clipName(item: ClipUse, lib: MotionLib): string {
+  return clipLabel(item, lib)
 }
 
 /** What a build list does to its rows: the commands of a click step, or of a trigger (spec A3). */
@@ -464,11 +464,11 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
     <div className="ord-list" ref={list} role="list" aria-label={label}>
       {items.map((item, index) => {
         const c = objectOf(item)
-        const def = clipDef(item.clip)
+        const def = clipDef(item.clip, ctx.deck)
         const kind = c ? ctx.kind(c) : null
         const name = objectLabel(ctx, c, item.target)
         const isOpen = open === item.id
-        const starts = startsOf(beat, index)
+        const starts = startsOf(beat, index, ctx.deck)
         const timed = !!def && (def.tracks === 'auto' || def.tracks.length > 0)
         return (
           <div key={item.id} className="ord-item" role="listitem">
@@ -477,7 +477,7 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
                 <button
                   type="button"
                   className="ord-grip"
-                  aria-label={`Move ${name}, ${clipName(item)}`}
+                  aria-label={`Move ${name}, ${clipName(item, ctx.deck)}`}
                   disabled={ctx.disabled}
                   onPointerDown={(e) => {
                     if (e.button !== 0) return
@@ -502,17 +502,17 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
               </Tooltip>
               <span className="ord-n">{index + 1}</span>
               {/* Only the object's name shortens: the effect and the time are what the row is for. */}
-              <button type="button" className="ord-name" title={`${name} · ${clipName(item)}${timeOf(item) ? `, ${timeOf(item)}` : ''}. Click to select ${name}.`} onClick={() => ctx.select([item.target])}>
+              <button type="button" className="ord-name" title={`${name} · ${clipName(item, ctx.deck)}${timeOf(item, ctx.deck) ? `, ${timeOf(item, ctx.deck)}` : ''}. Click to select ${name}.`} onClick={() => ctx.select([item.target])}>
                 {kind && <Icon of={kind.icon} size={13} />}
                 {/* Two lines: the object, and what it does in muted text. The " · " is for screen readers and copying. */}
                 <span className="ord-lines">
                   <span className="ord-obj">{name}</span>
                   <span className="ord-sep"> · </span>
-                  <span className="ord-clip">{clipName(item)}</span>
+                  <span className="ord-clip">{clipName(item, ctx.deck)}</span>
                 </span>
               </button>
-              <span className="ord-time">{timeOf(item)}</span>
-              <button type="button" className="ord-more" aria-expanded={isOpen} aria-label={`${isOpen ? 'Hide' : 'Show'} the details of ${name}, ${clipName(item)}`} onClick={() => setOpen(isOpen ? null : item.id)}>
+              <span className="ord-time">{timeOf(item, ctx.deck)}</span>
+              <button type="button" className="ord-more" aria-expanded={isOpen} aria-label={`${isOpen ? 'Hide' : 'Show'} the details of ${name}, ${clipName(item, ctx.deck)}`} onClick={() => setOpen(isOpen ? null : item.id)}>
                 {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               </button>
             </div>
@@ -539,7 +539,7 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
                     ]}
                     onChange={(v) => {
                       // "After a delay" starts from where it is now, or half a second in, and is then typed.
-                      const at = v === 'delay' ? (starts === 'delay' ? item.at : item.at + 500) : delayFor(beat, index, v as 'with' | 'after')
+                      const at = v === 'delay' ? (starts === 'delay' ? item.at : item.at + 500) : delayFor(beat, index, v as 'with' | 'after', ctx.deck)
                       ops.patch(item, { at }, 'starts')
                     }}
                   />
