@@ -15,7 +15,6 @@ import { setupPresenting } from './present'
 import { setupHtmlExport } from './exportHtml'
 import { setupPrintExport } from './exportPrint'
 import { setupAppearance } from './appearance'
-import { APPEARANCES } from '../core/appearance'
 import { deckArg } from '../core/library'
 import { setupPresentations } from './presentation'
 
@@ -297,11 +296,6 @@ function buildMenu(): void {
     {
       label: '&View',
       submenu: [
-        {
-          label: 'Appearance',
-          submenu: APPEARANCES.map((a) => ({ label: a.label, type: 'radio' as const, checked: appearance?.get() === a.value, click: () => appearance?.set(a.value) }))
-        },
-        { type: 'separator' },
         { label: 'Properties', enabled: editing, click: act('toggleProperties') },
         { label: 'Versions', enabled: editing, click: act('versions') },
         {
@@ -454,12 +448,7 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     app.setAppUserModelId('io.github.tongshuwu1.scistage')
     handleAssetProtocol()
-    appearance = setupAppearance(() => {
-      // The radio mark in View > Appearance, and the colour behind the page while it redraws.
-      buildMenu()
-      const bg = appearance?.background()
-      if (bg && mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(bg)
-    })
+    appearance = setupAppearance()
     buildMenu()
     const file = deckArg(process.argv)
     if (file) presentations.openAtStart(resolve(file))

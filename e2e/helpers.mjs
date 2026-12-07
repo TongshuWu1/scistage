@@ -70,7 +70,7 @@ export async function launchApp(env = {}, { userData, library, home = false, arg
         const bmp = img.toBitmap() // BGRA
         return { width, height, colors: points.map(([x, y]) => { const i = (y * width + x) * 4; return [bmp[i + 2], bmp[i + 1], bmp[i]] }) }
       }, { file, points }),
-    /** Click an item of the app's menu bar, by its labels, such as ['View', 'Appearance', 'Dark']. */
+    /** Click an item of the app's menu bar, by its labels, such as ['View', 'Mini Toolbar']. */
     clickMenu: (path) =>
       app.evaluate(({ Menu }, path) => {
         let items = Menu.getApplicationMenu()?.items ?? []
