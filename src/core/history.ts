@@ -35,6 +35,18 @@ export function commit(h: History, deck: Deck, key: string | null = null, now: n
   return { past, present: deck, future: [], lastKey: key, lastTime: now, pastLabels, futureLabels: [], owner: h.owner }
 }
 
+/**
+ * Change the latest step instead of adding one: for tidying up what that step left unfinished (cleanup C1.2:
+ * an "If clicked" that was chosen and then left with nothing in it). When the result is the state before
+ * that step, the step goes away altogether, so undo does not bring the unfinished thing back.
+ */
+export function amend(h: History, deck: Deck, same: (a: Deck, b: Deck) => boolean): History {
+  if (deck === h.present) return h
+  const prev = h.past[h.past.length - 1]
+  if (prev && same(prev, deck)) return { ...h, past: h.past.slice(0, -1), present: prev, future: [], lastKey: null, lastTime: 0, pastLabels: h.pastLabels.slice(0, -1), futureLabels: [] }
+  return { ...h, present: deck, future: [], futureLabels: [] }
+}
+
 export function undo(h: History): History {
   const prev = h.past[h.past.length - 1]
   if (!prev) return h

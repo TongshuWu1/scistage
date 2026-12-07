@@ -674,12 +674,14 @@ export const commands = {
 
   'triggers.removeItem': define({
     title: 'Remove animation',
-    params: z.object({ slideId, trigger: id, itemId: id }),
+    params: z.object({ slideId, trigger: id, itemId: id }).describe('Removing the last animation of a click trigger removes the trigger: the object is then no longer clickable.'),
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
       const t = triggerOf(slide, p.trigger)
       if (!t.items.some((i) => i.id === p.itemId)) fail(`The trigger "${p.trigger}" has no animation with the id "${p.itemId}".`)
-      return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, (x) => x.id === t.id, { ...t, items: t.items.filter((i) => i.id !== p.itemId) })), result: null }
+      const items = t.items.filter((i) => i.id !== p.itemId)
+      // A click with nothing to play is no trigger: the object is no longer clickable (cleanup C1.2).
+      return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, (x) => x.id === t.id, isClick(t) && items.length === 0 ? null : { ...t, items })), result: null }
     }
   }),
 

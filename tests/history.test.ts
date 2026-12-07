@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { commit, initHistory, redo, redoLabel, undo, undoLabel } from '@core/history'
+import { amend, commit, initHistory, redo, redoLabel, undo, undoLabel } from '@core/history'
 import { fixture } from './fixture'
 
 const v = (n: number) => ({ ...fixture, title: `v${n}` })
@@ -62,6 +62,19 @@ describe('undo history', () => {
     h = commit(h, v(5))
     expect([undoLabel(h), redoLabel(h)]).toEqual([null, null])
     expect(h.pastLabels).toEqual(['Add slide', null])
+  })
+})
+
+describe('amend (cleanup C1.2)', () => {
+  const same = (x: { title: string }, y: { title: string }): boolean => x.title === y.title
+  it('changes the latest step instead of adding one', () => {
+    const h = amend(commit(initHistory(v(1)), v(2), null, 0, 'two'), v(3), same)
+    expect([h.past.length, h.present.title, undoLabel(h)]).toEqual([1, 'v3', 'two'])
+    expect(undo(h).present.title).toBe('v1')
+  })
+  it('takes the step away when it lands back on the state before it', () => {
+    const h = amend(commit(commit(initHistory(v(1)), v(2), null, 0, 'two'), v(3), null, 0, 'three'), v(2), same)
+    expect([h.past.length, h.present.title, undoLabel(h)]).toEqual([1, 'v2', 'two'])
   })
 })
 

@@ -9,7 +9,7 @@ import { next, prev, maxStep, type Position } from '@core/steps'
 import { badgeOf, beatLength, changedPaths, clickCount, drawnByPage, findObject, isVisibleAt, itemLength, appearsOn, viewAt } from '@core/motion'
 import { StepStrip } from './components/StepStrip'
 import { Timeline, type Moment } from './components/Timeline'
-import { commit, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
+import { amend, commit, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
 import { boundsOf, intoGroup, moveBy, outOfGroup, setBounds, turn } from '@core/geometry'
 import type { AlignMode } from '@core/arrange'
 import { runCommandAt, runCommandInTrigger, type CommandId, type CommandOutcome, type ParamsOf, type ResultOf } from '@core/commands'
@@ -35,7 +35,7 @@ import { kindOf, Properties } from './properties/Properties'
 import { ObjectsList } from './components/ObjectsList'
 import type { MediaActions, PropsCtx, TabId, TriggerView } from './properties/types'
 import { wordsOfImported } from './properties/panels/animation'
-import { clickTrigger, isOpen, openTrigger, triggersOf, viewWithTrigger } from '@core/triggers'
+import { clickTrigger, dropEmptyClickTriggers, isOpen, openTrigger, triggersOf, viewWithTrigger } from '@core/triggers'
 import { clipKind } from '@core/clips'
 import { playTrigger, type TriggerRun } from './motion/play'
 import { MiniToolbar } from './components/MiniToolbar'
@@ -264,6 +264,22 @@ export function App(): React.JSX.Element {
     // realSlide changes with every edit; only a new selection or another slide picks the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownTrigger, realSlide.id])
+  // An "If clicked" that was chosen and left with nothing in it is not kept once its object is no longer
+  // selected or shown (cleanup C1.2). It is taken out of the step that made it, so undo does not bring it back.
+  const keepTriggerOf = trigView?.kind === 'click' ? trigView.objectId : null
+  useEffect(() => {
+    const h = histRef.current
+    if (previewRef.current) return
+    // The trigger shown in the editor is kept while something else is selected: that object may be added to it.
+    const keep = (slideId: string, objectId: string): boolean => slideId === realSlide.id && (selectedIds.includes(objectId) || (objectId === keepTriggerOf && selectedIds.length > 0))
+    const slides = dropEmptyClickTriggers(h.present.slides, keep)
+    if (slides === h.present.slides) return
+    const next = amend(h, { ...h.present, slides }, (a, b) => JSON.stringify(a) === JSON.stringify(b))
+    histRef.current = next
+    setHist(next)
+    // Only a new selection, another trigger shown or another slide: not every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedIds.join(' '), keepTriggerOf, realSlide.id])
   /** A click trigger shown closed: what only it brings in is not on the slide yet, so it is drawn as a ghost (spec A3). */
   const closedTrigger = trigView?.kind === 'click' && !trigView.open ? clickTrigger(realSlide, trigView.objectId) : null
   const ghostIds = useMemo(() => {
