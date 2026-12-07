@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, GripVertical, Play, Trash2 } from 'lucide-react'
 import { CLIPS, clipDef, paramOf, type ClipDef, type ClipKind, type EaseId } from '@core/clips'
-import { appearsOn, clickCount, delayFor, isVisibleAt, itemLength, leavesOn, startsOf } from '@core/motion'
+import { appearsOn, clickCount, delayFor, drawnByPage, isVisibleAt, itemLength, leavesOn, startsOf } from '@core/motion'
 import type { ClipUse, Component } from '@core/schema'
 import { Icon, Tooltip } from '../../ui'
 import type { PanelDef, PropsCtx } from '../types'
@@ -74,6 +74,9 @@ export const objectMotionPanel: PanelDef = {
     const ids = ctx.items.map((c) => c.id)
     const slideId = ctx.slide.id
     const one = ctx.items.length === 1 ? ctx.items[0]! : null
+    /** Objects of an imported HTML slide: the page's CSS draws them, and places them when the slide is a flow layout. */
+    const imported = ctx.items.some(drawnByPage)
+    const inFlow = imported && ctx.slide.root?.arrange === 'flow'
     const on = ids.map((id) => appearsOn(ctx.slide, id))
     const off = ids.map((id) => leavesOn(ctx.slide, id))
     const same = <T,>(list: T[]): boolean => list.every((v) => v === list[0])
@@ -141,7 +144,9 @@ export const objectMotionPanel: PanelDef = {
             <Row label={`On click ${click}`} keywords="emphasis pulse flash spin shake attention add animation">
               <SelectField label={`Emphasis on click ${click}`} value={emphasis} options={[{ value: 'none', label: 'No emphasis' }, ...clipsOf('emphasis').map((c) => ({ value: c.id, label: c.name }))]} onChange={setEmphasis} />
             </Row>
-            <Hint>To change it on click {click}, move, resize or recolor it now. It will animate there on this click.</Hint>
+            {!imported && <Hint>To change it on click {click}, move, resize or recolor it now. It will animate there on this click.</Hint>}
+            {imported && !inFlow && <Hint>To change it on click {click}, move or resize it now. It will animate there on this click.</Hint>}
+            {imported && <Hint>Color and see-through changes don't animate on imported elements yet.</Hint>}
           </>
         )}
       </>

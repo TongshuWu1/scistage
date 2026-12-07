@@ -203,12 +203,25 @@ export const ANIMATABLE = ['layout.x', 'layout.y', 'layout.w', 'layout.h', 'rota
  * - On Start, for an object that is not on the slide at that click, and for one that appears on it: all base.
  * - For an object that was already there before the click: animatable properties are recorded,
  *   the rest (words, font, shape kind, crop, padding) is base.
+ * - For an object of an imported HTML slide, colour and opacity are base too: the page draws those,
+ *   and nothing would animate.
  */
 export function editTarget(slide: Slide, objectId: string, editStep: number, paths: string[]): { base: string[]; record: string[] } {
   const there = editStep > 0 && isVisibleAt(slide, objectId, editStep) && appearsOn(slide, objectId) < editStep
   if (!there) return { base: paths, record: [] }
-  return { base: paths.filter((p) => !ANIMATABLE.includes(p)), record: paths.filter((p) => ANIMATABLE.includes(p)) }
+  const c = slide.components.find((x) => x.id === objectId)
+  const can = c && drawnByPage(c) ? ANIMATABLE.filter((p) => !PAGE_OWNED.includes(p)) : ANIMATABLE
+  return { base: paths.filter((p) => !can.includes(p)), record: paths.filter((p) => can.includes(p)) }
 }
+
+/**
+ * Is the object drawn by the page of an imported HTML deck (its own element and CSS)? Shapes and lines
+ * are always SciStage's own drawing.
+ */
+export const drawnByPage = (c: Component): boolean => c.html !== undefined && c.type !== 'shape' && c.type !== 'line'
+
+/** What the page's CSS gives such an object, so a change of it on a click would not play: it is never recorded on a click. */
+const PAGE_OWNED = ['props.opacity', 'props.fill', 'props.stroke.color', 'props.color']
 
 /** The properties, among those an edit can touch, in which two versions of an object differ. */
 export function changedPaths(before: Component, after: Component): string[] {

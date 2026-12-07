@@ -771,4 +771,24 @@ describe('a format 5 file written for the HTML deck release', () => {
     expect(r.deck.styles?.css.length).toBeGreaterThan(0)
     expect(s.root).toBeDefined()
   })
+
+  it('on a click, a colour change of an imported element belongs to every click (the page draws its colour, nothing would animate); a move is still recorded', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const r = parseDeck(readFileSync(join(__dirname, '..', 'e2e', 'fixtures', 'html-deck.scistage'), 'utf8'))
+    if (!r.ok) throw new Error(r.error)
+    const s = r.deck.slides[1]!
+    // Click 1 exists (the arrow appears on it); the heading was there before it.
+    expect(editTarget(s, 'h2-2', 1, ['props.color', 'props.opacity', 'layout.x', 'rotation', 'props.content'])).toEqual({ base: ['props.color', 'props.opacity', 'props.content'], record: ['layout.x', 'rotation'] })
+    // Through the whole path: recolour and move the heading while click 1 is shown.
+    const view = viewAt(s, 1)
+    const edited = { ...view, components: view.components.map((c) => (c.id === 'h2-2' && c.type === 'text' ? { ...c, layout: { ...c.layout, x: c.layout.x + 50 }, props: { ...c.props, color: '#ff0000' } } : c)) }
+    const out = recordEdits(s, 1, edited)
+    const h2 = out.components.find((c) => c.id === 'h2-2')!
+    expect(h2.type === 'text' && h2.props.color).toBe('#ff0000')
+    expect(out.beats[0]!.items.find((i) => i.target === 'h2-2')?.set).toEqual({ 'layout.x': 162 })
+    // A SciStage shape on the same slide still records its colour.
+    const own = slideWith([{ id: 'c1', items: [] }])
+    expect(editTarget(own, 'label', 1, ['props.color', 'props.content'])).toEqual({ base: ['props.content'], record: ['props.color'] })
+  })
 })
