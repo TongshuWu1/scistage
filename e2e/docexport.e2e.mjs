@@ -20,6 +20,8 @@ const file = join(dir, 'HTML deck.scistage')
 // SciStage's own objects on an imported slide (step 4): a shape on slide 1 from the start; slide 2 has its own arrow on click 1.
 const deck = JSON.parse(readFileSync(fixture('html-deck.scistage'), 'utf8'))
 deck.slides[0].components.push({ id: 'note-1', type: 'shape', layout: { x: 1200, y: 80, w: 300, h: 120 }, props: { shape: 'roundRect', fill: '#1f3a5f', stroke: { color: '#5aa7ff', width: 4 }, content: [{ type: 'p', runs: [{ text: 'SciStage note' }] }], color: '#ffffff' } })
+// …and an equation of SciStage's own (KaTeX in the layer, spec I 9 step 4).
+deck.slides[0].components.push({ id: 'eq-1', type: 'latex', layout: { x: 1200, y: 260, w: 300, h: 120 }, props: { latex: '\\frac{a}{b} = \\sqrt{x}', fontSize: 48, color: '#ffffff' } })
 writeFileSync(file, JSON.stringify(deck))
 
 // The same deck with code, as an import of Tony's RL deck has: the code looks up ids the import took out of
@@ -137,6 +139,7 @@ await s.stubMessageBox(0); await s.stubOpen([folder]); await s.menu('exportHtml'
 await win.waitForFunction(() => /Exported a folder|Could not/.test(document.querySelector('.status')?.textContent ?? ''), null, { timeout: 30000 }).catch(() => undefined)
 t.match('status after folder export', await s.status(), /^Exported a folder/)
 const folderPage = existsSync(join(folder, 'index.html')) ? readFileSync(join(folder, 'index.html'), 'utf8') : ''
+t.ok('folder: the layer points at one KaTeX stylesheet next to the page', existsSync(join(folder, 'assets', 'ss-katex.css')) && folderPage.includes('href="assets/ss-katex.css"'))
 t.ok('the folder\'s page is the same deck, with files beside it', folderPage.includes('id="ss-deck"') && existsSync(join(folder, 'fonts')) && !folderPage.includes('type="application/octet-stream"'))
 t.ok('one file with every file inline: the page reads as unchanged on re-import', !page.includes('type="application/octet-stream"') && unchangedExport(page))
 t.equal('an edited page does not', unchangedExport(page.replace('data-ss-id="card-a"', 'data-ss-id="card-a" title="edited"')), false)
@@ -175,6 +178,7 @@ await tab.evaluate(() => document.fonts.ready)
 const pageRoots = await tab.evaluate(() => [...document.querySelectorAll('[data-ss-root]')].map((r) => r.outerHTML))
 const blank = await context.newPage() // no CSP there, so the comparison runs outside the page under test
 // ---------- SciStage's own objects (step 4): a layer over the slide, in a declarative shadow root
+t.equal('KaTeX rules for the layer: one stylesheet, written in place once per layer that shows math', [...page.matchAll(/data:text\/css;name=assets%2Fss-katex\.css;base64,/g)].length, 1)
 t.ok('the page has a layer of SciStage objects for slide 1, as a declarative shadow root', new RegExp(`<ss-layer data-ss-layer="${deck.slides[0].id}">\\s*<template shadowrootmode="open">[\\s\\S]*data-ss-id="note-1"`).test(page))
 {
   const noScript = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1600, height: 900 } })
@@ -185,8 +189,11 @@ t.ok('the page has a layer of SciStage objects for slide 1, as a declarative sha
     const note = layer?.querySelector('[data-ss-id="note-1"]')
     if (!note) return null
     const r = note.getBoundingClientRect()
-    return { text: note.textContent, w: Math.round(r.width), h: Math.round(r.height), shown: getComputedStyle(note).visibility, html: note.outerHTML, arrow: !!document.querySelectorAll('ss-layer')[1]?.shadowRoot?.querySelector('[data-ss-id="arrow-2"]') }
+    const eq = layer.querySelector('[data-ss-id="eq-1"] .katex-html')
+    const line = layer.querySelector('[data-ss-id="eq-1"] .frac-line')
+    return { text: note.textContent, w: Math.round(r.width), h: Math.round(r.height), shown: getComputedStyle(note).visibility, html: note.outerHTML, arrow: !!document.querySelectorAll('ss-layer')[1]?.shadowRoot?.querySelector('[data-ss-id="arrow-2"]'), math: eq ? [getComputedStyle(eq.querySelector('.mord') ?? eq).fontFamily.includes('KaTeX'), !!line && line.getBoundingClientRect().height > 0 && getComputedStyle(line).borderBottomStyle === 'solid'] : null }
   })
+  t.equal('without script: the equation is typeset by KaTeX (its fonts and rules reach the layer)', drawn?.math, [true, true])
   t.equal('without script: the shape is drawn at its start, the arrow (click 1) is not yet', drawn && [drawn.text, drawn.w, drawn.h, drawn.shown, drawn.arrow], ['SciStage note', 300, 120, 'visible', false])
   const [mine, theirs] = await Promise.all([blank.evaluate(canon, drawn?.html ?? ''), blank.evaluate(canon, showNote)])
   // The show measures text that shrinks to fit (--rt-scale, 1 when it fits); the page's markup leaves that to the stylesheet's default.
@@ -228,6 +235,9 @@ const noteBox = () => tab.evaluate(() => {
   return [r.x - f.x, r.y - f.y, r.width, r.height].map((v) => Math.round(v * k))
 })
 t.equal('with script: the shape sits where SciStage put it, over the slide', await noteBox(), [1200, 80, 300, 120])
+t.ok('with script: the equation is typeset in the live layer too', await tab.evaluate(() => { const l = document.querySelector('ss-layer[data-ss-current]')?.shadowRoot?.querySelector('.comp[data-id="eq-1"] .frac-line'); return !!l && getComputedStyle(l).borderBottomStyle === 'solid' && l.getBoundingClientRect().width > 10 }))
+await tab.mouse.move(700, 450); await tab.waitForTimeout(150)
+await tab.screenshot({ path: join(outputDir, 'docexport-own-objects-slide1.png') })
 await tab.keyboard.press('ArrowRight'); await tab.waitForTimeout(150)
 while ((await at())[0] === '1') { await tab.keyboard.press('ArrowRight'); await tab.waitForTimeout(100) }
 const arrow = () => tab.evaluate(() => !!document.querySelector('ss-layer[data-ss-current]')?.shadowRoot?.querySelector('.comp[data-id="arrow-2"]'))

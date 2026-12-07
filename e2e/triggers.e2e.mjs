@@ -256,6 +256,11 @@ htmlDeck.slides[1].triggers = [
   { id: 'card-b-clicked', on: { click: 'card-b' }, mode: 'toggle', items: [{ id: 'card-b-clicked-classes', target: 'card-b', clip: 'classes', at: 0, params: { add: 'open', remove: '' } }] },
   { id: 't-open', on: { open: true }, loop: true, items: [{ id: 'o1', target: 'h3-b', clip: 'pulse' }] }
 ]
+// A SciStage shape on the imported slide whose click pulses the page's title, and the kicker's toggle also moves the shape
+// (triggers across the page and SciStage's own objects; checked in the exported page).
+htmlDeck.slides[0].components.push(shape('btn', 1300, 700, 200, 100, 'Go', { name: 'Go button' }))
+htmlDeck.slides[0].triggers.push({ id: 't-btn', on: { click: 'btn' }, mode: 'replay', items: [{ id: 'b1', target: 'title-1', clip: 'pulse' }] })
+htmlDeck.slides[0].triggers[1].items.push({ id: 'k2', target: 'btn', clip: 'change', set: { 'layout.x': 1000 } })
 const hdir = join(library, 'HTML deck')
 mkdirSync(join(hdir, 'assets'), { recursive: true })
 const hfile = join(hdir, 'HTML deck.scistage')
@@ -358,11 +363,21 @@ await h.close()
   t.equal('export: Enter on a clickable element does not move the show on', await at(), [1, 0])
   const moved = await el('title-1').boundingBox()
   t.ok('export toggle: pressing the kicker moves the title', moved.x > before.x + 50, JSON.stringify([before, moved]))
+  const btn = page.locator('ss-layer[data-ss-current] .comp[data-id="btn"]')
+  const btnBox = await btn.boundingBox()
+  const layerBox = await page.locator('ss-layer[data-ss-current]').boundingBox()
+  const k = layerBox.width / 1600
+  t.ok("export toggle: the page's trigger also moved SciStage's own shape (across the layers)", btnBox && Math.abs(btnBox.x - (1000 * k + layerBox.x)) < 4, JSON.stringify([btnBox, layerBox]))
   await page.keyboard.press('Enter'); await page.waitForTimeout(900)
   const back = await el('title-1').boundingBox()
   t.ok('export toggle: pressed again, the title goes back', Math.abs(back.x - before.x) < 1.5, JSON.stringify([before, back]))
   await page.keyboard.press('Tab')
   t.equal('export: Tab goes between the clickable objects', await page.evaluate(() => document.activeElement?.dataset.ssId ?? null), 'title-1')
+  await page.evaluate(() => document.activeElement?.blur())
+  await page.waitForTimeout(600)
+  await btn.click(); await page.waitForTimeout(80)
+  t.equal("export: clicking SciStage's shape does not move the show on", await at(), [1, 0])
+  t.ok("export: and it pulses the page's title (across the layers)", (await running('title-1')) > 0)
   await page.evaluate(() => document.activeElement?.blur())
   await page.keyboard.press('ArrowRight'); await page.waitForTimeout(300)
   t.equal('export: the arrow key goes on to slide 2', (await at())[0], 2)

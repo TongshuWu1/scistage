@@ -88,6 +88,13 @@ function inlineRefs(text: string, inline: (src: string) => string | null): strin
     .replace(/url\((&quot;|["']?)(assets\/[^"')&]+)\1\)/g, (_a, q: string, src: string) => `url(${q}${swap(src)}${q})`)
 }
 
+/**
+ * KaTeX's rules for a layer of SciStage objects that shows math (spec I 9, step 4). One file for the whole page:
+ * the export writes it next to the page (a folder) or in place as a named data: URL (one file). The fonts come
+ * from the page's own @font-face rules, which reach into shadow roots.
+ */
+export const LAYER_KATEX = 'assets/ss-katex.css'
+
 /** Where a one-file export streams its embedded files (see writeDocument in main/exportHtml.ts). */
 export const ASSETS_MARK = '<!--ss-assets-->'
 /** An embedded file of a one-file export, as the player reads it. */

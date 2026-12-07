@@ -205,6 +205,11 @@ export function Stage(props: {
    * with code, cleanup C3.3). The objects stay, unseen, so the hand badges keep their places.
    */
   live?: React.ReactNode
+  /**
+   * An exported page (spec I 9, step 4): the slide's page is the page itself, drawn elsewhere, and this stage
+   * draws only SciStage's own objects. A click trigger on one of them that plays page objects finds them here.
+   */
+  pageElsewhere?: ParentNode
 }): React.JSX.Element {
   const { deck, slide, editing, number } = props
   const step = editing ? null : (props.step ?? clickCount(slide))
@@ -250,7 +255,8 @@ export function Stage(props: {
   const playingRef = useRef<Playing | null>(null)
   // The objects of an imported HTML slide are drawn one step after the stage itself; the click plays once they are there.
   const pageMode = isHtmlSlide(deck, slide)
-  const [pageDrawn, setPageDrawn] = useState(false)
+  const [drawnHere, setPageDrawn] = useState(false)
+  const pageDrawn = drawnHere || props.pageElsewhere !== undefined
   const onPageDrawn = useCallback(() => setPageDrawn(true), [])
   useLayoutEffect(() => {
     if (!playing || step === null || !stageRef.current || (pageMode && !pageDrawn)) return
@@ -362,7 +368,7 @@ export function Stage(props: {
       return
     }
     had?.run.cancel()
-    const run = playTrigger(stageEl, slide, step, t.items, theme, deck)
+    const run = playTrigger(stageEl, slide, step, t.items, theme, deck, 1, props.pageElsewhere)
     if (reduced()) run.finishNow()
     runs.current.set(id, { run, open: true })
     followRing()
@@ -879,7 +885,7 @@ export function Stage(props: {
         }}
       >
         {props.live}
-        {htmlMode && (
+        {htmlMode && !props.pageElsewhere && (
           <HtmlSlide
             deck={deck}
             // Objects are drawn as they are after this click. Those not on the slide then are hidden in place; one that is leaving stays until its animation is over.

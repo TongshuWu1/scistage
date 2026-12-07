@@ -1,9 +1,9 @@
 import { leavesOn, isVisibleAt } from '@core/motion'
 import { pageStateAt } from '@core/pageState'
 import { clickables, clickTrigger, enteringByTrigger, openTrigger } from '@core/triggers'
-import { allIds, type Deck, type Slide } from '@core/schema'
+import type { Deck, Slide } from '@core/schema'
 import { createRoot, type Root } from 'react-dom/client'
-import { ownObjects, staticSlideMarkup } from '../renderer/src/html/staticSlide'
+import { staticSlideMarkup } from '../renderer/src/html/staticSlide'
 import { Stage } from '../renderer/src/components/Stage'
 import { AssetUrlContext } from '../renderer/src/components/Theme'
 import { listenAlways, PAGE_RUNTIME, type DeckRuntime } from '@core/deckRuntime'
@@ -106,22 +106,19 @@ export class PageShow {
     let root = this.layers.get(slide.id)
     if (!root) {
       // The markup the page was written with (the start of the slide) gives way to the live drawing; the stylesheet stays.
-      for (const ch of [...shadow.childNodes]) if (!(ch instanceof HTMLStyleElement)) ch.remove()
+      for (const ch of [...shadow.childNodes]) if (!(ch instanceof HTMLStyleElement) && !(ch instanceof HTMLLinkElement)) ch.remove()
       const mount = document.createElement('div')
       mount.style.cssText = 'width: 100%; height: 100%'
       shadow.append(mount)
       root = createRoot(mount)
       this.layers.set(slide.id, root)
     }
-    // Only its own objects, and only the click triggers on them: the page's are the page's (see press).
-    const components = ownObjects(slide)
-    const ids = new Set(allIds(components))
-    const triggers = slide.triggers?.filter((t) => !('click' in t.on) || ids.has(t.on.click))
-    const own: Slide = { ...slide, root: undefined, components, ...(triggers ? { triggers } : {}) }
-    const deck: Deck = { ...this.deck, styles: undefined }
+    // The whole slide: the stage draws only SciStage's own objects (the page draws the rest), and a click trigger
+    // on one of them finds the page objects it plays in the slide root.
+    const page = this.rootOf(slide) ?? undefined
     root.render(
       <AssetUrlContext.Provider value={this.assetUrl}>
-        <Stage deck={deck} slide={own} number={index + 1} step={step} fromStep={fromStep} triggers />
+        <Stage deck={this.deck} slide={slide} number={index + 1} step={step} fromStep={fromStep} triggers {...(page ? { pageElsewhere: page } : {})} />
       </AssetUrlContext.Provider>
     )
   }
@@ -266,6 +263,10 @@ export class PageShow {
     }
   }
 
+  private layerStage(slide: Slide): HTMLElement | null {
+    return document.querySelector(`ss-layer[data-ss-layer="${CSS.escape(slide.id)}"]`)?.shadowRoot?.querySelector<HTMLElement>('.stage') ?? null
+  }
+
   /** Objects with a click trigger on this click can be clicked, tabbed to and pressed with Enter. */
   private markTriggers(slide: Slide, step: number): void {
     for (const el of this.marked) for (const a of ['data-ss-trigger', 'tabindex', 'role']) el.removeAttribute(a)
@@ -310,7 +311,8 @@ export class PageShow {
       return
     }
     had?.run.cancel()
-    const run = playTrigger(document.createElement('div'), slide, at.step, t.items, this.deck.theme, this.deck, 1, root)
+    // SciStage's own objects that the trigger plays are in the slide's layer (the stage's own element holds them).
+    const run = playTrigger(this.layerStage(slide) ?? document.createElement('div'), slide, at.step, t.items, this.deck.theme, this.deck, 1, root)
     if (this.reduced()) run.finishNow()
     this.runs.set(id, { run, open: true })
   }

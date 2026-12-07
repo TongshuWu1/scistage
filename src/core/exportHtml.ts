@@ -80,7 +80,7 @@ const DATA_MARK = '<!--scistage:data-->'
  * A page that may run its own inline code and show what is embedded in it, and nothing
  * else: no request to any server is allowed. Used for the single-file export.
  */
-export const SINGLE_FILE_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:"
+export const SINGLE_FILE_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data: blob:"
 
 const assetOpen = (src: string): string => `<script type="application/octet-stream" data-asset="${escapeHtml(src)}" data-mime="${escapeHtml(mimeOf(src))}">`
 const ASSET_CLOSE = '</script>\n    '

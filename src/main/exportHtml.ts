@@ -4,6 +4,7 @@ import { basename, join } from 'node:path'
 import { once } from 'node:events'
 import { parseDeck, type Deck } from '../core/schema'
 import { SINGLE_FILE_CSP, deckAssets, fontFaceCss, mimeOf, playerHtmlParts, selfContainedProblems, type FontFile } from '../core/exportHtml'
+import { LAYER_KATEX } from '../core/playerDoc'
 import { ASSETS_MARK, assetDataUrl, buildPlayerDocument } from '../core/playerDoc'
 import { deckPageRuntimeScript, deckRuntimeScript } from '../core/deckRuntime'
 import { safeFileName } from '../core/print'
@@ -175,6 +176,11 @@ async function writeDocSingleFile(target: string, deck: Deck, found: Found[], sl
   const byName = new Map(found.map((a) => [a.src, a]))
   const dataUrls = new Map<string, string>()
   for (const a of found) dataUrls.set(a.src, assetDataUrl(a.src, mimeOf(a.src), (await fs.readFile(a.file)).toString('base64')))
+  // KaTeX's rules for layers of SciStage objects that show math (step 4): one stylesheet, referenced by each such layer.
+  if (slides.some((x) => x.markup.includes(LAYER_KATEX))) {
+    const { katexCss } = await playerResources()
+    dataUrls.set(LAYER_KATEX, assetDataUrl(LAYER_KATEX, 'text/css', Buffer.from(katexCss).toString('base64')))
+  }
   const inlined = new Set<string>()
   const inlineAsset = (src: string): string | null => {
     const url = dataUrls.get(src)
@@ -211,6 +217,11 @@ async function writeDocSingleFile(target: string, deck: Deck, found: Found[], sl
 async function writeDocFolder(dir: string, deck: Deck, found: Found[], slides: SlideMarkup[]): Promise<number> {
   const { fonts } = await playerResources()
   const page = await docPage(deck, slides, { singleFile: false, fontUrl: (f) => `fonts/${f}` })
+  // KaTeX's rules for layers of SciStage objects that show math (step 4), once, next to the deck's files.
+  if (slides.some((x) => x.markup.includes(LAYER_KATEX))) {
+    await fs.mkdir(join(dir, 'assets'), { recursive: true })
+    await fs.writeFile(join(dir, LAYER_KATEX), (await playerResources()).katexCss)
+  }
   await fs.mkdir(join(dir, 'fonts'), { recursive: true })
   await fs.mkdir(join(dir, 'assets', 'code'), { recursive: true })
   let bytes = 0

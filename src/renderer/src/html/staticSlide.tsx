@@ -1,5 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { elementHashes } from '@core/htmlOut'
+import { LAYER_KATEX } from '@core/playerDoc'
+import { isMath } from '@core/richtext'
+import type { Component } from '@core/schema'
 import { drawnByPage, stateAt } from '@core/motion'
 import { enteringByTrigger } from '@core/triggers'
 import { resolveColor, resolveFont } from '@core/theme'
@@ -41,6 +44,17 @@ export function staticSlideMarkup(deck: Deck, slide: Slide, assetUrl: (src: stri
 /** The objects on an imported slide that SciStage draws itself (shapes, lines, its own text and pictures), not the page. */
 export const ownObjects = (slide: Slide): Slide['components'] => slide.components.filter((c) => !drawnByPage(c))
 
+
+/** Does any of these objects show math (an equation, or math inside its text)? */
+export function showsMath(components: Component[]): boolean {
+  return components.some((c) => {
+    if (c.type === 'latex') return true
+    if (c.type === 'group') return showsMath(c.children)
+    const content = c.type === 'text' || c.type === 'shape' ? c.props.content : null
+    return !!content?.some((p) => p.runs.some(isMath))
+  })
+}
+
 /**
  * The stylesheet of a layer of SciStage's own objects: the stage's own CSS, in the layer's shadow root so the deck's
  * CSS and this never meet (spec I 9, step 4). The host covers the slide; only the objects take the pointer.
@@ -65,10 +79,10 @@ export function staticLayerMarkup(deck: Deck, slide: Slide, assetUrl: (src: stri
   const own = ownObjects(slide)
   const footer = slide.showFooter && (deck.footer.text.trim() !== '' || deck.footer.number)
   if (own.length === 0 && !footer) return ''
-  const mine: Slide = { ...slide, components: own }
-  const waiting = enteringByTrigger(mine, 0)
-  const shown = mine.components.flatMap((c) => {
-    const at = stateAt(mine, 0).find((x) => x.id === c.id)
+  const waiting = enteringByTrigger(slide, 0)
+  const start = stateAt(slide, 0)
+  const shown = own.flatMap((c) => {
+    const at = start.find((x) => x.id === c.id)
     if (at) return [{ c: at, extra: '' }]
     return waiting.includes(c.id) ? [{ c, extra: ' trigger-waiting' }] : []
   })
@@ -90,7 +104,8 @@ export function staticLayerMarkup(deck: Deck, slide: Slide, assetUrl: (src: stri
     </ThemeContext.Provider>
   )
   const esc = (v: string): string => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
-  return `<ss-layer data-ss-layer="${esc(slide.id)}"><template shadowrootmode="open"><style>${layerCss(deck).replace(/<\/style/gi, '<\\/style')}</style><div class="stage-outer"><div class="stage" style="${esc(vars)}">${body}</div></div></template></ss-layer>`
+  const math = showsMath(own) ? `<link rel="stylesheet" href="${LAYER_KATEX}" data-ss-katex="" />` : ''
+  return `<ss-layer data-ss-layer="${esc(slide.id)}"><template shadowrootmode="open">${math}<style>${layerCss(deck).replace(/<\/style/gi, '<\\/style')}</style><div class="stage-outer"><div class="stage" style="${esc(vars)}">${body}</div></div></template></ss-layer>`
 }
 
 /** A slide's markup for the exported page, with the hash of each identified element as the browser parses it (spec I 9). */
