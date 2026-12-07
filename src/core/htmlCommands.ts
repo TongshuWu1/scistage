@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { selectorReachesFrame, setRule, setVar } from './css'
+import { rewriteUnits, selectorReachesFrame, setRule, setVar } from './css'
 import { DEFAULT_TAG, findInTree, isCssProperty, isKeptAttr, mapInTree, patchStyle, tidyIdentity, type HtmlIdentity } from './html'
 import { resolveColor, type Theme } from './theme'
 import type { Component, Deck, Slide } from './schema'
@@ -71,17 +71,26 @@ function checkStyleKeys(set: Record<string, string | null>): void {
   for (const k of Object.keys(set)) if (!isCssProperty(k)) fail(`"${k}" is not a CSS property name. Use names such as "font-size" or "--accent".`)
 }
 
+/**
+ * Values come in the deck author's units (2rem, 50vh) and are stored the way the import stored the rest of
+ * the deck (spec I 3.3 rule 2), so they mean the same thing inside the editor. Values already rewritten pass
+ * unchanged.
+ */
+function forward(set: Record<string, string | null>): Record<string, string | null> {
+  return Object.fromEntries(Object.entries(set).map(([k, v]) => [k, v === null ? null : rewriteUnits(v)]))
+}
+
 export const htmlCommands = {
   'html.setStyle': {
     title: 'Change style',
     params: z.object({
       slideId,
       ids,
-      set: z.record(z.string(), cssValue).describe('CSS properties to set on the objects as overrides, such as { "font-size": "48px" }. null removes the override, so the class style shows again.')
+      set: z.record(z.string(), cssValue).describe('CSS properties to set on the objects as overrides, such as { "font-size": "48px" }, in the units a deck author writes (px, rem, vh, vw). null removes the override, so the class style shows again.')
     }),
     run(deck: Deck, p: { slideId: string; ids: string[]; set: Record<string, string | null> }) {
       checkStyleKeys(p.set)
-      return { deck: changeObjects(deck, p.slideId, p.ids, (c) => withIdentity(c, { ...identityOf(c), style: patchStyle(identityOf(c).style, p.set) })), result: null }
+      return { deck: changeObjects(deck, p.slideId, p.ids, (c) => withIdentity(c, { ...identityOf(c), style: patchStyle(identityOf(c).style, forward(p.set)) })), result: null }
     }
   },
 
@@ -142,7 +151,7 @@ export const htmlCommands = {
       if (/[{};]/.test(p.selector)) fail('A selector cannot contain { } or ;.')
       const frames = (deck.frames ?? []).flatMap((f) => f.chain)
       if (selectorReachesFrame(p.selector, frames)) fail(`"${p.selector}" would style the frame around the slides (the page, its body and the elements around the slides), which carries no content. Choose a selector for the slide's own elements.`)
-      return { deck: { ...deck, styles: { ...styles, css: setRule(styles.css, p.selector, p.set) } }, result: null }
+      return { deck: { ...deck, styles: { ...styles, css: setRule(styles.css, p.selector, forward(p.set)) } }, result: null }
     }
   },
 
@@ -162,7 +171,7 @@ export const htmlCommands = {
         return { deck: { ...deck, theme: { ...deck.theme, extra: extra.map((e) => (e === entry ? { ...e, value: p.value! } : e)) } }, result: null }
       }
       const styles = deck.styles ?? fail('This presentation has no deck stylesheet (it was not imported from HTML).')
-      return { deck: { ...deck, styles: { ...styles, css: setVar(styles.css, p.name, p.value) } }, result: null }
+      return { deck: { ...deck, styles: { ...styles, css: setVar(styles.css, p.name, p.value === null ? null : rewriteUnits(p.value)) } }, result: null }
     }
   },
 

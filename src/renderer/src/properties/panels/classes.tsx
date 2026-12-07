@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
-import { ruleDecls, setRule } from '@core/css'
+import { originalUnits, ruleDecls, setRule } from '@core/css'
 import { walkTree } from '@core/html'
 import type { Component, Deck } from '@core/schema'
 import type { PanelDef, PropsCtx } from '../types'
@@ -77,8 +77,9 @@ function ClassStyles({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
     if (a.ok) ctx.execute('html.setStyle', { slideId: ctx.slide.id, ids: [c.id], set: Object.fromEntries(Object.keys(look).map((k) => [k, null])) }, { label, key })
   }
   // The rule as the stylesheet has it, with this object's values in it, tinted.
-  const lines: { prop: string; value: string; changed: boolean }[] = decls.map((d) => ({ prop: d.prop, value: look[d.prop] ?? d.value + (d.important ? ' !important' : ''), changed: pending && look[d.prop] !== undefined && look[d.prop] !== d.value }))
-  if (pending) for (const [k, v] of Object.entries(look)) if (!decls.some((d) => d.prop === k)) lines.push({ prop: k, value: v, changed: true })
+  // Shown in the units the deck's author wrote (vh, rem), never SciStage's internal rewrite (cqh, --ss-rem).
+  const lines: { prop: string; value: string; changed: boolean }[] = decls.map((d) => ({ prop: d.prop, value: originalUnits(look[d.prop] ?? d.value + (d.important ? ' !important' : '')), changed: pending && look[d.prop] !== undefined && look[d.prop] !== d.value }))
+  if (pending) for (const [k, v] of Object.entries(look)) if (!decls.some((d) => d.prop === k)) lines.push({ prop: k, value: originalUnits(v), changed: true })
   return (
     <>
       <Row label="Classes" keywords="class css style name chip">

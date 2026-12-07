@@ -215,6 +215,28 @@ export const themePanel: PanelDef = {
   }
 }
 
+/**
+ * An imported HTML deck's own colour variables (theme.extra, spec I 3.3 and I5) as named theme colours. A change
+ * goes through css.setVar, which keeps it in the theme, written after the deck's stylesheet, so everything that
+ * uses the variable follows, canvas demos included when they read it.
+ */
+export const deckColorsPanel: PanelDef = {
+  id: 'deck.colors',
+  tab: 'deck',
+  title: "The deck's colours",
+  when: (ctx) => (ctx.deck.theme.extra ?? []).length > 0,
+  render: (ctx) => (
+    <>
+      <Hint>The colours this deck's style sheet names. Everything that uses one follows.</Hint>
+      {(ctx.deck.theme.extra ?? []).map((e) => (
+        <Row key={e.cssVar} label={e.label} keywords={`theme color variable ${e.cssVar} ${e.name}`}>
+          <ColorField plainOnly label={`${e.label} (${e.cssVar})`} value={e.value} onChange={(v) => ctx.execute('css.setVar', { name: e.cssVar, value: v }, { key: `deck-color:${e.cssVar}`, label: `Change ${e.label}` })} />
+        </Row>
+      ))}
+    </>
+  )
+}
+
 export const customizeThemePanel: PanelDef = {
   id: 'deck.customize',
   tab: 'deck',

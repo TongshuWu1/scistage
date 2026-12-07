@@ -144,6 +144,17 @@ describe('html commands', () => {
     expect(error(htmlDeck, 'html.setAttrs', { slideId: 'slide-2', ids: ['svg-2'], set: { style: 'color: red' } })).toMatch(/html\.setStyle/)
   })
 
+  it('style commands take the author\'s units and store them the way the import did (rule 2)', () => {
+    const a = run(htmlDeck, 'css.setRule', { selector: 'h1', set: { 'font-size': '2.5rem', 'max-height': '50vh' } })
+    const decls = ruleDecls(a.styles!.css, 'h1')!
+    expect(decls.find((d) => d.prop === 'font-size')!.value).toBe('calc(2.5 * var(--ss-rem))')
+    expect(decls.find((d) => d.prop === 'max-height')!.value).toBe('50cqh')
+    const b = run(htmlDeck, 'html.setStyle', { slideId: htmlDeck.slides[0]!.id, ids: ['title-1'], set: { 'margin-top': '1rem', width: '10vw' } })
+    expect(find(b, 'title-1').html!.style).toEqual({ 'margin-top': 'calc(1 * var(--ss-rem))', width: '10cqw' })
+    // Already-stored values pass unchanged, so "Change all" can hand the object's values to the class.
+    const c = run(htmlDeck, 'css.setRule', { selector: 'h1', set: { 'font-size': 'calc(2.5 * var(--ss-rem))' } })
+    expect(ruleDecls(c.styles!.css, 'h1')!.find((d) => d.prop === 'font-size')!.value).toBe('calc(2.5 * var(--ss-rem))')
+  })
   it('css.setRule edits the deck stylesheet and refuses the frame', () => {
     const a = run(htmlDeck, 'css.setRule', { selector: 'h1', set: { 'font-weight': '600' } })
     expect(ruleDecls(a.styles!.css, 'h1')!.find((d) => d.prop === 'font-weight')!.value).toBe('600')

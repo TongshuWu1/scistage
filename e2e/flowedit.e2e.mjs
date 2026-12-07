@@ -125,11 +125,24 @@ t.ok('undo takes it back to its own card', await until(() => kids('card-a').join
 // ---------- Alt: out of the flow, where it was dropped
 await pick('h3-c', 1)
 t.equal('the third card is selected', await selected(), ['card-c'])
+// Alt on Windows: the main process swallows the Alt key-up that ends an Alt-drag (before-input-event), so the
+// menu bar does not take focus. Playwright's keys never pass through before-input-event, so the test sends
+// Alt to that listener itself, as Windows would, and sees whether it was swallowed. The menu bar itself
+// cannot be watched here.
+const altInput = (type) => s.app.evaluate(({ BrowserWindow }, type) => {
+  const wc = BrowserWindow.getAllWindows().map((w) => w.webContents).find((w) => /index\.html$|^http[^?]*$/.test(w.getURL()))
+  let prevented = false
+  wc.emit('before-input-event', { preventDefault: () => { prevented = true } }, { type, key: 'Alt', code: 'AltLeft', alt: type === 'keyDown' })
+  return prevented
+}, type)
 const c0 = await rectOf('card-c')
 let altHint = ''
-await dragFrom([c0.x + c0.w / 2, c0.y + c0.h / 2], [c0.x + c0.w / 2 - 60, c0.y + c0.h / 2 + 260], { alt: true, during: async () => { altHint = await win.locator('main.canvas [data-flow-hint]').innerText().catch(() => '') } })
+await dragFrom([c0.x + c0.w / 2, c0.y + c0.h / 2], [c0.x + c0.w / 2 - 60, c0.y + c0.h / 2 + 260], { alt: true, during: async () => { altHint = await win.locator('main.canvas [data-flow-hint]').innerText().catch(() => ''); await altInput('keyDown') } })
 t.equal('holding Alt, the hint says it will be placed freely', altHint, 'Drop to place it here, outside the layout')
 t.ok('dropped with Alt, it is placed freely (left/top)', await until(() => node('card-c').html.style?.position === 'absolute'))
+t.equal('the Alt key-up after an Alt-drag is swallowed, so the Windows menu bar does not take focus', await altInput('keyUp'), true)
+await altInput('keyDown')
+t.equal('outside a drag, Alt passes as usual (it still opens the menu)', await altInput('keyUp'), false)
 const c1 = await rectOf('card-c')
 t.ok('it shows where it was dropped', Math.abs(c1.x - (c0.x - 60)) < 3 && Math.abs(c1.y - (c0.y + 260)) < 3, JSON.stringify({ c0, c1 }))
 t.ok('it keeps its size', Math.abs(c1.w - c0.w) < 1.5 && Math.abs(c1.h - c0.h) < 1.5)
@@ -298,6 +311,23 @@ t.ok('the cards beside it stretch to the same height', Math.abs((await rectOf('c
 await win.keyboard.press('Escape')
 t.ok('the words are saved', await until(() => JSON.stringify(node('p-a').props.content).includes('make room for it')))
 t.equal('no height was fixed on the text', node('p-a').html.style?.height, undefined)
+
+// ---------- the deck's colour variables as theme colours (spec I5)
+await win.keyboard.press('Escape'); await win.keyboard.press('Escape'); await wait(200)
+await pickTab('Presentation'); await wait(400)
+const colors = panel("The deck's colours")
+t.ok("the Presentation tab lists the deck's colours", await until(() => colors.isVisible()))
+t.equal('one row per colour variable, by its name', await colors.locator('.prop-label').allInnerTexts().then((a) => a.map((x) => x.trim()).filter(Boolean)), ['Accent', 'Accent 2'])
+t.equal('the heading uses the deck accent', await style('h3-a', 'color'), 'rgb(56, 189, 248)')
+await colors.locator('.prop-color').first().click()
+await win.locator('.color-popover input[aria-label="Color code"]').fill('#ff5577')
+await win.keyboard.press('Enter')
+t.ok('changing Accent recolours everything that uses --accent', await until(async () => (await style('h3-a', 'color')) === 'rgb(255, 85, 119)'))
+t.ok('it is kept in the theme, after the style sheet', await until(() => read().theme.extra.find((e) => e.cssVar === '--accent').value === '#ff5577'))
+t.ok('the style sheet itself is left as the author wrote it', read().styles.css.includes('--accent: #38bdf8'))
+await shot('flow-deck-colours.png')
+await s.menu('undo')
+t.ok('undo brings the old accent back', await until(async () => (await style('h3-a', 'color')) === 'rgb(56, 189, 248)'))
 
 t.equal('no errors in the app', s.errors.filter((e) => !/Autofill|DevTools/.test(e)), [])
 await s.close()

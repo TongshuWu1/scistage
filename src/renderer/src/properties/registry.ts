@@ -1,6 +1,6 @@
 import type { PanelDef, PropsCtx, TabId } from './types'
 import { appearPanel } from './panels/animation'
-import { controlsPanel, customizeThemePanel, presentationPanel, themePanel } from './panels/deck'
+import { controlsPanel, customizeThemePanel, deckColorsPanel, presentationPanel, themePanel } from './panels/deck'
 import { equationPanel } from './panels/equation'
 import { canvasPanel, htmlCodePanel, htmlElementPanel, htmlStylePanel } from './panels/html'
 import { classStylesPanel } from './panels/classes'
@@ -51,6 +51,7 @@ export const PANELS: PanelDef[] = [
   presentationPanel,
   controlsPanel,
   themePanel,
+  deckColorsPanel,
   customizeThemePanel
 ]
 

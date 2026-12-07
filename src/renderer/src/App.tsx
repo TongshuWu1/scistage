@@ -152,6 +152,8 @@ export function App(): React.JSX.Element {
   const [showPage, setShowPage] = useState<{ tab: TabId; token: number }>({ tab: 'deck', token: 0 })
   /** Something is being dragged on the slide: the mini toolbar stays out of the way. */
   const [stageBusy, setStageBusy] = useState(false)
+  // Alt+drag places an object freely; the main process keeps that Alt from focusing the Windows menu bar.
+  useEffect(() => window.scistage.stageDragging(stageBusy), [stageBusy])
   /** The quick wheel, centred where the right mouse button went down. */
   const [wheel, setWheel] = useState<{ x: number; y: number; held: boolean } | null>(null)
   const closeWheel = useCallback(() => setWheel(null), [])
