@@ -410,7 +410,8 @@ function playItems(stage: HTMLElement, items: ClipUse[], o: PlayOptions): Run {
     const atOnce = own.length === 0
     // Coming in and leaving: hidden before its start, or after its end, whatever the clip's own tracks do (D3, D4).
     // A click lets go of it afterwards: React draws what comes in, and takes away what left (onLeft).
-    // An Appear or Disappear right on a click has nothing to hide in between: React draws it, and no frame plays.
+    // Rule (C3.1): an entrance or exit right on a click (at 0) with no length has nothing to hide in between, so it
+    // gets no visibility frame: React draws it at once, as before. A held run (a trigger) keeps the frame for scrubbing.
     const instant = !o.hold && item.at <= 0 && itemLength(item, lib) === 0
     if (target && !instant && (def.kind === 'enter' || def.kind === 'exit')) {
       const frames = def.kind === 'enter' ? [{ visibility: 'hidden' }, { visibility: 'visible' }] : [{ visibility: 'visible' }, { visibility: 'hidden' }]

@@ -12,13 +12,14 @@ const shape = (id, x, y, text) => ({ id, type: 'shape', layout: { x, y, w: 300, 
 const line = (id) => ({ id, type: 'line', props: { points: [[100, 900], [500, 900]], endCap: 'arrow', stroke: { color: '#5aa7ff', width: 6 } } })
 const text = (id) => ({ id, type: 'text', layout: { x: 1300, y: 600, w: 500, h: 300 }, props: { reveal: 'paragraphs', content: [{ type: 'p', runs: [{ text: 'One' }] }, { type: 'p', runs: [{ text: 'Two' }] }] } })
 // The same objects on two slides: `c-…` play on click 1, `t-…` when the button is clicked.
-const objects = (p) => [shape(`${p}a`, 100, 100, 'Comes in'), shape(`${p}b`, 500, 100, 'Leaves'), shape(`${p}c`, 900, 100, 'Moves'), shape(`${p}d`, 100, 400, 'Pulses'), shape(`${p}e`, 500, 400, 'Appears late'), line(`${p}l`), text(`${p}p`)]
+const objects = (p) => [shape(`${p}a`, 100, 100, 'Comes in'), shape(`${p}b`, 500, 100, 'Leaves'), shape(`${p}c`, 900, 100, 'Moves'), shape(`${p}d`, 100, 400, 'Pulses'), shape(`${p}e`, 500, 400, 'Appears late'), shape(`${p}f`, 900, 400, 'Appears on the click'), line(`${p}l`), text(`${p}p`)]
 const items = (p) => [
   { id: `${p}1`, target: `${p}a`, clip: 'fade-in', at: 0 },
   { id: `${p}2`, target: `${p}b`, clip: 'fly-out', at: 100 },
   { id: `${p}3`, target: `${p}c`, clip: 'change', at: 0, set: { 'layout.x': 1300 } },
   { id: `${p}4`, target: `${p}d`, clip: 'pulse', at: 200 },
   { id: `${p}5`, target: `${p}e`, clip: 'appear', at: 300 },
+  { id: `${p}8`, target: `${p}f`, clip: 'appear', at: 0 },
   { id: `${p}6`, target: `${p}l`, clip: 'change', at: 0, set: { 'props.points': [[100, 1000], [700, 800]] } }
 ]
 const deck = {
@@ -83,6 +84,9 @@ for (const [name, what] of [['a', 'fade in'], ['b', 'fly out'], ['c', 'a move'],
 }
 t.ok("a line's ends move in a trigger too (D1)", (trigger.l ?? []).some((a) => JSON.parse(a).where === 'svg'), JSON.stringify(trigger.l))
 t.ok('appear, late: hidden until its time, in both (D4)', [click.e, trigger.e].every((list) => (list ?? []).some((a) => JSON.parse(a).frames.some((f) => f.visibility === 'hidden') && JSON.parse(a).delay === 300)), JSON.stringify([click.e, trigger.e]))
+// The rule: an Appear right on a click, with no length, has nothing to hide in between, so the click plays no frame;
+// a trigger holds its moments (scrubbing back to before it), so it keeps the frame.
+t.equal('appear on the click itself: no frame in a click, the visibility frame in a trigger', [click.f ?? null, (trigger.f ?? []).some((a) => JSON.parse(a).frames.some((f) => f.visibility === 'hidden'))], [[], true])
 // (On click 1 a one-by-one text comes in as a box with its first paragraph; its later paragraphs come on later clicks.)
 t.ok('one by one: a trigger brings in the whole box, no paragraph of its own (D2)', (trigger.p ?? []).length > 0 && !(trigger.p ?? []).some((a) => JSON.parse(a).where === 'paragraph'), JSON.stringify(trigger.p))
 t.equal('no errors', s.errors, [])
