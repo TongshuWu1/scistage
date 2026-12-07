@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { clipDef, NO_LIB, type ClipTrack } from '../src/core/clips'
-import { amountOf, clipMoment, recordedValue, clipTitle, fitHeight, fitScale, firstKeyOf, formOf, formsFor, inSeconds, lanesToAdd, knobOf, knobsFor, knobValue, newKnob, usesOfKnob, isTimed, keyRoom, lanesOf, valueOfForm, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '../src/core/timeline'
+import { allLanes, choiceNeeded, newChoiceKnob, whenLabel, whenOptions, withChoice, withLaneWhen, amountOf, clipMoment, recordedValue, clipTitle, fitHeight, fitScale, firstKeyOf, formOf, formsFor, inSeconds, lanesToAdd, knobOf, knobsFor, knobValue, newKnob, usesOfKnob, isTimed, keyRoom, lanesOf, valueOfForm, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '../src/core/timeline'
 import type { ClipUse } from '../src/core/schema'
 import { keyframesFor } from '../src/core/motion'
 
@@ -252,5 +252,59 @@ describe('a new lane', () => {
   })
   it('starts a lane that changes nothing, for every kind', () => {
     expect([firstKeyOf('enter'), firstKeyOf('exit'), firstKeyOf('emphasis'), firstKeyOf('change')]).toEqual([{ t: 0, value: '$to' }, { t: 1, value: '$from' }, { t: 0, value: '$from' }, { t: 0, value: '$from' }])
+  })
+})
+
+describe('choice knobs: lanes that play for one choice', () => {
+  const flyIn = clipDef('fly-in', NO_LIB)!
+  const xLeft = (flyIn.tracks as ClipTrack[]).find((t) => t.prop === 'x' && t.when?.is === 'left')!
+  const opacity = (flyIn.tracks as ClipTrack[]).find((t) => t.prop === 'opacity')!
+  it('a new choice knob has two choices and a free name; a third choice gets a value of its own', () => {
+    const knob = newChoiceKnob(clipDef('pulse', NO_LIB)!)
+    expect(knob).toEqual({ name: 'choice', label: 'Choice', type: 'choice', default: 'a', choices: [{ value: 'a', label: 'First' }, { value: 'b', label: 'Second' }] })
+    expect(newChoiceKnob({ ...clipDef('pulse', NO_LIB)!, params: [knob] }).name).toBe('choice-2')
+    expect(withChoice(knob).choices).toEqual([{ value: 'a', label: 'First' }, { value: 'b', label: 'Second' }, { value: 'c3', label: 'Choice 3' }])
+  })
+  it('every lane is listed, with whether this use plays it', () => {
+    const lanes = allLanes(flyIn, use('fly-in', { params: { direction: 'top' } }))!
+    expect(lanes.map((l) => [l.track.prop, l.track.when?.is ?? 'always', l.plays])).toEqual([
+      ['x', 'left', false],
+      ['x', 'right', false],
+      ['y', 'top', true],
+      ['y', 'bottom', false],
+      ['opacity', 'always', true]
+    ])
+    expect(allLanes(clipDef('change', NO_LIB)!, use('change'))).toBeNull()
+  })
+  it('a lane\'s tag says when it plays', () => {
+    expect([whenLabel(flyIn, xLeft.when), whenLabel(flyIn, opacity.when)]).toEqual(['From the left', 'Always'])
+  })
+  it('the tag offers what does not clash: one "Always" lane or lanes per choice, never both', () => {
+    // Opacity is the only lane of its property: Always (on), or any one direction.
+    const o = whenOptions(flyIn, opacity)
+    expect(o.options.map((x) => [x.label, x.group, x.on])).toEqual([['Always', null, true], ['From the left', 'Only when Direction is', false], ['From the right', 'Only when Direction is', false], ['From the top', 'Only when Direction is', false], ['From the bottom', 'Only when Direction is', false]])
+    expect(o.hidden).toBeNull()
+    // Position X has a lane for "left" and one for "right": this one can stay or take a direction no X lane has.
+    const x = whenOptions(flyIn, xLeft)
+    expect(x.options.map((o2) => [o2.label, o2.on])).toEqual([['From the left', true], ['From the top', false], ['From the bottom', false]])
+    expect(x.hidden).toBe('Position X has lanes for other choices, so it cannot play always')
+  })
+  it('changing when a lane plays, and what is refused', () => {
+    const tracks = flyIn.tracks as ClipTrack[]
+    const moved = withLaneWhen(tracks, 'opacity', null, { param: 'direction', is: 'left' })
+    expect(moved.find((t) => t.prop === 'opacity')!.when).toEqual({ param: 'direction', is: 'left' })
+    expect(withLaneWhen(moved, 'opacity', { param: 'direction', is: 'left' }, null).find((t) => t.prop === 'opacity')).toEqual(opacity)
+    expect(() => withLaneWhen(tracks, 'x', { param: 'direction', is: 'left' }, { param: 'direction', is: 'right' })).toThrow('Another Position X lane would play at the same time.')
+    expect(() => withLaneWhen(tracks, 'x', { param: 'direction', is: 'left' }, null)).toThrow('Another Position X lane would play at the same time.')
+    expect(() => withLaneWhen(tracks, 'scale', null, null)).toThrow('There is no such Size lane.')
+  })
+  it('a choice that lanes need, that the knob starts as, or that is one of only two cannot be deleted', () => {
+    const knob = flyIn.params.find((p) => p.name === 'direction')!
+    expect(choiceNeeded(flyIn, knob, 'right')).toBe('1 lane plays only for it')
+    const free = { ...flyIn, tracks: (flyIn.tracks as ClipTrack[]).filter((t) => t.when?.is !== 'left' && t.when?.is !== 'bottom') }
+    expect(choiceNeeded(free, knob, 'left')).toBe('It is what the knob starts as')
+    expect(choiceNeeded(free, knob, 'bottom')).toBeNull()
+    const two = newChoiceKnob(clipDef('pulse', NO_LIB)!)
+    expect(choiceNeeded({ ...clipDef('pulse', NO_LIB)!, params: [two] }, two, 'b')).toBe('A choice knob needs two choices')
   })
 })

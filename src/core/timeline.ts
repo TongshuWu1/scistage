@@ -279,6 +279,94 @@ export function lanesToAdd(def: ClipDef): TrackProp[] {
   return ADDABLE.filter((p) => !has.has(p))
 }
 
+// ============================================================ choices: lanes that play for one choice of a knob
+
+/** When a lane plays: always, or only for one choice of a choice knob. */
+export type LaneWhen = { param: string; is: string } | null
+const sameWhen = (a: LaneWhen | undefined, b: LaneWhen | undefined): boolean => (a?.param ?? null) === (b?.param ?? null) && (a?.is ?? null) === (b?.is ?? null)
+
+/** A new choice knob with two choices, with a name no other knob of the clip has. Lanes refer to the name and to the choices' values, which never change; the labels are what people see. */
+export function newChoiceKnob(def: ClipDef): ClipParam {
+  let name = 'choice'
+  for (let n = 2; def.params.some((p) => p.name === name); n++) name = `choice-${n}`
+  return { name, label: name === 'choice' ? 'Choice' : `Choice ${name.slice(7)}`, type: 'choice', default: 'a', choices: [{ value: 'a', label: 'First' }, { value: 'b', label: 'Second' }] }
+}
+
+/** The knob with one more choice, whose value no other choice of it has. */
+export function withChoice(knob: ClipParam): ClipParam {
+  const choices = knob.choices ?? []
+  let n = choices.length + 1
+  while (choices.some((c) => c.value === `c${n}`)) n++
+  return { ...knob, choices: [...choices, { value: `c${n}`, label: `Choice ${choices.length + 1}` }] }
+}
+
+/**
+ * Why a choice of a knob cannot be deleted, or null: lanes play only for it, it is what the knob starts as, or
+ * it would be the knob's last but one. (The uses that picked it are counted by the caller, who has the deck.)
+ */
+export function choiceNeeded(def: ClipDef, knob: ClipParam, value: string): string | null {
+  const lanes = def.tracks === 'auto' ? 0 : def.tracks.filter((t) => t.when?.param === knob.name && t.when.is === value).length
+  if (lanes > 0) return `${lanes === 1 ? '1 lane plays' : `${lanes} lanes play`} only for it`
+  if (knob.default === value) return 'It is what the knob starts as'
+  if ((knob.choices ?? []).length <= 2) return 'A choice knob needs two choices'
+  return null
+}
+
+/** What a lane's tag says: "Always", or the choice it plays for. */
+export function whenLabel(def: ClipDef, when: LaneWhen | undefined): string {
+  if (!when) return 'Always'
+  return def.params.find((p) => p.name === when.param)?.choices?.find((c) => c.value === when.is)?.label ?? when.is
+}
+
+/**
+ * What the tag of a lane offers: "Always", and each choice of each choice knob. A property has either one
+ * lane that always plays or lanes for single choices of one knob, never both, because they would play on top
+ * of each other. What would break that is left out, and `hidden` says why in one line (or is null).
+ */
+export function whenOptions(def: ClipDef, track: ClipTrack): { options: { when: LaneWhen; label: string; group: string | null; on: boolean }[]; hidden: string | null } {
+  if (def.tracks === 'auto') return { options: [], hidden: null }
+  const others = def.tracks.filter((t) => t !== track && t.prop === track.prop)
+  const lane = LANE_NAMES[track.prop]
+  const options: { when: LaneWhen; label: string; group: string | null; on: boolean }[] = []
+  let hidden: string | null = null
+  if (others.length === 0) options.push({ when: null, label: 'Always', group: null, on: !track.when })
+  else if (others.some((t) => !t.when)) hidden = `${lane} already plays always`
+  else hidden = `${lane} has lanes for other choices, so it cannot play always`
+  const always = others.some((t) => !t.when)
+  // The knob the property's other lanes depend on: this lane can only join them.
+  const knobOfOthers = others.find((t) => t.when)?.when?.param ?? null
+  for (const p of def.params) {
+    if (p.type !== 'choice' || always || (knobOfOthers !== null && knobOfOthers !== p.name)) continue
+    for (const c of p.choices ?? []) {
+      const when = { param: p.name, is: c.value }
+      if (others.some((t) => sameWhen(t.when, when))) continue
+      options.push({ when, label: c.label, group: `Only when ${p.label} is`, on: sameWhen(track.when, when) })
+    }
+  }
+  return { options, hidden }
+}
+
+/** The clip's lanes with one lane's "when" changed. Throws a plain sentence when that lane does not exist or the new "when" clashes. */
+export function withLaneWhen(tracks: ClipTrack[], prop: TrackProp, from: LaneWhen, to: LaneWhen): ClipTrack[] {
+  const at = tracks.findIndex((t) => t.prop === prop && sameWhen(t.when, from))
+  if (at < 0) throw new Error(`There is no such ${LANE_NAMES[prop]} lane.`)
+  if (tracks.some((t, i) => i !== at && t.prop === prop && (!to || !t.when || sameWhen(t.when, to) || t.when.param !== to.param))) throw new Error(`Another ${LANE_NAMES[prop]} lane would play at the same time.`)
+  return tracks.map((t, i) => {
+    if (i !== at) return t
+    const { when: _old, ...rest } = t
+    return to ? { ...rest, when: to } : rest
+  })
+}
+
+/**
+ * Every lane of the clip an animation plays, with whether this animation plays it: the lanes of the other
+ * choices of a knob are shown too (dimmed), so that all of them can be edited in one place.
+ */
+export function allLanes(def: ClipDef, item: ClipUse): { track: ClipTrack; plays: boolean }[] | null {
+  if (def.tracks === 'auto') return null
+  return def.tracks.map((track) => ({ track, plays: !track.when || paramOf(def, item.params, track.when.param) === track.when.is }))
+}
+
 /**
  * The key that makes a new lane: one of its two ends, as the object is. The other end is given by the kind,
  * so the lane changes nothing until a key is added in between or a free end is changed.
