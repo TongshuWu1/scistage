@@ -23,7 +23,8 @@ jobs:
       # pdftoppm (from poppler) lets the PDF export test look at the pages it made.
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       # End-to-end: the real app on a virtual screen, and exported files in the runner's Chrome.
-      - run: xvfb-run -a npm run e2e
+      # Pull requests run the smoke set (about 3 minutes); pushes to main run every test (about 13 minutes).
+      - run: xvfb-run -a npm run ${{ github.event_name == 'pull_request' && 'e2e:smoke' || 'e2e' }}
         env:
           CHROMIUM_PATH: /usr/bin/google-chrome
       # Screenshots of the editor and the component gallery in both themes, for people to review.

@@ -5,7 +5,7 @@
 // that, and Windows' occlusion of a covered window, need a real Windows run.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -28,7 +28,21 @@ const call = (name, args = {}) => client.callTool({ name, arguments: args })
 
 const box = (x, i) => ({ type: 'text', layout: { x, y: 300 + (i % 5) * 20, w: 200, h: 80 }, props: { content: [{ runs: [{ text: `Box ${i}` }] }], fontSize: 24 } })
 /** The four calls Tony's Claude makes most, timed. */
+const file = join(library, 'Example presentation', 'Example presentation.scistage')
+const waitFor = async (fn, ms) => {
+  const end = Date.now() + ms
+  for (;;) {
+    try { if (fn()) return true } catch { /* not yet */ }
+    if (Date.now() > end) return false
+    await new Promise((r) => setTimeout(r, 50))
+  }
+}
+let rounds = 0
+/** Boxes on slide 2 in the file on disk. */
+const countBoxes = () => JSON.parse(readFileSync(file, 'utf8')).slides[1].components.filter((c) => c.type === 'text' && /^Box \d+$/.test(c.props.content?.[0]?.runs?.[0]?.text ?? '')).length
+const expectBoxes = () => rounds * 20
 async function round(label) {
+  rounds++
   const t0 = Date.now()
   const deck = JSON.parse(textOf(await call('get_deck')))
   const slideId = deck.slides[1].id
@@ -37,12 +51,16 @@ async function round(label) {
   const run = await call('run_commands', { label: `${label}: 20 boxes`, commands })
   const shot = await call('screenshot_slide', { slideId })
   const ms = Date.now() - t0
-  return { ok: !slide.isError && !run.isError && !shot.isError && shot.content.some((c) => c.type === 'image'), ms, errors: [slide, run, shot].filter((r) => r.isError).map(textOf) }
+  // Autosave: one timer (at most 0.8 s after the change, 5 s after the first unsaved one), set from the change itself,
+  // so a hidden page's timer slowing (to whole seconds) delays it by about a second at most. On disk within 4 s:
+  const saved = await waitFor(() => countBoxes() >= expectBoxes(), 4000)
+  return { ok: !slide.isError && !run.isError && !shot.isError && shot.content.some((c) => c.type === 'image'), ms, saved, errors: [slide, run, shot].filter((r) => r.isError).map(textOf) }
 }
 
 await win.waitForSelector('.canvas-stage')
 const shown = await round('shown')
 t.ok('shown: all four calls answer', shown.ok, JSON.stringify(shown.errors))
+t.ok("shown: Claude's change is on disk within 4 s (autosave)", shown.saved, `${countBoxes()} boxes on disk`)
 console.log(`  shown: ${shown.ms} ms`)
 
 for (const how of ['minimize', 'hide']) {
@@ -53,6 +71,7 @@ for (const how of ['minimize', 'hide']) {
   console.log(`  ${how}: ${r.ms} ms, page ${state}`)
   t.ok(`${how}: all four calls answer`, r.ok, JSON.stringify(r.errors))
   // About as fast as shown: within 2 s more (a slowed timer on the path would add a second per wait).
+  t.ok(`${how}: Claude's change is on disk within 4 s (autosave)`, r.saved, `${countBoxes()} boxes on disk`)
   t.ok(`${how}: about as fast as when shown`, r.ms < shown.ms + 2000, `${r.ms} ms against ${shown.ms} ms shown`)
   // Under Xvfb (no window manager) the page stays "visible" even when hidden, so this run does not reach Chromium's
   // throttled state; the log line says which state it was in. On Windows it would be "hidden".

@@ -23,6 +23,10 @@ button.object-chevron:hover { color: var(--text); }
 .object-row.selected .object-words { color: inherit; opacity: .6; }
 .object-name-input { flex: 1; min-width: 0; height: 22px; padding: 0 5px; border: 1px solid var(--accent); border-radius: var(--r-sm); background: var(--bg-surface); color: var(--text); font: inherit; outline: none; }
 .object-step { flex: none; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-pill); background: var(--bg-hover); color: var(--text-muted); font-size: 10px; font-weight: 600; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.object-code { position: absolute; right: 4px; top: 6px; height: 16px; padding: 0 6px; border-radius: var(--r-pill); border: 1px solid var(--step-border); background: var(--step-bg); color: var(--step-text); font-size: 10px; font-weight: 600; line-height: 14px; white-space: nowrap; pointer-events: none; }
+/* The label sits over the place of the hide and lock buttons, which take its place while the row is pointed at. */
+.object-row:hover .object-code { display: none; }
+.object-row.has-code:not(:hover) .object-name { margin-right: 36px; }
 .object-flag { flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); cursor: pointer; visibility: hidden; }
 .object-row:hover .object-flag, .object-flag.on, .object-flag:focus-visible { visibility: visible; }
 .object-flag:hover { background: var(--bg-active, var(--bg-hover)); color: var(--text); }
