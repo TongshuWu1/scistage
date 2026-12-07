@@ -8,7 +8,7 @@ import type { Paragraph, RichText } from '@core/richtext'
 import { RunView, reactStyle } from '../components/RichText'
 import { useAssetUrl, useTheme } from '../components/Theme'
 import { drawableHtml, drawableSvg } from './sanitize'
-import { extraCss, fixCss, katexCss, sheetFor, useDocCss, withAssetUrls } from './sheets'
+import { extraCss, fixCss, katexCss, sheetFor, useClassPreview, useDocCss, withAssetUrls } from './sheets'
 
 /**
  * The HTML renderer (spec I 3.6). A slide of an imported HTML deck is drawn in a shadow root, inside the
@@ -86,7 +86,10 @@ export function HtmlSlide(props: {
   }, [])
 
   useDocCss(deck, assetUrl)
-  const deckCss = useMemo(() => withAssetUrls(deck.styles?.css ?? '', assetUrl), [deck.styles?.css, assetUrl])
+  // The slide being edited shows a class style before it is saved (Class styles, "Change all").
+  const preview = useClassPreview()
+  const shownCss = (state.editing ? preview?.css : null) ?? deck.styles?.css ?? ''
+  const deckCss = useMemo(() => withAssetUrls(shownCss, assetUrl), [shownCss, assetUrl])
   const fix = fixCss(deck)
   const extra = extraCss(deck)
   useLayoutEffect(() => {
