@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, Link2, Pause, Play, Plus, Repeat, X, type LucideIcon } from 'lucide-react'
 import { bezierOf, clipDef, EASES, type ClipParam, type ClipTrack, type EaseId, type MotionLib, type TrackProp, type Value } from '@core/clips'
-import { isLockedKey, usesInWords, usesOfClip } from '@core/clipEdit'
+import { clipNameTaken, isLockedKey, usesInWords, usesOfClip } from '@core/clipEdit'
 import { beatLength, itemLength, objectAt, type StaggerOrder } from '@core/motion'
 import type { ClipUse, Component, Deck, Slide } from '@core/schema'
 import { clipMoment, clipTitle, firstKeyOf, fitHeight, fitScale, inSeconds, isTimed, keyRoom, LANE_NAMES, lanesOf, lanesToAdd, ROW_PX as ROW, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '@core/timeline'
@@ -37,6 +37,8 @@ export type ClipEdit =
   | { op: 'remove'; prop: TrackProp; t: number; when?: { param: string; is: string } }
   /** The clip's knobs, all of them. */
   | { op: 'params'; params: ClipParam[] }
+  /** The clip's name. */
+  | { op: 'name'; name: string }
 
 /** A key in the open clip: its lane and its moment. */
 interface KeyAt {
@@ -134,6 +136,10 @@ export function Timeline(props: {
   const [knobsOpen, setKnobsOpen] = useState(false)
   /** The list of lanes that can be added to the open clip, under its button. */
   const [laneMenu, setLaneMenu] = useState<{ x: number; y: number } | null>(null)
+  /** The new name being typed for the open clip, or null. */
+  const [naming, setNaming] = useState<string | null>(null)
+  /** Enter or Esc already ended the typing, so the input's leaving must not end it again. */
+  const nameEnded = useRef(false)
   const [keyDrag, setKeyDrag] = useState<(KeyAt & { x: number; span: number; to: number; moved: boolean }) | null>(null)
   /** The key that was copied (Ctrl+C on a key): pasted into a lane of the same property. */
   const copied = useRef<{ prop: TrackProp; v: Value; ease?: string } | null>(null)
@@ -542,7 +548,47 @@ export function Timeline(props: {
             <button type="button" className="tl-back" title="Close the clip (Enter)" aria-label="Back to the click" onClick={() => toggleOpen(open)}>
               <ChevronLeft size={13} aria-hidden />
             </button>
-            <span className="tl-crumb-name">› {clipTitle(open, deck)}</span>
+            {naming !== null && openDef.custom ? (
+              (() => {
+                const name = naming.trim()
+                const taken = clipNameTaken(deck, name, openDef.id)
+                const done = (): void => {
+                  if (name !== '' && !taken && name !== openDef.name) props.onClipEdit(open.id, [{ op: 'name', name }], 'Rename animation')
+                  if (!taken) (nameEnded.current = true), setNaming(null)
+                }
+                return (
+                  <>
+                    <input
+                      className={'tl-crumb-input' + (taken ? ' invalid' : '')}
+                      aria-label="Name of the animation"
+                      aria-invalid={taken}
+                      autoFocus
+                      maxLength={80}
+                      value={naming}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) => setNaming(e.target.value)}
+                      onBlur={() => (nameEnded.current ? undefined : taken ? setNaming(null) : done())}
+                      onKeyDown={(e) => {
+                        e.stopPropagation()
+                        if (e.key === 'Enter') done()
+                        else if (e.key === 'Escape') (nameEnded.current = true), setNaming(null)
+                      }}
+                    />
+                    {taken && (
+                      <span className="tl-crumb-problem" role="status">
+                        Another animation is already called that.
+                      </span>
+                    )}
+                  </>
+                )
+              })()
+            ) : openDef.custom && !disabled ? (
+              <button type="button" className="tl-crumb-name rename" title="Rename" aria-label={`Rename the animation ${openDef.name}`} onClick={() => ((nameEnded.current = false), setNaming(openDef.name))}>
+                › {clipTitle(open, deck)}
+              </button>
+            ) : (
+              <span className="tl-crumb-name">› {clipTitle(open, deck)}</span>
+            )}
             {openDef.custom ? <span className="tl-crumb-uses">{usesInWords(usesOfClip(deck, open.clip))}</span> : <span className="tl-crumb-uses">Built in</span>}
             {openDef.tracks !== 'auto' && !openDef.importOnly && (
               <Button className="tl-btn" selected={knobsOpen && !keySel} aria-expanded={knobsOpen && !keySel} tooltip="Knobs: values of this animation that can be set for each use, such as a height or a color" onClick={() => (keySel ? (setKeySel(null), setKnobsOpen(true)) : setKnobsOpen(!knobsOpen))}>

@@ -1352,6 +1352,10 @@ export function App(): React.JSX.Element {
         if (!execute('clips.update', { clipId, patch: { params: e.params } }, { key: `knobs:${clipId}`, label }).ok) break
         continue
       }
+      if (e.op === 'name') {
+        if (!execute('clips.update', { clipId, patch: { name: e.name } }, { label }).ok) break
+        continue
+      }
       const where = { clipId, prop: e.prop, t: e.t, ...(e.when ? { when: e.when } : {}) }
       const r = e.op === 'remove' ? execute('clips.removeKey', where, { key, label }) : execute('clips.setKey', { ...where, ...(e.value !== undefined ? { value: e.value } : {}), ...(e.ease !== undefined ? { ease: e.ease } : {}) }, { key, label })
       if (!r.ok) break

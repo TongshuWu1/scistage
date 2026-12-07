@@ -5,7 +5,7 @@ import { boundsOf, moveBy, rotationOf } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
 import { allIds, ClipUse, Component, CustomClip, Deck, normalizeRotation, SLIDE_LAYOUTS, type ClickTrigger, type OpenTrigger, type Slide, type Trigger } from './schema'
 import { bezierOf, clipDef, clipKind, type MotionLib, type TrackProp, type Value } from './clips'
-import { clipProblem, customClip, newClip, usesInWords, usesOfClip, usesOfEase, withKey, withoutKey } from './clipEdit'
+import { clipNameTaken, clipProblem, customClip, newClip, usesInWords, usesOfClip, usesOfEase, withKey, withoutKey } from './clipEdit'
 import { freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
@@ -719,7 +719,7 @@ export const commands = {
     title: 'Change clip',
     params: z.object({
       clipId: id,
-      patch: z.record(z.string(), z.unknown()).describe('Any of name, ms (its own length), ease, params (its knobs), tracks, repeat, easeEachPart, and kind (only while nothing uses the clip; the clip then gets a new id, given in the answer). Every animation that uses the clip changes with it.')
+      patch: z.record(z.string(), z.unknown()).describe('Any of name (one no other clip has), ms (its own length), ease, params (its knobs), tracks, repeat, easeEachPart, and kind (only while nothing uses the clip; the clip then gets a new id, given in the answer). Every animation that uses the clip changes with it.')
     }),
     run(deck, p) {
       const old = customClip(deck, p.clipId) ?? fail(builtIn(deck, p.clipId))
@@ -728,6 +728,12 @@ export const commands = {
         if (k === 'id' || k === 'custom' || k === 'from') fail(`A clip's ${k} cannot be changed.`)
         if (v === null || v === undefined) delete merged[k]
         else merged[k] = v
+      }
+      if (typeof merged['name'] === 'string' && merged['name'] !== old.name) {
+        const name = merged['name'].trim()
+        if (name === '') fail('A clip needs a name.')
+        if (clipNameTaken(deck, name, old.id)) fail(`Another animation is already called "${name}".`)
+        merged['name'] = name
       }
       let next = deck
       if (merged['kind'] !== old.kind) {

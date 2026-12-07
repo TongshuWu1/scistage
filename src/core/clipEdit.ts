@@ -73,6 +73,11 @@ function freeName(deck: Deck, wanted: string): string {
   for (let n = 2; ; n++) if (!taken.has(`${wanted} ${n}`)) return `${wanted} ${n}`
 }
 
+/** Whether another animation, built in or of one's own, already has this name. */
+export function clipNameTaken(deck: Deck, name: string, exceptId?: string): boolean {
+  return CLIPS.some((c) => c.name === name) || deck.clips.some((c) => c.id !== exceptId && c.name === name)
+}
+
 /** A new clip of one's own: a copy of a built-in clip or of another clip, or an empty one of a kind. */
 export function newClip(deck: Deck, from: ClipDef | null, kind: ClipKind, name: string | undefined): CustomClip {
   if (!from) return { id: freeClipId(deck, kind), name: freeName(deck, name ?? 'My clip'), kind, ms: 500, ease: 'smooth', params: [], tracks: [], custom: true }

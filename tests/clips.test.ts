@@ -226,6 +226,17 @@ describe('clips of one\'s own, through the commands', () => {
     const turned = result<{ clipId: string }>(made.deck, 'clips.update', { clipId: made.result.clipId, patch: { kind: 'exit' } })
     expect([turned.result.clipId, turned.deck.clips.map((c) => [c.id, c.kind])]).toEqual(['c-exit-1', [['c-exit-1', 'exit']]])
   })
+  it('a new name must be one no other animation has, built in or of one\'s own', () => {
+    const a = result<{ clipId: string }>(deckOf(), 'clips.create', { kind: 'emphasis', name: 'Hop' })
+    const b = result<{ clipId: string }>(a.deck, 'clips.create', { kind: 'emphasis', name: 'Skip' })
+    const id = b.result.clipId
+    expect(error(b.deck, 'clips.update', { clipId: id, patch: { name: 'Hop' } })).toBe('Another animation is already called "Hop".')
+    expect(error(b.deck, 'clips.update', { clipId: id, patch: { name: ' Pulse ' } })).toBe('Another animation is already called "Pulse".')
+    expect(error(b.deck, 'clips.update', { clipId: id, patch: { name: '   ' } })).toBe('A clip needs a name.')
+    expect(run(b.deck, 'clips.update', { clipId: id, patch: { name: '  Big hop ' } }).clips.map((c) => c.name)).toEqual(['Hop', 'Big hop'])
+    // Its own name again, with another change, is fine.
+    expect(run(b.deck, 'clips.update', { clipId: id, patch: { name: 'Skip', ms: 700 } }).clips[1]).toMatchObject({ name: 'Skip', ms: 700 })
+  })
   it('setKey adds a lane with its fixed ends, sets keys in order, and keeps the ends fixed', () => {
     const made = result<{ clipId: string }>(deckOf(), 'clips.create', { kind: 'emphasis', name: 'Hop' })
     const clipId = made.result.clipId

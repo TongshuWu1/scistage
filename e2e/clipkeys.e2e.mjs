@@ -364,6 +364,38 @@ await chip(2).click(); await wait(200)
   await win.keyboard.press('Escape'); await wait(100)
 }
 
+// ============================================================ a new name
+// Hop copy is renamed from the header; the name must be one no other animation has.
+{
+  const head = win.getByTestId('timeline-clip')
+  await win.getByRole('tab', { name: 'Animation', exact: true }).click().catch(() => {})
+  // The build list's rows have two lines (object, effect): both fit inside the row, selected or not.
+  const rows = await win.locator('.ord').evaluateAll((all) => all.map((r) => { const [row, lines] = [r.getBoundingClientRect(), r.querySelector('.ord-lines').getBoundingClientRect()]; return { sel: r.classList.contains('sel'), fits: lines.top >= row.top && lines.bottom <= row.bottom, row: row.height, lines: lines.height } }))
+  t.ok('both lines of every build list row fit inside the row, the selected one too', rows.length >= 2 && rows.some((r) => r.sel) && rows.every((r) => r.fits), JSON.stringify(rows))
+  await head.getByRole('button', { name: 'Rename the animation Hop copy' }).click()
+  const box = head.getByLabel('Name of the animation')
+  t.equal('click the name in the header: it can be typed over', await box.inputValue(), 'Hop copy')
+  await box.fill('Hop'); await wait(100)
+  t.equal('a name another animation has is refused, and says so', [await box.getAttribute('aria-invalid'), await head.locator('.tl-crumb-problem').innerText()], ['true', 'Another animation is already called that.'])
+  await box.press('Enter'); await wait(150)
+  t.equal('Enter does not take it', [clip('c-emphasis-2').name, await box.count()], ['Hop copy', 1])
+  await box.fill('Pulse'); await wait(100)
+  t.equal('the name of a built-in animation is refused too', await box.getAttribute('aria-invalid'), 'true')
+  await box.press('Escape'); await wait(150)
+  t.equal('Esc leaves the name as it was', [clip('c-emphasis-2').name, await box.count()], ['Hop copy', 0])
+  await head.getByRole('button', { name: 'Rename the animation Hop copy' }).click()
+  await box.fill('  Big hop '); await box.press('Enter')
+  t.ok('a new name is taken with Enter, without the spaces around it', await until(() => clip('c-emphasis-2').name === 'Big hop'), clip('c-emphasis-2').name)
+  await wait(150)
+  const effect = win.getByLabel('Effect of Agent', { exact: true })
+  t.equal('the new name shows at once in the header, on the block, in the build list and in the Effect list', [(await crumb()).startsWith('› Big hop Used once'), await win.locator('.tl-block .tl-label').first().innerText(), await win.locator('.ord.sel .ord-clip').innerText(), await effect.evaluate((x) => x.selectedOptions[0].textContent)], [true, 'Big hop', 'Big hop', 'Big hop'])
+  await win.screenshot({ path: join(outputDir, 'a2d-rename.png') })
+  await win.keyboard.press('Control+z')
+  t.ok('renaming is one undo step', await until(() => clip('c-emphasis-2').name === 'Hop copy'))
+  await win.keyboard.press('Control+y')
+  await until(() => clip('c-emphasis-2').name === 'Big hop')
+}
+
 // ============================================================ the show plays the keys
 await s.menu('present'); await win.waitForSelector('.presenter .stage')
 await win.keyboard.press('ArrowRight')
