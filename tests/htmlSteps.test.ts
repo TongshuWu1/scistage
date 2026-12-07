@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { easeOf, enterChoice, exitChoice, INSIDE, LIST_ORDER, MOVED_BY_CODE, SHOWS_TWICE, CURRENT_HIGHLIGHT, currentFragmentStyler, nameOf, stepsToBeats, translateOf, type StepPlace } from '../src/core/htmlSteps'
 import { mapCapturedDeck } from '../src/core/htmlImport'
 import type { CapturedDeck, CapturedElementNode, CapturedSlide, StepDiff, TransitionRan } from '../src/core/htmlCapture'
+import { dropOrphans, isVisibleAt, motionProblem, objectAt, settleMotion, viewAt } from '../src/core/motion'
+import { clipDef, paramOf } from '../src/core/clips'
+import { NESTED_TARGETS_FORMAT, parseDeck, SCHEMA_VERSION, type Slide } from '../src/core/schema'
 
 // ---- small builders -------------------------------------------------------------------
 
@@ -209,5 +212,79 @@ describe('mapCapturedDeck with recorded presses', () => {
     expect(pill.html?.classes).toEqual(['pill', 'later', 'shown'])
     expect(summary(deck.slides[0]!)).toEqual([[`${pill.id}:fly-in {"direction":"bottom","distance":20}`]])
     expect(report.notMapped.some((x) => /click/i.test(x))).toBe(false)
+  })
+})
+
+// ---- the model (spec I 8): classes clip and nested targets -------------------------------------
+
+describe('clicks on objects of an imported slide', () => {
+  const imported = (): Slide =>
+    ({
+      id: 's1',
+      background: { kind: 'theme' },
+      notes: '',
+      layout: null,
+      showFooter: false,
+      root: { html: { tag: 'section' }, arrange: 'flow', box: { x: 0, y: 0, w: 1600, h: 900 } },
+      frame: 'f1',
+      components: [
+        { id: 'row', type: 'group', layout: { x: 0, y: 0, w: 800, h: 200 }, html: { tag: 'div', classes: ['row'] }, props: { arrange: 'flow' }, children: [
+          { id: 'card', type: 'html', layout: { x: 0, y: 0, w: 300, h: 200 }, html: { tag: 'div', classes: ['card'] }, props: { code: 'A' } },
+          { id: 'native', type: 'shape', layout: { x: 400, y: 0, w: 100, h: 100 }, props: {} }
+        ] }
+      ],
+      beats: [
+        { id: 'c1', items: [{ id: 'i1', target: 'card', clip: 'fade-in', at: 0 }] },
+        { id: 'c2', items: [{ id: 'i2', target: 'card', clip: 'classes', at: 0, params: { add: 'open big', remove: 'card' } }] }
+      ]
+    }) as unknown as Slide
+
+  it('animates an object inside a group, and applies class changes from their click on', () => {
+    const s = imported()
+    expect(motionProblem(s)).toBeNull()
+    expect([isVisibleAt(s, 'card', 0), isVisibleAt(s, 'card', 1)]).toEqual([false, true])
+    expect(objectAt(s, 'card', 1)!.html!.classes).toEqual(['card'])
+    expect(objectAt(s, 'card', 2)!.html!.classes).toEqual(['open', 'big'])
+    const view = viewAt(s, 2).components[0]!
+    expect(view.type === 'group' && view.children[0]!.html!.classes).toEqual(['open', 'big'])
+  })
+
+  it('still refuses SciStage’s own objects inside a group, and moves of objects a flow layout places', () => {
+    const s = imported()
+    expect(motionProblem({ ...s, beats: [{ id: 'c1', items: [{ id: 'i1', target: 'native', clip: 'appear', at: 0 }] }] })).toMatch(/not an object of this slide/)
+    expect(motionProblem({ ...s, beats: [{ id: 'c1', items: [{ id: 'i1', target: 'card', clip: 'change', at: 0, set: { 'layout.x': 40 } }] }] })).toMatch(/placed by the layout of its group/)
+  })
+
+  it('keeps the animations of an imported object that stays inside its group', () => {
+    const s = imported()
+    const after = { ...s, components: s.components.map((c) => ({ ...c })) }
+    expect(settleMotion(s, after).beats).toEqual(s.beats)
+    expect(dropOrphans(s).beats).toEqual(s.beats)
+  })
+
+  it('does not offer the classes clip in the list of effects, and reads its knobs as text', () => {
+    const def = clipDef('classes')!
+    expect([def.kind, def.importOnly, def.ms]).toEqual(['change', true, 0])
+    expect(paramOf(def, { add: 'a b' }, 'add')).toBe('a b')
+    expect(paramOf(def, {}, 'remove')).toBe('')
+  })
+
+  it('is saved as format 7 or later, which an older SciStage refuses', () => {
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(NESTED_TARGETS_FORMAT)
+    const r = parseDeck(JSON.stringify({ schemaVersion: SCHEMA_VERSION + 1, title: 'x', slides: [] }))
+    expect(r.ok).toBe(false)
+  })
+
+  it('makes a deck that passes the click rules from a real reveal capture shape', () => {
+    const slide = slideOf([el('div', 'row', el('p', 'fragment visible', 'a'), el('p', 'box on', 'b'))], [
+      step({ shown: ['0/0'], classes: [{ path: '0/0', added: ['visible'], removed: [] }] }),
+      step({ classes: [{ path: '0/1', added: ['on'], removed: [] }] })
+    ])
+    const { deck } = mapCapturedDeck(deckOf(slide, 'reveal.js'))
+    const s = deck.slides[0]!
+    expect(s.components[0]!.type).toBe('group')
+    expect(summary(s).map((b) => b.map((x) => x.split(':')[1]!.split(' ')[0]))).toEqual([['fade-in'], ['classes']])
+    expect(motionProblem(s)).toBeNull()
+    expect(deck.schemaVersion).toBe(SCHEMA_VERSION)
   })
 })

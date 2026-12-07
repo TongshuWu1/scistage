@@ -50,8 +50,9 @@ describe('deck format', () => {
   })
 
   it('says so when the file comes from a newer SciStage', () => {
-    const r = parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 7 }))
-    expect(r).toEqual({ ok: false, error: 'This presentation was made with a newer SciStage (format 7). Update SciStage to open it.' })
+    const newer = SCHEMA_VERSION + 1
+    const r = parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: newer }))
+    expect(r).toEqual({ ok: false, error: `This presentation was made with a newer SciStage (format ${newer}). Update SciStage to open it.` })
     expect(parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 0 })).ok).toBe(false)
     expect(parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 'two' })).ok).toBe(false)
   })

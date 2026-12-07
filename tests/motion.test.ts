@@ -29,7 +29,7 @@ import {
   viewAt
 } from '@core/motion'
 import { getPath } from '@core/paths'
-import { parseDeck, serializeDeck, type ClipUse, type Component, type Deck, type Layout, type Slide } from '@core/schema'
+import { parseDeck, SCHEMA_VERSION, serializeDeck, type ClipUse, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 
 /** A deck with one slide: a box, a circle, a label, a line, a picture-less group and a list of four points. */
 function deckWith(beats: unknown[], extra: Record<string, unknown> = {}): Deck {
@@ -191,7 +191,7 @@ describe.each([3, 5])('opening a presentation from before clicks were lists (for
     const r = parseDeck(JSON.stringify(old))
     if (!r.ok) throw new Error(r.error)
     const s = r.deck.slides[0]!
-    expect(r.deck.schemaVersion).toBe(6)
+    expect(r.deck.schemaVersion).toBe(SCHEMA_VERSION)
     expect(s.beats.map((b) => b.items.map((i) => `${i.target}:${i.clip}`))).toEqual([['c:appear', 'g:appear'], [], ['b:appear', 'd:appear']])
     expect(s.components.every((c) => !('step' in c))).toBe(true)
     expect(r.deck.slides[1]!.beats).toEqual([])
@@ -761,7 +761,7 @@ describe('a format 5 file written for the HTML deck release', () => {
     expect(raw.slides[1]!.components.filter((c) => (c.step ?? 0) > 0).map((c) => [c.id, c.step])).toEqual([['arrow-2', 1]])
     const r = parseDeck(text)
     if (!r.ok) throw new Error(r.error)
-    expect(r.deck.schemaVersion).toBe(6)
+    expect(r.deck.schemaVersion).toBe(SCHEMA_VERSION)
     expect(r.deck.slides.map((s) => s.beats.map((b) => b.items.map((i) => `${i.target}:${i.clip}`)))).toEqual([[], [['arrow-2:appear']]])
     expect(serializeDeck(r.deck)).not.toContain('"step"')
     const s = r.deck.slides[1]!

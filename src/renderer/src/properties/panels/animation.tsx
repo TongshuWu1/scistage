@@ -5,13 +5,13 @@ import { appearsOn, clickCount, delayFor, drawnByPage, isVisibleAt, itemLength, 
 import type { ClipUse, Component } from '@core/schema'
 import { Icon, Tooltip } from '../../ui'
 import type { PanelDef, PropsCtx } from '../types'
-import { ColorField, CurveField, Hint, NumberField, Row, RowButton, SelectField } from '../widgets'
+import { ColorField, CurveField, Hint, NumberField, Row, RowButton, SelectField, TextField } from '../widgets'
 
 // The Animation tab (spec A1, 3.3). "This object" says when the selected object appears and leaves and
 // what it does on the selected click; "On click N" is the build order of that click. Both only call
 // the motion commands: the rules (one entrance, entrance before exit) live in core/motion.ts.
 
-const clipsOf = (kind: ClipKind): ClipDef[] => CLIPS.filter((c) => c.kind === kind)
+const clipsOf = (kind: ClipKind): ClipDef[] => CLIPS.filter((c) => c.kind === kind && !c.importOnly)
 const seconds = (ms: number): number => Math.round(ms) / 1000
 const TIME = { min: 0, max: 60, step: 0.1, decimals: 2 }
 
@@ -46,6 +46,8 @@ function Knobs({ ctx, item, prefix = '', of = '' }: { ctx: PropsCtx; item: ClipU
           <Row key={p.name} label={label} keywords="animation effect knob">
             {p.type === 'choice' ? (
               <SelectField label={label + of} value={String(value)} options={p.choices ?? []} onChange={(v) => set(p.name, v)} />
+            ) : p.type === 'text' ? (
+              <TextField label={label + of} value={String(value)} onChange={(v) => set(p.name, v.trim().split(/\s+/).filter(Boolean).join(' '))} />
             ) : p.type === 'color' ? (
               <ColorField label={label + of} value={String(value)} plainOnly onChange={(v) => set(p.name, v)} />
             ) : (
