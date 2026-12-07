@@ -71,6 +71,19 @@ export function placeholdersOf(layout: SlideLayout, canvas: Canvas = FULL): Plac
   }))
 }
 
+/** The look a layout gives one of its parts. */
+function styleOf(p: Placeholder): Pick<TextBox['props'], 'fontSize' | 'bold' | 'font' | 'color' | 'align' | 'valign'> {
+  return {
+    fontSize: p.fontSize,
+    bold: p.heading ?? false,
+    // Titles use the theme's heading font and colour.
+    font: p.heading ? 'heading' : 'sans',
+    color: themeRef(p.heading ? 'heading' : p.muted ? 'muted' : 'text'),
+    align: p.align ?? 'left',
+    valign: p.valign ?? 'top'
+  }
+}
+
 /** An empty text box for one part of a layout. Empty boxes show a "double-click to add" hint in the editor. */
 function placeholderBox(id: string, p: Placeholder): TextBox {
   return {
@@ -86,16 +99,10 @@ function placeholderBox(id: string, p: Placeholder): TextBox {
       padding: { t: 0, r: 0, b: 0, l: 0 },
       shadow: null,
       content: [],
-      valign: p.valign ?? 'top',
       // Placeholders shrink their text rather than let it run out of the box.
       autofit: 'shrink',
-      fontSize: p.fontSize,
-      bold: p.heading ?? false,
       italic: false,
-      // Titles use the theme's heading font and colour.
-      font: p.heading ? 'heading' : 'sans',
-      color: themeRef(p.heading ? 'heading' : p.muted ? 'muted' : 'text'),
-      align: p.align ?? 'left'
+      ...styleOf(p)
     }
   }
 }
@@ -107,7 +114,10 @@ export function layoutComponents(layout: SlideLayout, idFor: (prefix: string) =>
 
 /**
  * Change a slide's layout. Text is never deleted:
- * - a text box that has a part of the new layout moves to that part's place and keeps its text, size and look;
+ * - a text box that has a part of the new layout moves to that part's place and keeps its text. If its look is
+ *   still the one its old layout gave it (size, bold, font, colour, alignment all untouched), it takes the new
+ *   layout's look for that part; once the person changed any of them, the box keeps its own look. A slide whose
+ *   old layout is not known (made before layouts) keeps every look;
  * - parts the slide lacks are added as empty boxes;
  * - boxes whose part the new layout lacks are removed when empty, and stay where they are when they hold text;
  * - objects that have no part are not touched. Parts are never guessed from where a box is or how it looks.
@@ -118,10 +128,16 @@ export function applyLayout(slide: Slide, layout: SlideLayout, idFor: (prefix: s
   const owner = new Map<Role, string>()
   for (const c of slide.components) if (c.type === 'text' && c.role && !owner.has(c.role)) owner.set(c.role, c.id)
 
+  const old = slide.layout ? placeholdersOf(slide.layout, canvas) : []
   const kept = slide.components.flatMap((c): Component[] => {
     if (c.type !== 'text' || !c.role) return [c]
     const place = wanted.find((p) => p.role === c.role)
-    if (place) return owner.get(c.role) === c.id ? [{ ...c, layout: { ...place.box } }] : [c]
+    if (place) {
+      if (owner.get(c.role) !== c.id) return [c]
+      const was = old.find((p) => p.role === c.role)
+      const untouched = was !== undefined && Object.entries(styleOf(was)).every(([k, v]) => c.props[k as keyof TextBox['props']] === v)
+      return [{ ...c, layout: { ...place.box }, props: untouched ? { ...c.props, ...styleOf(place) } : c.props }]
+    }
     return isEmpty(c.props.content) ? [] : [c]
   })
   const added = wanted.filter((p) => !owner.has(p.role)).map((p) => placeholderBox(idFor('text'), p))

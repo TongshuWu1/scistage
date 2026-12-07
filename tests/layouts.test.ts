@@ -58,6 +58,31 @@ describe('changing a slide\'s layout', () => {
     expect(texts(after)).toHaveLength(3)
   })
 
+  it('an untouched box takes the new layout\'s look; one the person restyled keeps its own', () => {
+    const look = (c: { props: { fontSize: number; bold: boolean; font: string; color: string; align: string; valign: string } }) => [c.props.fontSize, c.props.bold, c.props.font, c.props.color, c.props.align, c.props.valign]
+    const title = write(write(slideWith('title'), 'title', 'My talk'), 'subtitle', 'Me')
+    // Title slide to Title and content: the 84 pt centred title becomes a 60 pt left one.
+    const content = applyLayout(title, 'content', idFor)
+    expect(look(byRole(content, 'title')!)).toEqual([60, true, 'heading', 'theme:heading', 'left', 'top'])
+    expect(byRole(content, 'title')!.props.content).toEqual(byRole(title, 'title')!.props.content)
+    // And on to Section header: larger again, at the bottom of its box. The subtitle had no place in between and kept its look.
+    const section = applyLayout(content, 'section', idFor)
+    expect(look(byRole(section, 'title')!)).toEqual([84, true, 'heading', 'theme:heading', 'left', 'bottom'])
+    expect(look(byRole(section, 'subtitle')!)).toEqual([40, false, 'sans', 'theme:muted', 'center', 'top'])
+
+    // One property changed by hand is enough: the whole look stays.
+    for (const patch of [{ fontSize: 70 }, { align: 'right' as const }, { bold: false }, { font: 'serif' }, { color: '#ff0000' }]) {
+      const mine = { ...title, components: title.components.map((c) => (c.type === 'text' && c.role === 'title' ? { ...c, props: { ...c.props, ...patch } } : c)) } as Slide
+      const after = applyLayout(mine, 'content', idFor)
+      expect(look(byRole(after, 'title')!), JSON.stringify(patch)).toEqual(look(byRole(mine, 'title')!))
+      expect(byRole(after, 'title')!.layout).toEqual({ x: 120, y: 80, w: 1680, h: 110 })
+    }
+
+    // A slide whose old layout is not known keeps every look.
+    const unknown = applyLayout({ ...title, layout: null }, 'content', idFor)
+    expect(look(byRole(unknown, 'title')!)).toEqual(look(byRole(title, 'title')!))
+  })
+
   it('removes only empty boxes whose part the new layout lacks; text stays where it is', () => {
     const two = write(slideWith('two'), 'body2', 'Right column')
     const after = applyLayout(two, 'titleOnly', idFor)

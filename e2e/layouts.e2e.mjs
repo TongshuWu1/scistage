@@ -63,7 +63,14 @@ await win.keyboard.press('Escape')
 t.equal('Layout panel: the six layouts, the slide\'s own one marked', [await panel().locator('.layout-grid button').count(), await panel().locator('.layout-grid button[aria-checked=true]').getAttribute('data-layout')], [6, 'two'])
 t.equal('Layout panel: above Background', await win.locator('.props .prop-panel').evaluateAll((els) => els.map((e) => e.dataset.panel).slice(0, 2)), ['slide.layout', 'slide.background'])
 await typeInto('title', 'Results')
+{
+  // Words typed into an empty title are bold like its hint, on the slide and in the file.
+  const title = read().slides[1].components.find((c) => c.role === 'title')
+  const weight = await win.locator(`main.canvas .comp[data-id="${title.id}"] .rt`).evaluate((el) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const n = w.nextNode(); return getComputedStyle(n.parentElement).fontWeight })
+  t.equal('text typed into a new slide\'s title is bold', [weight, title.props.bold, title.props.content[0].runs.map((r) => r.text).join('')], ['700', true, 'Results'])
+}
 await typeInto('body', 'Left column words')
+t.equal('text typed into the body is not bold', read().slides[1].components.find((c) => c.role === 'body').props.bold, false)
 await win.keyboard.press('Escape'); await wait(150)
 await win.screenshot({ path: join(outputDir, 'layouts-panel.png') })
 
