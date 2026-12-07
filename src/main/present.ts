@@ -49,10 +49,12 @@ interface Mirror {
   paused: boolean
   /** Where the slide is in the audience's window (CSS pixels), measured again every half second. */
   rect: { x: number; y: number; w: number; h: number; vw: number } | null
+  /** The audience page's animation frames so far, for the log: shows whether the preview slows the show down. */
+  raf: number | null
 }
 
 /** At most this many pictures a second go to the presenter view. */
-const MIRROR_FPS = 30
+const MIRROR_FPS = 15
 /** After this long with no frame, the audience's page is asked for one picture. */
 const MIRROR_STILL_MS = 1000
 
@@ -161,10 +163,24 @@ export function setupPresenting(getMain: () => BrowserWindow | null, appBackgrou
     }
     logMirror(m, true)
   }
-  const logMirror = (m: Mirror, last = false): void => {
+  /**
+   * How many animation frames the audience's page has run (a counter it keeps from the first ask on), or null
+   * without a page. Logged next to the preview's frames, so a test on a real machine shows both.
+   */
+  const audienceFrames = async (m: Mirror): Promise<number | null> => {
+    const f = m.from.isDestroyed() ? null : m.from.mainFrame.framesInSubtree.find((x) => x.url.startsWith('player://'))
+    if (!f) return null
+    const n = (await f
+      .executeJavaScript(`(() => { if (typeof window.__ssFrames !== 'number') { window.__ssFrames = 0; const t = () => { window.__ssFrames++; requestAnimationFrame(t) }; requestAnimationFrame(t) } return window.__ssFrames })()`)
+      .catch(() => null)) as unknown
+    return typeof n === 'number' ? n : null
+  }
+  const logMirror = (m: Mirror, last = false, frames: number | null = null): void => {
     const secs = Math.max(1, Math.round((Date.now() - m.count.since) / 1000))
+    const audience = frames !== null && m.raf !== null ? `; audience ${Math.round(((frames - m.raf) / secs) * 10) / 10} frames/s` : ''
     if (m.count.painted + m.count.asked + m.count.paused > 0 || last)
-      log.info(`Presenter preview: ${m.count.painted} painted + ${m.count.asked} asked-for frames in ${secs} s${m.count.paused ? `, paused ${m.count.paused} times` : ''}${last ? ' (stopped)' : ''}`)
+      log.info(`Presenter preview: ${m.count.painted} painted + ${m.count.asked} asked-for frames in ${secs} s${m.count.paused ? `, paused ${m.count.paused} times` : ''}${audience}${last ? ' (stopped)' : ''}`)
+    if (frames !== null) m.raf = frames
     m.count = { painted: 0, asked: 0, paused: 0, since: Date.now() }
   }
   const sendFrame = (m: Mirror, image: NativeImage, asked: boolean): void => {
@@ -191,15 +207,18 @@ export function setupPresenting(getMain: () => BrowserWindow | null, appBackgrou
     if (!session || !from || from === to) return
     // A covered or minimised audience window must keep painting, or the speaker's Now stops.
     from.setBackgroundThrottling(false)
-    const m: Mirror = { from, to, width, lastSent: 0, lastFrame: Date.now(), pending: null, timer: null, watch: setInterval(() => void still(), MIRROR_STILL_MS / 2), count: { painted: 0, asked: 0, paused: 0, since: Date.now() }, paused: false, rect: null }
+    const m: Mirror = { from, to, width, lastSent: 0, lastFrame: Date.now(), pending: null, timer: null, watch: setInterval(() => void still(), MIRROR_STILL_MS / 2), count: { painted: 0, asked: 0, paused: 0, since: Date.now() }, paused: false, rect: null, raf: null }
     session.mirror = m
     let logged = Date.now()
     const still = async (): Promise<void> => {
       if (session?.mirror !== m) return
       await measureSlide(m)
       if (session?.mirror !== m) return
+      if (m.raf === null) m.raf = await audienceFrames(m)
       if (Date.now() - logged >= 10_000) {
-        logMirror(m)
+        const frames = await audienceFrames(m)
+        if (session?.mirror !== m) return
+        logMirror(m, false, frames)
         logged = Date.now()
       }
       if (Date.now() - m.lastFrame < MIRROR_STILL_MS) return
