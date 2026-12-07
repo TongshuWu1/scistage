@@ -55,7 +55,7 @@ export function ImageView({ c }: { c: ImageComponent }): React.JSX.Element {
 
 /**
  * still:   the editor and thumbnails. Shows the frame at the start time, never plays.
- * preview: playing inside the editor (the Play button in the Format panel).
+ * preview: playing inside the editor (the Play button in the Properties panel).
  * present: the slide show. Plays by itself if autoplay is on; a click on the video plays or pauses it.
  */
 export type VideoMode = 'still' | 'preview' | 'present'

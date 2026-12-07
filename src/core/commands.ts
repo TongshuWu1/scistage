@@ -130,9 +130,18 @@ export const commands = {
 
   'slides.set': define({
     title: 'Change slide',
-    params: z.object({ slideId, background: Background.optional(), notes: z.string().optional() }),
+    params: z.object({
+      slideId,
+      background: Background.optional(),
+      notes: z.string().optional(),
+      backgroundOnAllSlides: z.boolean().default(false).describe('Give every slide this background (the one given, or else the one this slide has). Notes are never copied.')
+    }),
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
+      if (p.backgroundOnAllSlides) {
+        const background = p.background ?? slide.background
+        return { deck: { ...deck, slides: deck.slides.map((s) => ({ ...s, background, ...(s === slide && p.notes !== undefined ? { notes: p.notes } : {}) })) }, result: null }
+      }
       const next: Slide = { ...slide, ...(p.background !== undefined ? { background: p.background } : {}), ...(p.notes !== undefined ? { notes: p.notes } : {}) }
       return { deck: { ...deck, slides: deck.slides.map((s) => (s === slide ? next : s)) }, result: null }
     }

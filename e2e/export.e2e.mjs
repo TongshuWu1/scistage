@@ -27,10 +27,12 @@ await win.locator('.notes-pane textarea').click(); await win.keyboard.type(NOTES
 await s.stubOpen([fixture('photo.png')]); await s.menu('addImage'); await win.waitForSelector('main.canvas .comp img')
 await win.locator('.thumb').nth(2).click(); await wait(150)
 await s.stubOpen([fixture('clip.mp4')]); await s.menu('addVideo'); await win.waitForSelector('main.canvas .comp video'); await wait(1200)
-await win.locator('.inspector button', { hasText: 'Use current frame as poster' }).click(); await wait(1500)
+await win.getByRole('tab', { name: 'Media' }).click()
+await win.locator('.props button', { hasText: 'Use this frame' }).click(); await wait(1500)
 await win.locator('header.toolbar button', { hasText: 'Design' }).click()
 await s.stubOpen([fixture('shot.png')])
-await win.locator('.inspector section', { hasText: 'Background of this slide' }).locator('select[aria-label="Background type"]').selectOption('image'); await wait(900)
+await win.getByRole('tab', { name: 'Slide', exact: true }).click()
+await win.locator('.prop-panel', { hasText: 'Background' }).locator('select[aria-label="Background type"]').selectOption('image'); await wait(900)
 
 // The project has never been saved, so the pictures are still in the temporary store.
 const file = join(outDir, 'talk.html')

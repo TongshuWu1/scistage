@@ -117,6 +117,24 @@ describe('slide commands', () => {
     expect(ok('slides.set', { slideId: 'slide-2', notes: 'Only notes' }, r.deck).deck.slides[1]!.background).toEqual({ kind: 'color', color: '#102030' })
     refused('slides.set', { slideId: 'slide-2', background: { kind: 'sparkles' } }, /background/)
   })
+  it('slides.set can give every slide the same background, and never copies notes', () => {
+    const one = ok('slides.set', { slideId: 'slide-2', notes: 'Mine', background: { kind: 'color', color: '#102030' } })
+    expect(one.deck.slides[0]!.background).not.toEqual({ kind: 'color', color: '#102030' })
+    // Without a background of its own, the command spreads the one the slide already has.
+    const all = ok('slides.set', { slideId: 'slide-2', backgroundOnAllSlides: true }, one.deck)
+    expect(all.deck.slides.every((x) => x.background.kind === 'color' && x.background.color === '#102030')).toBe(true)
+    expect(all.deck.slides.map((x) => x.notes)).toEqual(one.deck.slides.map((x) => x.notes))
+    const given = ok('slides.set', { slideId: 'slide-1', backgroundOnAllSlides: true, background: { kind: 'theme' } }, all.deck)
+    expect(given.deck.slides.every((x) => x.background.kind === 'theme')).toBe(true)
+  })
+  it('objects.update sets and clears the name of an object', () => {
+    const id = 'a'
+    const slideId = 'slide-1'
+    const named = ok('objects.update', { slideId, ids: [id], patch: [{ path: 'name', value: 'Main title' }] })
+    expect(obj(named.deck, id).name).toBe('Main title')
+    refused('objects.update', { slideId, ids: [id], patch: [{ path: 'name', value: 'x'.repeat(81) }] }, /name/, named.deck)
+    refused('objects.update', { slideId, ids: [id], patch: [{ path: 'name.first', value: 'x' }] }, /not a property path/, named.deck)
+  })
 })
 
 describe('object commands', () => {

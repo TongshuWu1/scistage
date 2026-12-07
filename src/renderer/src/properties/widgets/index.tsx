@@ -1,0 +1,320 @@
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import type { LucideIcon } from 'lucide-react'
+import { evaluate, formatNumber, scrub, settle, stepBy, type NumberRules } from '@core/numberField'
+import { matchesQuery } from '@core/library'
+import { colorLabel, resolveColor } from '@core/theme'
+import { ColorPicker } from '../../components/ColorPicker'
+import { useTheme } from '../../components/Theme'
+import { ContextMenu, Icon, Tooltip, type MenuItem } from '../../ui'
+
+/**
+ * The widgets of the Properties dock. Every panel is built from these, so every row has the same
+ * height (28 px), the same corners, and starts at the same line. A value of `null` means the
+ * selected objects differ: the widget shows "Mixed", and setting a value sets it on all of them.
+ */
+
+/** What the dock tells its rows: the search text, and whether anything may be changed. */
+export const PropsUi = createContext<{ query: string; disabled: boolean }>({ query: '', disabled: false })
+const useDisabled = (own?: boolean): boolean => useContext(PropsUi).disabled || own === true
+
+/** A label on the fixed line at the left, and its controls. Hidden while the search text does not match the label. */
+export function Row({ label, keywords, menu, children }: { label: string; keywords?: string; menu?: MenuItem[]; children: ReactNode }): React.JSX.Element | null {
+  const { query } = useContext(PropsUi)
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  if (query.trim() !== '' && !matchesQuery(`${label} ${keywords ?? ''}`, query)) return null
+  return (
+    <div
+      className="prop-row"
+      data-row={label}
+      onContextMenu={(e) => {
+        if (!menu || menu.length === 0) return
+        e.preventDefault()
+        setAt({ x: e.clientX, y: e.clientY })
+      }}
+    >
+      <span className="prop-label" title={label}>
+        {label}
+      </span>
+      <div className="prop-controls">{children}</div>
+      {at && menu && <ContextMenu x={at.x} y={at.y} items={menu} onClose={() => setAt(null)} />}
+    </div>
+  )
+}
+
+/** A line of explanation inside a panel. It stays out of search results unless it matches. */
+export function Hint({ children }: { children: ReactNode }): React.JSX.Element | null {
+  const { query } = useContext(PropsUi)
+  return query.trim() !== '' ? null : <p className="prop-hint">{children}</p>
+}
+
+/** Fills the right half of a row, so that a short field keeps the left half. */
+export const Half = (): React.JSX.Element => <span className="prop-half" />
+
+/**
+ * A number. Click to type; sums such as 1920/2 or +40 work. Drag sideways to change it
+ * (Shift: finer, Ctrl: steps of ten). Arrow keys step it, ten at a time with Shift.
+ */
+export function NumberField(props: {
+  /** null: the selected objects differ. undefined: no value (shown as the placeholder). */
+  value: number | null | undefined
+  onChange: (v: number) => void
+  /** Called when the field is emptied, for values that may be "none". */
+  onEmpty?: () => void
+  label: string
+  /** A letter inside the field (X, Y, W, H): the handle to drag. */
+  inner?: string
+  unit?: string
+  rules?: NumberRules
+  placeholder?: string
+  disabled?: boolean
+}): React.JSX.Element {
+  const { value, onChange, onEmpty, label, inner, unit, rules = {}, placeholder } = props
+  const disabled = useDisabled(props.disabled)
+  /** The text while typing; null when the field just shows the value. */
+  const [text, setText] = useState<string | null>(null)
+  const [bad, setBad] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const drag = useRef<{ x: number; start: number; moved: boolean } | null>(null)
+  const shown = typeof value === 'number' ? formatNumber(value) : ''
+  const current = typeof value === 'number' ? value : null
+
+  const commit = (raw: string): boolean => {
+    if (raw.trim() === '') {
+      if (onEmpty && value !== undefined) onEmpty()
+      return true
+    }
+    const v = evaluate(raw, current)
+    if (v === null) return false
+    const next = settle(v, rules)
+    if (next !== current) onChange(next)
+    return true
+  }
+  const finish = (): void => {
+    if (text !== null && text !== shown && !commit(text)) {
+      // Not a number: the old value comes back, with a short red flash.
+      setBad(true)
+      setTimeout(() => setBad(false), 600)
+    }
+    setText(null)
+  }
+
+  return (
+    <label
+      title={shown === '' ? undefined : `${label}: ${shown}${unit ?? ''}`}
+      className={'prop-field prop-number' + (disabled ? ' disabled' : '') + (bad ? ' invalid' : '') + (text === null ? ' scrubbable' : '')}
+      onPointerDown={(e) => {
+        // While typing, the mouse edits text as usual. Otherwise a press may become a drag.
+        if (disabled || e.button !== 0 || text !== null || current === null) return
+        e.preventDefault()
+        e.currentTarget.setPointerCapture(e.pointerId)
+        drag.current = { x: e.clientX, start: current, moved: false }
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current
+        if (!d) return
+        const dx = e.clientX - d.x
+        if (!d.moved && Math.abs(dx) < 3) return
+        d.moved = true
+        const next = scrub(d.start, dx, rules, { fine: e.shiftKey, snap: e.ctrlKey })
+        if (next !== current) onChange(next)
+      }}
+      onPointerUp={(e) => {
+        const d = drag.current
+        drag.current = null
+        if (!d) return
+        e.currentTarget.releasePointerCapture(e.pointerId)
+        // A press without a drag is a click: start typing.
+        if (!d.moved) input.current?.focus()
+      }}
+      onPointerCancel={() => (drag.current = null)}
+      onClick={(e) => {
+        // The label would pass a click on to the input; pressing is handled above.
+        if (text === null && current !== null) e.preventDefault()
+      }}
+    >
+      {inner && (
+        <span className="prop-inner" aria-hidden>
+          {inner}
+        </span>
+      )}
+      <input
+        ref={input}
+        type="text"
+        inputMode="decimal"
+        spellCheck={false}
+        aria-label={label}
+        disabled={disabled}
+        placeholder={value === null ? 'Mixed' : placeholder}
+        className={value === null ? 'mixed' : undefined}
+        value={text ?? shown}
+        onFocus={(e) => {
+          setText(shown)
+          e.currentTarget.select()
+        }}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={finish}
+        onKeyDown={(e) => {
+          e.stopPropagation()
+          if (e.key === 'Enter') {
+            finish()
+            e.currentTarget.blur()
+          } else if (e.key === 'Escape') {
+            setText(null)
+            // Blur without committing what was typed.
+            const el = e.currentTarget
+            setTimeout(() => el.blur(), 0)
+          } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault()
+            const base = evaluate(text ?? shown, current) ?? current
+            if (base === null) return
+            const next = stepBy(base, e.key === 'ArrowUp' ? 1 : -1, rules, e.shiftKey)
+            setText(formatNumber(next))
+            if (next !== current) onChange(next)
+          }
+        }}
+      />
+      {unit && <span className="prop-unit">{unit}</span>}
+    </label>
+  )
+}
+
+/** A share from 0 to 1, drawn as a bar that fills up and shown in percent. Drag it, or use the arrow keys. */
+export function SliderField({ value, onChange, label, disabled: off }: { value: number | null; onChange: (v: number) => void; label: string; disabled?: boolean }): React.JSX.Element {
+  const disabled = useDisabled(off)
+  const pct = value === null ? null : Math.round(value * 100)
+  return (
+    <div className={'prop-field prop-slider' + (disabled ? ' disabled' : '')}>
+      <span className="fill" style={{ width: `${pct ?? 0}%` }} />
+      <span className={'prop-slider-value' + (pct === null ? ' mixed' : '')}>{pct === null ? 'Mixed' : `${pct}%`}</span>
+      <input type="range" aria-label={label} min={0} max={100} step={1} value={pct ?? 0} disabled={disabled} onChange={(e) => onChange(Number(e.target.value) / 100)} onKeyDown={(e) => e.stopPropagation()} />
+    </div>
+  )
+}
+
+/** Two to four choices side by side, as icons with tooltips. */
+export function SegmentedField<T extends string>({ value, options, onChange, label, disabled: off }: { value: T | null; options: { value: T; icon: LucideIcon; title: string }[]; onChange: (v: T) => void; label: string; disabled?: boolean }): React.JSX.Element {
+  const disabled = useDisabled(off)
+  return (
+    <div className="prop-seg" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <Tooltip key={o.value} text={o.title}>
+          <button type="button" role="radio" aria-label={o.title} aria-checked={o.value === value} disabled={disabled} onClick={() => o.value !== value && onChange(o.value)}>
+            <Icon of={o.icon} size={15} />
+          </button>
+        </Tooltip>
+      ))}
+    </div>
+  )
+}
+
+/** Buttons side by side that each do something (bring forward, align left), in the same well as a segmented row. */
+export function ActionsField({ actions, label }: { actions: { icon: LucideIcon; title: string; onClick: () => void; disabled?: boolean; on?: boolean }[]; label: string }): React.JSX.Element {
+  const disabled = useDisabled()
+  return (
+    <div className="prop-seg actions" role="group" aria-label={label}>
+      {actions.map((a) => (
+        <Tooltip key={a.title} text={a.title}>
+          <button type="button" aria-label={a.title} aria-pressed={a.on} disabled={disabled || a.disabled} onClick={a.onClick}>
+            <Icon of={a.icon} size={15} />
+          </button>
+        </Tooltip>
+      ))}
+    </div>
+  )
+}
+
+/** One choice out of a longer list. */
+export function SelectField({ value, options, onChange, label, disabled: off }: { value: string | null; options: { value: string; label: string; group?: string }[]; onChange: (v: string) => void; label: string; disabled?: boolean }): React.JSX.Element {
+  const disabled = useDisabled(off)
+  const groups = [...new Set(options.map((o) => o.group ?? ''))]
+  const known = value === null || options.some((o) => o.value === value)
+  return (
+    <select className={'prop-field prop-select' + (value === null ? ' mixed' : '')} aria-label={label} title={options.find((o) => o.value === value)?.label} disabled={disabled} value={value ?? ''} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => e.stopPropagation()}>
+      {value === null && (
+        <option value="" hidden>
+          Mixed
+        </option>
+      )}
+      {!known && <option value={value}>{value}</option>}
+      {groups.map((g) =>
+        g === '' ? (
+          options.filter((o) => !o.group).map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))
+        ) : (
+          <optgroup key={g} label={g}>
+            {options.filter((o) => o.group === g).map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </optgroup>
+        )
+      )}
+    </select>
+  )
+}
+
+/** On or off. */
+export function SwitchField({ value, onChange, label, on = 'On', off = 'Off', disabled: no }: { value: boolean | null; onChange: (v: boolean) => void; label: string; on?: string; off?: string; disabled?: boolean }): React.JSX.Element {
+  const disabled = useDisabled(no)
+  return (
+    <label className={'prop-switch' + (disabled ? ' disabled' : '')}>
+      <input type="checkbox" role="switch" aria-label={label} checked={value === true} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span className="track" />
+      <span className={'prop-switch-text' + (value === null ? ' mixed' : '')}>{value === null ? 'Mixed' : value ? on : off}</span>
+    </label>
+  )
+}
+
+/** A colour: swatch and name, opening the app's colour picker. `none` adds a "None" choice. */
+export function ColorField({ value, onChange, label, none, plainOnly, disabled: off }: { value: string | null; onChange: (v: string) => void; label: string; none?: { value: string; back: string }; plainOnly?: boolean; disabled?: boolean }): React.JSX.Element {
+  const disabled = useDisabled(off)
+  const theme = useTheme()
+  const isNone = none !== undefined && value === none.value
+  const name = value === null ? 'Mixed' : isNone ? 'None' : colorLabel(value)
+  return (
+    <ColorPicker className={'prop-field prop-color' + (disabled ? ' disabled' : '')} title={label} value={isNone ? null : value} disabled={disabled} plainOnly={plainOnly} onChange={onChange} onClear={none && !isNone ? () => onChange(none.value) : undefined}>
+      <span className={'prop-swatch' + (isNone || value === null ? ' none' : '')} style={isNone || value === null ? undefined : { background: resolveColor(value, theme) }} />
+      <span className={'prop-color-name' + (value === null ? ' mixed' : '')} title={name}>
+        {name}
+      </span>
+    </ColorPicker>
+  )
+}
+
+/** A line of text. Changes go out as they are typed; the caller merges them into one undo step. */
+export function TextField({ value, onChange, label, placeholder, disabled: off }: { value: string | null; onChange: (v: string) => void; label: string; placeholder?: string; disabled?: boolean }): React.JSX.Element {
+  const disabled = useDisabled(off)
+  return (
+    <label className={'prop-field prop-text' + (disabled ? ' disabled' : '')}>
+      <input type="text" aria-label={label} title={value ?? undefined} disabled={disabled} placeholder={value === null ? 'Mixed' : placeholder} className={value === null ? 'mixed' : undefined} value={value ?? ''} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+    </label>
+  )
+}
+
+/** Several lines of code, such as LaTeX. `focusToken` moves the keyboard here when it changes. */
+export function CodeField({ value, onChange, label, rows = 5, focusToken = 0, disabled: off }: { value: string; onChange: (v: string) => void; label: string; rows?: number; focusToken?: number; disabled?: boolean }): React.JSX.Element {
+  const disabled = useDisabled(off)
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (focusToken > 0) {
+      ref.current?.focus()
+      ref.current?.select()
+    }
+  }, [focusToken])
+  return <textarea ref={ref} className="prop-code" aria-label={label} rows={rows} spellCheck={false} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+}
+
+/** A button that fills the row, or shares it with others. */
+export function RowButton({ icon, children, onClick, title, on, disabled: off }: { icon?: LucideIcon; children: ReactNode; onClick: () => void; title?: string; on?: boolean; disabled?: boolean }): React.JSX.Element {
+  const disabled = useDisabled(off)
+  return (
+    <button type="button" className={'prop-button' + (on ? ' on' : '')} title={title} aria-pressed={on} disabled={disabled} onClick={onClick}>
+      {icon && <Icon of={icon} size={15} />}
+      <span>{children}</span>
+    </button>
+  )
+}

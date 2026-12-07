@@ -1,5 +1,10 @@
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import { Bold, Check, CircleAlert, CircleDot, Copy, Download, Image as ImageIcon, Info, Layers, Palette, Play, Sparkles, Square, Trash2, Type, Undo2 } from 'lucide-react'
+import { Component as ComponentSchema, type Component } from '@core/schema'
+import { sampleDeck } from '@core/sample'
+import { themeRef } from '@core/theme'
+import { Properties } from '../properties/Properties'
+import type { PropsCtx, TabId } from '../properties/types'
 import { Banner, Button, Checkbox, Chip, ColorSwatch, Field, Icon, IconButton, Menu, Panel, Segmented, Select, Slider, StepPill, TabRail, Tabs, Thumbnail, Toast, Toggle, type MenuItem } from '../ui'
 
 /**
@@ -66,6 +71,36 @@ const MENU: MenuItem[] = [
   { label: 'Duplicate', icon: <Icon of={Layers} />, shortcut: 'Ctrl+D', onClick: () => undefined },
   { label: 'Bring to front', icon: <Icon of={Square} />, disabled: true, onClick: () => undefined },
   { label: 'Delete', icon: <Icon of={Trash2} />, shortcut: 'Del', danger: true, separatorBefore: true, onClick: () => undefined }
+]
+
+/** A Properties context that shows values and changes nothing: the gallery is for looking. */
+function lookCtx(items: Component[]): PropsCtx {
+  const nothing = (): void => undefined
+  return {
+    deck: sampleDeck,
+    slide: sampleDeck.slides[0]!,
+    slideIndex: 0,
+    items,
+    inGroup: false,
+    disabled: false,
+    editingText: false,
+    update: nothing,
+    replace: nothing,
+    execute: () => ({ ok: false, error: 'The gallery changes nothing.' }),
+    act: { reorder: nothing, align: nothing, distribute: nothing, group: nothing, ungroup: nothing, duplicate: nothing, remove: nothing, openNotes: nothing },
+    media: { cropping: false, startCrop: nothing, replace: nothing, resetCrop: nothing, resetSize: nothing, previewing: false, togglePreview: nothing, setPoster: nothing, clearPoster: nothing },
+    pickImage: async () => null,
+    focusToken: 0
+  }
+}
+const SHAPE = ComponentSchema.parse({ id: 'shape-1', type: 'shape', layout: { x: 1300, y: 700, w: 400, h: 200 }, props: { shape: 'roundRect', fill: themeRef('accent1'), color: themeRef('onAccent'), stroke: { color: themeRef('text'), width: 0 } } })
+const TITLE = sampleDeck.slides[0]!.components[0]!
+/** The four states spec P asks to review: shape on Object, shape on Style, text on Text, nothing selected on Slide. */
+const PROPERTY_STATES: { name: string; items: Component[]; tab: TabId }[] = [
+  { name: 'Shape, Object', items: [SHAPE], tab: 'object' },
+  { name: 'Shape, Style', items: [SHAPE], tab: 'style' },
+  { name: 'Text, Text', items: [TITLE], tab: 'text' },
+  { name: 'Nothing selected, Slide', items: [], tab: 'slide' }
 ]
 
 function Board({ theme }: { theme: 'light' | 'dark' }): React.JSX.Element {
@@ -181,6 +216,16 @@ function Board({ theme }: { theme: 'light' | 'dark' }): React.JSX.Element {
         <Thumbnail number={1}><div className="g-slide">Rest</div></Thumbnail>
         <Thumbnail number={2} className="force-hover"><div className="g-slide">Hover</div></Thumbnail>
         <Thumbnail number={3} selected><div className="g-slide">Selected</div></Thumbnail>
+      </div>
+
+      <h3>Properties</h3>
+      <div className="g-props">
+        {PROPERTY_STATES.map((p) => (
+          <figure key={p.name} data-state={p.name}>
+            <figcaption>{p.name}</figcaption>
+            <div className="g-surface g-dock"><Properties ctx={lookCtx(p.items)} initialTab={p.tab} /></div>
+          </figure>
+        ))}
       </div>
     </div>
   )

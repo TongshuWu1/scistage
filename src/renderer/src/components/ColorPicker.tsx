@@ -214,7 +214,7 @@ export function ColorPicker(props: {
   )
 }
 
-/** A labelled colour picker for the Format panel. */
+/** A labelled colour picker for the Properties panel. */
 export function ColorField(props: { label: string; value: string | null; onChange: (value: string) => void; plainOnly?: boolean }): React.JSX.Element {
   const theme = useTheme()
   const unknown = props.value !== null && themeColorName(props.value) === 'unknown'

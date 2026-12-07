@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Component } from '@core/schema'
-import { clearMark, isMath, setParagraphs, toggleListAll, toggleMarkAll, type MarkKey, type RichText } from '@core/richtext'
+import { contentAfterBoxChange, isMath, toggleListAll, toggleMarkAll, type RichText } from '@core/richtext'
 import { BUNDLED_FONTS, SYSTEM_FONTS, resolveColor } from '@core/theme'
 import { ColorPicker } from './ColorPicker'
 import { useTheme } from './Theme'
@@ -24,9 +24,6 @@ const everyRun = (content: RichText, key: Simple): boolean => {
   const runs = content.flatMap((p) => p.runs).filter((r) => !isMath(r) && r.text !== '')
   return runs.length > 0 && runs.every((r) => !isMath(r) && r[key] === true)
 }
-
-/** Box-wide props and the run mark each one overrides. */
-const MARK_OF: Record<string, MarkKey> = { fontSize: 'size', font: 'font', color: 'color', bold: 'bold', italic: 'italic' }
 
 /**
  * Formatting controls, in the toolbar where PowerPoint and Google Slides users look for them.
@@ -64,12 +61,7 @@ export function FormatBar(props: { comps: Component[]; slides: string[]; onChang
       list.map((c) => {
         let next = { ...c, props: { ...c.props, ...patch } } as Component
         if (next.type === 'text' || next.type === 'shape') {
-          let content = next.props.content
-          for (const k of Object.keys(patch)) {
-            if (MARK_OF[k]) content = clearMark(content, MARK_OF[k]!)
-            if (k === 'align') content = setParagraphs(content, { align: undefined })
-          }
-          next = { ...next, props: { ...next.props, content } } as Component
+          next = { ...next, props: { ...next.props, content: contentAfterBoxChange(next.props.content, Object.keys(patch)) } } as Component
         }
         return next
       }),

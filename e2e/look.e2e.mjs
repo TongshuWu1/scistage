@@ -144,6 +144,10 @@ await s.app.evaluate(({ BrowserWindow }, h) => BrowserWindow.getAllWindows().fin
 await gallery.setViewportSize({ width: 1500, height: Math.min(size.h, 6000) }).catch(() => undefined)
 await gallery.waitForTimeout(300)
 await gallery.screenshot({ path: join(outputDir, 'look-gallery.png') })
+// The four states of the Properties dock that spec P asks to review, in both themes.
+const propStates = await gallery.evaluate(() => [...document.querySelectorAll('.g-board')].map((b) => [...b.querySelectorAll('.g-props figure')].map((f) => `${f.dataset.state}: ${f.querySelector('[role=tabpanel]')?.getAttribute('aria-label')}, ${f.querySelectorAll('.prop-row').length > 0}`)))
+t.equal('gallery: four Properties states on each board', propStates, [0, 1].map(() => ['Shape, Object: Object, true', 'Shape, Style: Style, true', 'Text, Text: Text, true', 'Nothing selected, Slide: Slide, true']))
+for (const theme of ['light', 'dark']) await gallery.locator(`.g-board[data-board="${theme}"] .g-props`).screenshot({ path: join(outputDir, `look-properties-${theme}.png`) })
 
 t.equal('no errors in the editor', s.errors, [])
 await s.close()

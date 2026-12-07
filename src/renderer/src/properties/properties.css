@@ -1,0 +1,147 @@
+/* The right dock and the Properties panels (spec P, section 5). Every colour is a token from theme/tokens.css. */
+
+/* ---- the dock: fixed to the right edge, resizable, one tab at a time ---- */
+.dock { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border); background: var(--bg-surface); }
+.dock-grip { position: absolute; left: -3px; top: 0; bottom: 0; z-index: 5; width: 6px; cursor: ew-resize; }
+.dock-grip:hover, .dock-grip:active { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.dock-grip:focus-visible { outline: none; background: var(--accent); }
+.dock-head { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 var(--sp-1) 0 6px; border-bottom: 1px solid var(--border); }
+.dock-head button[role=tab] { position: relative; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); font: 600 12px var(--font-ui); letter-spacing: .01em; cursor: pointer; }
+.dock-head button[role=tab]:hover { color: var(--text); background: var(--bg-hover); }
+.dock-head button[role=tab][aria-selected=true] { color: var(--text); }
+.dock-head button[role=tab][aria-selected=true]::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: -5px; height: 2px; border-radius: 1px; background: var(--accent); }
+.dock-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.dock-fill { flex: 1; }
+.dock-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* ---- Properties: rail, header, search, panels ---- */
+.props { flex: 1; display: flex; min-width: 0; min-height: 0; }
+.props > .ui-tabrail { flex: none; border-right: 1px solid var(--border); }
+.props-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.props-header { flex: none; display: flex; align-items: center; gap: 10px; padding: var(--sp-3) var(--sp-2) 10px var(--sp-3); }
+.props-tile { flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--on-accent-soft); }
+.props-who { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.props-name { display: block; max-width: 100%; height: auto; min-height: 20px; margin-left: -4px; padding: 1px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text); font: 600 13px/1.3 var(--font-ui); text-align: left; }
+button.props-name { cursor: text; }
+button.props-name:hover:not(:disabled) { background: var(--bg-sunken); border-color: var(--border-control); }
+.props-name.plain { cursor: default; }
+input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid var(--accent); outline-offset: 0; }
+.props-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-muted); }
+.props-search { flex: none; display: flex; align-items: center; gap: 6px; height: var(--h-control); margin: 0 var(--sp-3) 10px; padding: 0 6px 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text-muted); }
+.props-search:hover { border-color: var(--border-control); }
+.props-search:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.props-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: var(--text); font: 400 12px var(--font-ui); }
+.props-search input::placeholder { color: var(--text-muted); }
+.props-search button { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.props-search button:hover { background: var(--bg-hover); color: var(--text); }
+.props-tabname { flex: none; padding: 0 var(--sp-3) 6px; font-size: 11px; font-weight: 600; color: var(--text-muted); }
+.props-locked { flex: none; margin: 0 var(--sp-3) var(--sp-2); font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+/* A thin scrollbar that shows when the pointer is over the panels. Its room is always kept, so rows never jump. */
+.props-panels { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; border-top: 1px solid var(--border); }
+.props-panels::-webkit-scrollbar { width: 6px; }
+.props-panels::-webkit-scrollbar-thumb { border-radius: 3px; background: transparent; }
+.props-panels:hover::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text-muted) 55%, transparent); }
+.props-none { margin: var(--sp-4) var(--sp-3); font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.props-panels:has(.prop-panel .prop-row, .prop-panel .prop-free) > .props-none { display: none; }
+
+/* ---- a panel: 36 px header, rows 8 px apart, a line under it ---- */
+.prop-panel { border-bottom: 1px solid var(--border); }
+/* Nothing in it applies, or the search hides every row: the panel is not shown at all. */
+.prop-panel:not(:has(.prop-row, .prop-free)) { display: none; }
+.prop-panel-head { display: flex; align-items: center; padding-right: var(--sp-2); }
+.prop-panel-title { flex: 1; display: flex; align-items: center; justify-content: flex-start; gap: 6px; height: 36px; padding: 0 var(--sp-1) 0 10px; border: 0; border-radius: 0; background: transparent; color: var(--text); font: 600 13px var(--font-ui); text-align: left; cursor: pointer; user-select: none; }
+.prop-panel-title svg { flex: none; color: var(--text-muted); transition: rotate var(--t-panel); }
+.prop-panel.closed .prop-panel-title svg { rotate: -90deg; }
+.prop-panel-title:hover { background: var(--bg-hover); }
+.prop-panel-title:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.prop-panel-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--t-panel); }
+.prop-panel.closed .prop-panel-fold { grid-template-rows: 0fr; }
+.prop-panel-body { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; overflow: hidden; padding: 2px 6px 14px var(--sp-3); }
+.prop-panel.closed .prop-panel-body { padding-top: 0; padding-bottom: 0; visibility: hidden; transition: padding var(--t-panel), visibility 0s var(--t-panel); }
+@media (prefers-reduced-motion: reduce) {
+  .prop-panel-fold, .prop-panel-title svg, .prop-panel.closed .prop-panel-body { transition: none; }
+}
+
+/* ---- a row: one alignment line. Labels end at 68 px; every control starts at the same x ---- */
+.prop-row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--h-control); }
+.prop-label { flex: none; width: 68px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: 11px; font-weight: 500; color: var(--text-muted); }
+.prop-controls { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.prop-half { flex: 1; min-width: 0; }
+.prop-hint { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.prop-free { display: flex; flex-direction: column; gap: var(--sp-2); }
+.prop-static { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); }
+.mixed, input.mixed::placeholder { font-style: italic; color: var(--text-muted); }
+
+/* ---- fields: one height, one corner; quiet until touched ---- */
+.prop-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: var(--h-control); padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); font: 400 12px var(--font-ui); font-variant-numeric: tabular-nums; transition: border-color var(--t-fast); }
+.prop-field:hover:not(.disabled):not(:disabled) { border-color: var(--border-control); }
+.prop-field:focus-within, .prop-field:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.prop-field.disabled, .prop-field:disabled { color: var(--text-disabled); }
+.prop-field.invalid { border-color: var(--danger); }
+.prop-field input[type=text] { flex: 1; min-width: 0; width: 100%; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: inherit; font: inherit; text-overflow: ellipsis; }
+.prop-field input::placeholder { color: var(--text-muted); }
+.prop-inner, .prop-unit { flex: none; font-size: 11px; font-weight: 500; color: var(--text-muted); user-select: none; }
+.prop-inner { min-width: 10px; }
+/* Numbers never end in dots: a clipped digit is clearer than "4…", and the field is sized for five digits. */
+.prop-number { gap: 3px; padding: 0 5px; }
+.prop-number input[type=text] { text-overflow: clip; }
+.prop-number.scrubbable:not(.disabled) .prop-inner { cursor: ew-resize; }
+.prop-number.scrubbable:not(.disabled) input { cursor: text; }
+.prop-field.disabled .prop-inner, .prop-field.disabled .prop-unit { color: var(--text-disabled); }
+
+select.prop-select { appearance: none; padding-right: 22px; text-overflow: ellipsis; cursor: pointer; background-image: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%), linear-gradient(135deg, var(--text-muted) 50%, transparent 50%); background-position: calc(100% - 12px) 12px, calc(100% - 8px) 12px; background-size: 4px 4px, 4px 4px; background-repeat: no-repeat; }
+select.prop-select option { font-style: normal; color: var(--text); background: var(--bg-surface); }
+
+.prop-slider { position: relative; padding: 0; overflow: hidden; cursor: ew-resize; }
+.prop-slider .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent-soft); pointer-events: none; }
+.prop-slider-value { position: relative; padding-left: var(--sp-2); pointer-events: none; }
+.prop-slider input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.prop-slider.disabled, .prop-slider.disabled input { cursor: default; }
+.prop-slider.disabled .fill { background: var(--bg-hover); }
+
+/* Segmented: 24 px buttons in a 28 px well. The chosen one is a quiet raised tile, not blue. */
+.prop-seg { flex: 1; min-width: 0; display: flex; gap: 2px; height: var(--h-control); padding: 2px; border-radius: var(--r-sm); background: var(--bg-sunken); }
+.prop-seg > * { flex: 1; min-width: 0; display: flex; }
+.prop-seg button { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; height: var(--h-compact); padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
+.prop-seg button:hover:not(:disabled) { color: var(--text); }
+.prop-seg.actions button:hover:not(:disabled) { background: var(--bg-hover); }
+.prop-seg.actions button:active:not(:disabled) { background: var(--bg-active); }
+.prop-seg button[aria-checked=true], .prop-seg button[aria-pressed=true] { background: var(--bg-surface); color: var(--text); box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 16%, transparent); }
+.prop-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.prop-seg button:disabled { color: var(--text-disabled); cursor: default; }
+/* A lone button (the proportions lock) takes only its own width. */
+.prop-controls > .prop-seg.actions:has(> :only-child) { flex: none; width: var(--h-compact); padding: 2px 0; background: transparent; }
+
+.prop-switch { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--h-control); font-size: 12px; color: var(--text-muted); cursor: pointer; }
+.prop-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+.prop-switch .track { flex: none; position: relative; width: 28px; height: 16px; border-radius: var(--r-pill); background: var(--border-control); transition: background var(--t-fast); }
+.prop-switch .track::after { content: ''; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--bg-surface); transition: translate var(--t-fast), background var(--t-fast); }
+.prop-switch input:checked + .track { background: var(--accent); }
+.prop-switch input:checked + .track::after { translate: 12px 0; background: var(--on-accent); }
+.prop-switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.prop-switch.disabled { cursor: default; color: var(--text-disabled); }
+.prop-switch.disabled .track { background: var(--border); }
+.prop-switch.disabled input:checked + .track { background: var(--text-disabled); }
+
+button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: left; cursor: pointer; }
+.prop-swatch { flex: none; width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--border-control); }
+.prop-swatch.none { background-image: linear-gradient(45deg, var(--border-control) 25%, transparent 25%, transparent 75%, var(--border-control) 75%), linear-gradient(45deg, var(--border-control) 25%, transparent 25%, transparent 75%, var(--border-control) 75%); background-size: 6px 6px; background-position: 0 0, 3px 3px; background-color: var(--bg-surface); }
+.prop-color-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.prop-code { width: 100%; min-height: 84px; padding: 6px var(--sp-2); border: 1px solid transparent; border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); font: 12px/1.5 var(--font-code); resize: vertical; }
+.prop-code:hover:not(:disabled) { border-color: var(--border-control); }
+.prop-code:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.prop-button { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; height: var(--h-control); padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); font: 500 12px var(--font-ui); cursor: pointer; transition: border-color var(--t-fast), background var(--t-fast); }
+.prop-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prop-button svg { flex: none; color: var(--text-muted); }
+.prop-button:hover:not(:disabled) { border-color: var(--border-control); }
+.prop-button:active:not(:disabled) { background: var(--bg-active); }
+.prop-button.on { background: var(--accent-soft); color: var(--on-accent-soft); }
+.prop-button.on svg { color: inherit; }
+.prop-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.prop-button:disabled { color: var(--text-disabled); cursor: default; }
+.prop-button:disabled svg { color: inherit; }
+
+/* The theme gallery keeps its cards; two to a row at any dock width. */
+.props .theme-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }

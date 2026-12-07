@@ -20,11 +20,15 @@ export const Layout = z.object({
 /** Click step at which a component appears. 0 = visible as soon as the slide opens. */
 const step = z.number().int().min(0).default(0)
 
+/** What the user calls the object, shown in the Properties panel. Without one, the panel shows the kind ("Rectangle"). */
+const name = z.string().max(80).optional()
+
 const valign = z.enum(['top', 'middle', 'bottom'])
 
 export const TextComponent = z.object({
   id,
   type: z.literal('text'),
+  name,
   layout: Layout,
   step,
   // fontSize, bold, italic, font, color and align are the box's defaults; runs in content can override them.
@@ -49,6 +53,7 @@ export const TextComponent = z.object({
 export const LatexComponent = z.object({
   id,
   type: z.literal('latex'),
+  name,
   layout: Layout,
   step,
   props: z.object({
@@ -64,6 +69,7 @@ const fit = z.enum(['cover', 'contain', 'stretch'])
 export const ImageComponent = z.object({
   id,
   type: z.literal('image'),
+  name,
   layout: Layout,
   step,
   props: z.object({
@@ -84,6 +90,7 @@ export const ImageComponent = z.object({
 export const VideoComponent = z.object({
   id,
   type: z.literal('video'),
+  name,
   layout: Layout,
   step,
   props: z.object({
@@ -116,6 +123,7 @@ export const SHAPES = ['rect', 'roundRect', 'ellipse', 'triangle', 'diamond', 'c
 export const ShapeComponent = z.object({
   id,
   type: z.literal('shape'),
+  name,
   layout: Layout,
   step,
   props: z.preprocess(migrateTextProps, z.object({
@@ -144,6 +152,7 @@ const cap = z.enum(['none', 'arrow', 'dot'])
 export const LineComponent = z.object({
   id,
   type: z.literal('line'),
+  name,
   step,
   props: z.object({
     points: z.tuple([point, point]),
@@ -160,6 +169,7 @@ export const LineComponent = z.object({
 export const GroupComponent = z.object({
   id,
   type: z.literal('group'),
+  name,
   layout: Layout,
   step,
   get children() {

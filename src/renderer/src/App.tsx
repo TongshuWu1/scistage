@@ -18,7 +18,9 @@ import type { Intent } from '@core/present'
 import { NotesPane } from './components/Notes'
 import { AudienceView, PresenterView, usePresentKeys } from './components/Present'
 import { Stage, type Drawn, type StageEditing, type Tool } from './components/Stage'
-import { DeckPanel, Inspector, MultiPanel, type MediaActions } from './components/Inspector'
+import { Dock, storedDockWidth, type DockTab } from './properties/Dock'
+import { Properties } from './properties/Properties'
+import type { MediaActions, PropsCtx } from './properties/types'
 import { captureVideoFrame, measureMedia } from './mediaTools'
 import { activeEditor, commitActiveEditor, onEditorChange, peekActiveEditor, RichEditor, type Committed } from './components/RichEditor'
 import { clearMark } from '@core/richtext'
@@ -66,7 +68,19 @@ export function App(): React.JSX.Element {
   const [latest, setLatest] = useState<number | null>(null)
   /** The deck object that equals the newest version, or null when the working copy is known to differ. */
   const [versionDeck, setVersionDeck] = useState<Deck | null>(null)
-  const [versionsOpen, setVersionsOpen] = useState(false)
+  // The right dock shows Properties or Versions, never both.
+  const [dockOpen, setDockOpen] = useState(true)
+  const [dockTab, setDockTab] = useState<DockTab>('properties')
+  const [dockWidth, setDockWidth] = useState(storedDockWidth)
+  /** The selection changed while Versions was showing: a dot on the Properties tab says so. */
+  const [dockDot, setDockDot] = useState(false)
+  const versionsOpen = dockOpen && dockTab === 'versions'
+  /** The chip and File > Versions: show the versions, or go back to Properties when they are showing. */
+  const toggleVersions = (): void => {
+    if (versionsOpen) return setDockTab('properties'), setDockDot(false)
+    setDockOpen(true)
+    setDockTab('versions')
+  }
   const [justSaved, setJustSaved] = useState<{ n: number; file: string } | null>(null)
   /** Looking at an old version, read-only. `back` is the editing state to return to. */
   const [preview, setPreview] = useState<{ entry: VersionEntry; back: History; backSlide: number } | null>(null)
@@ -82,6 +96,8 @@ export function App(): React.JSX.Element {
   const [editingSeed, setEditingSeed] = useState('')
   const setSelectedId = (id: string | null): void => setSelectedIds(id ? [id] : [])
   const [focusToken, setFocusToken] = useState(0)
+  /** The Design button asks the Properties dock for its Presentation tab. */
+  const [showPage, setShowPage] = useState<{ tab: 'slide' | 'deck'; token: number }>({ tab: 'deck', token: 0 })
   const [croppingId, setCroppingId] = useState<string | null>(null)
   const [previewId, setPreviewId] = useState<string | null>(null)
   const [dropping, setDropping] = useState(false)
@@ -130,11 +146,6 @@ export function App(): React.JSX.Element {
     histRef.current = next
     setHist(next)
     return r
-  }, [])
-
-  /** For the Design panel only, which still hands over a whole deck. The Properties panel replaces it. */
-  const edit = useCallback((d: Deck, key: string | null = null): void => {
-    if (!previewRef.current) setHist((h) => commit(h, d, key, Date.now(), 'Change design'))
   }, [])
 
   /** What every command here is told: the slide, and the group being edited if there is one. */
@@ -380,7 +391,8 @@ export function App(): React.JSX.Element {
       // Home shows at once; the main process finishes with the presentation (its thumbnail, its folder name) meanwhile.
       void window.scistage.closePresentation()
       setPreview(null)
-      setVersionsOpen(false)
+      setDockTab('properties')
+      setDockDot(false)
       setJustSaved(null)
       setPres(null)
       setView('home')
@@ -762,6 +774,43 @@ export function App(): React.JSX.Element {
   }
   const selectAll = (): void => setSelectedIds(items.map((c) => c.id))
 
+  // A dot on the Properties tab when the selection changes behind the Versions list.
+  const selectionKey = selectedIds.join(',')
+  useEffect(() => {
+    if (dockTab === 'versions' && selectionKey !== '') setDockDot(true)
+    // Only a change of selection counts, not switching tabs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectionKey])
+
+  /** Everything the Properties panels may read or do. */
+  const propsCtx: PropsCtx = {
+    deck,
+    slide,
+    slideIndex: index,
+    items: selectedItems,
+    inGroup: entered !== null,
+    disabled: preview !== null,
+    editingText: editingId !== null,
+    update: (targets, patch, key) => {
+      if (targets.length > 0) execute('objects.update', { ...scope, ids: targets.map((c) => c.id), patch }, { key })
+    },
+    replace: (changed, key) => changeItems(changed, key),
+    execute,
+    act: {
+      reorder,
+      align: alignSelected,
+      distribute: distributeSelected,
+      group: groupSelected,
+      ungroup: ungroupSelected,
+      duplicate: () => paste(toSlide(selectedItems)),
+      remove: deleteSelected,
+      openNotes: () => document.querySelector<HTMLTextAreaElement>('.notes-pane textarea')?.focus()
+    },
+    media: mediaActions,
+    pickImage: pickBackgroundImage,
+    focusToken
+  }
+
   /** Insert > Shape or Line: the next drag on the slide draws it. */
   const pickTool = (t: Tool): void => {
     setEditingId(null)
@@ -871,7 +920,13 @@ export function App(): React.JSX.Element {
     home: () => goHome(),
     saveCopy: () => saveCopy('ask'),
     saveVersion: () => saveVersion(),
-    versions: () => setVersionsOpen((o) => !o),
+    versions: toggleVersions,
+    toggleProperties: () => {
+      if (dockOpen && dockTab === 'properties') return setDockOpen(false)
+      setDockOpen(true)
+      setDockTab('properties')
+      setDockDot(false)
+    },
     exportHtml: () => exportHtml(),
     exportPdf: () => exportPrint('pdf'),
     exportPng: () => exportPrint('png'),
@@ -1235,7 +1290,7 @@ export function App(): React.JSX.Element {
   const unsaved = saveState === 'failed' || saveState === 'outside' || (!!pres?.readOnly && deck !== auto.current.saved)
   return (
     <ThemeContext.Provider value={deck.theme}>
-    <div className={versionsOpen ? 'app versions-open' : 'app'}>
+    <div className="app">
       <div className="topbar">
         <button type="button" className="home-link" title="Home" aria-label="Home" onClick={goHome}>
           <AppMark />
@@ -1280,7 +1335,7 @@ export function App(): React.JSX.Element {
             </button>
           ) : (
             <span className="chip-anchor">
-              <button type="button" className="chip-button" title="Versions" aria-expanded={versionsOpen} onClick={() => setVersionsOpen((o) => !o)}>
+              <button type="button" className="chip-button" title="Versions" aria-expanded={versionsOpen} onClick={toggleVersions}>
                 {preview ? (
                   <Chip icon={<Icon of={Lock} size={14} />}>Viewing {preview.entry.kind === 'manual' ? `V${preview.entry.n}` : 'an automatic version'}</Chip>
                 ) : (
@@ -1361,6 +1416,10 @@ export function App(): React.JSX.Element {
             setCroppingId(null)
             setEnteredGroupId(null)
             setSelectedId(null)
+            setDockOpen(true)
+            setDockTab('properties')
+            setDockDot(false)
+            setShowPage((p) => ({ tab: 'deck', token: p.token + 1 }))
           }}
         >
           Design
@@ -1470,38 +1529,34 @@ export function App(): React.JSX.Element {
           />
         </main>
 
-        <aside className="panel" aria-label="Format">
-          <div className="pane-title">Format</div>
-          {selected ? (
-            <Inspector
-              comp={selected}
-              slide={slide}
-              inGroup={entered !== null}
-              focusToken={focusToken}
-              media={mediaActions}
-              onUngroup={ungroupSelected}
-              onChange={(c, key) => changeItems([c], key)}
-            />
-          ) : selectedItems.length > 1 ? (
-            <MultiPanel comps={selectedItems} slide={slide} inGroup={entered !== null} onChange={(changed, key) => changeItems(changed, key)} />
-          ) : (
-            <DeckPanel deck={deck} slide={slide} onChange={(d, key) => edit(d, key)} pickImage={pickBackgroundImage} />
-          )}
-        </aside>
+        {dockOpen && (
+          <Dock
+            tab={dockTab}
+            width={dockWidth}
+            onWidth={setDockWidth}
+            propertiesDot={dockDot}
+            onClose={() => setDockOpen(false)}
+            onTab={(t) => {
+              setDockTab(t)
+              if (t === 'properties') setDockDot(false)
+            }}
+          >
+            {dockTab === 'versions' ? (
+              <VersionsPanel
+                tick={`${saveState}:${latest}:${preview?.entry.file ?? ''}`}
+                readOnly={!!pres?.readOnly}
+                previewing={preview?.entry.file ?? null}
+                onPreview={previewVersion}
+                onRestore={restoreVersion}
+                onSaveAsNew={saveVersionAsNew}
+                onBack={backToCurrent}
+              />
+            ) : (
+              <Properties ctx={propsCtx} show={showPage} locked={preview ? { reason: `Viewing ${preview.entry.kind === 'manual' ? `V${preview.entry.n}` : 'an automatic version'}. Restore it to edit.` } : null} />
+            )}
+          </Dock>
+        )}
       </div>
-
-      {versionsOpen && (
-        <VersionsPanel
-          tick={`${saveState}:${latest}:${preview?.entry.file ?? ''}`}
-          readOnly={!!pres?.readOnly}
-          previewing={preview?.entry.file ?? null}
-          onClose={() => setVersionsOpen(false)}
-          onPreview={previewVersion}
-          onRestore={restoreVersion}
-          onSaveAsNew={saveVersionAsNew}
-          onBack={backToCurrent}
-        />
-      )}
 
       <footer className="status">
         <span>

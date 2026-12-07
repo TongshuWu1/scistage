@@ -1,0 +1,57 @@
+import type { PanelDef, PropsCtx, TabId } from './types'
+import { appearPanel } from './panels/animation'
+import { customizeThemePanel, presentationPanel, themePanel } from './panels/deck'
+import { equationPanel } from './panels/equation'
+import { imagePanel, videoPanel } from './panels/media'
+import { arrangePanel, insideGroupPanel, transformPanel, visibilityPanel } from './panels/object'
+import { slideBackgroundPanel, slideNotesPanel } from './panels/slide'
+import { borderPanel, cornersPanel, endsPanel, fillPanel, outlinePanel, shapePanel } from './panels/style'
+import { fontPanel, paragraphPanel, textBoxPanel } from './panels/text'
+
+/**
+ * Every panel of the Properties dock, in the order they are shown inside their tab.
+ * A new feature adds a panel file and one line here. A new kind of object (a table, an HTML block)
+ * brings its own panels the same way: panels say which kinds they are for, nothing here lists kinds.
+ */
+export const PANELS: PanelDef[] = [
+  transformPanel,
+  insideGroupPanel,
+  arrangePanel,
+  visibilityPanel,
+  shapePanel,
+  fillPanel,
+  outlinePanel,
+  endsPanel,
+  borderPanel,
+  cornersPanel,
+  fontPanel,
+  paragraphPanel,
+  textBoxPanel,
+  imagePanel,
+  videoPanel,
+  equationPanel,
+  appearPanel,
+  slideBackgroundPanel,
+  slideNotesPanel,
+  presentationPanel,
+  themePanel,
+  customizeThemePanel
+]
+
+/** Does the panel have anything to do with what is selected? */
+export function panelApplies(p: PanelDef, ctx: PropsCtx): boolean {
+  if (p.kinds && !ctx.items.some((c) => p.kinds!.includes(c.type))) return false
+  return p.when?.(ctx) ?? true
+}
+
+/** The tabs to show for this selection, in rail order. Slide and Deck are always there. */
+export function tabsFor(ctx: PropsCtx, panels: PanelDef[] = PANELS): TabId[] {
+  const order: TabId[] = ['object', 'style', 'text', 'media', 'equation', 'animation', 'slide', 'deck']
+  return order.filter((t) => panels.some((p) => p.tab === t && panelApplies(p, ctx)))
+}
+
+/** The tab to show: the one the user was on if it still applies, else Object for a selection and Slide for none. */
+export function tabToShow(wanted: TabId | null, tabs: TabId[], hasSelection: boolean): TabId {
+  if (wanted && tabs.includes(wanted) && (hasSelection || wanted === 'slide' || wanted === 'deck')) return wanted
+  return hasSelection && tabs.includes('object') ? 'object' : 'slide'
+}

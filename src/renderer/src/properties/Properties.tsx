@@ -1,0 +1,195 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Activity, ArrowUpRight, Circle, Diamond, Ellipsis, Group, Image, Layers, MousePointer2, Palette, Presentation, Search, Sigma, Slash, Square, Triangle, Type, Video, X, ChevronRight, GalleryVerticalEnd, type LucideIcon } from 'lucide-react'
+import { toPlain } from '@core/richtext'
+import type { Component } from '@core/schema'
+import { ContextMenu, Icon, IconButton, TabRail, type MenuItem } from '../ui'
+import { PropPanel } from './Panel'
+import { PANELS, panelApplies, tabToShow, tabsFor } from './registry'
+import { DataRows } from './rows'
+import { SHAPE_NAMES } from './panels/style'
+import type { PanelDef, PropsCtx, TabId } from './types'
+import { PropsUi } from './widgets'
+import './properties.css'
+
+const TAB_LABELS: Record<TabId, string> = { object: 'Object', style: 'Style', text: 'Text', media: 'Media', equation: 'Equation', animation: 'Animation', slide: 'Slide', deck: 'Presentation' }
+const TAB_ICONS: Record<TabId, LucideIcon> = { object: MousePointer2, style: Palette, text: Type, media: Image, equation: Sigma, animation: Activity, slide: Presentation, deck: GalleryVerticalEnd }
+const SHAPE_ICONS: Record<string, LucideIcon> = { rect: Square, roundRect: Square, ellipse: Circle, triangle: Triangle, diamond: Diamond, chevron: ChevronRight }
+
+/** What an object is called when it has no name of its own, and its icon. */
+export function kindOf(c: Component): { label: string; icon: LucideIcon } {
+  switch (c.type) {
+    case 'shape':
+      return { label: SHAPE_NAMES[c.props.shape], icon: SHAPE_ICONS[c.props.shape] ?? Square }
+    case 'line':
+      return c.props.startCap === 'arrow' || c.props.endCap === 'arrow' ? { label: 'Arrow', icon: ArrowUpRight } : { label: 'Line', icon: Slash }
+    case 'text':
+      return { label: 'Text', icon: Type }
+    case 'latex':
+      return { label: 'Equation', icon: Sigma }
+    case 'image':
+      return { label: 'Picture', icon: Image }
+    case 'video':
+      return { label: 'Video', icon: Video }
+    case 'group':
+      return { label: 'Group', icon: Group }
+  }
+}
+
+/** A slide has no title of its own, so its first words stand in for one. */
+function slideTitle(ctx: PropsCtx): string {
+  for (const c of ctx.slide.components) {
+    if (c.type !== 'text') continue
+    const text = toPlain(c.props.content).replace(/\s+/g, ' ').trim()
+    if (text) return text
+  }
+  return `Slide ${ctx.slideIndex + 1}`
+}
+
+/** The name of the selected object: click it to type a new one. An empty name shows the kind again. */
+function NameField({ ctx, target }: { ctx: PropsCtx; target: Component }): React.JSX.Element {
+  const kind = kindOf(target).label
+  const [text, setText] = useState<string | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (text !== null) input.current?.select()
+    // Only when the field opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text === null])
+  const commit = (): void => {
+    const next = (text ?? '').replace(/\s+/g, ' ').trim()
+    if (text !== null && next !== (target.name ?? '')) ctx.update([target], [{ path: 'name', value: next }], `${target.id}:name`)
+    setText(null)
+  }
+  if (text === null || ctx.disabled)
+    return (
+      <button type="button" className="props-name" title={ctx.disabled ? undefined : 'Rename'} disabled={ctx.disabled} onClick={() => setText(target.name ?? '')}>
+        {target.name || kind}
+      </button>
+    )
+  return (
+    <input
+      ref={input}
+      className="props-name editing"
+      aria-label="Name"
+      maxLength={80}
+      placeholder={kind}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === 'Enter') commit()
+        if (e.key === 'Escape') setText(null)
+      }}
+    />
+  )
+}
+
+function Header({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const n = ctx.items.length
+  const one = n === 1 ? ctx.items[0]! : null
+  const where = `slide ${ctx.slideIndex + 1}`
+  const items: MenuItem[] = [
+    { label: 'Duplicate', shortcut: 'Ctrl+D', disabled: ctx.disabled, onClick: ctx.act.duplicate },
+    { label: 'Bring to front', separatorBefore: true, disabled: ctx.disabled, onClick: () => ctx.act.reorder('front') },
+    { label: 'Send to back', disabled: ctx.disabled, onClick: () => ctx.act.reorder('back') },
+    { label: 'Delete', shortcut: 'Del', separatorBefore: true, danger: true, disabled: ctx.disabled, onClick: ctx.act.remove }
+  ]
+  return (
+    <div className="props-header">
+      <span className="props-tile">
+        <Icon of={one ? kindOf(one).icon : n > 1 ? Layers : Presentation} size={18} />
+      </span>
+      <div className="props-who">
+        {one ? <NameField key={one.id} ctx={ctx} target={one} /> : <span className="props-name plain">{n > 1 ? `${n} objects` : slideTitle(ctx)}</span>}
+        <span className="props-sub">{one ? (one.name ? `${kindOf(one).label} · ${where}` : `On ${where}`) : n > 1 ? `On ${where}` : `Slide ${ctx.slideIndex + 1} of ${ctx.deck.slides.length}`}</span>
+      </div>
+      {n > 0 && (
+        <IconButton
+          label="More"
+          icon={<Icon of={Ellipsis} />}
+          onClick={(e) => {
+            const b = e.currentTarget.getBoundingClientRect()
+            setMenu({ x: b.right - 180, y: b.bottom + 4 })
+          }}
+        />
+      )}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} />}
+    </div>
+  )
+}
+
+/** What the user reads at the top of a tab while nothing can be changed. */
+export interface Locked {
+  /** Such as "Viewing V3. Restore it to edit." */
+  reason: string
+}
+
+/**
+ * The Properties side of the right dock: a rail of tabs, the selected object's name, a search
+ * box, and the panels of the current tab. Which panels exist is decided by registry.ts.
+ */
+export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: { ctx: PropsCtx; locked?: Locked | null; panels?: PanelDef[]; initialTab?: TabId; /** Asks for a page tab from outside (the Design button); a new token asks again. */ show?: { tab: 'slide' | 'deck'; token: number } }): React.JSX.Element {
+  const [query, setQuery] = useState('')
+  /** The tab the user chose for objects, and a look at Slide or Presentation while something is selected. */
+  const [objectTab, setObjectTab] = useState<TabId | null>(initialTab && initialTab !== 'slide' && initialTab !== 'deck' ? initialTab : null)
+  const [pageTab, setPageTab] = useState<'slide' | 'deck'>(initialTab === 'deck' ? 'deck' : 'slide')
+  const [peek, setPeek] = useState<'slide' | 'deck' | null>(null)
+  const ids = ctx.items.map((c) => c.id).join(',')
+  // A new selection ends the look at Slide or Presentation: the panel is about the object again.
+  useEffect(() => setPeek(null), [ids])
+  useEffect(() => {
+    if (!show || show.token === 0) return
+    setPageTab(show.tab)
+    setPeek(null)
+    // Only when asked again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [show?.token])
+
+  const tabs = useMemo(() => tabsFor(ctx, panels), [ctx, panels])
+  const has = ctx.items.length > 0
+  const tab = has ? (peek ?? tabToShow(objectTab, tabs, true)) : tabToShow(pageTab, tabs, false)
+  const shown = panels.filter((p) => p.tab === tab && panelApplies(p, ctx))
+  const pick = (t: TabId): void => {
+    if (t === 'slide' || t === 'deck') {
+      if (has) setPeek(t)
+      else setPageTab(t)
+    } else {
+      setPeek(null)
+      setObjectTab(t)
+    }
+  }
+  const ui = useMemo(() => ({ query, disabled: ctx.disabled }), [query, ctx.disabled])
+
+  return (
+    <div className="props">
+      <TabRail label="Properties tabs" value={tab} onChange={pick} tabs={tabs.map((t) => ({ id: t, label: TAB_LABELS[t], icon: <Icon of={TAB_ICONS[t]} size={18} /> }))} />
+      <div className="props-main">
+        <Header ctx={ctx} />
+        <label className="props-search">
+          <Icon of={Search} size={14} />
+          <input type="text" aria-label="Search properties" placeholder="Search properties" spellCheck={false} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => (e.stopPropagation(), e.key === 'Escape' && setQuery(''))} />
+          {query !== '' && (
+            <button type="button" aria-label="Clear the search" onClick={() => setQuery('')}>
+              <Icon of={X} size={14} />
+            </button>
+          )}
+        </label>
+        <div className="props-tabname">{TAB_LABELS[tab]}</div>
+        {locked && <p className="props-locked">{locked.reason}</p>}
+        <PropsUi.Provider value={ui}>
+          <div className="props-panels" role="tabpanel" aria-label={TAB_LABELS[tab]}>
+            {shown.map((p) => (
+              <PropPanel key={p.id} id={p.id} title={typeof p.title === 'function' ? p.title(ctx) : p.title} defaultOpen={p.defaultOpen} siblings={shown.map((s) => s.id)}>
+                {p.rows && <DataRows rows={p.rows} ctx={ctx} />}
+                {p.render?.(ctx)}
+              </PropPanel>
+            ))}
+            <p className="props-none">{query.trim() === '' ? 'Nothing to set here.' : `No property on this tab matches “${query.trim()}”.`}</p>
+          </div>
+        </PropsUi.Provider>
+      </div>
+    </div>
+  )
+}

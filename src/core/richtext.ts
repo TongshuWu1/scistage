@@ -320,3 +320,27 @@ export function toggleListAll(content: RichText, kind: 'bullet' | 'number'): Ric
   const all = content.length > 0 && content.every((p) => p.list === kind)
   return content.map((p) => ({ ...p, list: all ? null : kind, level: all ? 0 : p.level }))
 }
+
+/** Box-wide text settings and the word-level mark each one replaces. */
+const BOX_MARKS: Record<string, MarkKey> = { fontSize: 'size', font: 'font', color: 'color', bold: 'bold', italic: 'italic' }
+
+/**
+ * The text after a box-wide setting changed (font, size, colour, bold, italic, alignment): word-level
+ * settings of the same kind are removed, so that the whole box really takes the new value, as in PowerPoint.
+ */
+export function contentAfterBoxChange(content: RichText, changedProps: string[]): RichText {
+  let next = content
+  for (const k of changedProps) {
+    const mark = BOX_MARKS[k]
+    if (mark) next = clearMark(next, mark)
+    if (k === 'align') next = setParagraphs(next, { align: undefined })
+  }
+  return next
+}
+
+/** The value every paragraph has for a setting, `fallback` where it is not set, or null when they differ. */
+export function sharedParagraph<K extends 'lineSpacing' | 'spaceAfter' | 'spaceBefore'>(content: RichText, key: K, fallback: number): number | null {
+  const values = content.map((p) => p[key] ?? fallback)
+  if (values.length === 0) return fallback
+  return values.every((v) => v === values[0]) ? values[0]! : null
+}

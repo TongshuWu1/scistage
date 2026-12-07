@@ -68,7 +68,7 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .color-btn .color-swatch { width: 16px; height: 4px; border-radius: 1px; }
 
 /* ---- Workspace: slides, slide, properties ---- */
-.workspace { flex: 1; display: grid; grid-template-columns: 204px 1fr 272px; min-height: 0; }
+.workspace { flex: 1; display: grid; grid-template-columns: 204px minmax(0, 1fr) auto; min-height: 0; }
 .slides { overflow-y: auto; padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-2); display: flex; flex-direction: column; gap: 10px; background: var(--bg-surface); border-right: 1px solid var(--border); }
 .thumb .stage-outer { pointer-events: none; }
 .thumb .step-badge { display: none; }
@@ -82,8 +82,6 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .notes-grip:hover { background: var(--accent-soft); }
 .notes-pane textarea { flex: 1; min-height: 0; resize: none; border: 0; outline: none; padding: 6px 10px; font: 400 13px/1.45 var(--font-ui); color: var(--text); background: transparent; }
 .notes-pane textarea::placeholder, input::placeholder { color: var(--text-muted); }
-.panel { padding: var(--sp-3) 14px; border-left: 1px solid var(--border); overflow-y: auto; background: var(--bg-surface); }
-.pane-title { font-size: 14px; font-weight: 600; margin-bottom: var(--sp-3); }
 
 /* ---- Status bar, 26 px ---- */
 .status { flex: none; display: flex; gap: 18px; height: 26px; align-items: center; padding: 0 var(--sp-3); font-size: 12px; border-top: 1px solid var(--border); color: var(--text-muted); background: var(--bg-surface); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -139,21 +137,6 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .handle.crop-handle { border-radius: 0; border-color: var(--ink); width: calc(11px * var(--inv)); height: calc(11px * var(--inv)); }
 
 /* ---- Properties panel (to be replaced by the Properties dock of spec P) ---- */
-.inspector { display: flex; flex-direction: column; }
-.inspector section { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 0; border-top: 1px solid var(--border); }
-.inspector section:first-child { border-top: 0; padding-top: 0; }
-.inspector h3 { margin: 0; font-size: 12px; font-weight: 600; }
-.inspector label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 500; color: var(--text-muted); }
-.inspector label.row { flex-direction: row; align-items: center; gap: 6px; font-size: 12px; font-weight: 400; color: var(--text); }
-.inspector textarea, .inspector input[type=number], .inspector input[type=text], .inspector select { padding: var(--sp-1) 6px; border: 1px solid var(--border-control); border-radius: var(--r-sm); width: 100%; background: var(--bg-sunken); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.inspector textarea { font: 13px var(--font-code); resize: vertical; }
-.inspector input[type=number], .inspector input[type=text] { height: var(--h-control); }
-.inspector .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
-.inspector .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--sp-2); }
-.inspector .btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.inspector .btn-row button { border-color: var(--border-control); }
-.inspector input[type=range] { width: 100%; }
-.inspector .mixed { font-style: italic; color: var(--text-muted); }
 .hint { margin: 0; font-size: 12px; color: var(--text-muted); }
 .tips { margin: 0; padding-left: var(--sp-4); color: var(--text-muted); font-size: 12px; display: flex; flex-direction: column; gap: var(--sp-1); }
 
@@ -234,6 +217,10 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .ui-dialog.g-static { display: flex; }
 .g-stack { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
 .g-stack .ui-banner { align-self: stretch; border: 1px solid var(--border); border-radius: var(--r-md); }
+.g-props { display: flex; flex-wrap: wrap; gap: var(--sp-4); }
+.g-props figure { margin: 0; }
+.g-props figcaption { margin-bottom: 6px; font-size: 11px; color: var(--text-muted); }
+.g-dock { display: flex; width: 300px; height: 640px; }
 .g-thumbs { display: flex; flex-direction: column; gap: 10px; width: 204px; padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-2); }
 .g-slide { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--deck-muted); font-size: 11px; }
 
@@ -327,10 +314,7 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .saved-version-title { font: 600 13px var(--font-ui); color: var(--text); }
 .saved-version-actions { display: flex; justify-content: flex-end; }
 .app { position: relative; }
-/* The panel is docked: the toolbars, banners and workspace give it room, so nothing sits under it. */
-.app.versions-open > .toolbar, .app.versions-open > .ui-banner, .app.versions-open > .workspace { margin-right: 320px; }
-.versions { position: absolute; top: 47px; right: 0; bottom: 26px; z-index: 150; display: flex; flex-direction: column; gap: var(--sp-3); width: 320px; padding: var(--sp-3) 14px; border-left: 1px solid var(--border); background: var(--bg-surface); }
-.versions-head { display: flex; align-items: center; justify-content: space-between; }
+.versions { display: flex; flex-direction: column; gap: var(--sp-3); height: 100%; min-height: 0; padding: var(--sp-3) 14px; }
 .versions .ui-segmented { align-self: flex-start; }
 .versions-list { flex: 1; min-height: 0; margin: 0 -8px; padding: 0 8px; overflow-y: auto; }
 .versions-list h3 { margin: var(--sp-4) 0 var(--sp-1); font: 500 11px var(--font-ui); color: var(--text-muted); }

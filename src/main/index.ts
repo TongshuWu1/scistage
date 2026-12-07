@@ -302,6 +302,9 @@ function buildMenu(): void {
           submenu: APPEARANCES.map((a) => ({ label: a.label, type: 'radio' as const, checked: appearance?.get() === a.value, click: () => appearance?.set(a.value) }))
         },
         { type: 'separator' },
+        { label: 'Properties', enabled: editing, click: act('toggleProperties') },
+        { label: 'Versions', enabled: editing, click: act('versions') },
+        { type: 'separator' },
         { role: 'togglefullscreen' },
         ...(app.isPackaged ? [] : ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[]))
       ]

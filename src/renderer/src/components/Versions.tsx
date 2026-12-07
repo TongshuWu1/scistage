@@ -25,14 +25,13 @@ type Filter = 'all' | 'versions' | 'milestones'
 
 /**
  * The Versions panel (spec T5): every saved version by day, with preview, restore and milestones.
- * It sits over the Properties panel on the right. `tick` changes whenever the list may have changed.
+ * It is the second tab of the right dock, next to Properties. `tick` changes whenever the list may have changed.
  */
 export function VersionsPanel(props: {
   tick: unknown
   readOnly: boolean
   /** The version being previewed, if any: its row is marked. */
   previewing: string | null
-  onClose: () => void
   onPreview: (file: string) => void
   onRestore: (v: VersionEntry) => void
   onSaveAsNew: (file: string) => void
@@ -65,11 +64,7 @@ export function VersionsPanel(props: {
 
   const shown = (list?.versions ?? []).filter((v) => (filter === 'all' ? true : filter === 'versions' ? v.kind === 'manual' : !!v.milestone))
   return (
-    <aside className="versions" aria-label="Versions">
-      <div className="versions-head">
-        <span className="pane-title">Versions</span>
-        <IconButton label="Close" icon={<Icon of={X} />} onClick={props.onClose} />
-      </div>
+    <div className="versions">
       <Segmented
         label="Show"
         value={filter}
@@ -170,7 +165,7 @@ export function VersionsPanel(props: {
           }}
         />
       )}
-    </aside>
+    </div>
   )
 }
 
