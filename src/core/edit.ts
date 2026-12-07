@@ -1,7 +1,7 @@
 import { allIds, Component as ComponentSchema, type Component, type Deck, type GroupComponent, type LatexComponent, type Layout, type Slide, type TextComponent } from './schema'
 import { groupChildren, makeGroup, refitGroup } from './arrange'
 import { boundsOf, moveBy, setBounds } from './geometry'
-import { layoutComponents, type SlideLayout } from './sample'
+import { applyLayout, layoutComponents, type SlideLayout } from './layouts'
 import { themeRef } from './theme'
 
 /** Pure editing helpers: each returns a new deck and never mutates the input. */
@@ -211,10 +211,16 @@ export function reorderComponent(deck: Deck, slideId: string, compId: string, to
 
 export function addSlide(deck: Deck, afterIndex: number, layout: SlideLayout = 'content'): { deck: Deck; index: number } {
   const make = idMaker(deck)
-  const slide: Slide = { id: make('slide'), background: { kind: 'theme' }, notes: '', layout: null, components: layoutComponents(layout, make) }
+  const slide: Slide = { id: make('slide'), background: { kind: 'theme' }, notes: '', layout, components: layoutComponents(layout, make, deck.canvas) }
   const slides = [...deck.slides]
   slides.splice(afterIndex + 1, 0, slide)
   return { deck: { ...deck, slides }, index: afterIndex + 1 }
+}
+
+/** Change the layout of one slide (see applyLayout). */
+export function setSlideLayout(deck: Deck, index: number, layout: SlideLayout): Deck {
+  const make = idMaker(deck)
+  return { ...deck, slides: deck.slides.map((s, i) => (i === index ? applyLayout(s, layout, make, deck.canvas) : s)) }
 }
 
 export function duplicateSlide(deck: Deck, index: number): { deck: Deck; index: number } {

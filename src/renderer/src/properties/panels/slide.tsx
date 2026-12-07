@@ -1,6 +1,7 @@
 import { CopyCheck, ImagePlus, NotebookPen } from 'lucide-react'
 import type { Background } from '@core/theme'
 import type { PanelDef } from '../types'
+import { LayoutGrid } from '../../components/LayoutGrid'
 import { ColorField, Half, Hint, NumberField, Row, RowButton, SelectField } from '../widgets'
 
 const KIND_LABELS: Record<Background['kind'], string> = { theme: 'From the theme', color: 'One color', gradient: 'Gradient', image: 'Picture' }
@@ -70,6 +71,18 @@ export function BackgroundRows(props: {
         </>
       )}
     </>
+  )
+}
+
+/** The slide's layout: where its title and text boxes go. Changing it moves them and never removes text. */
+export const slideLayoutPanel: PanelDef = {
+  id: 'slide.layout',
+  tab: 'slide',
+  title: 'Layout',
+  render: (ctx) => (
+    <div className="prop-free">
+      <LayoutGrid label="Slide layout" value={ctx.slide.layout} disabled={ctx.disabled} onPick={(layout) => layout !== ctx.slide.layout && ctx.execute('slides.setLayout', { slideId: ctx.slide.id, layout })} />
+    </div>
   )
 }
 

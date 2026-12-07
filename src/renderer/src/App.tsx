@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { serializeDeck, type Component, type Deck, type Layout } from '@core/schema'
-import { blankDeck, type SlideLayout } from '@core/sample'
+import { blankDeck } from '@core/sample'
+import { LAYOUTS, type SlideLayout } from '@core/layouts'
+import { LayoutPopover } from './components/LayoutGrid'
 import { retryDelayMs, UNTITLED, type OpenResult, type PresInfo } from '@core/library'
 import { next, prev, maxStep, type Position } from '@core/steps'
 import { commit, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
@@ -770,6 +772,11 @@ export function App(): React.JSX.Element {
     }
   }
 
+  /** Change a slide's layout: its title and text boxes move, nothing with text is removed. */
+  const setLayout = (i: number, layout: SlideLayout): void => {
+    const s = deck.slides[i]
+    if (s) execute('slides.setLayout', { slideId: s.id, layout })
+  }
   const insertSlide = (layout: SlideLayout = 'content'): void => {
     const r = execute('slides.add', { afterSlideId: slide.id, layout })
     if (r.ok) goToSlide(r.result.index)
@@ -1385,16 +1392,16 @@ export function App(): React.JSX.Element {
   const slideMenu = (i: number): MenuItem[] => [
     { label: 'New slide', shortcut: 'Ctrl+M', onClick: () => insertSlide() },
     { label: 'Duplicate slide', shortcut: 'Ctrl+Shift+D', onClick: () => slideDuplicate(i) },
+    {
+      label: 'Layout',
+      separatorBefore: true,
+      submenu: LAYOUTS.map((l) => ({ label: l.name, disabled: deck.slides[i]?.layout === l.id, onClick: () => setLayout(i, l.id) }))
+    },
     { label: 'Move up', separatorBefore: true, disabled: i === 0, onClick: () => slideMove(i, i - 1) },
     { label: 'Move down', disabled: i === deck.slides.length - 1, onClick: () => slideMove(i, i + 1) },
     { label: 'Delete slide', danger: true, separatorBefore: true, disabled: deck.slides.length <= 1, onClick: () => slideDelete(i) }
   ]
 
-  const layoutMenu: MenuItem[] = [
-    { label: 'Title slide', onClick: () => insertSlide('title') },
-    { label: 'Title and content', onClick: () => insertSlide('content') },
-    { label: 'Blank', onClick: () => insertSlide('blank') }
-  ]
 
   const editing: StageEditing = {
     selectedIds,
@@ -1594,7 +1601,8 @@ export function App(): React.JSX.Element {
             icon={<IconChevron />}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
-              const r = e.currentTarget.parentElement!.getBoundingClientRect()
+              // The tooltip wraps each button, so the pair's own box is found by its class.
+              const r = (e.currentTarget.closest('.split') ?? e.currentTarget).getBoundingClientRect()
               setMenu({ x: r.left, y: r.bottom + 2, kind: 'layouts' })
             }}
           />
@@ -1861,16 +1869,15 @@ export function App(): React.JSX.Element {
         </svg>
       )}
       {wheel && <QuickWheel key={`${wheel.x},${wheel.y}`} x={wheel.x} y={wheel.y} held={wheel.held} slots={wheelSlots} colors={wheelColors} onUsed={wheelUsed} onClose={closeWheel} />}
-      {menu && (
+      {menu?.kind === 'layouts' && <LayoutPopover x={menu.x} y={menu.y} title="New slide" onPick={insertSlide} onClose={closeMenu} />}
+      {menu && menu.kind !== 'layouts' && (
         <ContextMenu
           x={menu.x}
           y={menu.y}
           items={
             menu.kind === 'slide'
               ? slideMenu(menu.slide)
-              : menu.kind === 'layouts'
-                ? layoutMenu
-                : menu.kind === 'arrange'
+              : menu.kind === 'arrange'
                   ? arrangeMenu
                   : menu.kind === 'shapes'
                     ? shapesMenu

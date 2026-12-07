@@ -4,7 +4,7 @@ import { customizeThemePanel, presentationPanel, themePanel } from './panels/dec
 import { equationPanel } from './panels/equation'
 import { imagePanel, videoPanel } from './panels/media'
 import { arrangePanel, insideGroupPanel, transformPanel, visibilityPanel } from './panels/object'
-import { slideBackgroundPanel, slideNotesPanel } from './panels/slide'
+import { slideBackgroundPanel, slideLayoutPanel, slideNotesPanel } from './panels/slide'
 import { borderPanel, cornersPanel, endsPanel, fillPanel, outlinePanel, shadowPanel, shapePanel } from './panels/style'
 import { fontPanel, paragraphPanel, textBoxPanel } from './panels/text'
 
@@ -32,6 +32,7 @@ export const PANELS: PanelDef[] = [
   videoPanel,
   equationPanel,
   appearPanel,
+  slideLayoutPanel,
   slideBackgroundPanel,
   slideNotesPanel,
   presentationPanel,
