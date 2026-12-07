@@ -1,16 +1,18 @@
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   addToConfigs,
+  liveFolder,
+  userDataDirOf,
+  type Look,
+  parseTasklistApps,
   BACKUP_SUFFIX,
-  classicConfig,
   desktopPids,
   detect,
   hasEntry,
   isDesktopClient,
   mergeConfig,
-  msixConfig,
   parseProcesses,
   removeFromConfig,
   removeFromConfigs,
@@ -75,11 +77,46 @@ function memFiles(start: Record<string, string>): Files & { all: Record<string, 
     exists: (p) => p in all,
     copy: async (a, b) => {
       all[b] = all[a]!
+    },
+    remove: async (p) => {
+      delete all[p]
     }
   }
 }
 
 describe('writing the settings files', () => {
+  it('a file Claude Desktop writes between the check and the write is merged, not replaced', async () => {
+    const f = memFiles({})
+    let reads = 0
+    const racing: Files = { ...f, read: async (p) => (++reads === 2 ? ((f.all[p] = '{"theirs":1}'), f.all[p]) : f.read(p)) }
+    expect((await addToConfigs(['/c.json'], entry, racing)).ok).toBe(true)
+    expect(JSON.parse(f.all['/c.json']!)).toEqual({ theirs: 1, mcpServers: { scistage: entry } })
+  })
+  it('a write that does not stick is reported, not called done', async () => {
+    const f = memFiles({})
+    const lost: Files = { ...f, write: async () => {} }
+    expect(await addToConfigs(['/c.json'], entry, lost)).toMatchObject({ ok: false, error: 'failed', path: '/c.json', written: [] })
+  })
+  it("Remove deletes a file SciStage created when it would be left empty, and keeps one with anything else in it", async () => {
+    const f = memFiles({ '/old.json': '{"theme":"dark"}' })
+    await addToConfigs(['/new/c.json', '/old.json'], entry, f)
+    expect(await removeFromConfigs(['/new/c.json', '/old.json'], f)).toEqual(['/new/c.json', '/old.json'])
+    expect('/new/c.json' in f.all).toBe(false)
+    expect(JSON.parse(f.all['/old.json']!)).toEqual({ theme: 'dark', mcpServers: {} })
+    // Claude Desktop added its own setting to the file SciStage made: the file stays.
+    await addToConfigs(['/new/c.json'], entry, f)
+    f.all['/new/c.json'] = JSON.stringify({ ...JSON.parse(f.all['/new/c.json']!), globalShortcut: 'Ctrl+Space' })
+    await removeFromConfigs(['/new/c.json'], f)
+    expect(JSON.parse(f.all['/new/c.json']!)).toEqual({ globalShortcut: 'Ctrl+Space', mcpServers: {} })
+  })
+  it('an install folder with spaces survives into the settings file exactly', async () => {
+    const f = memFiles({})
+    const spaced = serverEntry('C:\\Program Files\\Sci Stage\\SciStage.exe', 'C:\\Program Files\\Sci Stage\\resources\\mcp\\scistage-mcp.js')
+    await addToConfigs(['/c.json'], spaced, f)
+    const back = JSON.parse(f.all['/c.json']!).mcpServers.scistage
+    expect(back.command).toBe('C:\\Program Files\\Sci Stage\\SciStage.exe')
+    expect(back.args).toEqual(['C:\\Program Files\\Sci Stage\\resources\\mcp\\scistage-mcp.js'])
+  })
   it('keeps one backup, from before the first change only', async () => {
     const f = memFiles({ '/c.json': '{"keep":true}' })
     expect(await addToConfigs(['/c.json'], entry, f)).toEqual({ ok: true, written: ['/c.json'] })
@@ -112,24 +149,58 @@ describe('writing the settings files', () => {
 
 describe('finding Claude Desktop (spec M3)', () => {
   const places = { localAppData: 'L', appData: 'R' }
-  const msixDir = join('L', 'Packages', 'Claude_pzs8sxrjxfjjc')
-  const has = (...paths: string[]) => (p: string) => paths.includes(p)
-  it('the Store build: writes where it reads', () => {
-    expect(detect(places, has(msixDir))).toEqual({ install: 'msix', targets: [msixConfig(places)] })
+  /** A made-up disk: the paths given exist, with their folders; times[path] is a file's last change. */
+  const disk = (paths: string[], times: Record<string, number> = {}): Look => ({
+    exists: (p) => paths.some((x) => x === p || x.startsWith(p + sep)),
+    list: (dir) => [...new Set(paths.filter((x) => x.startsWith(dir + sep)).map((x) => x.slice(dir.length + 1).split(sep)[0]!))],
+    mtime: (p) => times[p] ?? null
   })
-  it('the classic build', () => {
-    expect(detect(places, has(join('R', 'Claude')))).toEqual({ install: 'classic', targets: [classicConfig(places)] })
-    expect(detect(places, has(join('L', 'AnthropicClaude'))).install).toBe('classic')
+  const OLD = 'Claude_pzs8sxrjxfjjc'
+  const NEW = 'AnthropicPBC.Claude_fnn82j28hfe8t'
+  const cfg = (...parts: string[]): string => join(...parts, 'claude_desktop_config.json')
+  const pkg = (f: string): string => join('L', 'Packages', f, 'AC')
+  const cache = (f: string): string => join('L', 'Packages', f, 'LocalCache', 'Roaming', 'Claude')
+  const data = (f: string): string => join('L', 'Claude-Data', f.toLowerCase())
+  const classic = join('R', 'Claude')
+  it('Store build, older layout: writes the package folder it reads', () => {
+    expect(detect(places, disk([pkg(OLD)]))).toMatchObject({ install: 'msix', targets: [cfg(cache(OLD))] })
   })
-  it('both, with no settings file yet: both get one', () => {
-    expect(detect(places, has(msixDir, join('R', 'Claude')))).toEqual({ install: 'both', targets: [msixConfig(places), classicConfig(places)] })
+  it("Store build, newer layout (Tony's PC, Dec 7): the AnthropicPBC package and its Claude-Data folder", () => {
+    const d = detect(places, disk([pkg(NEW), join(data(NEW), 'Local State'), cfg(classic)]))
+    expect(d.install).toBe('both')
+    expect(d.targets).toEqual([cfg(data(NEW)), cfg(classic)])
   })
-  it('the Store build reading the old %APPDATA% file: every file that exists is written', () => {
-    expect(detect(places, has(msixDir, join('R', 'Claude'), classicConfig(places))).targets).toEqual([classicConfig(places)])
-    expect(detect(places, has(msixDir, msixConfig(places), classicConfig(places))).targets).toEqual([msixConfig(places), classicConfig(places)])
+  it('Store build whose old folder holds the "moved" mark: the Claude-Data folder, even before it exists', () => {
+    expect(detect(places, disk([join(cache(OLD), `.user-data-left.${OLD.toLowerCase()}`)])).targets).toEqual([cfg(data(OLD))])
   })
-  it('none found: "connect anyway" writes both', () => {
-    expect(detect(places, has())).toEqual({ install: 'none', targets: [msixConfig(places), classicConfig(places)] })
+  it("Store build with only %APPDATA%'s file (Edit config's): the Store file is written too", () => {
+    expect(detect(places, disk([pkg(OLD), cfg(classic)])).targets).toEqual([cfg(cache(OLD)), cfg(classic)])
+  })
+  it('the Store file is only made when a Store package is there', () => {
+    expect(detect(places, disk([cfg(classic)]))).toMatchObject({ install: 'classic', targets: [cfg(classic)] })
+    expect(detect(places, disk([join('L', 'AnthropicClaude', 'x')])).install).toBe('classic')
+  })
+  it('the folder Claude Desktop is seen using is always written, first', () => {
+    expect(detect(places, disk([pkg(OLD)]), join('X', 'Claude Data')).targets).toEqual([cfg('X', 'Claude Data'), cfg(cache(OLD))])
+  })
+  it('none found: "connect anyway" writes where a Store build and the classic one would read', () => {
+    expect(detect(places, disk([]))).toMatchObject({ install: 'none', targets: [cfg(cache(OLD)), cfg(classic)] })
+  })
+  it('Remove looks in every candidate folder', () => {
+    const c = detect(places, disk([pkg(NEW)])).candidates
+    for (const f of [cfg(data(NEW)), cfg(cache(NEW)), cfg('L', 'Claude-3p'), cfg(classic)]) expect(c).toContain(f)
+  })
+  it('the live folder: the running Claude Desktop says, else CLAUDE_USER_DATA_DIR, else the newest of its own files', () => {
+    const d = disk([pkg(NEW), join(data(NEW), 'Local State'), join(classic, 'config.json')], { [join(data(NEW), 'Local State')]: 900, [join(classic, 'config.json')]: 100 })
+    expect(liveFolder(places, d, 'C:\\run', 'C:\\env')?.folder).toBe('C:\\run')
+    expect(liveFolder(places, d, null, 'C:\\env')?.folder).toBe('C:\\env')
+    expect(liveFolder(places, d, null, null)?.folder).toBe(data(NEW))
+    expect(liveFolder(places, disk([]), null, null)).toBeNull()
+  })
+  it("the folder from a running Claude Desktop's command line", () => {
+    expect(userDataDirOf('"C:\\Program Files\\WindowsApps\\AnthropicPBC.Claude_2.1_x64__fnn82j28hfe8t\\app\\Claude.exe" --user-data-dir=C:\\Users\\t\\AppData\\Local\\Claude-Data\\anthropicpbc.claude_fnn82j28hfe8t --flag')).toBe('C:\\Users\\t\\AppData\\Local\\Claude-Data\\anthropicpbc.claude_fnn82j28hfe8t')
+    expect(userDataDirOf('Claude.exe --user-data-dir="C:\\Users\\A B\\Data" --x')).toBe('C:\\Users\\A B\\Data')
+    expect(userDataDirOf('Claude.exe --type=gpu')).toBeNull()
   })
   it('running: Claude Desktop by its path, never the Claude Code command line tool (also claude.exe)', () => {
     const procs = parseProcesses(
@@ -137,12 +208,19 @@ describe('finding Claude Desktop (spec M3)', () => {
         '101|C:\\Program Files\\WindowsApps\\Claude_1.0.2339.0_x64__pzs8sxrjxfjjc\\app\\claude.exe',
         '102|C:\\Users\\tony\\AppData\\Local\\AnthropicClaude\\app-0.13.1\\claude.exe',
         '103|C:\\Users\\tony\\.local\\bin\\claude.exe',
+        '105|C:\\Program Files\\WindowsApps\\AnthropicPBC.Claude_2.37337.1.0_x64__fnn82j28hfe8t\\app\\Claude.exe|"C:\\Program Files\\WindowsApps\\AnthropicPBC.Claude_2.37337.1.0_x64__fnn82j28hfe8t\\app\\Claude.exe" --user-data-dir=C:\\D',
         '104|',
         'garbage'
       ].join('\r\n')
     )
-    expect(procs.map((p) => p.pid)).toEqual([101, 102, 103])
-    expect(desktopPids(procs)).toEqual([101, 102])
+    expect(procs.map((p) => p.pid)).toEqual([101, 102, 103, 105])
+    expect(procs[3]!.cmd).toMatch(/--user-data-dir=C:\\D$/)
+    // tasklist /apps: Store apps by package name, with no path needed; the same process found twice counts once.
+    const apps = parseTasklistApps(['"Claude.exe","101","210,400 K","Claude_1.1.3189.0_x64__pzs8sxrjxfjjc"', '"claude.exe","301","20,000 K","Other_1.0_x64__abc"', '"Photos.exe","9","1 K","Microsoft.Windows.Photos_1"', ''].join('\r\n'))
+    expect(apps.map((p) => p.pid)).toEqual([101, 301])
+    expect(desktopPids([...procs, ...apps])).toEqual([101, 102, 105])
+    expect(desktopPids(apps)).toEqual([101])
+    expect(desktopPids(procs)).toEqual([101, 102, 105])
     expect(desktopPids([{ pid: 9, path: 'C:\\Users\\tony\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\claude.exe' }])).toEqual([])
   })
   it('the client name Claude Desktop gives', () => {

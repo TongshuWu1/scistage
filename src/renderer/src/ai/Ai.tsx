@@ -526,6 +526,28 @@ const RUNNING_EVERY_MS = 5000
 
 type Phase = 'ready' | 'none' | 'waiting' | 'connected' | 'fallback'
 
+/** The extension file, ready to drag into Claude Desktop (spec M3). */
+function BundleChip({ bundle }: { bundle: boolean }): React.JSX.Element {
+  return (
+    <div
+      className="ai-chip-file"
+      draggable={bundle}
+      aria-disabled={!bundle}
+      onDragStart={(e) => {
+        e.preventDefault()
+        window.scistage.mcpDragBundle()
+      }}
+    >
+      <Icon of={GripVertical} size={14} />
+      <span className="ai-file-badge">MCPB</span>
+      <span>
+        <b>SciStage extension</b>
+        <small>Drag me into the Claude Desktop window</small>
+      </span>
+    </div>
+  )
+}
+
 /**
  * The Claude Desktop card (spec M3). SciStage adds itself to Claude Desktop's settings, then waits until Claude
  * Desktop really connects; if it doesn't, it offers the extension file to drag in.
@@ -537,8 +559,12 @@ function DesktopCard({ on, live, bundle }: { on: boolean; live: McpState['deskto
   /** Claude Desktop's processes when the wait began: still running means it hasn't been restarted. */
   const before = useRef<number[] | null>(null)
   const [stale, setStale] = useState(false)
+  /** When the wait began (the click, or the first look after the card opened again), and when Claude Desktop was seen starting again. */
   const [startedAt, setStartedAt] = useState<number | null>(null)
+  const [restartedAt, setRestartedAt] = useState<number | null>(null)
   const [timedOut, setTimedOut] = useState(false)
+  /** Claude Desktop was seen using a settings file SciStage did not write. */
+  const [missedLive, setMissedLive] = useState(false)
   const load = useCallback(async (): Promise<DesktopInfo> => {
     const i = await window.scistage.mcpDesktop()
     setD(i)
@@ -570,7 +596,8 @@ function DesktopCard({ on, live, bundle }: { on: boolean; live: McpState['deskto
       if (before.current === null) before.current = pids
       const old = pids.some((p) => before.current!.includes(p))
       setStale(old)
-      if (!old && pids.length > 0) setStartedAt((t) => t ?? Date.now())
+      setStartedAt((t) => t ?? Date.now())
+      if (!old && pids.length > 0) setRestartedAt((t) => t ?? Date.now())
       timer = setTimeout(() => void look(), RUNNING_EVERY_MS)
     }
     void look()
@@ -579,23 +606,30 @@ function DesktopCard({ on, live, bundle }: { on: boolean; live: McpState['deskto
       clearTimeout(timer)
     }
   }, [phase, on])
+  // The wait always ends: two minutes from the click, or from Claude Desktop starting again if that is later.
+  // (If the running check can't see Claude Desktop, the click's clock still runs.)
   useEffect(() => {
     if (startedAt === null || phase !== 'waiting' || !d) return
-    const timer = setTimeout(() => setTimedOut(true), Math.max(0, startedAt + d.waitMs - Date.now()))
+    const from = Math.max(startedAt, restartedAt ?? 0)
+    const timer = setTimeout(() => setTimedOut(true), Math.max(0, from + d.waitMs - Date.now()))
     return () => clearTimeout(timer)
-  }, [startedAt, phase, d])
+  }, [startedAt, restartedAt, phase, d])
 
   const restartWait = (): void => {
     before.current = null
     setStale(false)
     setStartedAt(null)
+    setRestartedAt(null)
     setTimedOut(false)
+    setMissedLive(false)
   }
   const connect = async (anyway: boolean): Promise<void> => {
     setBusy(true)
     restartWait()
     const r = await window.scistage.mcpDesktopConnect(anyway)
+    setStartedAt(Date.now())
     setFailed(r.ok ? null : r.error === 'invalid' ? 'invalid' : 'failed')
+    setMissedLive(r.ok && !!r.missedLive)
     await load()
     setBusy(false)
   }
@@ -668,8 +702,8 @@ function DesktopCard({ on, live, bundle }: { on: boolean; live: McpState['deskto
                 <Icon of={Check} size={12} />
               </span>
               <div>
-                <b>SciStage is added to Claude Desktop&apos;s settings.</b>
-                <small>A copy of the old settings was kept.</small>
+                <b>SciStage wrote its entry for Claude Desktop.</b>
+                <small>After the restart it is listed under Local MCP servers in Claude Desktop&apos;s Settings › Desktop app › Extensions › Manage.</small>
               </div>
             </li>
             <li className="now">
@@ -687,12 +721,25 @@ function DesktopCard({ on, live, bundle }: { on: boolean; live: McpState['deskto
               </div>
             </li>
           </ol>
-          {stale && (
+          {missedLive && (
+            <p className="ai-warn">
+              <i />
+              Claude Desktop seems to read its settings from another place on this PC. The extension below is the surer way.
+            </p>
+          )}
+          {stale && !missedLive && (
             <p className="ai-warn">
               <i />
               Claude Desktop is still running. Quit it from the icon next to the clock, then open it again.
             </p>
           )}
+          <div className="ai-alt">
+            <span>Or drag this into Claude Desktop&apos;s Extensions page:</span>
+            <BundleChip bundle={bundle} />
+            <button type="button" className="ai-link quiet" disabled={!bundle} onClick={() => void window.scistage.mcpShowBundle()}>
+              Show the file
+            </button>
+          </div>
           <button type="button" className="ai-link quiet" disabled={busy} onClick={() => void remove()}>
             Undo: remove SciStage from Claude Desktop
           </button>
@@ -726,22 +773,7 @@ function DesktopCard({ on, live, bundle }: { on: boolean; live: McpState['deskto
           {failed === 'invalid' && <p className="ai-warn-text">Claude Desktop&apos;s settings file has an error SciStage won&apos;t touch.</p>}
           {failed === 'failed' && <p className="ai-warn-text">SciStage couldn&apos;t change Claude Desktop&apos;s settings file.</p>}
           <p>Claude Desktop didn&apos;t pick up SciStage. Add it as an extension instead:</p>
-          <div
-            className="ai-chip-file"
-            draggable={bundle}
-            aria-disabled={!bundle}
-            onDragStart={(e) => {
-              e.preventDefault()
-              window.scistage.mcpDragBundle()
-            }}
-          >
-            <Icon of={GripVertical} size={14} />
-            <span className="ai-file-badge">MCPB</span>
-            <span>
-              <b>SciStage extension</b>
-              <small>Drag me into the Claude Desktop window</small>
-            </span>
-          </div>
+          <BundleChip bundle={bundle} />
           <ol className="ai-steps numbered">
             <li>
               <span className="ai-step-mark">1</span>
@@ -752,7 +784,7 @@ function DesktopCard({ on, live, bundle }: { on: boolean; live: McpState['deskto
             <li>
               <span className="ai-step-mark">2</span>
               <div>
-                If dragging does nothing: in Claude Desktop open <b>Settings › Extensions</b> (or Settings › Desktop app › Extensions › Manage), then <b>Advanced settings › Install Extension…</b> and pick the file.
+                If dragging does nothing: in Claude Desktop open <b>Settings › Desktop app › Extensions › Manage</b>, then <b>Advanced settings › Install Extension…</b> and pick the file.
                 <div className="ai-actions">
                   <Button variant="outline" disabled={!bundle} onClick={() => void window.scistage.mcpShowBundle()}>
                     Show the file
