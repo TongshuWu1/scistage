@@ -200,6 +200,11 @@ export function Stage(props: {
   handBadges?: boolean
   /** Draw objects that only a click trigger brings in hidden, as the audience sees them (the presenter's next-slide preview). */
   asInShow?: boolean
+  /**
+   * A picture of the slide as the audience sees it, drawn in place of the objects (the presenter's Now on a deck
+   * with code, cleanup C3.3). The objects stay, unseen, so the hand badges keep their places.
+   */
+  live?: React.ReactNode
 }): React.JSX.Element {
   const { deck, slide, editing, number } = props
   const step = editing ? null : (props.step ?? clickCount(slide))
@@ -826,7 +831,7 @@ export function Stage(props: {
       <ThemeContext.Provider value={theme}>
       <div
         ref={stageRef}
-        className="stage"
+        className={'stage' + (props.live ? ' live' : '')}
         onClickCapture={
           interactiveTriggers && clickIds.length > 0
             ? (e) => {
@@ -873,6 +878,7 @@ export function Stage(props: {
           ['--ss-trigger-glow' as string]: 'color-mix(in srgb, var(--accent) 25%, transparent)'
         }}
       >
+        {props.live}
         {htmlMode && (
           <HtmlSlide
             deck={deck}

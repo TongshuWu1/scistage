@@ -132,6 +132,8 @@ declare global {
       /** The page that runs the deck's code (spec I 7.4), from the slides as drawn here. */
       presentPlayer(slides: { id: string; markup: string }[]): Promise<string | null>
       presentCodeError(problem: CodeProblem): void
+      presentMirror(width: number): void
+      onPresentMirror(cb: (frame: string | null, paused: boolean) => void): () => void
       onPresentState(cb: (s: PresentBroadcast | null) => void): () => void
       mcpInfo(): Promise<McpInfo>
       mcpSetEnabled(on: boolean): Promise<McpState>
