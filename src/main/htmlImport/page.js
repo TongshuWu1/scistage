@@ -279,7 +279,11 @@
         // Scrolling is not an animation, and a deck of scroll-snapped pages moves on by scrolling.
         const at = Math.round(scrollY) + Math.round(document.documentElement.scrollTop)
         // A picture that is on screen but not loaded yet would be missing from the screenshot.
-        const loading = [...document.images].some((img) => !img.complete && img.getClientRects().length > 0)
+        // Same for a font: showing a slide can start loading a face (an italic, a weight) that no earlier
+        // slide used, and until it arrives the text is drawn in a fallback.
+        const loading =
+          [...document.images].some((img) => !img.complete && img.getClientRects().length > 0) ||
+          (document.fonts && document.fonts.status === 'loading')
         const still = running.length === 0 && at === was && !loading
         was = at
         if (still || performance.now() - t0 > maxMs) return resolve(Math.round(performance.now() - t0))
