@@ -31,6 +31,21 @@ export const SNAP_PX = 6
 /** The shortest stretch of time the ruler shows, so that a click of 0.2 s is not blown up over the whole width. */
 const MIN_SPAN_MS = 1000
 
+/** The drawer's header, its ruler and one row, in pixels (as in timeline.css). */
+const HEAD_PX = 34
+const RULER_PX = 24
+export const ROW_PX = 26
+/** Room under the last row, so that it does not sit on the drawer's edge. */
+const PAD_PX = 14
+/**
+ * How high the drawer is until someone drags its edge: as high as its rows need (three at least), and
+ * never over 40% of the room it shares with the slide, so that a click with few animations leaves the slide large.
+ */
+export function fitHeight(rows: number, room: number): number {
+  const need = (n: number): number => HEAD_PX + RULER_PX + n * ROW_PX + PAD_PX
+  return Math.round(Math.max(need(3), Math.min(need(rows), room * 0.4)))
+}
+
 /** Pixels per millisecond at which a click of `total` ms fits in `width` px, with some room after its end. */
 export function fitScale(total: number, width: number): number {
   return Math.max(1, width) / (Math.max(total, MIN_SPAN_MS / 1.25) * 1.25)

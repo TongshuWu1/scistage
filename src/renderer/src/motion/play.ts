@@ -177,9 +177,9 @@ export interface Playing {
 /**
  * Play click `step` of a slide on a stage that already shows the state after that click (objects that
  * leave on it are still drawn as they were). `onLeft` is called for each leaving object when its
- * animations are over. Returns what is playing: to end it, or to hold it at a moment.
+ * animations are over (`atOnce`: it had none). Returns what is playing: to end it, or to hold it at a moment.
  */
-export function playClick(stage: HTMLElement, slide: Slide, step: number, theme: Theme, lib: MotionLib, onLeft: (id: string) => void): Playing {
+export function playClick(stage: HTMLElement, slide: Slide, step: number, theme: Theme, lib: MotionLib, onLeft: (id: string, atOnce: boolean) => void): Playing {
   const beat = slide.beats[step - 1]
   const running: Animation[] = []
   const redraw: (() => void)[] = []
@@ -213,8 +213,10 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
     if (inPage && drawn) mine.push(...startHtml(inPage, keyframesFor(item, def, from, to, lib), drawn, theme, leaves, def.tracks === 'auto'))
     running.push(...mine)
     if (leaves) {
+      // With nothing to play (Disappear right on the click) it is gone at once, also while the click is held at a moment.
+      const atOnce = mine.length === 0
       void Promise.all(mine.map((a) => a.finished)).then(
-        () => !stopped && onLeft(item.target),
+        () => !stopped && onLeft(item.target, atOnce),
         () => undefined
       )
     }

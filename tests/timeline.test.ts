@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { NO_LIB } from '../src/core/clips'
-import { clipTitle, fitScale, inSeconds, isTimed, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf } from '../src/core/timeline'
+import { clipTitle, fitHeight, fitScale, inSeconds, isTimed, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf } from '../src/core/timeline'
 import type { ClipUse } from '../src/core/schema'
 
 const use = (clip: string, extra: Partial<ClipUse> = {}): ClipUse => ({ id: 'i1', target: 'a', clip, at: 0, ...extra })
@@ -30,6 +30,18 @@ describe('the timeline ruler', () => {
     expect(tickLabel(12500)).toBe('12.5')
     expect(inSeconds(620)).toBe('0.62 s')
     expect(inSeconds(1400)).toBe('1.40 s')
+  })
+})
+
+describe('the drawer\'s first height', () => {
+  it('fits its rows, three at least', () => {
+    expect(fitHeight(1, 800)).toBe(34 + 24 + 3 * 26 + 14)
+    expect(fitHeight(3, 800)).toBe(fitHeight(0, 800))
+    expect(fitHeight(5, 800)).toBe(34 + 24 + 5 * 26 + 14)
+  })
+  it('takes at most 40% of the room, but still shows three rows', () => {
+    expect(fitHeight(30, 800)).toBe(320)
+    expect(fitHeight(30, 300)).toBe(fitHeight(3, 300))
   })
 })
 

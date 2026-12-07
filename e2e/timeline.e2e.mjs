@@ -38,7 +38,7 @@ const deck = {
     },
     {
       id: 'path',
-      components: [shape('robot', 'Robot', 300, 700, 200, 120, 'Robot'), shape('goal', 'Goal', 1500, 200, 200, 120, 'Goal'), shape('tag', 'Tag', 900, 800, 200, 120, 'Tag')],
+      components: [shape('robot', 'Robot', 300, 700, 200, 120, 'Robot'), shape('goal', 'Goal', 1500, 200, 200, 120, 'Goal'), shape('tag', 'Tag', 900, 800, 200, 120, 'Tag'), shape('flag', 'Flag', 100, 100, 200, 120, 'Flag'), shape('note', 'Note', 100, 300, 200, 120, 'Note')],
       beats: [
         {
           id: 'click-1',
@@ -46,7 +46,10 @@ const deck = {
             // Along a path that bends upwards: half-way it is at x 800, and 375 px above the straight line.
             { id: 'p1', target: 'robot', clip: 'change', ms: 1000, ease: 'linear', set: { 'layout.x': 1300 }, path: { c1: [0.3, 0.5], c2: [0.7, 0.5] } },
             { id: 'p2', target: 'goal', clip: 'c-enter-1' },
-            { id: 'p3', target: 'tag', clip: 'appear', at: 400 }
+            { id: 'p3', target: 'tag', clip: 'appear', at: 400 },
+            // Two that leave without taking time: one on the click itself, one 0.6 s after it.
+            { id: 'p4', target: 'flag', clip: 'disappear' },
+            { id: 'p5', target: 'note', clip: 'disappear', at: 600 }
           ]
         }
       ]
@@ -94,6 +97,8 @@ const dragBy = async (x, y, dx, { alt = false, keep = false } = {}) => {
 const middle = async (id) => { const b = await box(id); return [b.x + b.width / 2, b.y + b.height / 2] }
 const comp = (id) => win.locator(`main.canvas .stage > .comp[data-id="${id}"]`)
 const place = (page, sel) => page.locator(sel).evaluate((e) => { const c = getComputedStyle(e); return [parseFloat(c.left), parseFloat(c.top), Number(c.opacity)] })
+/** Is the object drawn, and can it be seen? Gone from the page and fully see-through both count as not seen. */
+const seen = async (page, sel) => (await page.locator(sel).count()) > 0 && (await place(page, sel))[2] > 0
 const head = () => win.locator('.tl-playhead').evaluate((e) => [Number(e.dataset.ms), e.classList.contains('held')])
 const tl = win.locator('.timeline')
 /** Undo, and wait until autosave has written it (it takes over 400 ms). */
@@ -122,6 +127,18 @@ await win.keyboard.press('t'); await wait(150)
 t.equal('T closes it again', await win.locator('.timeline').count(), 0)
 await win.locator('.step-timeline').click(); await win.waitForSelector('.timeline')
 await win.screenshot({ path: join(outputDir, 'a2a-timeline-open.png') })
+{
+  // Until it is dragged the drawer is as high as its rows need: header 34, ruler 24, 26 a row, 14 below.
+  const h = async () => Math.round((await tl.boundingBox()).height)
+  t.equal('first height: fits the four rows', await h(), 34 + 24 + 4 * 26 + 14)
+  await chip(1).click(); await wait(150)
+  t.equal('first height: three rows at least, for a click with one animation', await h(), 34 + 24 + 3 * 26 + 14)
+  t.equal('fitted to the width: nothing to scroll sideways', await win.locator('.tl-scroll').evaluate((e) => e.scrollWidth - e.clientWidth), 0)
+  const stageH = (await win.locator('main.canvas .stage').first().boundingBox()).height
+  const centre = (await win.locator('main.canvas').boundingBox()).height
+  t.ok('the slide keeps most of the room', stageH > centre * 0.4, `${stageH} of ${centre}`)
+  await chip(2).click(); await wait(150)
+}
 
 // ============================================================ dragging a block
 {
@@ -272,6 +289,11 @@ t.equal('another click: its own animations', (await win.getByTestId('timeline-su
   const mid = await place(win, 'main.canvas .stage > .comp[data-id="env"]')
   t.ok('scrub to the middle: the object is half-way in', Math.abs(mid[0] - (1220 + 300 * (1 - ms / 500))) < 2 && mid[2] > 0.3 && mid[2] < 0.7, mid.join())
   t.match('the slide says which moment it shows, and offers the way back', await win.locator('.held-chip').innerText(), /^Click 1 at 0\.2[45] s\s*Back to editing$/)
+  {
+    const [chipBox, stageBox] = [await win.locator('.held-chip').boundingBox(), await win.locator('main.canvas .stage').first().boundingBox()]
+    t.ok('it sits above the slide, where the click label was', chipBox.y + chipBox.height <= stageBox.y && Math.abs(chipBox.x - stageBox.x) < 20, JSON.stringify([chipBox, stageBox]))
+    t.equal('the click label itself is away meanwhile', await win.locator('.click-label:not(.note)').count(), 0)
+  }
   await wait(300)
   t.equal('it is held: a moment later it is still there', await place(win, 'main.canvas .stage > .comp[data-id="env"]'), mid)
   await win.screenshot({ path: join(outputDir, 'a2a-timeline-scrub.png') })
@@ -344,8 +366,8 @@ t.equal('another click: its own animations', (await win.getByTestId('timeline-su
 // ============================================================ a clip of one's own, a saved curve and a bent path
 await win.locator('.thumb').nth(1).click(); await wait(200)
 await chip(1).click(); await wait(200)
-t.equal('a clip of one\'s own is marked, with how often it is used', [await win.locator('.tl-block .tl-label').allInnerTexts(), (await win.locator('.tl-block[data-item="p2"] .tl-link').innerText()).trim()], [['Change', 'Drop in (mine)', 'Appear'], '1'])
-t.equal('Appear is a mark at its moment', (await blocks()).map((b) => b.slice(0, 3)), [['p1', 0, 1000], ['p2', 0, 800], ['p3', 400, 0]])
+t.equal('a clip of one\'s own is marked, with how often it is used', [await win.locator('.tl-block .tl-label').allInnerTexts(), (await win.locator('.tl-block[data-item="p2"] .tl-link').innerText()).trim()], [['Change', 'Drop in (mine)', 'Appear', 'Disappear', 'Disappear'], '1'])
+t.equal('Appear is a mark at its moment', (await blocks()).map((b) => b.slice(0, 3)), [['p1', 0, 1000], ['p2', 0, 800], ['p3', 400, 0], ['p4', 0, 0], ['p5', 600, 0]])
 /** The three objects with the click held at 0.5 s: Robot along the bent path, Goal dropping in, Tag already there. */
 let inEditor
 {
@@ -356,7 +378,12 @@ let inEditor
   t.ok('the playhead is at about 0.5 s', Math.abs(ms - 500) <= 10, String(ms))
   // Exactly 0.5 s, for the comparison with the show and the exported file.
   await win.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest('main.canvas .stage')).forEach((a) => { a.currentTime = 500 }))
-  inEditor = { robot: await place(win, 'main.canvas .stage > .comp[data-id="robot"]'), goal: await place(win, 'main.canvas .stage > .comp[data-id="goal"]'), tag: await win.locator('main.canvas .stage > .comp[data-id="tag"]').count() }
+  const E = (id) => `main.canvas .stage > .comp[data-id="${id}"]`
+  inEditor = { robot: await place(win, E('robot')), goal: await place(win, E('goal')), tag: await win.locator(E('tag')).count(), flag: await seen(win, E('flag')), note: await seen(win, E('note')) }
+  t.equal('Disappear on the click itself: gone at any held moment; Disappear at 0.6 s: still there at 0.5 s', [inEditor.flag, inEditor.note], [false, true])
+  await win.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest('main.canvas .stage')).forEach((a) => { a.currentTime = 700 }))
+  t.equal('at 0.7 s the second one is gone too', await seen(win, E('note')), false)
+  await win.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest('main.canvas .stage')).forEach((a) => { a.currentTime = 500 }))
   t.ok('bent path: half-way the Robot is at x 800, 375 px above the straight line', Math.abs(inEditor.robot[0] - 800) < 1 && Math.abs(inEditor.robot[1] - 325) < 1, inEditor.robot.join())
   t.ok('own clip with a saved curve: Goal is most of the way down, and partly seen', inEditor.goal[1] > -100 + 150 && inEditor.goal[1] < 200 && inEditor.goal[2] > 0.5 && inEditor.goal[2] < 1, inEditor.goal.join())
   await win.screenshot({ path: join(outputDir, 'a2a-timeline-path-held.png') })
@@ -366,9 +393,12 @@ const heldAt = async (page, name) => {
   await page.keyboard.press('ArrowRight')
   await until(async () => (await page.locator('.presenter').evaluate((p) => Number(p.dataset.step))) === 1)
   await page.evaluate(() => document.getAnimations().forEach((a) => { a.pause(); a.currentTime = 500 }))
-  const got = { robot: await place(page, '.presenter .stage > .comp[data-id="robot"]'), goal: await place(page, '.presenter .stage > .comp[data-id="goal"]'), tag: await page.locator('.presenter .stage > .comp[data-id="tag"]').count() }
+  const P = (id) => `.presenter .stage > .comp[data-id="${id}"]`
+  const got = { robot: await place(page, P('robot')), goal: await place(page, P('goal')), tag: await page.locator(P('tag')).count(), flag: await seen(page, P('flag')), note: await seen(page, P('note')) }
   const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.6)
-  t.ok(`${name}: at 0.5 s everything is where the editor's playhead showed it`, near(got.robot, inEditor.robot) && near(got.goal, inEditor.goal) && got.tag === inEditor.tag, JSON.stringify([got, inEditor]))
+  t.ok(`${name}: at 0.5 s everything is where the editor's playhead showed it`, near(got.robot, inEditor.robot) && near(got.goal, inEditor.goal) && got.tag === inEditor.tag && got.flag === inEditor.flag && got.note === inEditor.note, JSON.stringify([got, inEditor]))
+  await page.evaluate(() => document.getAnimations().forEach((a) => { a.currentTime = 700 }))
+  t.equal(`${name}: at 0.7 s the object that leaves at 0.6 s is gone, as under the editor's playhead`, await seen(page, P('note')), false)
   await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()))
   await page.waitForTimeout(150)
   t.equal(`${name}: it ends exactly in place`, [(await place(page, '.presenter .stage > .comp[data-id="robot"]')).slice(0, 2), (await place(page, '.presenter .stage > .comp[data-id="goal"]'))], [[1300, 700], [1500, 200, 1]])
@@ -398,6 +428,15 @@ t.match('export: one file', await s.status(), /^Exported one file/)
 }
 
 // ============================================================ remembered, and what cannot be done
+{
+  await chip(1).click(); await wait(150)
+  const g = await win.locator('.tl-grip').boundingBox()
+  await win.mouse.move(g.x + 300, g.y + 3); await win.mouse.down(); await win.mouse.move(g.x + 300, g.y - 97, { steps: 4 }); await win.mouse.up(); await wait(150)
+  const dragged = Math.round((await tl.boundingBox()).height)
+  t.ok('drag the top edge: the drawer is 100 px higher', Math.abs(dragged - (34 + 24 + 5 * 26 + 14 + 100)) <= 2, String(dragged))
+  await win.locator('.thumb').first().click(); await wait(150)
+  t.equal('a dragged height is kept on other clicks and slides', Math.round((await tl.boundingBox()).height), dragged)
+}
 await win.locator('.thumb').first().click(); await wait(200)
 t.equal('on Start the drawer says to pick a click', await win.locator('.tl-empty').count(), 1)
 await tl.getByRole('button', { name: 'Close the timeline', exact: true }).click(); await wait(100)

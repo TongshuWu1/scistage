@@ -2119,20 +2119,24 @@ export function App(): React.JSX.Element {
           )}
           <div className={'canvas-stage' + (editStep > 0 ? ' at-click' : '')}>
             {held ? (
-              <Stage key={`held:${editStep}:${heldRev.current.n}`} deck={deck} slide={realSlide} number={index + 1} step={editStep} fromStep={editStep - 1} moment={held} stillVideos />
+              <Stage key={`held:${editStep}:${heldRev.current.n}`} deck={deck} slide={realSlide} number={index + 1} step={editStep}
+                fromStep={editStep - 1}
+                moment={held}
+                stillVideos
+                // While the playhead holds a moment the slide is a picture of that moment: it says so, and how to get back.
+                note={
+                  <span className="held-chip">
+                    Click {editStep} at {(Math.round(held.ms) / 1000).toFixed(2)} s
+                    <button type="button" onClick={() => setMoment(null)} title="Show the end of the click again, where objects can be edited (Esc)">
+                      Back to editing
+                    </button>
+                  </span>
+                }
+              />
             ) : playingNow ? (
               <Stage key={playingNow.token} deck={deck} slide={realSlide} number={index + 1} step={playingNow.click} fromStep={playingNow.click - 1} stillVideos />
             ) : (
               <Stage deck={deck} slide={slide} home={realSlide} number={index + 1} step={null} editing={editing} />
-            )}
-            {held && (
-              // While the playhead holds a moment the slide is a picture of that moment: it says so, and how to get back.
-              <div className="hidden-chip held-chip" role="status">
-                Click {editStep} at {(Math.round(held.ms) / 1000).toFixed(2)} s
-                <button type="button" onClick={() => setMoment(null)} title="Show the end of the click again, where objects can be edited (Esc)">
-                  Back to editing
-                </button>
-              </div>
             )}
             {hiddenHere.length > 0 && !preview && !held && (
               <div className="hidden-chip" role="status">

@@ -135,6 +135,8 @@ export function Stage(props: {
    * (the timeline's playhead), or let them run on from there. A new token asks again for the same moment.
    */
   moment?: { ms: number; run: boolean; token: number }
+  /** Shown on the top-left corner of the slide, where the editor has its click label: what a display-only stage is showing, and the way back. */
+  note?: React.ReactNode
   editing?: StageEditing
   /** Show videos as a still picture even in a slide show. Used by the presenter view; only the audience screen plays them. */
   stillVideos?: boolean
@@ -190,7 +192,7 @@ export function Stage(props: {
     setLeft({ key: playKey, ids: [] })
     // Held by the timeline's playhead, a leaving object stays drawn: the playhead may go back.
     const held = moment.current !== undefined
-    const now = playClick(stageRef.current, slideRef.current, step, themeRef.current, libRef.current, (id) => !held && setLeft((l) => (l.key === playKey ? { key: playKey, ids: [...l.ids, id] } : l)))
+    const now = playClick(stageRef.current, slideRef.current, step, themeRef.current, libRef.current, (id, atOnce) => (!held || atOnce) && setLeft((l) => (l.key === playKey ? { key: playKey, ids: [...l.ids, id] } : l)))
     playingRef.current = now
     const m = moment.current
     if (m) (m.run ? now.runFrom : now.hold)(m.ms)
@@ -615,6 +617,11 @@ export function Stage(props: {
           </div>
         )}
 
+        {!editing && props.note && (
+          <div className="click-label note" role="status">
+            {props.note}
+          </div>
+        )}
         {editing?.clickLabel && (
           <div className="click-label" role="status">
             {editing.clickLabel}

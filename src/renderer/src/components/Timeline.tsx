@@ -4,7 +4,7 @@ import { bezierOf, clipDef, EASES, type EaseId, type MotionLib } from '@core/cli
 import { usesOfClip } from '@core/clipEdit'
 import { beatLength, itemLength, objectAt, type StaggerOrder } from '@core/motion'
 import type { ClipUse, Component, Deck, Slide } from '@core/schema'
-import { clipTitle, fitScale, inSeconds, isTimed, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf } from '@core/timeline'
+import { clipTitle, fitHeight, fitScale, inSeconds, isTimed, ROW_PX as ROW, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf } from '@core/timeline'
 import { Button, ContextMenu, Field, IconButton, Select, type MenuItem } from '../ui'
 import { CURVE_PATHS } from '../properties/widgets'
 import './timeline.css'
@@ -31,11 +31,11 @@ export interface TimelineChange {
   patch: Record<string, unknown>
 }
 
-const startHeight = (): number => {
+/** The height the user gave the drawer by dragging its top edge, if they ever did. */
+const savedHeight = (): number | null => {
   const n = Number(localStorage.getItem(HEIGHT_KEY))
-  return Number.isFinite(n) && n >= MIN_H && n <= MAX_H ? n : 240
+  return Number.isFinite(n) && n >= MIN_H && n <= MAX_H ? n : null
 }
-
 /** The small drawing of a curve on a block: time runs to the right, the amount of change goes up. */
 function CurveGlyph({ ease, lib }: { ease: string; lib: MotionLib }): React.JSX.Element {
   const saved = lib.eases.find((e) => e.id === ease)?.bezier ?? bezierOf(ease)
@@ -84,7 +84,21 @@ export function Timeline(props: {
   const items = useMemo(() => beat?.items ?? [], [beat])
   const total = click > 0 ? beatLength(slide, click, deck) : 0
 
-  const [height, setHeight] = useState(startHeight)
+  const [dragged, setDragged] = useState(savedHeight)
+  const [room, setRoom] = useState(600)
+  const section = useRef<HTMLElement>(null)
+  // The room it shares with the slide: the height of what it sits in.
+  useLayoutEffect(() => {
+    const parent = section.current?.parentElement
+    if (!parent) return
+    const measure = (): void => setRoom(parent.clientHeight)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(parent)
+    return () => ro.disconnect()
+  }, [])
+  const height = dragged ?? fitHeight(items.length, room)
+  const setHeight = setDragged
   const resize = useRef<{ y: number; h: number } | null>(null)
   const [picked, setPicked] = useState<string[]>([])
   const [zoom, setZoom] = useState<number | null>(null)
@@ -336,7 +350,7 @@ export function Timeline(props: {
   const playable = click > 0 && items.length > 0 && total > 0
 
   return (
-    <section className="timeline" style={{ height }} aria-label="Timeline">
+    <section className="timeline" ref={section} style={{ height }} aria-label="Timeline">
       <div
         className="tl-grip"
         title="Drag to resize the timeline"
@@ -513,6 +527,3 @@ export function Timeline(props: {
     </section>
   )
 }
-
-/** The height of a row, as in timeline.css. */
-const ROW = 26
