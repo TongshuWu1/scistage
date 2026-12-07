@@ -141,8 +141,15 @@ async function openHidden(size: { width: number; height: number }, url: string):
   }
 }
 
+/**
+ * Scrollbars take room from the page: a deck of scrolled pages would be captured narrower than the
+ * import size. A user stylesheet (not in document.styleSheets, so never captured) hides them.
+ */
+const HIDE_SCROLLBARS = 'html, body { scrollbar-width: none !important; } ::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }'
+
 /** Wait until the deck's own code has stopped changing the page, then a moment more (6.3 step 1). */
 async function settle(h: Hidden): Promise<void> {
+  await h.win.webContents.insertCSS(HIDE_SCROLLBARS, { cssOrigin: 'user' }).catch(() => undefined)
   await h.js('document.fonts && document.fonts.ready ? document.fonts.ready.then(() => true) : true').catch(() => undefined)
   let last = ''
   const until = Date.now() + SETTLE_MS
@@ -205,7 +212,17 @@ const nameHint = (url: string): string => url.split(/[?#]/)[0]!
 
 export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<ImportResult> {
   const started = Date.now()
-  const say = o.onProgress ?? ((): void => undefined)
+  const progress = o.onProgress ?? ((): void => undefined)
+  // Where the time goes, by part of the import, for the report (measure before speeding anything up).
+  const timings: Record<string, number> = {}
+  let part = ''
+  let partStart = Date.now()
+  const begin = (name: string): void => {
+    if (part) timings[part] = Math.round(((timings[part] ?? 0) + (Date.now() - partStart) / 1000) * 10) / 10
+    part = name
+    partStart = Date.now()
+  }
+  const say = (what: string): void => progress(what)
   const design = o.design ?? DEFAULT_DESIGN_SIZE
   const url = pathToFileURL(file).href
   const outDir = o.outDir
@@ -218,6 +235,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     await fs.mkdir(assetsDir, { recursive: true })
 
     // ---- step 1 and 2 at the design size: find the slides and decide the size ----
+    begin('opening and sizing')
     say('Opening the deck')
     h = await openHidden(design, url)
     await settle(h)
@@ -272,6 +290,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     const quiet = (): Promise<number> => h!.js<number>(`window.__ss.quiet(${QUIET_MS})`)
 
     // ---- which key moves the deck on (6.3 step 3) ----
+    begin('finding the key')
     say('Looking for the clicks of the deck')
     await h.js('window.__ss.goto(0)')
     await quiet()
@@ -298,6 +317,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       // No key moves this deck on (a scrolling page): every slide is shown at once, so there are no steps.
       for (let i = 0; i < n; i++) steps[i] = []
     } else {
+      begin('recording clicks')
       say('Following the clicks of the deck')
       await restart()
       await h.js('window.__ss.goto(0)')
@@ -328,6 +348,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       }
     }
 
+    begin('capturing slides')
     // ---- step 4: capture every slide at its last step, walking the deck again from the start ----
     const pageSlides: PageSlide[] = []
     const shots: Buffer[] = []
@@ -338,7 +359,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       await quiet()
     }
     for (let i = 0; i < n; i++) {
-      say(`Slide ${i + 1} of ${n}: capture`)
+      say(`Reading slide ${i + 1} of ${n}`)
       const want = steps[i]
       if (want === null) noSteps.push(i)
       if (driven === 'direct') {
@@ -384,6 +405,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     }
 
     // ---- the CSS, after the scripts ran (3.3) ----
+    begin('stylesheets')
     say('Reading the stylesheets')
     const sheets = (await h.js<{ sheets: { href: string; media: string; text: string | null; owner: string }[]; rem: number; base: string }>('window.__ss.css()')) as { sheets: { href: string; media: string; text: string | null; owner: string }[]; rem: number; base: string }
     const scriptList = await h.js<{ src: string | null; type: string; text: string | null }[]>('window.__ss.scripts()')
@@ -470,6 +492,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       }
     }
 
+    begin('copying resources')
     say('Copying pictures, fonts and code')
     for (const u of cssUrls) await bring(u)
     for (const s of pageSlides) for (const u of s.urls) await bring(u)
@@ -557,6 +580,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       })
     }
 
+    begin('')
     // ---- the whole thing, plus the report ----
     const report: ImportReport = {
       slides: slides.length,
@@ -572,7 +596,8 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       scripts: scripts.length,
       notes: slides.filter((s) => s.notes !== '').length,
       pageErrors: source.ok ? pageErrors : [...pageErrors, `The file could not be read a second time to tell apart what the deck's code made: ${source.error ?? ''}`],
-      seconds: (Date.now() - started) / 1000
+      seconds: (Date.now() - started) / 1000,
+      timings
     }
     const deck: CapturedDeck = {
       format: 'scistage-captured-deck',

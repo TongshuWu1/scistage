@@ -76,6 +76,8 @@ try {
   c.ok('the original file was kept', existsSync(join(out, '.scistage', 'import', 'original.html')))
   const report = readFileSync(join(out, '.scistage', 'import-report.html'), 'utf8')
   c.match('the report names the deck', report, /Steps Deck/)
+  c.match('the report lists what was made by code, for a person to check', report, /Slide 1: 1 — p at 2/)
+  c.ok('the report says where the time went', d.report.timings && d.report.timings['capturing slides'] > 0, JSON.stringify(d.report.timings))
   c.equal('the report counts what was captured', [d.report.slides, d.report.steps, d.report.canvases, d.report.notes], [4, 3, 1, 1])
   c.equal('nothing failed to copy', d.report.resources.failed, [])
   c.equal("the deck's own code logged no errors", d.report.pageErrors, [])

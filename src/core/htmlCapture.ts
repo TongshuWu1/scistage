@@ -137,6 +137,8 @@ export interface ImportReport {
   notes: number
   pageErrors: string[]
   seconds: number
+  /** Seconds per part of the import ("recording clicks", "capturing slides"…), to see where the time goes. */
+  timings?: Record<string, number>
 }
 
 // ---- steps ----------------------------------------------------------------------
@@ -258,6 +260,19 @@ export function resourceKind(url: string): CapturedResource['kind'] {
 
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
+/** The elements flagged as made by code, by slide, at most 300 lines. */
+function madeList(d: CapturedDeck): string {
+  const lines: string[] = []
+  for (const s of d.slides) {
+    const made = s.elements.filter((e) => e.madeByCode)
+    if (made.length === 0) continue
+    const shown = made.slice(0, 40).map((e) => `${e.tag} at ${e.path === '' ? 'the slide' : e.path}`)
+    lines.push(`Slide ${s.index + 1}: ${made.length} — ${shown.join(', ')}${made.length > 40 ? ', …' : ''}`)
+    if (lines.length >= 300) break
+  }
+  return lines.length === 0 ? '<p class="none">None.</p>' : `<ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
+}
+
 /** The import report as a small HTML page, saved next to the capture. */
 export function reportHtml(d: CapturedDeck): string {
   const r = d.report
@@ -296,6 +311,11 @@ ${list(r.resources.failed.map((f) => `${f.url}: ${f.error}`))}
 ${list(r.stylesheets.fetched)}
 <h2>Stylesheets that could not be read</h2>
 ${list(r.stylesheets.failed.map((f) => `${f.url}: ${f.error}`))}
+<h2>Where the time went</h2>
+${list(Object.entries(r.timings ?? {}).map(([k, v]) => `${k}: ${v.toFixed(1)} s`))}
+<h2>Made by the deck’s code (a guess: please check)</h2>
+<p class="none">Elements that are not in the file as written. The deck’s code will make them again in the player; they are not imported as objects.</p>
+${madeList(d)}
 <h2>Slides whose steps could not be recorded</h2>
 ${list(r.slidesWithoutSteps.map((i) => `Slide ${i + 1}`))}
 <h2>Errors in the deck’s own code</h2>

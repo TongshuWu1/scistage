@@ -113,7 +113,7 @@ describe('reportHtml', () => {
     responsive: false,
     rem: 16,
     frames: [[]],
-    slides: [{ index: 0, html: '<section></section>', tag: 'section', display: 'block', box: { x: 0, y: 0, w: 1280, h: 720 }, frame: 0, steps: [], elements: [], notes: 'hello', screenshot: 's.png', posters: [] }],
+    slides: [{ index: 0, html: '<section></section>', tag: 'section', display: 'block', box: { x: 0, y: 0, w: 1280, h: 720 }, frame: 0, steps: [], elements: [{ path: '2', tag: 'p', display: 'block', position: 'static', visibility: 'visible', opacity: 1, fontSize: 16, fontWeight: 400, color: 'rgb(0, 0, 0)', x: 0, y: 0, w: 10, h: 10, madeByCode: true }], notes: 'hello', screenshot: 's.png', posters: [] }],
     css: { slide: '', doc: '' },
     scripts: [],
     resources: [],
@@ -131,7 +131,8 @@ describe('reportHtml', () => {
       scripts: 0,
       notes: 1,
       pageErrors: [],
-      seconds: 1.25
+      seconds: 1.25,
+      timings: { 'recording clicks': 4.5 }
     }
   } as unknown as CapturedDeck
 
@@ -141,5 +142,8 @@ describe('reportHtml', () => {
     expect(html).toContain('&lt;talk&gt;.html')
     expect(html).toContain('https://x/a.png: HTTP 404')
     expect(html).not.toContain('<talk>')
+    // "Made by code" is a guess, so the report lists what it flagged for a person to check.
+    expect(html).toContain('Slide 1: 1 — p at 2')
+    expect(html).toContain('recording clicks: 4.5 s')
   })
 })
