@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Flag, FileCode, Folder, FolderOpen, FolderPlus, House, LayoutGrid, Library, List, MoreHorizontal, Pin, Plus, Search, SearchX } from 'lucide-react'
+import { Bot, ChevronDown, ChevronRight, FileCode, Flag, Folder, FolderOpen, FolderPlus, House, LayoutGrid, Library, List, Monitor, MoreHorizontal, Pin, Plus, Search, SearchX } from 'lucide-react'
 import { matchesQuery, timeAgo, type FolderNode, type FolderView, type HomeData, type HomeItem, type HomeResult } from '@core/library'
 import { sampleDeck } from '@core/sample'
+import { keyOf } from '@core/shortcuts'
 import { Banner, Button, ContextMenu, Dialog, Icon, IconButton, Segmented, Toast, Toasts, type MenuItem } from '../ui'
 import { NameDialog } from './NameDialog'
 import { Stage } from './Stage'
@@ -265,6 +266,8 @@ export function Home(props: {
   /** `version`: a version file to look at right away (a milestone). */
   onOpenItem: (path: string, version?: string) => void
   onOpenDropped: (files: File[]) => void
+  /** Help > Connect an AI App…, also offered here (spec M1). */
+  onConnectAi?: () => void
 }): React.JSX.Element {
   const [data, setData] = useState<HomeData | null>(null)
   const [tree, setTree] = useState<FolderNode[]>([])
@@ -398,6 +401,27 @@ export function Home(props: {
       </div>
     )
   const libraryRoot = data?.libraryDir ?? null
+  /** Blank and the sample: under the recent ones, or alone in the middle while nothing has been made yet. */
+  const startTiles = (
+    <div className="home-grid">
+      <button type="button" className="home-card home-start" data-start="blank" disabled={props.busy} onClick={() => props.onNew('blank', null)}>
+        <div className="home-thumb blank">
+          <Plus size={32} strokeWidth={1.5} aria-hidden />
+        </div>
+        <div className="home-card-name">Blank presentation</div>
+        <div className="home-card-line">16:9</div>
+      </button>
+      <button type="button" className="home-card home-start" data-start="sample" disabled={props.busy} onClick={() => props.onNew('sample', null)}>
+        <div className="home-thumb paper">
+          <ThemeContext.Provider value={sampleDeck.theme}>
+            <Stage deck={sampleDeck} slide={sampleDeck.slides[0]!} number={1} step={null} />
+          </ThemeContext.Provider>
+        </div>
+        <div className="home-card-name">Sample: {sampleDeck.title}</div>
+        <div className="home-card-line">Opens as a new copy</div>
+      </button>
+    </div>
+  )
 
   return (
     <div
@@ -462,6 +486,13 @@ export function Home(props: {
           ))}
         </nav>
         <span className="spacer" />
+        {props.onConnectAi && (
+          <button type="button" className="home-nav home-ai" onClick={props.onConnectAi}>
+            <span className="twist" />
+            <Icon of={Bot} />
+            <span className="label">Connect an AI app…</span>
+          </button>
+        )}
         <div className="home-version">Version {props.version}</div>
       </aside>
 
@@ -504,54 +535,53 @@ export function Home(props: {
               ]}
             />
             {inFolder && <IconButton size={32} label="New folder" icon={<Icon of={FolderPlus} />} onClick={() => setAsk({ kind: 'newFolder', parent: place })} />}
-            <Button variant="outline" size={32} icon={<Icon of={FolderOpen} />} tooltip="Open a presentation from anywhere on this computer" shortcut="Ctrl+O" disabled={props.busy} onClick={props.onOpen}>
+            <Button variant="outline" size={32} icon={<Icon of={FolderOpen} />} tooltip="Open a presentation from anywhere on this computer" shortcut={keyOf('open')} disabled={props.busy} onClick={props.onOpen}>
               Open…
             </Button>
             <Button variant="outline" size={32} icon={<Icon of={FileCode} />} tooltip="Make a SciStage presentation from an HTML slide deck" disabled={props.busy} onClick={props.onImport}>
               Import HTML…
             </Button>
-            <Button variant="primary" size={32} icon={<Icon of={Plus} />} tooltip={inFolder ? 'New presentation in this folder' : 'New presentation'} shortcut="Ctrl+N" disabled={props.busy} onClick={() => props.onNew('blank', place)}>
+            <Button variant="primary" size={32} icon={<Icon of={Plus} />} tooltip={inFolder ? 'New presentation in this folder' : 'New presentation'} shortcut={keyOf('new')} disabled={props.busy} onClick={() => props.onNew('blank', place)}>
               New presentation
             </Button>
           </header>
 
           {!inFolder && (
             <>
-              {data && data.recent.length === 0 && <p className="home-welcome">Make your first presentation.</p>}
-              {!searching && (
-                <section aria-label="Start">
-                  <h2>Start</h2>
-                  <div className="home-grid">
-                    <button type="button" className="home-card home-start" data-start="blank" disabled={props.busy} onClick={() => props.onNew('blank', null)}>
-                      <div className="home-thumb paper">
-                        <Icon of={Plus} size={28} />
-                      </div>
-                      <div className="home-card-name">Blank presentation</div>
-                      <div className="home-card-line">16:9</div>
-                    </button>
-                    <button type="button" className="home-card home-start" data-start="sample" disabled={props.busy} onClick={() => props.onNew('sample', null)}>
-                      <div className="home-thumb paper">
-                        <ThemeContext.Provider value={sampleDeck.theme}>
-                          <Stage deck={sampleDeck} slide={sampleDeck.slides[0]!} number={1} step={null} />
-                        </ThemeContext.Provider>
-                      </div>
-                      <div className="home-card-name">Sample: {sampleDeck.title}</div>
-                      <div className="home-card-line">Opens as a new copy</div>
-                    </button>
-                  </div>
+              {data && data.recent.length === 0 && !searching ? (
+                // Nothing made yet: a welcome in the middle of the page, with the two ways to start under it.
+                <section className="home-first" aria-label="Start">
+                  <span className="home-first-mark">
+                    <Icon of={Monitor} size={20} />
+                  </span>
+                  <h2>Make your first presentation</h2>
+                  <p>Start from blank, or open the sample to see what a presentation looks like.</p>
+                  {startTiles}
+                  <button type="button" className="home-first-import" disabled={props.busy} onClick={props.onImport}>
+                    or import an HTML deck…
+                  </button>
                 </section>
-              )}
-              {pinned.length > 0 && (
-                <section aria-label="Pinned">
-                  <h2>Pinned</h2>
-                  {show(pinned, true)}
-                </section>
-              )}
-              {others.length > 0 && (
-                <section aria-label="Recent">
-                  <h2>Recent</h2>
-                  {show(others, true)}
-                </section>
+              ) : (
+                <>
+                  {pinned.length > 0 && (
+                    <section aria-label="Pinned">
+                      <h2>Pinned</h2>
+                      {show(pinned, true)}
+                    </section>
+                  )}
+                  {others.length > 0 && (
+                    <section aria-label="Recent">
+                      <h2>Recent</h2>
+                      {show(others, true)}
+                    </section>
+                  )}
+                  {!searching && (
+                    <section aria-label="Start">
+                      <h2>Start</h2>
+                      {startTiles}
+                    </section>
+                  )}
+                </>
               )}
               {searching && recent.length === 0 && <p className="home-empty">No recent presentation has “{query.trim()}” in its name.</p>}
             </>

@@ -18,3 +18,24 @@ export function parseSettings(text: string | null): { miniToolbar: boolean } {
     return { miniToolbar: true }
   }
 }
+
+/** "Allow AI apps on this PC to edit my presentations" (spec M1). Off unless it was switched on. */
+export function aiAccessSetting(text: string | null): boolean {
+  try {
+    const raw: unknown = text ? JSON.parse(text) : null
+    return !!raw && typeof raw === 'object' && (raw as Record<string, unknown>)['aiAccess'] === true
+  } catch {
+    return false
+  }
+}
+
+/** Folders the person allowed Claude to take pictures and video from, always (spec M2). */
+export function aiFoldersSetting(text: string | null): string[] {
+  try {
+    const raw: unknown = text ? JSON.parse(text) : null
+    const list = raw && typeof raw === 'object' ? (raw as Record<string, unknown>)['aiFolders'] : null
+    return Array.isArray(list) ? list.filter((f): f is string => typeof f === 'string' && f !== '') : []
+  } catch {
+    return []
+  }
+}

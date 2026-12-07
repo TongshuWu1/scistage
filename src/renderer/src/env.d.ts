@@ -4,6 +4,7 @@ import type { PrintSteps } from '@core/print'
 import type { SaveVersionResult, VersionEntry, VersionList } from '@core/versions'
 import type { ImportEvent, ImportSummary } from '@core/htmlCapture'
 import type { CopyResult, HomeData, HomeOps, OpenResult, PresInfo, WriteResult } from '@core/library'
+import type { McpInfo, McpState } from '../../mcp/protocol'
 
 export type PresentRole = 'audience' | 'presenter'
 /** Sent by the main process to every window of a running slide show. */
@@ -64,6 +65,7 @@ export type MenuAction =
   | 'addSlide' | 'duplicateSlide' | 'deleteSlide' | 'slideUp' | 'slideDown'
   | 'present' | 'presentCurrent'
   | 'shortcuts' | 'about' | 'importHtml'
+  | 'aiConnect' | 'aiActivity'
 
 declare global {
   interface Window {
@@ -124,6 +126,17 @@ declare global {
       presentInfo(): Promise<{ deckJson: string; state: PresentState; role: PresentRole } | null>
       presentIntent(intent: Intent): void
       onPresentState(cb: (s: PresentBroadcast | null) => void): () => void
+      mcpInfo(): Promise<McpInfo>
+      mcpSetEnabled(on: boolean): Promise<McpState>
+      mcpStop(): Promise<McpState>
+      mcpReconnect(): Promise<McpState>
+      mcpOpenBundle(): Promise<{ ok: true } | { ok: false; error: string }>
+      mcpCopyCommand(): Promise<boolean>
+      mcpFolders(): Promise<string[]>
+      mcpRemoveFolder(folder: string): Promise<string[]>
+      onMcpState(cb: (s: McpState) => void): () => void
+      onMcpRequest(cb: (rid: number, kind: string, args: unknown) => void): () => void
+      mcpReply(rid: number, value: unknown): void
       setState(state: { editing: boolean; title: string }): void
       getVersion(): Promise<string>
       checkForUpdates(): void

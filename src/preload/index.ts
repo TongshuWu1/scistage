@@ -110,6 +110,27 @@ const api = {
     ipcRenderer.on('present:state', fn)
     return () => ipcRenderer.removeListener('present:state', fn)
   },
+  // ---- the AI connection (spec M1): the main process owns the pipe, the page runs the edits ----
+  mcpInfo: () => ipcRenderer.invoke('mcp:info'),
+  mcpSetEnabled: (on: boolean) => ipcRenderer.invoke('mcp:setEnabled', on),
+  mcpStop: () => ipcRenderer.invoke('mcp:stop'),
+  mcpReconnect: () => ipcRenderer.invoke('mcp:reconnect'),
+  mcpOpenBundle: () => ipcRenderer.invoke('mcp:openBundle'),
+  mcpCopyCommand: () => ipcRenderer.invoke('mcp:copyCommand'),
+  mcpFolders: () => ipcRenderer.invoke('mcp:folders'),
+  mcpRemoveFolder: (folder: string) => ipcRenderer.invoke('mcp:removeFolder', folder),
+  onMcpState: (cb: (s: unknown) => void) => {
+    const fn = (_e: unknown, s: unknown): void => cb(s)
+    ipcRenderer.on('mcp:state', fn)
+    return () => ipcRenderer.removeListener('mcp:state', fn)
+  },
+  /** A request from an AI app, through the main process. The page answers each one with mcpReply. */
+  onMcpRequest: (cb: (rid: number, kind: string, args: unknown) => void) => {
+    const fn = (_e: unknown, rid: number, kind: string, args: unknown): void => cb(rid, kind, args)
+    ipcRenderer.on('mcp:request', fn)
+    return () => ipcRenderer.removeListener('mcp:request', fn)
+  },
+  mcpReply: (rid: number, value: unknown) => ipcRenderer.send('mcp:reply', rid, value),
   setState: (state: { editing: boolean; title: string }) => ipcRenderer.send('app:state', state),
   getVersion: () => ipcRenderer.invoke('app:version'),
   checkForUpdates: () => ipcRenderer.send('update:check'),
