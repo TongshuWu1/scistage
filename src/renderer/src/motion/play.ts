@@ -119,7 +119,7 @@ function startHtml(el: Element, anims: Anim[], drawn: Component, theme: Theme, s
  * set, so an animation without keyframes keeps the time (delay, length, curve; it ends and is cancelled
  * like the others) and every frame the line is drawn for the moment that animation is at.
  */
-function moveEnds(el: HTMLElement, a: Anim, to: Component | null): Animation[] {
+function moveEnds(el: HTMLElement, a: Anim, to: Component | null, redraw: (() => void)[]): Animation[] {
   const svg = el.querySelector(':scope > svg.line')
   if (!svg || !to || to.type !== 'line') return []
   const ends = a.keyframes.map((k) => JSON.parse(String(k.value)) as [[number, number], [number, number]])
@@ -142,10 +142,18 @@ function moveEnds(el: HTMLElement, a: Anim, to: Component | null): Animation[] {
   let frame = 0
   const tick = (): void => {
     const state = timer.playState
-    if (state === 'idle' || state === 'finished') return draw(1)
-    draw(timer.effect?.getComputedTiming().progress ?? 0)
-    frame = requestAnimationFrame(tick)
+    if (state === 'idle') return draw(1)
+    // Held at a moment (the timeline's playhead): draw that moment once. There is no progress once the time is past the end.
+    const timing = timer.effect?.getComputedTiming()
+    const over = state === 'finished' || Number(timer.currentTime ?? 0) >= Number(timing?.endTime ?? 0)
+    draw(over ? 1 : (timing?.progress ?? 0))
+    if (state === 'running') frame = requestAnimationFrame(tick)
   }
+  // Moved to another moment by hand: draw again, and follow if it runs.
+  redraw.push(() => {
+    cancelAnimationFrame(frame)
+    tick()
+  })
   const end = (): void => {
     cancelAnimationFrame(frame)
     draw(1)
@@ -156,14 +164,25 @@ function moveEnds(el: HTMLElement, a: Anim, to: Component | null): Animation[] {
   return [timer]
 }
 
+/** A click that is playing: it can be ended, and (for the timeline) held at a moment or let run from one. */
+export interface Playing {
+  /** End everything at once. */
+  stop(): void
+  /** Hold every animation at `ms` after the click. */
+  hold(ms: number): void
+  /** Let it run on from `ms` after the click. */
+  runFrom(ms: number): void
+}
+
 /**
  * Play click `step` of a slide on a stage that already shows the state after that click (objects that
  * leave on it are still drawn as they were). `onLeft` is called for each leaving object when its
- * animations are over. Returns a function that ends everything at once.
+ * animations are over. Returns what is playing: to end it, or to hold it at a moment.
  */
-export function playClick(stage: HTMLElement, slide: Slide, step: number, theme: Theme, lib: MotionLib, onLeft: (id: string) => void): () => void {
+export function playClick(stage: HTMLElement, slide: Slide, step: number, theme: Theme, lib: MotionLib, onLeft: (id: string) => void): Playing {
   const beat = slide.beats[step - 1]
   const running: Animation[] = []
+  const redraw: (() => void)[] = []
   let stopped = false
   const ownEl = (id: string): HTMLElement | undefined => [...stage.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id)
   // The objects of an imported HTML slide are drawn in the shadow root of the slide's HTML layer.
@@ -186,7 +205,7 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
       ? keyframesFor(item, def, from, to, lib).flatMap((a) => {
           const on = elementOf(a)
           if (!on) return []
-          return a.part === 'line' ? moveEnds(on, a, to) : start(on, a, theme, leaves)
+          return a.part === 'line' ? moveEnds(on, a, to, redraw) : start(on, a, theme, leaves)
         })
       : []
     const inPage = el ? null : pageEl(item.target)
@@ -214,8 +233,22 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
     const inPage = paragraph || !shown ? null : (pageEl(c.id)?.querySelector(`[data-ss-para="${enter.paragraph}"]`) ?? null)
     if (inPage && shown) running.push(...startHtml(inPage, boxAnims, shown, theme, false, false))
   }
-  return () => {
-    stopped = true
-    for (const a of running) a.cancel()
+  const at = (ms: number, run: boolean): void => {
+    for (const a of running) {
+      a.pause()
+      a.currentTime = ms
+      // play() on an animation that is already over would start it again from the beginning.
+      const end = Number(a.effect?.getComputedTiming().endTime ?? 0)
+      if (run && ms < end) a.play()
+    }
+    for (const draw of redraw) draw()
+  }
+  return {
+    stop: () => {
+      stopped = true
+      for (const a of running) a.cancel()
+    },
+    hold: (ms) => at(ms, false),
+    runFrom: (ms) => at(ms, true)
   }
 }

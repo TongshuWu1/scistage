@@ -350,7 +350,7 @@ export function ChoiceField<T extends string>({ value, options, onChange, label,
 }
 
 /** How each curve is drawn in the picker: time runs to the right, the amount of change goes up. */
-const CURVE_PATHS: Record<EaseId, string> = {
+export const CURVE_PATHS: Record<EaseId, string> = {
   smooth: 'M2 16 C 9.2 16, 5.6 2, 20 2',
   slowDown: 'M2 16 C 2 16, 5.6 2, 20 2',
   speedUp: 'M2 16 C 9.2 16, 20 2, 20 2',

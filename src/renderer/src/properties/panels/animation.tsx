@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, GripVertical, Play, Trash2 } from 'lucide-re
 import { CLIPS, clipDef, paramOf, type ClipDef, type ClipKind, type EaseId, type MotionLib } from '@core/clips'
 import { appearsOn, clickCount, delayFor, drawnByPage, isVisibleAt, itemLength, leavesOn, startsOf } from '@core/motion'
 import type { ClipUse, Component } from '@core/schema'
+import { clipTitle as clipName } from '@core/timeline'
 import { Icon, Tooltip } from '../../ui'
 import type { PanelDef, PropsCtx } from '../types'
 import { ColorField, CurveField, Hint, NumberField, Row, RowButton, SelectField } from '../widgets'
@@ -156,14 +157,6 @@ export const objectMotionPanel: PanelDef = {
 
 /** The text at the right of a row: how long it takes, or when it starts after the click. */
 const timeOf = (item: ClipUse, lib: MotionLib): string => (item.at > 0 ? `+${seconds(item.at).toFixed(2)}` : `${seconds(itemLength(item, lib)).toFixed(2)} s`)
-
-/** The name of what a row animates, such as "Pulse x2" for a pulse that plays twice. */
-function clipName(item: ClipUse, lib: MotionLib): string {
-  const def = clipDef(item.clip, lib)
-  if (!def) return item.clip
-  const times = def.repeat ? Number(paramOf(def, item.params, def.repeat.$param)) : 1
-  return times > 1 ? `${def.name} x${times}` : def.name
-}
 
 /** The build order of the selected click: one row per animation, in the order they are listed and start. */
 function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
