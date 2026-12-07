@@ -32,7 +32,7 @@ import { NotesPane } from './components/Notes'
 import { NameDialog } from './components/NameDialog'
 import { SkinDialog } from './components/SkinDialog'
 import { AudienceView, PresenterView, usePresentKeys } from './components/Present'
-import { Stage, type Drawn, type StageEditing, type Tool } from './components/Stage'
+import { Stage, type Box, type Drawn, type StageEditing, type Tool } from './components/Stage'
 import { Dock, storedDockWidth, type DockTab } from './properties/Dock'
 import { kindOf, Properties } from './properties/Properties'
 import { ObjectsList } from './components/ObjectsList'
@@ -1312,18 +1312,18 @@ export function App(): React.JSX.Element {
   const openDef = openItem ? clipDef(openItem.clip, deck) : undefined
   /** The moment of the open clip that the playhead holds: there, moving the object writes keys. */
   const recordAt = openItem && openDef && openDef.tracks !== 'auto' && held && !held.run && preview === null ? clipMoment(held.ms, openItem.at, itemLength(openItem, deck) / timesOf(openItem, deck)) : null
-  /** The object was moved at the playhead: keys for where it is now, written relative to the object (the recording rule). */
-  const recordMove = (offset: { x: number; y: number }, by: { x: number; y: number }): void => {
+  /** The object was moved or resized at the playhead: keys for where and how big it is now, written relative to the object (the recording rule). */
+  const recordChange = (offset: Box, by: Box): void => {
     if (!openItem || !openDef || recordAt === null) return
     const lanes = lanesOf(openDef, openItem) ?? []
     const [before, after] = [objectAt(realSlide, openItem.target, editStep - 1), objectAt(realSlide, openItem.target, editStep)]
     const edits: ClipEdit[] = []
-    for (const axis of ['x', 'y'] as const) {
-      const lane = lanes.find((l) => l.prop === axis)
-      // An axis that was not moved gets a key only where the clip already moves along it, so that the pose is whole.
-      if (by[axis] === 0 && !lane) continue
-      const travel = before && after && before.type !== 'line' && after.type !== 'line' ? after.layout[axis] - before.layout[axis] : 0
-      edits.push({ op: 'set', prop: axis, t: recordAt, value: recordedValue(openDef.kind, lane, recordAt, offset[axis] + by[axis], travel), ...(lane?.when ? { when: lane.when } : {}) })
+    for (const prop of ['x', 'y', 'w', 'h'] as const) {
+      const lane = lanes.find((l) => l.prop === prop)
+      // What was not changed gets a key only where the clip already animates it, so that the pose is whole.
+      if (by[prop] === 0 && !lane) continue
+      const travel = before && after && before.type !== 'line' && after.type !== 'line' ? after.layout[prop] - before.layout[prop] : 0
+      edits.push({ op: 'set', prop, t: recordAt, value: recordedValue(openDef.kind, lane, recordAt, offset[prop] + by[prop], travel), ...(lane?.when ? { when: lane.when } : {}) })
     }
     if (edits.length > 0) clipEdits(openItem.id, edits, 'Record key')
   }
@@ -2204,7 +2204,7 @@ export function App(): React.JSX.Element {
                 fromStep={editStep - 1}
                 moment={held}
                 stillVideos
-                record={recordAt !== null && openItem ? { id: openItem.target, onMove: recordMove } : undefined}
+                record={recordAt !== null && openItem ? { id: openItem.target, onChange: recordChange } : undefined}
                 // While the playhead holds a moment the slide is a picture of that moment: it says so, and how to get back.
                 note={
                   <span className="held-chip">
