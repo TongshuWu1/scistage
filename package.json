@@ -1,6 +1,6 @@
 {
   "name": "scistage",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Desktop studio for interactive scientific presentations",
   "license": "Apache-2.0",
   "private": true,

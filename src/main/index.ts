@@ -17,6 +17,7 @@ import {
 import { setupUpdater } from './updater'
 import { setupPresenting } from './present'
 import { setupHtmlExport } from './exportHtml'
+import { setupPrintExport } from './exportPrint'
 
 const PROJECT_FILE = 'project.json'
 const REPO_URL = 'https://github.com/TongshuWu1/scistage'
@@ -33,6 +34,7 @@ let dirty = false
 const updater = setupUpdater(() => mainWindow)
 const presenting = setupPresenting(() => mainWindow)
 setupHtmlExport()
+setupPrintExport()
 
 registerAssetScheme()
 // Videos set to autoplay must start when their slide appears, without a click on the video itself.
@@ -151,7 +153,11 @@ function buildMenu(): void {
         { type: 'separator' },
         {
           label: 'Export',
-          submenu: [{ label: 'Single HTML File…', click: act('exportHtml') }]
+          submenu: [
+            { label: 'PDF…', click: act('exportPdf') },
+            { label: 'Single HTML File…', click: act('exportHtml') },
+            { label: 'PNG Images…', click: act('exportPng') }
+          ]
         },
         { type: 'separator' },
         { role: 'quit', label: 'Exit' }

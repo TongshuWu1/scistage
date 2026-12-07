@@ -4,6 +4,7 @@ import { basename, join } from 'node:path'
 import { once } from 'node:events'
 import { parseDeck, type Deck } from '../core/schema'
 import { deckAssets, fontFaceCss, playerHtmlParts, selfContainedProblems, type FontFile } from '../core/exportHtml'
+import { safeFileName } from '../core/print'
 import { assetFile } from './assets'
 
 /** The built player and its fonts (see vite.player.config.ts and scripts/player-resources.mjs). */
@@ -23,8 +24,6 @@ interface Found {
   file: string
   size: number
 }
-
-const safeName = (title: string): string => title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'presentation'
 
 async function playerResources(): Promise<{ template: string; fonts: FontFile[]; katexCss: string }> {
   const [template, fontsJson, katexCss] = await Promise.all([fs.readFile(join(PLAYER_DIR, 'player.html'), 'utf8'), fs.readFile(join(PLAYER_DIR, 'fonts.json'), 'utf8'), fs.readFile(join(PLAYER_DIR, 'katex.css'), 'utf8')])
@@ -146,7 +145,7 @@ export function setupHtmlExport(): void {
         const bytes = await writeFolder(dir, deck, found)
         return { ok: true, path: join(dir, 'index.html'), kind: 'folder', bytes, missing }
       }
-      const r = await dialog.showSaveDialog(win, { title: 'Export as a single HTML file', defaultPath: `${safeName(deck.title)}.html`, filters: [{ name: 'Web page', extensions: ['html'] }] })
+      const r = await dialog.showSaveDialog(win, { title: 'Export as a single HTML file', defaultPath: `${safeFileName(deck.title)}.html`, filters: [{ name: 'Web page', extensions: ['html'] }] })
       if (r.canceled || !r.filePath) return { ok: false, canceled: true }
       const target = /\.html?$/i.test(r.filePath) ? r.filePath : `${r.filePath}.html`
       const bytes = await writeSingleFile(target, deck, found)

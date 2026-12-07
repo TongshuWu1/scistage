@@ -31,10 +31,11 @@ The editor follows the habits of PowerPoint, Google Slides and Canva, so there i
 - **Speaker notes:** a notes box under each slide; drag its top edge to resize
 - **Presenting:** fullscreen, with click, arrow keys, Space, Page Up/Down (so clickers work), Home/End, a slide number then Enter, and B or W for a black or white screen. With a second screen, the slides fill that screen and the SciStage window becomes a presenter view with the current slide, the next step, your notes, a timer and the clock. With one screen, Alt+P opens the presenter view in a window. Videos play on the audience screen only, and a video can keep one of its frames as a poster
 - **Export to a web page:** **File → Export → Single HTML File…** writes one `.html` file with the slides, pictures, video and fonts inside. It opens in any modern browser with a double-click, with no internet and without SciStage, and can be emailed or put on a website. Arrow keys, Space or a click move through it, **F** is full screen, **N** shows the notes, and adding `#7` to the address opens slide 7. A presentation that would be larger than about 100 MB can be exported as a folder instead
+- **Export to PDF and pictures:** **File → Export → PDF…** makes one page per slide, or one page per click for slides that build up, at the slide's exact shape with the fonts inside. **File → Export → PNG Images…** writes one 1920 × 1080 picture per slide (`talk-01.png`, `talk-02.png`…). A video appears as its poster or its first frame
 - **Projects:** new, open and save a project folder (`project.json` plus `assets/`). Files are validated on open, saves are atomic, and closing with unsaved changes asks first.
 - **Update reminders** from GitHub Releases
 
-Not yet: plots, export to PDF, zoom.
+Not yet: plots, zoom.
 
 ### Keyboard shortcuts
 

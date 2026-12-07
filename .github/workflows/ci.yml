@@ -18,6 +18,8 @@ jobs:
       # Build first: one unit test checks the built player used by HTML export.
       - run: npm run build
       - run: npm test
+      # pdftoppm (from poppler) lets the PDF export test look at the pages it made.
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       # End-to-end: the real app on a virtual screen, and exported files in the runner's Chrome.
       - run: xvfb-run -a npm run e2e
         env:

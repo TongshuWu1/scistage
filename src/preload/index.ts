@@ -8,6 +8,17 @@ const api = {
   newProject: () => ipcRenderer.invoke('project:new'),
   /** Export the presentation as one web page that works anywhere. The main process asks where to save it. */
   exportHtml: (deckJson: string) => ipcRenderer.invoke('export:html', deckJson),
+  /** Export as PDF or as one PNG picture per slide. The main process asks where to save. */
+  exportPdf: (deckJson: string) => ipcRenderer.invoke('export:pdf', deckJson),
+  exportPng: (deckJson: string) => ipcRenderer.invoke('export:png', deckJson),
+  // ---- used only by the unseen window that draws pages for PDF and PNG ----
+  printInfo: () => ipcRenderer.invoke('print:info'),
+  printReady: (index: number) => ipcRenderer.send('print:ready', index),
+  onPrintShow: (cb: (index: number) => void) => {
+    const fn = (_e: unknown, i: number): void => cb(i)
+    ipcRenderer.on('print:show', fn)
+    return () => ipcRenderer.removeListener('print:show', fn)
+  },
   pickMedia: (kind: 'image' | 'video', multiple: boolean) => ipcRenderer.invoke('asset:pick', kind, multiple),
   /** Files dropped onto the window. Their paths are looked up here, so the page never handles paths. */
   importDropped: (files: File[]) =>

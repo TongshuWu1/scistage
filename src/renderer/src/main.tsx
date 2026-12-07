@@ -11,15 +11,17 @@ import '@fontsource-variable/source-code-pro/wght-italic.css'
 import './styles.css'
 import { App } from './App'
 import { PresentWindow } from './components/Present'
+import { PrintWindow } from './components/Print'
 import { AssetUrlContext } from './components/Theme'
 import { assetUrl } from './mediaTools'
 
-// Extra slide show windows (the audience screen, the presenter window) load this page with ?mode=…
+// Extra slide show windows (the audience screen, the presenter window) load this page with ?mode=…,
+// and so does the unseen window that draws the pages for PDF and PNG export (?mode=print).
 const mode = new URLSearchParams(location.search).get('mode')
 const extra = mode === 'audience' || mode === 'presenter'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AssetUrlContext.Provider value={assetUrl}>{extra ? <PresentWindow /> : <App />}</AssetUrlContext.Provider>
+    <AssetUrlContext.Provider value={assetUrl}>{mode === 'print' ? <PrintWindow /> : extra ? <PresentWindow /> : <App />}</AssetUrlContext.Provider>
   </StrictMode>
 )

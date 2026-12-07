@@ -139,6 +139,19 @@ export function App(): React.JSX.Element {
     }, 0)
   }
 
+  /** File > Export > PDF… and PNG Images…: the main process draws the slides in a window of its own. */
+  const exportPrint = (kind: 'pdf' | 'png'): void => {
+    commitActiveEditor()
+    setTimeout(() => {
+      setStatus({ kind: 'info', text: 'Exporting…' })
+      const json = serializeDeck(live.current.deck)
+      const fail = (r: { ok: false; error: string } | { ok: false; canceled: true }): void => setStatus('error' in r ? { kind: 'error', text: r.error } : null)
+      if (kind === 'pdf')
+        void window.scistage.exportPdf(json).then((r) => (r.ok ? setStatus({ kind: 'info', text: `Exported a PDF with ${r.pages} page${r.pages === 1 ? '' : 's'}: ${r.path}.` }) : fail(r)))
+      else void window.scistage.exportPng(json).then((r) => (r.ok ? setStatus({ kind: 'info', text: `Exported ${r.files} picture${r.files === 1 ? '' : 's'} to ${r.path}.` }) : fail(r)))
+    }, 0)
+  }
+
   const load = (d: Deck, f: string | null, message: string): void => {
     setHist(initHistory(d))
     setSaved(d)
@@ -498,6 +511,8 @@ export function App(): React.JSX.Element {
     save: () => void save(false),
     saveAs: () => void save(true),
     exportHtml: () => exportHtml(),
+    exportPdf: () => exportPrint('pdf'),
+    exportPng: () => exportPrint('png'),
     undo: textOr('undo', doUndo),
     redo: textOr('redo', doRedo),
     cut: textOr('cut', () => {

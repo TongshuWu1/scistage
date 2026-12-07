@@ -137,6 +137,14 @@ select:disabled { opacity: .5; }
 /* Presenter */
 .presenter { position: fixed; inset: 0; background: #000; cursor: none; }
 .presenter .stage { box-shadow: none; }
+/* ---- the unseen page that is printed to PDF or captured as PNG ---- */
+.print-page { position: relative; overflow: hidden; break-after: page; break-inside: avoid; }
+.print-page:last-child { break-after: auto; }
+/* Elsewhere the stage is centred with left: 50% and a shift back. When printing, Chromium counts the
+   unshifted box as content sticking out to the right and shrinks every page to fit it. Here the stage
+   is exactly as large as its page, so it simply sits in the corner. */
+.print-page { contain: strict; }
+.print-page .stage { left: 0; top: 0; translate: none; transform-origin: 0 0; box-shadow: none; }
 .presenter-hud { position: fixed; right: 12px; bottom: 6px; color: #555; font-size: 11px; opacity: 0; transition: opacity .2s; }
 .presenter:hover .presenter-hud { opacity: 1; }
 

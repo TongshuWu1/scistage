@@ -34,7 +34,7 @@ export async function launchApp(env = {}) {
     win,
     errors,
     /** What a click on a menu item does. */
-    menu: (action) => app.evaluate(({ BrowserWindow }, a) => BrowserWindow.getAllWindows()[0].webContents.send('menu:action', a), action),
+    menu: (action) => app.evaluate(({ BrowserWindow }, a) => BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('mode='))?.webContents.send('menu:action', a), action),
     /** The next "Open" dialogs answer with these paths. */
     stubOpen: (paths) => app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: p }) }, paths),
     /** The next "Save" dialogs answer with this path. */
@@ -42,6 +42,14 @@ export async function launchApp(env = {}) {
     /** Message boxes answer with this button, and what they asked is kept for `asked()`. */
     stubMessageBox: (response) => app.evaluate(({ dialog }, r) => { globalThis.__asked = []; dialog.showMessageBox = async (_w, o) => { globalThis.__asked.push({ message: o.message, buttons: o.buttons }); return { response: r } } }, response),
     asked: () => app.evaluate(() => globalThis.__asked ?? []),
+    /** The colour [r, g, b] of some pixels of a picture file, and its size. Read by the app itself, so no extra library is needed. */
+    pixels: (file, points) =>
+      app.evaluate(({ nativeImage }, { file, points }) => {
+        const img = nativeImage.createFromPath(file)
+        const { width, height } = img.getSize()
+        const bmp = img.toBitmap() // BGRA
+        return { width, height, colors: points.map(([x, y]) => { const i = (y * width + x) * 4; return [bmp[i + 2], bmp[i + 1], bmp[i]] }) }
+      }, { file, points }),
     status: () => win.locator('.status').innerText().then((t) => t.split('\n')[1] ?? t),
     // app.exit, because closing the window would stop at the "unsaved changes" question.
     close: () => app.evaluate(({ app }) => app.exit(0)).catch(() => undefined)
