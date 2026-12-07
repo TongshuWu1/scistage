@@ -604,6 +604,7 @@ export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingR
   })
   if (footerSeen) report.notMapped.push('The deck draws its own footer on each slide; it is kept as it is on every slide, not turned into the SciStage footer yet.')
   report.notMapped.push('Navigation bars, counters and progress bars outside the slides are not brought in: the deck gets SciStage’s own controls.')
+  for (const i of d.report.clicksNotProbed ?? []) report.notMapped.push(`Slide ${i + 1}: what clicking its objects does was not tried, because the deck showed a different number of steps the second time.`)
   // Each one named, so the person can fix it by hand.
   report.notMapped.push(...report.clicks.left, ...report.clicks.interactions)
 

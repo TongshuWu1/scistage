@@ -15,6 +15,8 @@ interface Job {
   steps: PrintSteps
   /** PNG: one page at a time. PDF: all pages stacked. */
   single: boolean
+  /** The import's pixel check: no extra wait once fonts, pictures and videos are ready. */
+  quick?: boolean
   /** Called when the page says that what it shows is fully drawn (-1 = all pages). */
   onReady: (index: number) => void
   /** Settles once the page has been given the slide's exact size. The page gets the deck only after that. */
@@ -70,14 +72,14 @@ export function setupPrintExport(): PrintExport {
   ipcMain.handle('print:info', async (e) => {
     const job = jobs.get(e.sender)
     await job?.sized
-    return job ? { deckJson: job.deckJson, steps: job.steps, single: job.single } : null
+    return job ? { deckJson: job.deckJson, steps: job.steps, single: job.single, quick: job.quick === true } : null
   })
   ipcMain.on('print:ready', (e, index: unknown) => {
     if (typeof index === 'number') jobs.get(e.sender)?.onReady(index)
   })
 
   /** Open the unseen window for a deck, run `work` with it, and always close it again. */
-  async function withPrintWindow<T>(deck: Deck, deckJson: string, steps: PrintSteps, single: boolean, work: (win: BrowserWindow, ready: (index: number) => Promise<void>) => Promise<T>, own?: Session): Promise<T> {
+  async function withPrintWindow<T>(deck: Deck, deckJson: string, steps: PrintSteps, single: boolean, work: (win: BrowserWindow, ready: (index: number) => Promise<void>) => Promise<T>, own?: Session, quick = false): Promise<T> {
     const { width, height } = deck.canvas
     const win = new BrowserWindow({
       width,
@@ -123,6 +125,7 @@ export function setupPrintExport(): PrintExport {
       deckJson,
       steps,
       single,
+      quick,
       sized,
       onReady: (index) => {
         arrived.add(index)
@@ -300,7 +303,8 @@ export function setupPrintExport(): PrintExport {
           }
           return out
         },
-        own
+        own,
+        true
       )
     } finally {
       own.protocol.unhandle('asset')

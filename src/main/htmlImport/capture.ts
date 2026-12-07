@@ -62,6 +62,8 @@ export interface ImportOptions {
   onEvent?: (e: ImportEvent) => void
   /** Stops the import: the hidden window is closed and the import ends with an error. */
   signal?: AbortSignal
+  /** Walk the deck twice, as before 0.24 (record the clicks, then capture): kept for one release, to compare. */
+  twoWalks?: boolean
 }
 
 /** What an import stopped by the person ends with. */
@@ -138,6 +140,9 @@ async function openHidden(size: { width: number; height: number }, url: string):
     }
   })
   await contents.debugger.sendCommand('Page.enable')
+  // Tests only: a fixed Math.random, so decks with random demos draw the same in the picture and the poster.
+  const seed = process.env['SCISTAGE_TEST_RANDOM_SEED']
+  if (seed) await contents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { let a = ${Number(seed) >>> 0}; Math.random = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } })()` })
   // The window cannot be bigger than the screen, so the page is told its size directly.
   await contents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: false })
   await loaded.catch(() => undefined)
@@ -234,24 +239,28 @@ async function clickInteractions(h: Hidden, i: number, states: () => Promise<Ele
   return out
 }
 
-/** Whether any slide has an element (not a button, link, form field or medium) with a click handler of its own. */
-async function hasClickHandlers(h: Hidden, slides: number): Promise<boolean> {
+/** Whether slide i has an element (not a button, link, form field or medium) with a click handler of its own. Looked up, never clicked. */
+async function slideHasClickHandlers(h: Hidden, i: number): Promise<boolean> {
   try {
     await h.cdp('DOM.getDocument', { depth: 0 })
-    for (let i = 0; i < slides; i++) {
-      const slide = (await h.cdp('Runtime.evaluate', { expression: `window.__ss.els[${i}]` })) as { result: { objectId?: string } }
-      if (!slide.result.objectId) continue
-      const found = (await h.cdp('DOMDebugger.getEventListeners', { objectId: slide.result.objectId, depth: -1 })) as { listeners: { type: string; backendNodeId?: number }[] }
-      for (const backendNodeId of new Set(found.listeners.filter((l) => l.type === 'click' && l.backendNodeId).map((l) => l.backendNodeId!))) {
-        const node = (await h.cdp('DOM.resolveNode', { backendNodeId })) as { object: { objectId?: string } }
-        if (!node.object.objectId) continue
-        const r = (await h.cdp('Runtime.callFunctionOn', { objectId: node.object.objectId, functionDeclaration: `function () { return !${JSON.stringify([...NOT_POKED])}.includes(this.tagName) && !!window.__ss.pathIn(${i}, this) }`, returnByValue: true })) as { result: { value?: boolean } }
-        if (r.result.value) return true
-      }
+    const slide = (await h.cdp('Runtime.evaluate', { expression: `window.__ss.els[${i}]` })) as { result: { objectId?: string } }
+    if (!slide.result.objectId) return false
+    const found = (await h.cdp('DOMDebugger.getEventListeners', { objectId: slide.result.objectId, depth: -1 })) as { listeners: { type: string; backendNodeId?: number }[] }
+    for (const backendNodeId of new Set(found.listeners.filter((l) => l.type === 'click' && l.backendNodeId).map((l) => l.backendNodeId!))) {
+      const node = (await h.cdp('DOM.resolveNode', { backendNodeId })) as { object: { objectId?: string } }
+      if (!node.object.objectId) continue
+      const r = (await h.cdp('Runtime.callFunctionOn', { objectId: node.object.objectId, functionDeclaration: `function () { return !${JSON.stringify([...NOT_POKED])}.includes(this.tagName) && !!window.__ss.pathIn(${i}, this) }`, returnByValue: true })) as { result: { value?: boolean } }
+      if (r.result.value) return true
     }
   } catch {
-    // Only a hint for the dialog: without it the pill is left out.
+    // Unknown: treated as none, so the slide is not probed.
   }
+  return false
+}
+
+/** Whether any slide has such a handler (the import dialog's quick look). */
+async function hasClickHandlers(h: Hidden, slides: number): Promise<boolean> {
+  for (let i = 0; i < slides; i++) if (await slideHasClickHandlers(h, i)) return true
   return false
 }
 
@@ -392,148 +401,321 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     const quiet = (): Promise<number> => h!.js<number>(`window.__ss.quiet(${QUIET_MS})`)
 
     // ---- which key moves the deck on (6.3 step 3) ----
+    const twoWalks = o.twoWalks ?? process.env['SCISTAGE_IMPORT_TWO_WALKS'] === '1'
     begin('finding the key')
     say('Looking for the clicks of the deck')
-    start('clicks')
-    await h.js('window.__ss.goto(0)')
-    await quiet()
+    start('capture')
     let driven = 'direct'
-    for (const key of ['Space', 'ArrowRight']) {
-      const before = await states(0)
-      await press(h, key)
-      await sleep(400)
-      const at = await current()
-      const after = await states(at < 0 ? 0 : at)
-      if (at !== 0 || isStep(diffStates(before, after))) {
-        driven = key
-        break
+    if (twoWalks) {
+      await h.js('window.__ss.goto(0)')
+      await quiet()
+      for (const key of ['Space', 'ArrowRight']) {
+        const before = await states(0)
+        await press(h, key)
+        await sleep(400)
+        const at = await current()
+        const after = await states(at < 0 ? 0 : at)
+        if (at !== 0 || isStep(diffStates(before, after))) {
+          driven = key
+          break
+        }
       }
     }
 
-    /**
-     * Steps, by walking the deck as a presenter does: press Next and watch. A deck is not asked to jump
-     * to a slide, because a deck that keeps its own counter (every hand-written one does) would then
-     * show one slide while counting another.
-     */
     const steps: (StepDiff[] | null)[] = new Array<StepDiff[] | null>(n).fill(null)
-    if (driven === 'direct') {
-      // No key moves this deck on (a scrolling page): every slide is shown at once, so there are no steps.
-      for (let i = 0; i < n; i++) steps[i] = []
+    const pageSlides: PageSlide[] = []
+    const shots: Buffer[] = []
+    const clicks: ClickInteraction[][] = []
+    const noSteps: number[] = []
+    /** Slides whose click interactions were not looked at: the deck did something else the second time. */
+    const notProbed: number[] = []
+    /** The slide at this moment: its HTML, styles and posters, and its picture (the whole window, which is the slide's frame at the import size). */
+    const take = async (i: number): Promise<void> => {
+      pageSlides[i] = JSON.parse(await h!.js<string>(`JSON.stringify(window.__ss.capture(${i}, ${size.width}, ${size.height}))`)) as PageSlide
+      // Fixed parts outside the slide (counters, progress bars, hints) are hidden for the picture only:
+      // they become SciStage's own controls, not part of the slide (6.4).
+      await h!.js(`window.__ss.hideChrome(${i})`)
+      // The clip is in page coordinates, so a deck that scrolls from slide to slide needs its scroll position.
+      const at = await h!.js<{ x: number; y: number }>('({ x: window.scrollX, y: window.scrollY })')
+      const clip = { x: at.x, y: at.y, width: size.width, height: size.height, scale: 1 }
+      // optimizeForSpeed: still lossless PNG, about 3× quicker to make, about 2× bigger; only for the check.
+      const shot = (await h!.cdp('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, clip, captureBeyondViewport: false })) as { data: string }
+      await h!.js('window.__ss.showChrome()')
+      shots[i] = Buffer.from(shot.data, 'base64')
+      if (o.onEvent) {
+        const small = nativeImage.createFromBuffer(shots[i]!).resize({ width: 192, quality: 'good' })
+        emit({ kind: 'thumb', index: i, total: n, png: small.toDataURL() })
+      }
+    }
+
+    if (twoWalks) {
+      // The way before one walk (kept for one release, to compare): record the clicks, then walk again to capture.
+      /**
+       * Steps, by walking the deck as a presenter does: press Next and watch. A deck is not asked to jump
+       * to a slide, because a deck that keeps its own counter (every hand-written one does) would then
+       * show one slide while counting another.
+       */
+      if (driven === 'direct') {
+        // No key moves this deck on (a scrolling page): every slide is shown at once, so there are no steps.
+        for (let i = 0; i < n; i++) steps[i] = []
+      } else {
+        begin('recording clicks')
+        say('Following the clicks of the deck')
+        await restart()
+        await h.js('window.__ss.goto(0)')
+        await quiet()
+        let at = await current()
+        if (at < 0) at = 0
+        steps[at] = []
+        let before = await states(at)
+        let dead = 0
+        for (let p = 0; p < MAX_PRESSES * n; p++) {
+          await press(h, driven)
+          // How things came in (spec I 8), read while the transitions run, alongside the wait for them to end.
+          const [ran] = await Promise.all([
+            h.js<string>(`window.__ss.transitions(${at}).then((r) => JSON.stringify(r))`).then((t) => JSON.parse(t) as Record<string, TransitionRan>).catch((): Record<string, TransitionRan> => ({})),
+            quiet()
+          ])
+          const now = await current()
+          if (now !== at && now >= 0) {
+            at = now
+            steps[at] = steps[at] ?? []
+            before = await states(at)
+            dead = 0
+            continue
+          }
+          const after = await states(at)
+          const d = diffStates(before, after)
+          before = after
+          if (isStep(d)) {
+            // Only for what the press showed or hid: a transition elsewhere (a hover, a clock) says nothing.
+            const mine = Object.fromEntries(Object.entries(ran).filter(([path]) => d.shown.includes(path) || d.hidden.includes(path)))
+            if (Object.keys(mine).length > 0) d.ran = mine
+            steps[at]!.push(d)
+            dead = 0
+          } else if (++dead >= DEAD_PRESSES) break
+          stopped()
+        }
+      }
+
+      begin('capturing slides')
+      // ---- step 4: capture every slide at its last step, walking the deck again from the start ----
+      if (driven !== 'direct') {
+        await restart()
+        await h.js('window.__ss.goto(0)')
+        await quiet()
+      }
+      for (let i = 0; i < n; i++) {
+        stopped()
+        say(`Reading slide ${i + 1} of ${n}`)
+        emit({ kind: 'count', step: 'capture', done: i, total: n })
+        const want = steps[i]
+        if (want === null) noSteps.push(i)
+        if (driven === 'direct') {
+          await h.js(`window.__ss.goto(${i})`)
+          await quiet()
+          await h.js(`window.__ss.showAll(${i})`)
+          await quiet()
+        } else {
+          if ((await current()) !== i) {
+            // The walk and the deck disagree (a deck that jumps, or a slide it never showed):
+            // ask it for the slide and reveal its steps by hand.
+            await h.js(`window.__ss.goto(${i})`)
+            await quiet()
+          }
+          if (want && want.length > 0) {
+            for (let p = 0; p < want.length; p++) {
+              await press(h, driven)
+              await quiet()
+            }
+          }
+          if ((await current()) !== i) {
+            await h.js(`window.__ss.goto(${i})`)
+            await quiet()
+            await h.js(`window.__ss.showAll(${i})`)
+            await quiet()
+          } else if (want === null) {
+            await h.js(`window.__ss.showAll(${i})`)
+            await quiet()
+          }
+        }
+        const cap = JSON.parse(await h.js<string>(`JSON.stringify(window.__ss.capture(${i}, ${size.width}, ${size.height}))`)) as PageSlide
+        pageSlides.push(cap)
+        // The whole window, which is the slide's frame at the import size: what the check compares against.
+        // Fixed parts outside the slide (counters, progress bars, hints) are hidden for the picture only:
+        // they become SciStage's own controls, not part of the slide (6.4).
+        await h.js(`window.__ss.hideChrome(${i})`)
+        // The clip is in page coordinates, so a deck that scrolls from slide to slide needs its scroll position.
+        const at = await h.js<{ x: number; y: number }>('({ x: window.scrollX, y: window.scrollY })')
+        const clip = { x: at.x, y: at.y, width: size.width, height: size.height, scale: 1 }
+        // optimizeForSpeed: still lossless PNG, about 3× quicker to make, about 2× bigger.
+        const shot = (await h.cdp('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, clip, captureBeyondViewport: false })) as { data: string }
+        await h.js('window.__ss.showChrome()')
+        shots.push(Buffer.from(shot.data, 'base64'))
+        if (o.onEvent) {
+          const small = nativeImage.createFromBuffer(shots[shots.length - 1]!).resize({ width: 192, quality: 'good' })
+          emit({ kind: 'thumb', index: i, total: n, png: small.toDataURL() })
+        }
+        // Spec I4: what clicking things on the slide does (recorded for A3 triggers), after its picture is taken.
+        clicks[i] = await clickInteractions(h, i, () => states(i), quiet).catch(() => [])
+        // One more press moves on to the next slide, as a presenter would.
+        if (driven !== 'direct' && i < n - 1) {
+          for (let p = 0; p < 3 && (await current()) === i; p++) {
+            await press(h, driven)
+            await quiet()
+          }
+        }
+      }
+
     } else {
-      begin('recording clicks')
-      say('Following the clicks of the deck')
-      await restart()
+      /**
+       * One walk, as a presenter does: press Next and watch. A deck is not asked to jump to a slide,
+       * because a deck that keeps its own counter (every hand-written one does) would then show one
+       * slide while counting another. Each slide is taken on arrival and again after every press that
+       * changes it, so the last picture is its last step: only the next press says that it was the last.
+       * The walk starts on the page as it was loaded, and its first presses find the key (6.3 step 3).
+       */
       await h.js('window.__ss.goto(0)')
       await quiet()
       let at = await current()
       if (at < 0) at = 0
-      steps[at] = []
+      /** Slides with something that reacts to a click (looked up, not clicked): probed in a second pass. */
+      const withHandlers: number[] = []
+      const arrive = async (i: number): Promise<void> => {
+        say(`Reading slide ${i + 1} of ${n}`)
+        emit({ kind: 'count', step: 'capture', done: i, total: n })
+        steps[i] = steps[i] ?? []
+        if (!pageSlides[i]) {
+          await take(i)
+          if (await slideHasClickHandlers(h!, i)) withHandlers.push(i)
+        }
+      }
+      await arrive(at)
       let before = await states(at)
-      let dead = 0
-      for (let p = 0; p < MAX_PRESSES * n; p++) {
-        await press(h, driven)
+      /** One press: did it move to another slide, show or hide something on this one (a step), or nothing? */
+      const pressOnce = async (key: string): Promise<'moved' | 'step' | 'none'> => {
+        await press(h!, key)
         // How things came in (spec I 8), read while the transitions run, alongside the wait for them to end.
         const [ran] = await Promise.all([
-          h.js<string>(`window.__ss.transitions(${at}).then((r) => JSON.stringify(r))`).then((t) => JSON.parse(t) as Record<string, TransitionRan>).catch((): Record<string, TransitionRan> => ({})),
+          h!.js<string>(`window.__ss.transitions(${at}).then((r) => JSON.stringify(r))`).then((t) => JSON.parse(t) as Record<string, TransitionRan>).catch((): Record<string, TransitionRan> => ({})),
           quiet()
         ])
         const now = await current()
         if (now !== at && now >= 0) {
           at = now
-          steps[at] = steps[at] ?? []
+          await arrive(at)
           before = await states(at)
-          dead = 0
-          continue
+          return 'moved'
         }
         const after = await states(at)
         const d = diffStates(before, after)
         before = after
-        if (isStep(d)) {
-          // Only for what the press showed or hid: a transition elsewhere (a hover, a clock) says nothing.
-          const mine = Object.fromEntries(Object.entries(ran).filter(([path]) => d.shown.includes(path) || d.hidden.includes(path)))
-          if (Object.keys(mine).length > 0) d.ran = mine
-          steps[at]!.push(d)
-          dead = 0
-        } else if (++dead >= DEAD_PRESSES) break
-        stopped()
+        if (!isStep(d)) return 'none'
+        // Only for what the press showed or hid: a transition elsewhere (a hover, a clock) says nothing.
+        const mine = Object.fromEntries(Object.entries(ran).filter(([path]) => d.shown.includes(path) || d.hidden.includes(path)))
+        if (Object.keys(mine).length > 0) d.ran = mine
+        steps[at]!.push(d)
+        await take(at)
+        return 'step'
       }
-    }
-    const pressCount = steps.reduce((t, s) => t + (s?.length ?? 0), 0)
-    done('clicks', `${pressCount} ${pressCount === 1 ? 'click' : 'clicks'}`)
-
-    begin('capturing slides')
-    start('capture')
-    // ---- step 4: capture every slide at its last step, walking the deck again from the start ----
-    const pageSlides: PageSlide[] = []
-    const shots: Buffer[] = []
-    const clicks: ClickInteraction[][] = []
-    const noSteps: number[] = []
-    if (driven !== 'direct') {
-      await restart()
-      await h.js('window.__ss.goto(0)')
-      await quiet()
-    }
-    for (let i = 0; i < n; i++) {
-      stopped()
-      say(`Reading slide ${i + 1} of ${n}`)
-      emit({ kind: 'count', step: 'capture', done: i, total: n })
-      const want = steps[i]
-      if (want === null) noSteps.push(i)
+      for (const key of ['Space', 'ArrowRight']) {
+        if ((await pressOnce(key)) !== 'none') {
+          driven = key
+          break
+        }
+      }
+      begin('capturing slides')
       if (driven === 'direct') {
+        // No key moves this deck on (a scrolling page): every slide is shown at once, so there are no steps.
+        for (let i = 0; i < n; i++) {
+          stopped()
+          say(`Reading slide ${i + 1} of ${n}`)
+          emit({ kind: 'count', step: 'capture', done: i, total: n })
+          steps[i] = []
+          await h.js(`window.__ss.goto(${i})`)
+          await quiet()
+          await h.js(`window.__ss.showAll(${i})`)
+          await quiet()
+          await take(i)
+          clicks[i] = await clickInteractions(h, i, () => states(i), quiet).catch(() => [])
+        }
+      } else {
+        say('Reading the slides and their clicks')
+        let dead = 0
+        for (let p = 0; p < MAX_PRESSES * n; p++) {
+          if ((await pressOnce(driven)) !== 'none') dead = 0
+          else if (++dead >= DEAD_PRESSES) break
+          stopped()
+        }
+      }
+
+      // Slides the walk never reached (a deck that jumps): asked for directly, with their steps revealed by hand.
+      for (let i = 0; i < n; i++) {
+        if (pageSlides[i]) continue
+        noSteps.push(i)
         await h.js(`window.__ss.goto(${i})`)
         await quiet()
         await h.js(`window.__ss.showAll(${i})`)
         await quiet()
-      } else {
-        if ((await current()) !== i) {
-          // The walk and the deck disagree (a deck that jumps, or a slide it never showed):
-          // ask it for the slide and reveal its steps by hand.
-          await h.js(`window.__ss.goto(${i})`)
-          await quiet()
-        }
-        if (want && want.length > 0) {
-          for (let p = 0; p < want.length; p++) {
+        await take(i)
+        if (await slideHasClickHandlers(h, i)) withHandlers.push(i)
+      }
+
+      // Spec I4: what clicking things does, probed last, at each slide's last step, in a second pass
+      // only for the slides that have click handlers (probing can leave things changed).
+      if (driven !== 'direct' && withHandlers.length > 0) {
+        say('Trying what clicks on slide objects do')
+        await restart()
+        await h.js('window.__ss.goto(0)')
+        await quiet()
+        const wanted = new Set(withHandlers)
+        let i = await current()
+        let guard = MAX_PRESSES * n
+        while (wanted.size > 0 && i >= 0 && guard-- > 0) {
+          stopped()
+          const k = steps[i]?.length ?? 0
+          let same = true
+          for (let s = 0; s < k; s++) {
             await press(h, driven)
             await quiet()
+            if ((await current()) !== i) {
+              same = false
+              break
+            }
           }
-        }
-        if ((await current()) !== i) {
-          await h.js(`window.__ss.goto(${i})`)
-          await quiet()
-          await h.js(`window.__ss.showAll(${i})`)
-          await quiet()
-        } else if (want === null) {
-          await h.js(`window.__ss.showAll(${i})`)
-          await quiet()
-        }
-      }
-      const cap = JSON.parse(await h.js<string>(`JSON.stringify(window.__ss.capture(${i}, ${size.width}, ${size.height}))`)) as PageSlide
-      pageSlides.push(cap)
-      // The whole window, which is the slide's frame at the import size: what the check compares against.
-      // Fixed parts outside the slide (counters, progress bars, hints) are hidden for the picture only:
-      // they become SciStage's own controls, not part of the slide (6.4).
-      await h.js(`window.__ss.hideChrome(${i})`)
-      // The clip is in page coordinates, so a deck that scrolls from slide to slide needs its scroll position.
-      const at = await h.js<{ x: number; y: number }>('({ x: window.scrollX, y: window.scrollY })')
-      const clip = { x: at.x, y: at.y, width: size.width, height: size.height, scale: 1 }
-      // optimizeForSpeed: still lossless PNG, about 3× quicker to make, about 2× bigger.
-      const shot = (await h.cdp('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, clip, captureBeyondViewport: false })) as { data: string }
-      await h.js('window.__ss.showChrome()')
-      shots.push(Buffer.from(shot.data, 'base64'))
-      if (o.onEvent) {
-        const small = nativeImage.createFromBuffer(shots[shots.length - 1]!).resize({ width: 192, quality: 'good' })
-        emit({ kind: 'thumb', index: i, total: n, png: small.toDataURL() })
-      }
-      // Spec I4: what clicking things on the slide does (recorded for A3 triggers), after its picture is taken.
-      clicks[i] = await clickInteractions(h, i, () => states(i), quiet).catch(() => [])
-      // One more press moves on to the next slide, as a presenter would.
-      if (driven !== 'direct' && i < n - 1) {
-        for (let p = 0; p < 3 && (await current()) === i; p++) {
+          if (wanted.has(i)) {
+            wanted.delete(i)
+            if (same) clicks[i] = await clickInteractions(h, i, () => states(i), quiet).catch(() => [])
+            else notProbed.push(i)
+            if (wanted.size === 0) break
+          }
+          if (!same) {
+            i = await current()
+            continue
+          }
+          // On to the next slide; a press that still changes this one means the deck has more steps this time.
+          const was = await states(i)
           await press(h, driven)
           await quiet()
+          const now = await current()
+          if (now === i) {
+            if (clicks[i] && isStep(diffStates(was, await states(i)))) {
+              delete clicks[i]
+              notProbed.push(i)
+            }
+            for (let p = 0; p < 3 && (await current()) === i; p++) {
+              await press(h, driven)
+              await quiet()
+            }
+          }
+          i = await current()
         }
+        notProbed.push(...wanted)
       }
     }
+    const pressCount = steps.reduce((t, s) => t + (s?.length ?? 0), 0)
+    emit({ kind: 'count', step: 'capture', done: n, total: n })
+    done('capture', `${n} slides · ${pressCount} ${pressCount === 1 ? 'click' : 'clicks'}`)
 
     // ---- the CSS, after the scripts ran (3.3) ----
     emit({ kind: 'count', step: 'capture', done: n, total: n })
@@ -750,6 +932,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       slides: slides.length,
       steps: slides.reduce((t, s) => t + (s.steps?.length ?? 0), 0),
       slidesWithoutSteps: noSteps,
+      ...(notProbed.length > 0 ? { clicksNotProbed: [...new Set(notProbed)].sort((a, b) => a - b) } : {}),
       elements: slides.reduce((t, s) => t + s.elements.length, 0),
       madeByCode: slides.reduce((t, s) => t + s.elements.filter((e) => e.madeByCode).length, 0),
       canvases: slides.reduce((t, s) => t + s.posters.filter((x) => x.kind === 'canvas').length, 0),
