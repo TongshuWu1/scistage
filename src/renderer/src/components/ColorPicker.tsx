@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { COLOR_LABELS, EXAMPLE_HEX, THEME_COLORS, colorLabel, resolveColor, themeColorName, themeRef } from '@core/theme'
 import { Pipette } from 'lucide-react'
+import { Tooltip } from '../ui'
 import { useTheme } from './Theme'
 import { ColorWheel } from './ColorWheel'
 
@@ -134,29 +135,30 @@ export function ColorPicker(props: {
 
   return (
     <>
-      <button
-        ref={button}
-        type="button"
-        className={className ?? 'color-field'}
-        title={title}
-        aria-label={title}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        disabled={disabled}
-        {...keep}
-        onClick={() => {
-          if (open) return close()
-          setHexText(shown && isHex(shown) ? shown : '')
-          setOpen(true)
-        }}
-      >
-        {children ?? (
-          <>
-            <span className="swatch" style={{ background: shown ?? 'transparent' }} />
-            <span className={'color-name' + (name === 'unknown' ? ' warn' : '')}>{value === null ? 'Mixed' : colorLabel(value)}</span>
-          </>
-        )}
-      </button>
+      <Tooltip text={title}>
+        <button
+          ref={button}
+          type="button"
+          className={className ?? 'color-field'}
+          aria-label={title}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          disabled={disabled}
+          {...keep}
+          onClick={() => {
+            if (open) return close()
+            setHexText(shown && isHex(shown) ? shown : '')
+            setOpen(true)
+          }}
+        >
+          {children ?? (
+            <>
+              <span className="swatch" style={{ background: shown ?? 'transparent' }} />
+              <span className={'color-name' + (name === 'unknown' ? ' warn' : '')}>{value === null ? 'Mixed' : colorLabel(value)}</span>
+            </>
+          )}
+        </button>
+      </Tooltip>
       {open && (
         <div ref={popover} className="color-popover" role="dialog" aria-label={title} style={{ left: pos.left, top: pos.top }}>
           {!plainOnly && (

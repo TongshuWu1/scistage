@@ -20,11 +20,13 @@ export function Icon({ of: Glyph, size = 16 }: { of: React.ComponentType<{ size?
 let lastTooltipHidden = 0
 
 /**
- * Shows the name of a control, and its shortcut, after the pointer has rested on it for half a
- * second. Moving on to a neighbouring control shows the next one at once.
+ * The one tooltip of the app (spec V8): the name of a control and, on the right, its shortcut.
+ * It shows after the pointer has rested on the control for half a second, 8 px from it: below it,
+ * or to its right for the tab rail (`side="right"`, centred on the icon). Moving on to a
+ * neighbouring control shows the next one at once.
  */
-export function Tooltip({ text, shortcut, children }: { text: string; shortcut?: string; children: React.JSX.Element }): React.JSX.Element {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+export function Tooltip({ text, shortcut, side = 'bottom', children }: { text: string; shortcut?: string; side?: 'bottom' | 'right'; children: React.JSX.Element }): React.JSX.Element {
+  const [at, setAt] = useState<DOMRect | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const anchor = useRef<HTMLSpanElement>(null)
   const tip = useRef<HTMLDivElement>(null)
@@ -40,26 +42,39 @@ export function Tooltip({ text, shortcut, children }: { text: string; shortcut?:
     if (timer.current) clearTimeout(timer.current)
     const open = (): void => {
       const r = (anchor.current?.firstElementChild ?? anchor.current)?.getBoundingClientRect()
-      if (r) setAt({ x: r.left + r.width / 2, y: r.bottom + 6 })
+      if (r) setAt(r)
     }
     if (Date.now() - lastTooltipHidden < 300) open()
     else timer.current = setTimeout(open, 500)
   }
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), [])
-  // Keep it inside the window.
+  // Place it 8 px from the control, kept inside the window.
   useLayoutEffect(() => {
     const el = tip.current
     if (!el || !at) return
     const w = el.offsetWidth
-    el.style.left = `${Math.max(6, Math.min(window.innerWidth - w - 6, at.x - w / 2))}px`
-    el.style.top = `${at.y + el.offsetHeight > window.innerHeight - 6 ? at.y - el.offsetHeight - 40 : at.y}px`
-  }, [at])
+    const h = el.offsetHeight
+    const gap = 8
+    let x: number
+    let y: number
+    if (side === 'right') {
+      x = at.right + gap
+      y = at.top + at.height / 2 - h / 2
+      if (x + w > window.innerWidth - 6) x = at.left - gap - w
+    } else {
+      x = at.left + at.width / 2 - w / 2
+      y = at.bottom + gap
+      if (y + h > window.innerHeight - 6) y = at.top - gap - h
+    }
+    el.style.left = `${Math.max(6, Math.min(window.innerWidth - w - 6, x))}px`
+    el.style.top = `${Math.max(6, Math.min(window.innerHeight - h - 6, y))}px`
+  }, [at, side])
   return (
     <span ref={anchor} style={{ display: 'contents' }} onPointerEnter={show} onPointerLeave={hide} onPointerDown={hide} onFocus={show} onBlur={hide}>
       {children}
       {at &&
         createPortal(
-          <div ref={tip} className="ui-tooltip" role="tooltip" style={{ left: at.x, top: at.y }}>
+          <div ref={tip} className={cx('ui-tooltip', side)} role="tooltip">
             <span>{text}</span>
             {shortcut && <kbd>{shortcut}</kbd>}
           </div>,
@@ -215,7 +230,7 @@ export function TabRail<T extends string>({ value, tabs, onChange, label }: { va
   return (
     <div className="ui-tabrail" role="tablist" aria-orientation="vertical" aria-label={label}>
       {tabs.map((t) => (
-        <Tooltip key={t.id} text={t.label}>
+        <Tooltip key={t.id} text={t.label} side="right">
           <button type="button" role="tab" aria-label={t.label} aria-selected={t.id === value} disabled={t.disabled} onClick={() => onChange(t.id)}>
             {t.icon}
           </button>

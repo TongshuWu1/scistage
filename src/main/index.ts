@@ -207,14 +207,14 @@ function buildMenu(): void {
     {
       label: '&File',
       submenu: [
-        { label: 'New Presentation', accelerator: 'CmdOrCtrl+N', click: act('new') },
-        { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: act('open') },
+        { label: 'New Presentation', accelerator: acceleratorFor('new'), click: act('new') },
+        { label: 'Open…', accelerator: acceleratorFor('open'), click: act('open') },
         {
           label: 'Open Recent',
           enabled: recent.length > 0,
           submenu: recent.map((r) => ({ label: r.name.replace(/&/g, '&&'), sublabel: r.path, click: () => presentations.requestOpen(r.path) }))
         },
-        { label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', enabled: editing, click: act('home') },
+        { label: 'Home', accelerator: acceleratorFor('home'), enabled: editing, click: act('home') },
         { label: 'Close Presentation', accelerator: 'CmdOrCtrl+W', enabled: editing, click: act('home') },
         { type: 'separator' },
         { ...shown('Save Version', 'saveVersion'), enabled: editing },

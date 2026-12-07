@@ -37,7 +37,7 @@ const nameDialog = async (text, button) => { await win.locator('.ui-dialog input
 const toHome = async () => { await s.clickMenu(['File', 'Home']); await win.waitForSelector('.home') }
 
 // ---------- folders
-t.match('Start heading above the tiles', await win.locator('section[aria-label="Start"] h2').innerText(), /^Start$/)
+t.match('first run: the welcome stands in for the Start heading, above the tiles', await win.locator('section[aria-label="Start"] h2').innerText(), /^Make your first presentation$/)
 await win.locator('[data-place="library"]').click({ button: 'right' }); await menuClick('New folder'); await nameDialog('Teaching', 'Create')
 t.ok('new folder: on disk', await until(() => existsSync(join(library, 'Teaching'))))
 t.ok('new folder: in the sidebar, and shown', await until(async () => (await tree()).join() === 'Teaching' && /Teaching/.test(await win.locator('.home-header h1').innerText())))
