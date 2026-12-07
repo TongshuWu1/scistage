@@ -138,6 +138,24 @@ interface NudgeItem {
   base: NudgeBase
   /** The inline values the drag's preview overwrites, to put back. */
   had: Record<string, string>
+  /** Screen pixels per pixel of the space its translate is in (its parent's), measured: the editor's zoom and any scaled frame. */
+  k: { x: number; y: number }
+}
+
+/**
+ * Screen pixels per CSS pixel of the space an element's translate moves it in: its parent's, with every
+ * transform of the frames around it (a fixed stage scaled to fit) and the editor's zoom. Measured, not
+ * assumed. A rotated frame is not undone (its box is not a scale).
+ */
+export function screenScaleOf(el: Element, fallback: number): { x: number; y: number } {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const h = p as HTMLElement
+    if (h.offsetWidth > 0 && h.offsetHeight > 0) {
+      const r = h.getBoundingClientRect()
+      return { x: r.width / h.offsetWidth, y: r.height / h.offsetHeight }
+    }
+  }
+  return { x: fallback, y: fallback }
 }
 const NUDGE_PROPS = ['translate', 'position', 'left', 'top'] as const
 
@@ -245,10 +263,11 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
       delete g.clone
     }
     /** The overrides a nudge by dx, dy gives each item; a reason instead when one of them cannot be nudged. */
+    /** dx, dy in screen pixels; each item gets them in its own space. */
     const nudgeSets = (g: Gesture, dx: number, dy: number): { id: string; set: Record<string, string | null> }[] | string => {
       const out: { id: string; set: Record<string, string | null> }[] = []
       for (const n of g.nudge ?? []) {
-        const set = nudgeStyle(n.base, dx, dy)
+        const set = nudgeStyle(n.base, dx / n.k.x, dy / n.k.y)
         if ('refused' in set) return set.refused as string
         out.push({ id: n.id, set })
       }
@@ -282,7 +301,7 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
           if (!nel) return []
           const had: Record<string, string> = {}
           for (const k of NUDGE_PROPS) if (nel.style.getPropertyValue(k)) had[k] = nel.style.getPropertyValue(k)
-          return [{ id: nid, el: nel, base: nudgeBaseOf(nel), had }]
+          return [{ id: nid, el: nel, base: nudgeBaseOf(nel), had, k: screenScaleOf(nel, latest.current.scale) }]
         })
         const r = nudgeSets(g, 0, 0)
         if (typeof r === 'string') g.refused = r
@@ -334,7 +353,7 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
         if (g.clone) dropClone(g)
         if (g.refused) return setDrag({ target: null, alt: false, mode: 'flow', refused: g.refused })
         unNudge(g)
-        const sets = nudgeSets(g, dx / sc, dy / sc)
+        const sets = nudgeSets(g, dx, dy)
         if (typeof sets === 'string') return setDrag({ target: null, alt: false, mode: 'flow', refused: sets })
         for (const { id, set } of sets) {
           const n = g.nudge!.find((x) => x.id === id)!
@@ -409,7 +428,7 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
       }
       // In a flow: a plain drag nudges (one undo step for all items); Alt moves it to the place the line shows.
       if (!e.altKey) {
-        const sets = g.refused ? [] : nudgeSets(g, dx, dy)
+        const sets = g.refused ? [] : nudgeSets(g, e.clientX - g.x0, e.clientY - g.y0)
         end()
         if (typeof sets === 'string') return
         const key = `nudge:${sets.map((x) => x.id).join(',')}:${g.x0},${g.y0}`
