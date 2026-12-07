@@ -22,6 +22,11 @@
 /* Objects that are not on the slide at the click being edited: a dashed outline, and what is in them faint. */
 .comp.ghost { outline: calc(1.5px * var(--inv)) dashed var(--deck-placeholder); outline-offset: calc(2px * var(--inv)); }
 .comp.ghost > :not(.step-badge) { opacity: .25; }
+/* The same marks on the objects of an imported HTML slide: the page draws the object (faint when it is a
+   ghost), and a frame over its rectangle carries the dashed line and the badge. */
+.html-mark { position: absolute; pointer-events: none; }
+.html-mark.ghost { outline: calc(1.5px * var(--inv)) dashed var(--deck-placeholder); outline-offset: calc(2px * var(--inv)); }
+.html-mark.marked { outline: calc(2px * var(--inv)) solid var(--accent); outline-offset: calc(2px * var(--inv)); }
 /* Objects that the click under the pointer animates. */
 .comp.marked { outline: calc(2px * var(--inv)) solid var(--accent); outline-offset: calc(2px * var(--inv)); }
 /* The "show later clicks" eye is on by default, and says so in the accent colour. */

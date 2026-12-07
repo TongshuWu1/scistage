@@ -2133,7 +2133,7 @@ export function App(): React.JSX.Element {
             {playingNow ? (
               <Stage key={playingNow.token} deck={deck} slide={realSlide} number={index + 1} step={playingNow.click} fromStep={playingNow.click - 1} stillVideos />
             ) : (
-              <Stage deck={deck} slide={slide} number={index + 1} step={null} editing={editing} />
+              <Stage deck={deck} slide={slide} home={realSlide} number={index + 1} step={null} editing={editing} />
             )}
             {hiddenHere.length > 0 && !preview && (
               <div className="hidden-chip" role="status">

@@ -43,6 +43,7 @@ export function fixCss(deck: Deck): string {
 [data-ss-free] { box-sizing: border-box; margin: 0 !important; }
 :where([data-ss-freebox]) { position: relative; }
 [data-ss-hidden] { visibility: hidden !important; }
+[data-ss-later] { opacity: .25 !important; }
 .ss-paused, .ss-paused * { animation-play-state: paused !important; }
 [data-ss-lifted] { opacity: .28 !important; transition: none !important; }
 [data-ss-ghost] { position: absolute !important; left: 0 !important; top: 0 !important; margin: 0 !important; box-sizing: border-box !important; max-width: none !important; max-height: none !important; pointer-events: none !important; z-index: 2147483000 !important; opacity: .85 !important; rotate: -1.5deg !important; box-shadow: var(--ss-ui-lift), 0 0 0 1.5px var(--ss-ui-accent) !important; transition: none !important; animation: none !important; }`

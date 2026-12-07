@@ -77,6 +77,44 @@ function start(el: HTMLElement, a: Anim, theme: Theme, stay: boolean): Animation
 }
 
 /**
+ * Start the animations of an object that the HTML layer draws (a slide of an imported deck), on its own
+ * element in the slide's shadow root. The page's CSS places that element, so:
+ * - a move is a shift from where the element is drawn (`translate`, added to what the page gives it),
+ *   never left/top, which mean nothing for an element in the page flow;
+ * - a change of size plays only on a freely placed element, whose size is SciStage's;
+ * - a colour that stands for "its own colour" is left out of the frame, so the page's colour is used.
+ * `drawn` is the object as React has drawn it. `changeOnly` is a Change: only place, size and turn play.
+ */
+function startHtml(el: Element, anims: Anim[], drawn: Component, theme: Theme, stay: boolean, changeOnly: boolean): Animation[] {
+  const free = el.hasAttribute('data-ss-free')
+  const at = boundsOf(drawn)
+  const own = drawn.type === 'text' || drawn.type === 'latex' ? drawn.props.color : undefined
+  const out: Animation[] = []
+  for (const a of anims) {
+    if (a.inside) continue
+    let css = a.css
+    let composite: CompositeOperation = 'replace'
+    let valueOf = (v: string | number): string | number | undefined => v
+    if (a.part === 'box' && (a.css === 'left' || a.css === 'top')) {
+      const x = a.css === 'left'
+      css = 'translate'
+      composite = 'add'
+      valueOf = (v) => (x ? `${parseFloat(String(v)) - at.x}px 0px` : `0px ${parseFloat(String(v)) - at.y}px`)
+    } else if (a.part === 'box' && (a.css === 'width' || a.css === 'height')) {
+      if (!free) continue
+    } else if (a.part === 'text' && a.css === 'color' && !changeOnly) {
+      valueOf = (v) => (v === own ? undefined : typeof v === 'string' ? resolveColor(v, theme) : v)
+    } else if (a.part !== 'box') continue
+    const frames = a.keyframes.map((k) => {
+      const v = valueOf(k.value)
+      return { offset: k.offset, ...(v === undefined ? {} : { [css]: v }), ...(k.easing ? { easing: k.easing } : {}) }
+    })
+    out.push(el.animate(frames, { delay: a.delay, duration: a.duration, easing: a.easing, iterations: a.iterations, fill: stay ? 'both' : 'backwards', composite }))
+  }
+  return out
+}
+
+/**
  * A line going from one pair of ends to another. Its parts are SVG attributes, which keyframes cannot
  * set, so an animation without keyframes keeps the time (delay, length, curve; it ends and is cancelled
  * like the others) and every frame the line is drawn for the moment that animation is at.
@@ -127,9 +165,13 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
   const beat = slide.beats[step - 1]
   const running: Animation[] = []
   let stopped = false
+  const ownEl = (id: string): HTMLElement | undefined => [...stage.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id)
+  // The objects of an imported HTML slide are drawn in the shadow root of the slide's HTML layer.
+  const page = stage.querySelector(':scope > .html-host')?.shadowRoot ?? null
+  const pageEl = (id: string): Element | null => page?.querySelector(`[data-ss-id="${CSS.escape(id)}"]`) ?? null
   for (const item of beat?.items ?? []) {
     const def = clipDef(item.clip)
-    const el = [...stage.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === item.target)
+    const el = ownEl(item.target)
     if (!def) continue
     const from = isVisibleAt(slide, item.target, step - 1) ? objectAt(slide, item.target, step - 1) : null
     const to = isVisibleAt(slide, item.target, step) ? objectAt(slide, item.target, step) : null
@@ -147,6 +189,9 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
           return a.part === 'line' ? moveEnds(on, a, to) : start(on, a, theme, leaves)
         })
       : []
+    const inPage = el ? null : pageEl(item.target)
+    const drawn = to ?? from
+    if (inPage && drawn) mine.push(...startHtml(inPage, keyframesFor(item, def, from, to), drawn, theme, leaves, def.tracks === 'auto'))
     running.push(...mine)
     if (leaves) {
       void Promise.all(mine.map((a) => a.finished)).then(
@@ -159,12 +204,15 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
   for (const c of slide.components) {
     const enter = paragraphEnter(slide, c, step)
     const def = enter ? clipDef(enter.item.clip) : undefined
-    const el = [...stage.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === c.id)
-    const paragraph = el?.querySelectorAll<HTMLElement>(':scope > .rt-box > .rt > *')[enter?.paragraph ?? -1]
-    if (!enter || !def || !paragraph) continue
+    if (!enter || !def) continue
     const shown = objectAt(slide, c.id, step)
+    const boxAnims = keyframesFor(enter.item, def, null, shown).filter((a) => a.part === 'box')
+    const paragraph = ownEl(c.id)?.querySelectorAll<HTMLElement>(':scope > .rt-box > .rt > *')[enter.paragraph]
     // What moves the whole box (fade, fly, zoom, wipe) moves the paragraph; the rest has no meaning for one paragraph.
-    for (const a of keyframesFor(enter.item, def, null, shown)) if (a.part === 'box') running.push(...start(paragraph, a, theme, false))
+    if (paragraph) for (const a of boxAnims) running.push(...start(paragraph, a, theme, false))
+    // In an imported HTML slide the paragraph is its own element (a list item, a <p>) and carries its number.
+    const inPage = paragraph || !shown ? null : (pageEl(c.id)?.querySelector(`[data-ss-para="${enter.paragraph}"]`) ?? null)
+    if (inPage && shown) running.push(...startHtml(inPage, boxAnims, shown, theme, false, false))
   }
   return () => {
     stopped = true
