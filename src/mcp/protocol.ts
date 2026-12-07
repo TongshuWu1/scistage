@@ -158,6 +158,10 @@ export interface McpState {
    * through the extension. Settings wins when both have.
    */
   desktop: 'settings' | 'extension' | null
+  /** "Keep SciStage in the tray when I close the window" (spec M4). */
+  keepInTray: boolean
+  /** The connected AI apps, one entry per connection (spec M4: the tray's status line). */
+  apps: ('desktop' | 'code' | 'other')[]
   /**
    * The Claude Desktop extension that connected is from before the bridge took its tools from the app, so it
    * keeps an old tool list until it is installed again (drag the .mcpb in once more).

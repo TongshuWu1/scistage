@@ -9,6 +9,7 @@ import tokensCss from '../renderer/src/theme/tokens.css?inline'
 import controlsCss from '../renderer/src/components/controls.css?inline'
 import { PageShow } from './docShow'
 import { listenAlways } from '@core/deckRuntime'
+import { CODE_RAN, fontFaceFamilies, runDeckScripts, waitForFonts } from '@core/codeLoader'
 
 /**
  * The player of an exported HTML deck (spec I 9 and 7.4). The page is the deck itself: its <html>, <body>,
@@ -126,9 +127,41 @@ function blank(c: HTMLCanvasElement, x: CanvasRenderingContext2D): boolean {
   return true
 }
 
-function prepare(deck: Deck): Map<string, string> {
-  const { width: W, height: H } = deck.canvas
+/** One step of the boot, as the page recorded it (window.__ssBoot; docs/export-load-order.md). */
+export interface BootStep {
+  step: 'css' | 'indent' | 'fonts' | 'made-by-code' | 'code' | 'load-listeners' | 'posters' | 'show' | 'ready'
+  /** What held when the step started, for tests: the order is checked by what each step finds. */
+  facts: Record<string, unknown>
+}
+
+/**
+ * The exported page's boot, in this order and nowhere else (docs/export-load-order.md says the same in words).
+ * The deck runtime (script#ss-runtime) has run while the page was parsed; the deck's own scripts were written
+ * inert, so nothing of the deck's has run yet.
+ *  1. css: the deck CSS to its container form, embedded files pointed at, the frame classes, the fit.
+ *  2. indent: the export's indentation out of the slides.
+ *  3. fonts: the deck's own @font-face families, at most 1.5 s.
+ *  4. made-by-code: the kept copies of what the deck's code makes, out (the code makes them again).
+ *  5. code: the deck's scripts, in the browser's order (core/codeLoader).
+ *  6. load-listeners: the DOMContentLoaded and load listeners the code added.
+ *  7. posters: canvases still blank get their poster.
+ *  8. show: the first position (data-ss-current, the click state), and the runtime's ss:enter.
+ *  9. ready: window gets ss:code-ran.
+ */
+async function boot(deck: Deck): Promise<{ urls: Map<string, string>; show: PageShow }> {
+  const log: BootStep[] = []
+  Object.defineProperty(window, '__ssBoot', { value: log, configurable: true })
+  const step = (name: BootStep['step'], facts: Record<string, unknown> = {}): void => {
+    log.push({ step: name, facts })
+  }
+  const madeByCode = (): number => document.querySelectorAll('[data-ss-made-by-code]').length
+  const families = fontFaceFamilies(`${deck.styles?.docCss ?? ''}\n${deck.styles?.css ?? ''}`)
+  const fontsReady = (): boolean => families.every((f) => document.fonts.check(`16px "${f.replace(/"/g, '\\"')}"`))
   const sheet = document.getElementById('ss-deck-css')
+
+  // 1.
+  step('css')
+  const { width: W, height: H } = deck.canvas
   if (sheet) sheet.textContent = rewriteDeckCss(sheet.textContent ?? '', { size: deck.canvas }).css
   const urls = pointAtEmbeddedFiles()
   const fix = document.createElement('style')
@@ -138,29 +171,12 @@ function prepare(deck: Deck): Map<string, string> {
   document.documentElement.classList.add('ss-html', 'ss-frame')
   document.body.classList.add('ss-body', 'ss-frame')
   for (const el of document.querySelectorAll('[data-ss-frame]')) el.classList.add('ss-frame')
-  stripIndentation(document.body)
-  // Canvases show their poster until the deck's code draws them. The code has already run (the player is a
-  // module, so it runs after the deck's classic scripts): a canvas it drew keeps its drawing, and a blank
-  // one (a demo that draws when started) shows the poster.
-  for (const c of document.querySelectorAll<HTMLCanvasElement>('canvas[data-ss-poster]')) {
-    const img = new Image()
-    img.onload = () => {
-      const x = c.getContext('2d')
-      if (!x || !blank(c, x)) return
-      // The poster fills the canvas's pixels, whatever transform the deck's code set on its context.
-      x.save()
-      x.setTransform(1, 0, 0, 1, 0, 0)
-      x.drawImage(img, 0, 0, c.width, c.height)
-      x.restore()
-    }
-    img.src = c.dataset['ssPoster'] ?? ''
-  }
   const fit = (): void => {
     const k = Math.min(innerWidth / W, innerHeight / H)
-    const s = document.documentElement.style
-    s.setProperty('--ss-zoom', String(k))
-    s.setProperty('--ss-left', `${(innerWidth / k - W) / 2}px`)
-    s.setProperty('--ss-top', `${(innerHeight / k - H) / 2}px`)
+    const st = document.documentElement.style
+    st.setProperty('--ss-zoom', String(k))
+    st.setProperty('--ss-left', `${(innerWidth / k - W) / 2}px`)
+    st.setProperty('--ss-top', `${(innerHeight / k - H) / 2}px`)
   }
   fit()
   addEventListener('resize', fit)
@@ -168,7 +184,63 @@ function prepare(deck: Deck): Map<string, string> {
   const ring = resolveColor(deck.controls.color, deck.theme)
   document.documentElement.style.setProperty('--ss-trigger-ring', ring)
   document.documentElement.style.setProperty('--ss-trigger-glow', `color-mix(in srgb, ${ring} 25%, transparent)`)
-  return urls
+
+  // 2.
+  step('indent')
+  stripIndentation(document.body)
+
+  // 3.
+  step('fonts', { families })
+  await waitForFonts(document, families)
+
+  // 4. to 6. A page with the code off (the presenter's Next picture: <html data-ss-code="off"> or ?code=off)
+  // runs none of it and keeps the kept copies, so no second live copy of the deck's code runs.
+  const codeOff = document.documentElement.dataset['ssCode'] === 'off' || new URLSearchParams(location.search).get('code') === 'off'
+  step('made-by-code', { fontsReady: fontsReady(), madeByCode: madeByCode(), codeOff })
+  if (!codeOff) for (const e of document.querySelectorAll('[data-ss-made-by-code]')) e.remove()
+  step('code', { fontsReady: fontsReady(), madeByCode: madeByCode(), containerCss: !!sheet?.textContent?.includes('.ss-html') || !sheet, codeOff })
+  const run = codeOff ? { ran: [], problems: [] } : await runDeckScripts(window, (p) => console.warn('Deck code:', p), () => step('load-listeners'))
+  if (!log.some((x) => x.step === 'load-listeners')) step('load-listeners')
+
+  // 7.
+  const canvases = Array.from(document.querySelectorAll<HTMLCanvasElement>('canvas[data-ss-poster]'))
+  step('posters', { ran: run.ran, canvases: canvases.length })
+  await Promise.all(canvases.map((c) => posterOn(c)))
+
+  // 8.
+  const show = new PageShow(deck, (src) => urls.get(src) ?? src)
+  step('show')
+  show.go({ slide: slideFromHash(deck) ?? 0, step: 0 })
+
+  // 9.
+  step('ready', { current: document.querySelector<HTMLElement>('[data-ss-root][data-ss-current]')?.dataset['ssSlide'] ?? null })
+  dispatchEvent(new Event(CODE_RAN))
+  return { urls, show }
+}
+
+const POSTER_WAIT_MS = 1500
+
+/** A canvas still blank after the deck's code ran gets its poster, filling its pixels whatever transform its context has. */
+async function posterOn(c: HTMLCanvasElement): Promise<void> {
+  const src = c.dataset['ssPoster']
+  if (!src) return
+  // Wait for the load event, never img.decode(): in the app's show frame decode() can stay pending forever
+  // although the picture has loaded, and the boot would stop here (slide 15's demo of the RL deck never started).
+  // A poster that takes longer than POSTER_WAIT_MS is left out rather than holding up the show.
+  const img = new Image()
+  const loaded = await new Promise<boolean>((done) => {
+    const t = setTimeout(() => done(false), POSTER_WAIT_MS)
+    img.onload = () => (clearTimeout(t), done(true))
+    img.onerror = () => (clearTimeout(t), done(false))
+    img.src = src
+  })
+  if (!loaded) return
+  const x = c.getContext('2d')
+  if (!x || !blank(c, x)) return
+  x.save()
+  x.setTransform(1, 0, 0, 1, 0, 0)
+  x.drawImage(img, 0, 0, c.width, c.height)
+  x.restore()
 }
 
 /** "#7" = slide 7, "#slide-id" = the slide with that id. */
@@ -209,7 +281,12 @@ function Player({ deck, show }: { deck: Deck; show: PageShow }): React.JSX.Eleme
     else void document.documentElement.requestFullscreen?.().catch(() => undefined)
   }
 
-  useEffect(() => show.go({ slide: state.slide, step: state.step }), [show, state.slide, state.step])
+  // On its own (a file opened in a browser) the page follows its own state. Framed, it never does: there every move
+  // comes from the app through at() below, which moves the page at once. Following the state too would replay a
+  // move late (effects run after paint), after a newer one, and leave the page and the deck's code on the wrong slide.
+  useEffect(() => {
+    if (!framed) show.go({ slide: state.slide, step: state.step })
+  }, [show, state.slide, state.step])
   useEffect(() => {
     const on = (): void => setFullscreen(document.fullscreenElement !== null)
     document.addEventListener('fullscreenchange', on)
@@ -309,16 +386,14 @@ const UI_CSS = `
 .blank-screen { position: fixed; inset: 0; background: #000; }
 .blank-screen[data-blank='white'] { background: #fff; }`
 
-function start(): void {
+async function start(): Promise<void> {
   const parsed = parseDeck(document.getElementById('ss-deck')?.textContent ?? '')
   if (!parsed.ok) {
     console.error('SciStage: this presentation could not be read.', parsed.error)
     return
   }
   const deck = parsed.deck
-  const urls = prepare(deck)
-  const show = new PageShow(deck, (src) => urls.get(src) ?? src)
-  show.go({ slide: slideFromHash(deck) ?? 0, step: 0 })
+  const { show } = await boot(deck)
   const host = document.createElement('ss-ui')
   document.documentElement.append(host)
   const shadow = host.attachShadow({ mode: 'open' })
@@ -337,4 +412,4 @@ function start(): void {
   )
 }
 
-start()
+void start()

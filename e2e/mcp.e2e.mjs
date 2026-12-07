@@ -298,6 +298,47 @@ t.equal('…and makes two clicks: the text appears, then the picture pulses', be
   t.equal('…the slide has a looping open trigger and a toggle on the card that brings the answer in', triggers.map((x) => [x.on.open ? 'open' : x.on.click, x.loop ?? x.mode, x.items.map((i) => [i.target, i.clip])]), [['open', true, [[arrow, 'pulse']]], [card, 'toggle', [[answer, 'fade-in']]]])
 }
 await call(client, 'run_commands', { label: 'Remove the test clicks', commands: [{ id: 'beats.remove', params: { slideId: firstSlide, click: 2 } }, { id: 'beats.remove', params: { slideId: firstSlide, click: 1 } }] })
+
+// ---------- fixes from the AI trial (design/ai-build-trial.md): the guide's limits are check_slide's, the results
+// example fills a layout's boxes in one batch, titles are drawn semibold, cards line up, replace_media keeps the name.
+{
+  t.ok('get_guide: the limits are filled in, the same numbers check_slide uses', !guideText.includes('{{') && /never below 28 px/.test(guideText) && /at least 80 px on every side/.test(guideText) && /top 40% of the slide/.test(guideText))
+  const blocks = [...guideText.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1])
+  const results = blocks.find((b) => b.includes('$1.placeholders.title'))
+  r = await call(client, 'run_commands', { label: 'Add results slide', commands: JSON.parse(results.replaceAll('<id>', firstSlide)) })
+  t.ok("the guide's results example runs as one batch, filling the layout's title and body", !r.isError, textOf(r))
+  const made = json(r).results[0]
+  const res = JSON.parse(textOf(await call(client, 'get_slide', { slideId: made.slideId })))
+  const title = res.components.find((c) => c.id === made.placeholders.title)
+  const body = res.components.find((c) => c.id === made.placeholders.body)
+  t.equal('…the title says Results in semibold, the body is the left column with five spaced bullets', [title?.props.content[0].runs[0].text, title?.props.weight, title?.props.bold, body?.layout.w, body?.props.content.length, body?.props.content[0].spaceAfter], ['Results', 600, false, 820, 5, 48])
+  t.ok('…and its check finds no problem and no top-heavy advice', /no problems found/.test(textOf(r)) && !/topHeavy/.test(textOf(r)), textOf(r))
+  // Drawn: the title's text is 600 in the slide list (the same Stage draws the editor, the show, PDF and export).
+  const weightOf = async (i) => win.locator('.thumb').nth(i).locator('.rt').first().evaluate((e) => getComputedStyle(e).fontWeight)
+  t.equal('…the title is drawn at weight 600', await until(async () => (await weightOf(made.index)) === '600') && (await weightOf(made.index)), '600')
+
+  // Two short bullets in the top of a tall body box: advice, measured by where the words end, not by the box.
+  r = await call(client, 'run_commands', { label: 'A thin slide', commands: [
+    { id: 'slides.add', params: { afterSlideId: made.slideId, layout: 'content' } },
+    { id: 'objects.update', params: { slideId: '$1.slideId', ids: ['$1.placeholders.title'], patch: [{ path: 'props.content', value: [{ type: 'p', list: null, level: 0, runs: [{ text: 'Outline' }] }] }] } },
+    { id: 'objects.update', params: { slideId: '$1.slideId', ids: ['$1.placeholders.body'], patch: [{ path: 'props.content', value: [{ type: 'p', list: 'bullet', level: 0, runs: [{ text: 'One' }] }, { type: 'p', list: 'bullet', level: 0, runs: [{ text: 'Two' }] }] }] } }
+  ] })
+  t.ok('two bullets at the top of the slide: no problem, but advice to spread them out', !r.isError && /no problems found/.test(textOf(r)) && /Advice \(not problems\):\n- \S+ \[topHeavy\]/.test(textOf(r)), textOf(r))
+
+  // The card example: no outline (stroke: null), text at the top.
+  const card = JSON.parse(blocks.find((b) => b.includes('"valign": "top"')))
+  r = await call(client, 'run_commands', { label: 'A card', commands: [{ id: 'objects.add', params: { slideId: made.slideId, objects: [card] } }] })
+  const cardId = json(r).results?.[0]?.ids?.[0]
+  const cardNow = JSON.parse(textOf(await call(client, 'get_slide', { slideId: made.slideId }))).components.find((c) => c.id === cardId)
+  t.equal("the guide's card example: accepted, no outline, text at the top", [r.isError ?? false, cardNow?.props.stroke.width, cardNow?.props.valign], [false, 0, 'top'])
+
+  // replace_media without a name keeps the file's name.
+  r = await call(client, 'add_image', { slideId: made.slideId, data: PNG, mime: 'image/png', name: 'Robot setup', box: { x: 1000, y: 240, w: 800, h: 600 } })
+  const robot = json(r)
+  r = await call(client, 'replace_media', { objectId: robot.id, data: Buffer.from(readFileSync(fixture('photo.png'))).toString('base64'), mime: 'image/png' })
+  t.ok('replace_media without a name keeps the name given at add_image', !r.isError && /-Robot-setup\.png$/.test(json(r).src), textOf(r))
+  await call(client, 'run_commands', { label: 'Remove the trial slides', commands: [{ id: 'slides.delete', params: { slideId: made.slideId } }, { id: 'slides.delete', params: { slideId: json(await call(client, 'get_deck')).slides[2].id } }] })
+}
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" onload="alert(1)"><script>alert(2)</script><rect width="400" height="300" fill="#1f6feb"/><image href="https://example.com/x.png"/></svg>'
 r = await call(client, 'add_image', { slideId: firstSlide, data: Buffer.from(svg).toString('base64'), mime: 'image/svg+xml', name: 'diagram', box: { x: 100, y: 100, w: 400, h: 300 } })
 t.ok('add_image SVG: added, and says what was removed', !r.isError && /Removed from the SVG: 1 script, 1 event handler, 1 outside file/.test(textOf(r)), textOf(r))

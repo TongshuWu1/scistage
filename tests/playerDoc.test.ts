@@ -3,6 +3,7 @@ import { buildPlayerDocument, embeddedDeckJson, identityAttrs, unchangedExport }
 import { parseDeck, type Deck } from '@core/schema'
 import { htmlDeck } from './htmlFixture'
 import { authorCss } from '@core/css'
+import { fontFaceFamilies, runsAsCode } from '@core/codeLoader'
 
 const slides = (deck: Deck): { id: string; markup: string }[] =>
   deck.slides.map((s, i) => ({ id: s.id, markup: `<section class="slide" data-ss-root=""><h2 data-ss-id="t${i}">Slide ${i + 1}</h2><p data-ss-id="p${i}">a <b>b</b></p></section>` }))
@@ -43,11 +44,12 @@ describe('the exported page of an imported deck (spec I 9)', () => {
     expect(at('id="ss-deck"')).toBeLessThan(at('id="ss-player"'))
     expect(at('id="ss-player"')).toBeLessThan(at('id="ss-runtime"'))
     expect(at('id="ss-runtime"')).toBeLessThan(at('src="assets/code/deck.js"'))
-    expect(page).toContain('<script src="assets/code/deck.js" crossorigin></script>')
-    expect(page).toContain('<script type="module">import x from "./x.js"; if (a < b) {} // <\\/script></script>')
+    // Running code is written inert: the player runs it at its place in the boot (docs/export-load-order.md).
+    expect(page).toContain('<script type="text/x-ss-code" src="assets/code/deck.js" crossorigin></script>')
+    expect(page).toContain('<script type="text/x-ss-code" data-ss-type="module">import x from "./x.js"; if (a < b) {} // <\\/script></script>')
     expect(page).toContain('<script type="application/json" id="data">{"n": 1}</script>')
-    expect(at('assets/code/deck.js')).toBeLessThan(at('type="module">import'))
-    expect(at('type="module">import')).toBeLessThan(at('id="data"'))
+    expect(at('assets/code/deck.js')).toBeLessThan(at('data-ss-type="module">import'))
+    expect(at('data-ss-type="module">import')).toBeLessThan(at('id="data"'))
   })
   it('carries the deck, which reads back as the same deck', () => {
     const r = parseDeck(embeddedDeckJson(page)!)
@@ -63,7 +65,7 @@ describe('the exported page of an imported deck (spec I 9)', () => {
   })
   it('one file: code inline, pictures streamed in at the mark, and the hash still holds', () => {
     const one = buildPlayerDocument({ deck, slides: slides(deck), player: 'p()', codeText: { 'assets/code/deck.js': 'go()' }, assetsMark: true })
-    expect(one).toContain('<script data-ss-file="assets/code/deck.js">go()</script>')
+    expect(one).toContain('<script type="text/x-ss-code" data-ss-file="assets/code/deck.js">go()</script>')
     expect(one).not.toContain('src="assets/code/deck.js"')
     expect(unchangedExport(one)).toBe(true)
     const blocks = '<script type="application/octet-stream" data-asset="assets/a.png" data-mime="image/png">AAAA</script><script type="application/octet-stream" data-asset="assets/b.mp4" data-mime="video/mp4">BBBB</script>'
@@ -122,16 +124,10 @@ describe('what the page writes as it is (round trip, spec I 9)', () => {
 })
 
 describe('what the deck code made (spec I 9)', () => {
-  const page = (code: Deck['code']) => buildPlayerDocument({ deck: { ...htmlDeck, code }, slides: htmlDeck.slides.map((s) => ({ id: s.id, markup: `<section data-ss-root="" data-ss-slide="${s.id}"><p data-ss-id="m" data-ss-made-by-code>made</p></section>` })) })
-  it('is in the page, and taken away right before the code runs (so the code makes the only copy)', () => {
-    const p = page([{ id: 'c1', name: 'a.js', text: 'make()' }])
+  it('is in the page as written (the player takes it out right before the code runs)', () => {
+    const p = buildPlayerDocument({ deck: { ...htmlDeck, code: [{ id: 'c1', name: 'a.js', text: 'make()' }] }, slides: htmlDeck.slides.map((s) => ({ id: s.id, markup: `<section data-ss-root="" data-ss-slide="${s.id}"><p data-ss-id="m" data-ss-made-by-code>made</p></section>` })) })
     expect(p).toContain('<p data-ss-id="m" data-ss-made-by-code>made</p>')
-    const drop = p.indexOf('id="ss-before-code"')
-    expect(drop).toBeGreaterThan(p.indexOf('id="ss-player"'))
-    expect(drop).toBeLessThan(p.indexOf('>make()</script>'))
-  })
-  it('stays when the deck has no code', () => {
-    expect(page([])).not.toContain('ss-before-code')
+    expect(p).not.toContain('ss-before-code')
   })
 })
 
@@ -151,5 +147,27 @@ describe('one-file pages: files written in place as named data: URLs', () => {
     expect(unchangedExport(page)).toBe(true)
     expect(unchangedExport(page.replace('base64,QUJD"', 'base64,QUJE"'))).toBe(true) // the file's bytes are not part of the hash
     expect(unchangedExport(page.replace('alt=""', 'alt="x"'))).toBe(false)
+  })
+})
+
+describe('deck code in the page (core/codeLoader)', () => {
+  const code: Deck['code'] = [
+    { id: 'c1', name: 'deck.js', file: 'assets/code/deck.js' },
+    { id: 'c2', name: 'mod', text: 'go()', type: 'module' },
+    { id: 'c3', name: 'data', text: '{"n": 1}', type: 'application/json', elementId: 'data' },
+    { id: 'c4', name: 'classic', text: 'x()', type: 'text/javascript' }
+  ]
+  const page = buildPlayerDocument({ deck: { ...htmlDeck, code }, slides: slides(htmlDeck) })
+
+  it('writes running scripts inert, keeping their real type, and data blocks as they are', () => {
+    expect(page).toContain('<script type="text/x-ss-code" src="assets/code/deck.js" crossorigin></script>')
+    expect(page).toContain('<script type="text/x-ss-code" data-ss-type="module">go()</script>')
+    expect(page).toContain('<script type="text/x-ss-code" data-ss-type="text/javascript">x()</script>')
+    expect(page).toContain('<script type="application/json" id="data">{"n": 1}</script>')
+  })
+
+  it('finds families and running types', () => {
+    expect(fontFaceFamilies('@font-face{font-family:"A B";src:url(x)} @font-face { src: url(y); font-family: C }')).toEqual(['A B', 'C'])
+    expect([undefined, 'module', 'text/javascript', 'application/ecmascript', 'application/json', 'text/x-template'].map(runsAsCode)).toEqual([true, true, true, true, false, false])
   })
 })

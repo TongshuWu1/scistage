@@ -47,6 +47,7 @@ export function fixCss(deck: Deck): string {
 [data-ss-trigger] { cursor: pointer; }
 [data-ss-trigger]:focus { outline: none; }
 [data-ss-later] { opacity: .25 !important; }
+[data-ss-peek] { opacity: .35 !important; visibility: visible !important; transition: none !important; outline: 1.5px dashed var(--ss-ui-trigger) !important; outline-offset: 3px !important; }
 .ss-paused, .ss-paused * { animation-play-state: paused !important; }
 [data-ss-lifted] { opacity: .28 !important; transition: none !important; }
 [data-ss-ghost] { position: absolute !important; left: 0 !important; top: 0 !important; margin: 0 !important; box-sizing: border-box !important; max-width: none !important; max-height: none !important; pointer-events: none !important; z-index: 2147483000 !important; opacity: .85 !important; rotate: -1.5deg !important; box-shadow: var(--ss-ui-lift), 0 0 0 1.5px var(--ss-ui-accent) !important; transition: none !important; animation: none !important; }`

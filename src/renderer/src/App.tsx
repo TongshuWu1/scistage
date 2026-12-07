@@ -45,7 +45,7 @@ import { playTrigger, type TriggerRun } from './motion/play'
 import { MiniToolbar } from './components/MiniToolbar'
 import { QuickWheel, type WheelColor, type WheelSlot } from './components/QuickWheel'
 import { captureVideoFrame, measureMedia } from './mediaTools'
-import { AiActivityDialog, AiChip, AiConnectDialog, AiConsentDialog, useAi } from './ai/Ai'
+import { AiActivityDialog, AiChip, AiConnectDialog, AiConsentDialog, AiTrayReturn, useAi } from './ai/Ai'
 import { activeEditor, commitActiveEditor, onEditorChange, peekActiveEditor, RichEditor, type Committed } from './components/RichEditor'
 import { HtmlTextEditor } from './html/HtmlTextEditor'
 import { isHtmlSlide } from './html/HtmlSlide'
@@ -274,6 +274,8 @@ export function App(): React.JSX.Element {
     // realSlide changes with every edit; only a new selection or another slide picks the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownTrigger, realSlide.id])
+  // Shown open is a view of one visit to the slide: another slide closes it, so coming back shows the slide closed (C2.1).
+  useEffect(() => setTrig((t) => (t && t.slideId !== realSlide.id ? null : t)), [realSlide.id])
   // An "If clicked" that was chosen and left with nothing in it is not kept once its object is no longer
   // selected or shown (cleanup C1.2): when the person's latest step did only that, the step is taken away.
   // Anything else (an older deck, a step that did more, Claude's step, nothing to undo) is left as it is.
@@ -307,12 +309,18 @@ export function App(): React.JSX.Element {
   const drawerItems = drawerView ? (drawerTrigger?.items ?? []) : (realSlide.beats[editStep - 1]?.items ?? [])
   /** An object before and after one of the drawer's animations. */
   const drawerEnds = (item: ClipUse): { from: Component | null; to: Component | null } => (drawerView ? triggerEnds(realSlide, editStep, item) : { from: objectAt(realSlide, item.target, editStep - 1), to: objectAt(realSlide, item.target, editStep) })
+  /** What only the trigger shown closed brings in: drawn as dashed ghosts (C2.1). */
+  const triggerGhostIds = useMemo(
+    () => (closedTrigger ? closedTrigger.items.filter((i) => clipKind(i.clip) === 'enter' && appearsOn(realSlide, i.target) === 0).map((i) => i.target) : []),
+    [realSlide, closedTrigger]
+  )
+  /** Imported objects of the trigger shown closed whose hidden parts the click shows (RL's cards): peeked into as ghosts (C2.1). */
+  const peekIds = useMemo(() => (closedTrigger ? [...new Set([closedTrigger.on.click, ...closedTrigger.items.filter((i) => i.clip === 'classes').map((i) => i.target)])] : []), [closedTrigger])
   const ghostIds = useMemo(() => {
     const later = editStep > 0 ? realSlide.components.filter((c) => !isVisibleAt(realSlide, c.id, editStep)).map((c) => c.id) : []
     if (!closedTrigger) return later
-    const waiting = closedTrigger.items.filter((i) => clipKind(i.clip) === 'enter' && appearsOn(realSlide, i.target) === 0).map((i) => i.target)
-    return [...new Set([...later, ...waiting])]
-  }, [realSlide, editStep, closedTrigger])
+    return [...new Set([...later, ...triggerGhostIds])]
+  }, [realSlide, editStep, closedTrigger, triggerGhostIds])
   // A click played as a preview ends by itself. (Hooks stay up here: further down the slide show returns early.)
   const playingNow = playingClick && playingClick.slideId === realSlide.id && playingClick.click <= clickCount(realSlide) ? playingClick : null
   const playLength = playingNow ? beatLength(realSlide, playingNow.click, deck) : 0
@@ -497,6 +505,8 @@ export function App(): React.JSX.Element {
           setSaveState('saved')
         } else {
           // Keep the work in memory and try again after 1, 2, 5, then every 10 seconds.
+          // A save problem needs the person: a window in the tray comes back (spec M4, R8). Once, not at every retry.
+          if (!a.retrying) window.scistage.needPerson()
           setSaveState('failed')
           setSaveError(r.error)
           a.retrying = true
@@ -1875,7 +1885,7 @@ export function App(): React.JSX.Element {
    * is left with "Back to normal" or Esc. The playhead's held moment has its own, on the held stage.
    */
   const editModeNow = (): EditMode | undefined => shownOpen
-    ? { kind: 'trigger', name: `Shown open: ${triggerName(shownOpen.on.click)} clicked`, says: 'changes you make here happen when it is clicked', backLabel: 'Show closed', backTip: 'Show it as it is before the click', back: () => setTrig((t) => (t && t.kind === 'click' ? { ...t, open: false } : t)) }
+    ? { kind: 'trigger', name: `Shown open: ${triggerName(shownOpen.on.click)} clicked`, says: 'changes you make here happen when it is clicked', backLabel: 'Show closed', backTip: 'Show it as it is before the click', back: () => showTrigger(shownOpen.on.click, false) }
     : trigView?.kind === 'open'
       ? { kind: 'trigger', name: 'When the slide opens', says: 'what plays by itself when the slide opens', backLabel: 'Back to Start', backTip: 'Back to Start, where edits change the slide itself', back: () => setTrig(null) }
       : closedInDrawer
@@ -1883,6 +1893,14 @@ export function App(): React.JSX.Element {
         : editStep > 0
         ? { kind: 'click', name: `Click ${editStep}`, says: 'changes you make here happen on this click', backLabel: 'Back to Start', backTip: 'Back to Start, where edits change the slide itself', back: () => pickClick(0) }
         : undefined
+  /**
+   * Show a click trigger closed or open: the banner's "Show closed", the pill on the object and the Animation
+   * tab's Show as are this one action (C2.1).
+   */
+  const showTrigger = (objectId: string, open: boolean): void => {
+    if (editingId !== null) commitText()
+    setTrig({ kind: 'click', objectId, open, slideId: realSlide.id })
+  }
   /** Select a click of this slide to edit (0 = Start). Open text is closed first, and what is selected stays selected. */
   const pickClick = (click: number): void => {
     if (editingId !== null) commitText()
@@ -1995,6 +2013,10 @@ export function App(): React.JSX.Element {
           ? (realSlide.beats[hoverClick - 1]?.items.map((i) => i.target) ?? [])
           : [],
     onHandHover: setHoverHand,
+    // The pill is on selected objects with a click trigger, and on the one shown open while it is (C2.1).
+    statePill: { ids: [...selectedIds.filter((id) => clickTrigger(realSlide, id)), ...(shownOpen ? [shownOpen.on.click] : [])], openId: shownOpen?.on.click ?? null, onShow: showTrigger },
+    triggerGhostIds,
+    peekIds,
     // The ways objects take on the click being edited; bending one is one undo step. Not while a trigger is shown instead of the click.
     paths: editStep > 0 && preview === null && !shownOpen && !trigView ? { click: editStep, onPath: (itemId, path, label) => void execute('motion.update', { slideId: realSlide.id, itemId, patch: { path } }, { label }) } : undefined,
     previewId,
@@ -2078,6 +2100,7 @@ export function App(): React.JSX.Element {
         <AiActivityDialog ai={ai} onClose={() => setAiDialog(null)} />
       ) : null}
       <AiConsentDialog ai={ai} />
+      <AiTrayReturn ai={ai} />
     </>
   )
 

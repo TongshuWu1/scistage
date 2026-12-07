@@ -2,7 +2,7 @@
 // spec I6 from the slides as the window draws them, and the deck's code runs in it, in the sandboxed player://
 // frame. One player: the app says where the show is, the deck runtime runs the deck's enter code, and the page's
 // player draws the click steps and plays the triggers. Keys and clicks the page does not take come back to the app.
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { FORMAT, checker, fixture, launchApp, outputDir } from './helpers.mjs'
@@ -52,6 +52,10 @@ deck.code.push({
 })
 deck.code.push(demoAdapter(deck.code, 1))
 deck.codeStubs = ['progress']
+// Slide 2's canvas is not drawn by any code, so the page paints its poster (as RL's demos show before they start).
+// The boot must get past the posters in the show frame too: img.decode() stayed pending there and stopped it.
+deck.slides[1].components.find((c) => c.id === 'canvas-2').props.poster = 'assets/poster.png'
+copyFileSync(fixture('photo.png'), join(dir, 'assets', 'poster.png'))
 // As many decks do (sample b): slides take no clicks unless .active, which only the deck's own navigation sets.
 deck.styles.css += '\n.slide { pointer-events: none }\n.slide.active { pointer-events: auto }'
 writeFileSync(file, JSON.stringify(deck))
@@ -77,13 +81,20 @@ await win.waitForSelector('.thumb')
 await win.locator('.thumb').first().click()
 await s.menu('present')
 t.ok('the show runs the deck on its page', await until(() => win.locator('.presenter').evaluate((p) => p.dataset.code === 'running'), 20000))
-t.equal("it is SciStage's exported page, not a fixture", await inFrame(() => [!!document.getElementById('ss-player'), !!document.getElementById('ss-deck'), !!document.getElementById('ss-before-code')]), [true, true, true])
+t.equal("it is SciStage's exported page, not a fixture, and it boots as an exported file does (docs/export-load-order.md)", await inFrame(() => [!!document.getElementById('ss-player'), !!document.getElementById('ss-deck'), (window.__ssBoot ?? []).map((x) => x.step).join(' ')]), [true, true, 'css indent fonts made-by-code code load-listeners posters show ready'])
 t.equal('one runtime on the page: the one that talks to the app', await inFrame(() => [document.querySelectorAll('script#ss-runtime').length, [...document.scripts].filter((s) => s.textContent.includes('"__ssRuntime", { value:')).length, document.getElementById('ss-runtime').textContent.includes('listen: true')]), [1, 1, true])
 t.equal('the notice says the code runs, as a chip in the controls', await win.locator('.sc-controls .sc-notice.code-notice').count(), 1)
 const chip = await win.locator('.sc-notice').boundingBox()
 const count = await win.locator('.sc-count').boundingBox()
 t.ok('the chip sits beside the counter, at the bottom right', chip && count && chip.x + chip.width <= count.x + 1 && Math.abs(chip.y + chip.height / 2 - (count.y + count.height / 2)) < 4, JSON.stringify([chip, count]))
 await shootFrame('showpage-notice-chip.png')
+t.ok('the boot gets past the posters in the show frame: ready, and the canvas no code draws shows its poster', await until(() => inFrame(() => {
+  const c = document.getElementById('sched')
+  // The frame's origin is opaque (sandboxed), so a poster drawn on the canvas taints it: tainted = painted.
+  let painted
+  try { painted = !!c && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v) => v !== 0) } catch { painted = true }
+  return (window.__ssBoot ?? []).some((x) => x.step === 'ready') && painted
+}), 5000), JSON.stringify(await inFrame(async () => [(window.__ssBoot ?? []).map((x) => x.step), document.getElementById('sched')?.outerHTML.slice(0, 200)])))
 t.equal("the page's own controls are not drawn (the app draws them)", await inFrame(() => document.querySelector('ss-ui')?.shadowRoot?.querySelector('.ss-ui-root') ?? null), null)
 t.equal('the code ran: enter code for slide 1, the stub for #progress, its own element', await inFrame(() => [window.entered, document.getElementById('progress')?.hasAttribute('data-ss-stub'), document.querySelectorAll('#by-code').length]), [[1], true, 1])
 t.equal('the kept copy of what the code made is gone (the code makes it)', await inFrame(() => document.querySelectorAll('[data-ss-id="html-2"]').length), 0)
@@ -141,7 +152,9 @@ for (let k = 0; k < 3; k++) {
 await win.keyboard.press('PageUp')
 await until(async () => (await pageAt())[0] === 1)
 const again = await spinRate()
-t.ok('demo: after three round trips it runs again, as one loop (no doubles)', again > 5 && again < once * 1.5, `${once} then ${again}`)
+// On a failure, say what the page knew: how often the demo started, its frame request, and whether the frame draws.
+const demoState = () => inFrame(() => new Promise((res) => { const t0 = performance.now(); let n = 0; const tick = () => { n++; if (performance.now() - t0 < 300) requestAnimationFrame(tick); else res({ starts: window.spinStarts, raf: demos.spin.raf, slide: window.scistage.slide, visibility: document.visibilityState, rafIn300ms: n }) }; requestAnimationFrame(tick); setTimeout(() => res({ starts: window.spinStarts, raf: demos.spin.raf, slide: window.scistage.slide, visibility: document.visibilityState, rafIn300ms: n, timedOut: true }), 1000) }))
+t.ok('demo: after three round trips it runs again, as one loop (no doubles)', again > 5 && again < once * 1.5, `${once} then ${again}; ${again > 5 && again < once * 1.5 ? '' : JSON.stringify(await demoState())}`)
 t.equal('demo: started once per visit (the start-up one stopped by the show)', await inFrame(() => window.spinStarts), 1 + 1 + 1 + 3 + 1)
 t.equal('no errors in the app', s.errors, [])
 t.equal('no code problems reported', await win.evaluate(() => window.scistage.presentInfo?.().then((i) => i?.codeErrors ?? []) ?? []), [])
@@ -171,7 +184,11 @@ await s.close()
   const src1 = await pv.locator('.pv-current img.stage-live').getAttribute('src')
   t.ok("presenter Now: moves with the audience's demo", await until(async () => (await pv.locator('.pv-current img.stage-live').getAttribute('src')) !== src1, 3000))
   const [W, H] = [deck.canvas?.width ?? 1920, deck.canvas?.height ?? 1080]
-  const colour = await pv.locator('.pv-current img.stage-live').evaluate(async (img, [W, H]) => {
+  const colour = await pv.locator('.pv-current img.stage-live').evaluate(async (live, [W, H]) => {
+    // A copy of the picture showing now: the live <img> gets a new frame 15 times a second, and decode() on an image
+    // whose src changes meanwhile fails ("The source image cannot be decoded").
+    const img = new Image()
+    img.src = live.src
     await img.decode()
     const c = document.createElement('canvas')
     c.width = img.naturalWidth

@@ -17,7 +17,7 @@ const { autoUpdater } = electronUpdater
  * user a new version exists, and downloads/installs only when they click.
  * Updates work for the installed (setup wizard) version, not the portable zip.
  */
-export function setupUpdater(getWindow: () => BrowserWindow | null): {
+export function setupUpdater(getWindow: () => BrowserWindow | null, onReady: () => void = () => undefined): {
   check: (manual: boolean) => void
   download: () => void
   install: () => void
@@ -36,7 +36,11 @@ export function setupUpdater(getWindow: () => BrowserWindow | null): {
     send({ state: 'available', version })
   })
   autoUpdater.on('download-progress', (p) => send({ state: 'downloading', version, percent: Math.round(p.percent) }))
-  autoUpdater.on('update-downloaded', () => send({ state: 'ready', version }))
+  autoUpdater.on('update-downloaded', () => {
+    send({ state: 'ready', version })
+    // "Restart to update" is in the window, so a window in the tray comes back for it (spec M4, R8).
+    onReady()
+  })
   autoUpdater.on('error', (err) => {
     // A failed background check (offline, no release yet) should stay quiet.
     if (manualCheck) send({ state: 'error', message: err?.message?.split('\n')[0] ?? 'Update check failed' })

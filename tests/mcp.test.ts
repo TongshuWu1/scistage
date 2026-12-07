@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseDeck, type Deck } from '@core/schema'
 import { CLEAN_DARK } from '@core/theme'
 import { batchLabel, changedObjects, resolveRefs, runBatch, touchedSlides } from '../src/mcp/batch'
-import { checkSlide, contrastRatio, describeProblems, parseColor } from '../src/mcp/check'
+import { checkSlide, contrastRatio, describeProblems, MIN_TEXT_PX, parseColor } from '../src/mcp/check'
 import { helloAccepted, LineReader, MAX_LINE_BYTES, parseHello, parseRequest } from '../src/mcp/protocol'
 import { TOOLS } from '../src/mcp/tools'
 
@@ -128,7 +128,12 @@ describe('check_slide rules', () => {
   }
   const kinds = (components: unknown[], overflow: string[] = [], extra: Record<string, unknown> = {}) => {
     const { d, s } = slide(components, extra)
-    return checkSlide(d, s, overflow).map((p) => `${p.id}:${p.kind}`)
+    return checkSlide(d, s, overflow).filter((p) => !p.advice).map((p) => `${p.id}:${p.kind}`)
+  }
+  /** The advice only (margins, unused room), with measured text bottoms. */
+  const advice = (components: unknown[], textBottom: Record<string, number> = {}) => {
+    const { d, s } = slide(components)
+    return checkSlide(d, s, [], textBottom).filter((p) => p.advice).map((p) => `${p.id}:${p.kind}`)
   }
 
   it('a tidy slide has no problems', () => {
@@ -139,7 +144,7 @@ describe('check_slide rules', () => {
   })
   it('off the slide, partly or wholly', () => {
     const { d, s } = slide([text('a', 1800, 100, 400, 100), text('b', 2000, 100, 100, 100)])
-    const p = checkSlide(d, s)
+    const p = checkSlide(d, s).filter((x) => !x.advice)
     expect(p.map((x) => `${x.id}:${x.kind}`)).toEqual(['a:offCanvas', 'b:offCanvas'])
     expect(p[0]!.message).toMatch(/sticks out/)
     expect(p[1]!.message).toMatch(/entirely off/)
@@ -155,7 +160,7 @@ describe('check_slide rules', () => {
     expect(kinds([{ id: 'card', type: 'shape', layout: { x: 100, y: 100, w: 800, h: 400 }, props: {} }, text('a', 150, 150, 600, 100)])).toEqual([])
     expect(kinds([text('a', 100, 100, 400, 100), { id: 'l', type: 'line', props: { points: [[0, 150], [600, 150]] } }])).toEqual([])
   })
-  it('text under 24 px, including runs with their own size, and small equations', () => {
+  it('text under MIN_TEXT_PX (28 px, as the guide says), including runs with their own size, and small equations', () => {
     expect(kinds([text('a', 100, 100, 600, 100, { fontSize: 20 })])).toEqual(['a:smallText'])
     expect(kinds([{ ...text('a', 100, 100, 600, 100), props: { content: [{ runs: [{ text: 'big' }, { text: 'tiny', size: 12 }] }], fontSize: 40 } }])).toEqual(['a:smallText'])
     expect(kinds([{ id: 'e', type: 'latex', layout: { x: 100, y: 100, w: 600, h: 100 }, props: { latex: 'x', fontSize: 18 } }])).toEqual(['e:smallText'])
@@ -170,10 +175,36 @@ describe('check_slide rules', () => {
   })
   it('theme colours follow the theme', () => {
     const d = deckOf({ schemaVersion: 2, theme: CLEAN_DARK, slides: [{ id: 's', components: [text('a', 100, 100, 600, 100, { color: '#202020' })] }] })
-    expect(checkSlide(d, d.slides[0]!).map((p) => p.kind)).toEqual(['contrast'])
+    expect(checkSlide(d, d.slides[0]!).filter((p) => !p.advice).map((p) => p.kind)).toEqual(['contrast'])
   })
   it('skips contrast where the background is a picture or a gradient', () => {
     expect(kinds([text('a', 100, 100, 600, 100, { color: '#eeeeee' })], [], { background: { kind: 'gradient', from: '#ffffff', to: '#000000' } })).toEqual([])
+  })
+  it('text of 28 px passes, 27 px does not', () => {
+    expect(MIN_TEXT_PX).toBe(28)
+    expect(kinds([text('a', 100, 100, 600, 100, { fontSize: 28 })])).toEqual([])
+    expect(kinds([text('a', 100, 100, 600, 100, { fontSize: 27 })])).toEqual(['a:smallText'])
+  })
+  it('advice: nearer than 80 px to an edge, except boxes that span the slide that way', () => {
+    expect(advice([text('a', 120, 80, 1680, 120), text('b', 120, 260, 1680, 720)])).toEqual([])
+    expect(advice([text('a', 120, 80, 1680, 120), text('n', 1700, 980, 200, 60), text('b', 120, 260, 1680, 600)])).toEqual(['n:margin'])
+    // A full-slide background and a full-width band are meant to touch the edges.
+    expect(advice([{ id: 'bg', type: 'shape', layout: { x: 0, y: 0, w: 1920, h: 1080 }, props: {} }, { id: 'band', type: 'shape', layout: { x: 0, y: 900, w: 1920, h: 100 }, props: {} }, text('b', 120, 260, 1680, 600)])).toEqual([])
+    const { d, s } = slide([text('n', 40, 300, 600, 100), text('b', 120, 260, 1680, 600)])
+    expect(checkSlide(d, s).find((p) => p.id === 'n')?.message).toMatch(/closer than 80 px to the left edge/)
+  })
+  it('advice: everything in the top 40 %, by where the words end when measured', () => {
+    const title = { ...text('t', 120, 80, 1680, 110), role: 'title' }
+    // Bullets in a tall box: the box reaches y 940, but its words end at y 380.
+    expect(advice([title, text('b', 120, 240, 1680, 700)], { t: 180, b: 380 })).toEqual(['b:topHeavy'])
+    expect(advice([title, text('b', 120, 240, 1680, 700)], { t: 180, b: 700 })).toEqual([])
+    // Unmeasured: the box counts.
+    expect(advice([title, text('b', 120, 240, 1680, 700)])).toEqual([])
+    // A slide with only its title is not "top-heavy".
+    expect(advice([title], { t: 180 })).toEqual([])
+  })
+  it('describes advice apart from problems', () => {
+    expect(describeProblems('s', [{ id: 'n', kind: 'margin', advice: true, message: 'Near.' }])).toBe('Slide s: no problems found.\nAdvice (not problems):\n- n [margin]: Near.')
   })
   it('reads colours, and computes WCAG contrast', () => {
     expect(parseColor('#fff')).toEqual([255, 255, 255])

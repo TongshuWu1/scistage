@@ -51,7 +51,9 @@ export function MiniToolbar(props: {
     if (!el || !area || boxes.length === 0) return setPos((old) => (old === null ? old : null))
     const left = Math.min(...boxes.map((b) => b.left))
     const right = Math.max(...boxes.map((b) => b.right))
-    const top = Math.min(...boxes.map((b) => b.top))
+    // The Closed | Open pill over a selected object's top edge (C2.1) counts as part of it: the bar goes above it.
+    const pills = [...document.querySelectorAll('main.canvas .state-pill')].map((p) => p.getBoundingClientRect()).filter((p) => boxes.some((b) => p.left < b.right && p.right > b.left && p.top < b.top && p.bottom > b.top))
+    const top = Math.min(...boxes.map((b) => b.top), ...pills.map((p) => p.top))
     const bottom = Math.max(...boxes.map((b) => b.bottom))
     const { width: w, height: h } = el.getBoundingClientRect()
     const x = Math.min(Math.max((left + right) / 2 - w / 2, area.left + 4), area.right - w - 4)
