@@ -518,7 +518,8 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     begin('stylesheets')
     say('Reading the stylesheets')
     const sheets = (await h.js<{ sheets: { href: string; media: string; text: string | null; owner: string }[]; rem: number; base: string }>('window.__ss.css()')) as { sheets: { href: string; media: string; text: string | null; owner: string }[]; rem: number; base: string }
-    const scriptList = await h.js<{ src: string | null; type: string; text: string | null }[]>('window.__ss.scripts()')
+    const scriptList = await h.js<{ src: string | null; id: string | null; type: string; text: string | null }[]>('window.__ss.scripts()')
+    const removedIds = await h.js<string[]>('window.__ss.removedIds()')
     const pageErrors = [...h.errors]
     h.close()
     h = null
@@ -624,8 +625,8 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     for (const s of scriptList) {
       if (s.src) {
         const rel = await bring(s.src, 'script')
-        scripts.push({ file: rel, src: s.src, type: s.type || undefined })
-      } else scripts.push({ file: null, text: s.text ?? '', type: s.type || undefined })
+        scripts.push({ file: rel, src: s.src, type: s.type || undefined, ...(s.id ? { id: s.id } : {}) })
+      } else scripts.push({ file: null, text: s.text ?? '', type: s.type || undefined, ...(s.id ? { id: s.id } : {}) })
     }
 
     // ---- posters, and the addresses inside each slide's HTML ----
@@ -735,6 +736,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       slides,
       css: { slide: intoAssets(cssParts.join('\n')), doc: intoAssets(docParts.join('\n')) },
       scripts,
+      removedIds,
       resources,
       report
     }

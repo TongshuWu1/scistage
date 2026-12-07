@@ -49,10 +49,18 @@ describe('deck format', () => {
     if (!r.ok) expect(r.error).toMatch(/Not valid JSON/)
   })
 
+  it('opens a format 6 file (clicks as clips, no deck code) as format 7 with its clicks unchanged', () => {
+    const six = { ...sampleDeck, schemaVersion: 6, slides: sampleDeck.slides.map((sl, i) => (i === 0 ? { ...sl, beats: [{ id: 'c1', items: [{ id: 'i1', target: sl.components[0]!.id, clip: 'fade-in', at: 0 }] }] } : sl)) }
+    const r = parseDeck(JSON.stringify(six))
+    if (!r.ok) throw new Error(r.error)
+    expect(r.deck.schemaVersion).toBe(7)
+    expect(r.deck.slides[0]!.beats).toEqual(six.slides[0]!.beats)
+    expect(r.deck.code).toBeUndefined()
+  })
+
   it('says so when the file comes from a newer SciStage', () => {
-    const newer = SCHEMA_VERSION + 1
-    const r = parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: newer }))
-    expect(r).toEqual({ ok: false, error: `This presentation was made with a newer SciStage (format ${newer}). Update SciStage to open it.` })
+    const r = parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: SCHEMA_VERSION + 1 }))
+    expect(r).toEqual({ ok: false, error: `This presentation was made with a newer SciStage (format ${SCHEMA_VERSION + 1}). Update SciStage to open it.` })
     expect(parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 0 })).ok).toBe(false)
     expect(parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 'two' })).ok).toBe(false)
   })

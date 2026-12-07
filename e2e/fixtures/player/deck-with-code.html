@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Deck with code (fixture)</title>
+<!-- A stand-in for the exported page of spec I6 (one frame chain, every slide root inside it), used by the
+     I3 tests until that page can be built. The runtime is injected by the app before anything here runs. -->
+<style>
+  @font-face { font-family: 'Fixture Serif'; src: url(assets/KaTeX_Main-Regular.woff2) format('woff2'); }
+  html, body { margin: 0; height: 100%; background: #0b1020; color: #e8ecf8; font: 32px/1.4 'Fixture Serif', serif; }
+  #app, #viewport, #stage { width: 100%; height: 100%; }
+  section[data-ss-root] { box-sizing: border-box; width: 100%; height: 100%; padding: 80px; }
+  section[data-ss-root][data-ss-off] { display: none; }
+  button { font: inherit; font-size: 24px; padding: 8px 20px; }
+  #progress { height: 4px; background: #4cc2ff; }
+</style>
+</head>
+<body>
+<div id="app"><div id="viewport"><div id="stage">
+  <section data-ss-root id="intro">
+    <h1>Deck code runs here</h1>
+    <p id="inline-ran">inline script did not run</p>
+    <button id="go" type="button">Run the demo</button> <span id="count">0</span>
+  </section>
+  <section data-ss-root id="demo">
+    <h1>A canvas drawn by the deck</h1>
+    <canvas id="plot" width="480" height="240"></canvas>
+    <p><input id="field" value="type here"></p>
+  </section>
+</div></div></div>
+<script>
+  // A deck's own navigation: SciStage owns that, so these are never called.
+  document.addEventListener('keydown', function () { document.body.dataset.deckNav = 'keydown' })
+  window.onclick = function () { document.body.dataset.deckNav = 'click' }
+  // A frame element the import removed: a placeholder stands in for it.
+  document.getElementById('progress').style.width = '10%'
+  // An element nobody has: reported in the presenter view.
+  document.getElementById('no-such-thing')
+  document.getElementById('inline-ran').textContent = 'inline script ran'
+  var n = 0
+  document.getElementById('go').addEventListener('click', function () { document.getElementById('count').textContent = String(++n) })
+  var entered = []
+  window.scistage.onEnter(function (i) {
+    entered.push(i)
+    document.body.dataset.entered = entered.join(',')
+    if (i === 1) drawPlot()
+  })
+  window.addEventListener('ss:goto', function (e) { document.body.dataset.step = String(e.detail.step) })
+</script>
+<!-- crossorigin: the page has an opaque origin, so without it errors in this file would read only "Script error." -->
+<script src="assets/code/plot.js" crossorigin></script>
+</body>
+</html>

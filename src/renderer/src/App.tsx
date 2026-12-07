@@ -27,7 +27,7 @@ import type { Intent } from '@core/present'
 import { NotesPane } from './components/Notes'
 import { NameDialog } from './components/NameDialog'
 import { SkinDialog } from './components/SkinDialog'
-import { AudienceView, PresenterView, usePresentKeys } from './components/Present'
+import { AudienceView, CodeNotice, PresenterView, useCodeFrame, usePresentKeys } from './components/Present'
 import { Stage, type Drawn, type StageEditing, type Tool } from './components/Stage'
 import { Dock, storedDockWidth, type DockTab } from './properties/Dock'
 import { kindOf, Properties } from './properties/Properties'
@@ -1152,6 +1152,7 @@ export function App(): React.JSX.Element {
   const sendIntent = useCallback((intent: Intent): void => window.scistage.presentIntent(intent), [])
   const stopPresenting = (): void => sendIntent({ type: 'exit' })
   const presentDigits = usePresentKeys(show !== null, sendIntent)
+  const showCode = useCodeFrame(deck, show?.role === 'audience')
 
   // The main process says where the slide show is, and when it has ended.
   useEffect(
@@ -1481,10 +1482,11 @@ export function App(): React.JSX.Element {
     return (
       <ThemeContext.Provider value={deck.theme}>
         {show.role === 'audience' ? (
-          <AudienceView deck={deck} state={show.state} send={sendIntent} digits={presentDigits} />
+          <AudienceView deck={deck} state={show.state} send={sendIntent} digits={presentDigits} code={showCode} />
         ) : (
-          <PresenterView deck={deck} state={show.state} send={sendIntent} digits={presentDigits} />
+          <PresenterView deck={deck} state={show.state} send={sendIntent} digits={presentDigits} codeErrors={show.codeErrors} />
         )}
+        <CodeNotice deck={deck} />
       </ThemeContext.Provider>
     )
   }
