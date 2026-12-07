@@ -1,4 +1,4 @@
-import { clipDef, clipKind, EASES, paramOf, type ClipDef, type ClipKind, type TrackProp, type Value } from './clips'
+import { clipDef, clipKind, easeCss, easeKnown, paramOf, type ClipDef, type ClipKind, type MotionLib, type TrackProp, type Value } from './clips'
 import { boundsOf, rotationOf, setBounds } from './geometry'
 import { getPath, sameValue, setPath } from './paths'
 import { allIds, type Beat, type ClipUse, type Component, type Slide } from './schema'
@@ -56,8 +56,8 @@ function targetsOf(slide: Slide): Set<string> {
  * What an animation is called in the editor, such as "Pulse x2", or "Style change (open)" for an imported
  * element whose classes change (spec I 8): the classes it gains, else "no longer …" for the ones it loses.
  */
-export function clipLabel(item: ClipUse): string {
-  const def = clipDef(item.clip)
+export function clipLabel(item: ClipUse, lib: MotionLib): string {
+  const def = clipDef(item.clip, lib)
   if (!def) return item.clip
   if (item.clip === 'classes') {
     const add = classList(item.params?.['add'])
@@ -175,7 +175,7 @@ export function badgeOf(slide: Slide, id: string): { appears: number; later: num
  * an object appears at most once and leaves at most once, appears before it leaves,
  * and changes or is emphasised only on clicks where it is on the slide.
  */
-export function motionProblem(slide: Slide): string | null {
+export function motionProblem(slide: Slide, lib: MotionLib): string | null {
   // Top-level objects, and objects of an imported HTML slide at any depth (spec I 8, option a): the page
   // draws those in place. SciStage's own objects inside a group are still animated through their group.
   const top = targetsOf(slide)
@@ -188,10 +188,12 @@ export function motionProblem(slide: Slide): string | null {
   }
   const all = itemsOf(slide)
   for (const f of all) {
-    const def = clipDef(f.item.clip)
+    const def = clipDef(f.item.clip, lib)
     if (!def) return `There is no animation called "${f.item.clip}".`
     if (!top.has(f.item.target)) return `Click ${f.beat} animates "${f.item.target}", which is not an object of this slide. Objects inside a group are animated as one, through their group.`
     if (f.item.set && def.kind !== 'change') return `Only the "change" animation can set new values ("${def.name}" on click ${f.beat} has some).`
+    if (f.item.ease !== undefined && !easeKnown(f.item.ease, lib)) return `There is no curve (ease) called "${f.item.ease}". Use smooth, slowDown, speedUp, linear, overshoot, bounce, hold, a curve saved in this presentation, or "cubic-bezier(a,b,c,d)" with a and c between 0 and 1.`
+    if (f.item.path && !movesAlong(def)) return `"${def.name}" does not move the object, so it cannot have a path (click ${f.beat}).`
     // left/top mean nothing in a flow layout: moves and size changes are for top-level or freely placed objects.
     const parent = parentOf(slide.components, f.item.target)
     if (parent && parent.type === 'group' && parent.props?.arrange === 'flow' && Object.keys(f.item.set ?? {}).some((p) => p.startsWith('layout.'))) {
@@ -394,15 +396,16 @@ const hasOutline = (c: Component | null): boolean => c !== null && (c.type === '
  * React has drawn the `to` state (or, for an object that leaves, still draws `from`); every
  * animation holds its first frame during its delay, so nothing shows early.
  */
-export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null, to: Component | null): Anim[] {
+export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null, to: Component | null, lib: MotionLib): Anim[] {
   const duration = Math.max(0, item.ms ?? def.ms)
-  const easing = EASES[item.ease ?? def.ease].css
+  const easing = easeCss(item.ease ?? def.ease, lib)
   const iterations = def.repeat ? Math.max(1, Math.round(Number(paramOf(def, item.params, def.repeat.$param)))) : 1
-  // An out-and-back clip gives its curve to each half (on the keys), and runs evenly as a whole.
-  const base = { delay: item.at, duration, easing: def.easeEachPart ? 'linear' : easing, iterations }
+  // What has no keys of its own (a plain Change, a move along a path) runs through its curve as a whole.
+  const base = { delay: item.at, duration, easing, iterations }
   const a = from ?? to
   const b = to ?? from
   if (!a || !b) return []
+  const bent = (out: Anim[]): Anim[] => (item.path ? alongPath(out, item.path, boundsOf(a), rotationOf(b), base) : out)
 
   if (def.tracks === 'auto') {
     // Change: one animation for every animatable property that differs.
@@ -447,7 +450,7 @@ export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null
       const y = valueOf(b, prop)
       if (x !== undefined && y !== undefined) two(CSS_OF[prop].part, CSS_OF[prop].css, x, y)
     }
-    return out
+    return bent(out)
   }
 
   const resolve = (v: Value, prop: TrackProp): number | string | undefined => {
@@ -455,6 +458,15 @@ export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null
     if (v === '$to') return valueOf(b, prop)
     if (typeof v === 'number' || typeof v === 'string') return v
     if ('$param' in v) return paramOf(def, item.params, v.$param)
+    if ('$mix' in v) {
+      const [x, y] = [valueOf(a, prop), valueOf(b, prop)]
+      // Numbers are mixed; anything else (a colour) is the one it is nearer to.
+      return typeof x === 'number' && typeof y === 'number' ? x + (y - x) * v.$mix + (v.add ?? 0) : v.$mix < 0.5 ? x : y
+    }
+    if ('scale' in v) {
+      const start = valueOf(a, prop)
+      return typeof start === 'number' ? start * v.scale : start
+    }
     const start = valueOf(v.$from ? a : b, prop)
     const add = typeof v.add === 'number' ? v.add : Number(paramOf(def, item.params, v.add.$param))
     return typeof start === 'number' ? start + add * (v.times ?? 1) : start
@@ -469,38 +481,115 @@ export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null
     for (const k of t.keys) {
       const v = resolve(k.v, t.prop)
       if (v === undefined) break
-      const curve = k.ease ? EASES[k.ease].css : def.easeEachPart && k !== t.keys.at(-1) ? easing : null
+      // The animation's curve shapes each stretch between two keys (unless the key has a curve of its own), and
+      // the clip as a whole runs evenly, as the timing function of a CSS animation does. So a key at 75% of the
+      // clip is reached at 75% of its time. With two keys this is the same motion as one curve over the whole clip.
+      const curve = k.ease ? easeCss(k.ease, lib) : k !== t.keys.at(-1) ? easing : null
       keyframes.push({ offset: k.t, value: typeof v === 'number' && unit ? `${v}${unit}` : v, ...(curve ? { easing: curve } : {}) })
     }
     // A track the object has nothing for (a fill on a text box) is left out.
-    if (keyframes.length === t.keys.length && keyframes.length > 0) out.push({ part, css, keyframes, ...base })
+    if (keyframes.length === t.keys.length && keyframes.length > 0) out.push({ part, css, keyframes, ...base, easing: 'linear' })
   }
   // Appear and Disappear have nothing to play, but when they start late the object must wait for its moment.
   if (out.length === 0 && item.at > 0 && (def.kind === 'enter' || def.kind === 'exit')) {
     const shown = def.kind === 'enter' ? [0, 1] : [1, 0]
     out.push({ part: 'box', css: 'opacity', keyframes: [{ offset: 0, value: shown[0]! }, { offset: 1, value: shown[1]! }], ...base, duration: 0, easing: 'linear', iterations: 1 })
   }
-  return out
+  return bent(out)
+}
+
+/** How many straight pieces a curved path is played as. 48 look smooth for moves of several seconds. */
+export const PATH_SAMPLES = 48
+
+/** A point on the cubic Bezier from (0,0) to (1,0) with handles c1 and c2, and the direction it runs in there. */
+export function pathPoint(path: { c1: [number, number]; c2: [number, number] }, s: number): { u: number; v: number; du: number; dv: number } {
+  const [[a, b], [c, d]] = [path.c1, path.c2]
+  const r = 1 - s
+  return {
+    u: 3 * r * r * s * a + 3 * r * s * s * c + s * s * s,
+    v: 3 * r * r * s * b + 3 * r * s * s * d,
+    du: 3 * r * r * a + 6 * r * s * (c - a) + 3 * s * s * (1 - c),
+    dv: 3 * r * r * b + 6 * r * s * (d - b) - 3 * s * s * d
+  }
+}
+
+/**
+ * The same animations with the move bent along the use's path (spec A2, 5.2). The left and top animations
+ * are replaced by sampled ones: the straight move says how far along the object is at each moment (so an
+ * overshoot stays one), and the curve says where that is. Everything else plays as it was. A move shorter
+ * than 4 px is left straight. `home` is where the object is when a clip moves it on one axis only.
+ */
+function alongPath(out: Anim[], path: NonNullable<ClipUse['path']>, home: { x: number; y: number }, turnBase: number, base: { delay: number; duration: number; easing: string; iterations: number }): Anim[] {
+  const own = (css: string): Anim | undefined => out.find((x) => x.part === 'box' && x.css === css && !x.inside)
+  const [xs, ys] = [own('left'), own('top')]
+  if (!xs && !ys) return out
+  /** The value of a list of keyframes at one moment, going straight from key to key. */
+  const at = (anim: Anim | undefined, still: number, offset: number): number => {
+    if (!anim) return still
+    const keys = anim.keyframes.map((k) => ({ t: k.offset, v: parseFloat(String(k.value)) }))
+    const next = keys.findIndex((k) => k.t >= offset)
+    if (next <= 0) return (next === 0 ? keys[0]! : keys.at(-1)!).v
+    const [p, q] = [keys[next - 1]!, keys[next]!]
+    return q.t === p.t ? q.v : p.v + ((q.v - p.v) * (offset - p.t)) / (q.t - p.t)
+  }
+  const start = { x: at(xs, home.x, 0), y: at(ys, home.y, 0) }
+  const end = { x: at(xs, home.x, 1), y: at(ys, home.y, 1) }
+  const d = { x: end.x - start.x, y: end.y - start.y }
+  const length2 = d.x * d.x + d.y * d.y
+  if (length2 < 16) return out
+  // To the left of the direction of travel, as long as the travel itself (the slide's y points down).
+  const n = { x: d.y, y: -d.x }
+  const round = (v: number): number => Math.round(v * 100) / 100
+  const left: Anim['keyframes'] = []
+  const top: Anim['keyframes'] = []
+  const turn: Anim['keyframes'] = []
+  const turning = own('rotate')
+  let last = 0
+  for (let i = 0; i <= PATH_SAMPLES; i++) {
+    const offset = i / PATH_SAMPLES
+    const p = { x: at(xs, home.x, offset) - start.x, y: at(ys, home.y, offset) - start.y }
+    // How far along the straight line the move is at this moment, and how far beside it.
+    const along = (p.x * d.x + p.y * d.y) / length2
+    const beside = (p.x * n.x + p.y * n.y) / length2
+    const b = pathPoint(path, along)
+    left.push({ offset, value: `${round(start.x + b.u * d.x + (b.v + beside) * n.x)}px` })
+    top.push({ offset, value: `${round(start.y + b.u * d.y + (b.v + beside) * n.y)}px` })
+    if (path.turn) {
+      let angle = (Math.atan2(b.du * d.y + b.dv * n.y, b.du * d.x + b.dv * n.x) * 180) / Math.PI
+      // No jump from 179 to -179 degrees: keep to the turn nearest the sample before.
+      while (i > 0 && angle - last > 180) angle -= 360
+      while (i > 0 && angle - last < -180) angle += 360
+      last = angle
+      turn.push({ offset, value: `${round(at(turning, turnBase, offset) + angle)}deg` })
+    }
+  }
+  const sampled = (css: string, keyframes: Anim['keyframes']): Anim => ({ part: 'box', css, keyframes, ...base })
+  return [...out.filter((x) => x !== xs && x !== ys && !(path.turn && x === turning)), sampled('left', left), sampled('top', top), ...(path.turn ? [sampled('rotate', turn)] : [])]
+}
+
+/** Does this clip move the object from one place to another, so that its way there can be bent? */
+export function movesAlong(def: ClipDef): boolean {
+  return def.tracks === 'auto' || def.tracks.some((t) => t.prop === 'x' || t.prop === 'y')
 }
 
 /**
  * The item a paragraph of a "one by one" text box comes in with on click s: the box's own way of entering,
  * without its delay. Null when no paragraph of that box comes on that click, or the box just appears.
  */
-export function paragraphEnter(slide: Slide, c: Component, s: number): { item: ClipUse; paragraph: number } | null {
+export function paragraphEnter(slide: Slide, c: Component, s: number, lib: MotionLib): { item: ClipUse; paragraph: number } | null {
   if (c.type !== 'text' || c.props.reveal !== 'paragraphs') return null
   const found = itemsOf(slide).find((f) => f.item.target === c.id && kindOf(f.item) === 'enter')
   const first = found?.beat ?? 0
   const paragraph = s - first
-  if (!found || paragraph < 1 || paragraph >= c.props.content.length || itemLength(found.item) === 0) return null
+  if (!found || paragraph < 1 || paragraph >= c.props.content.length || itemLength(found.item, lib) === 0) return null
   return { item: { ...found.item, at: 0 }, paragraph }
 }
 
 /** How long a click's animations take in all, in milliseconds. */
-export function beatLength(slide: Slide, s: number): number {
+export function beatLength(slide: Slide, s: number, lib: MotionLib): number {
   const beat = slide.beats[s - 1]
-  const paragraphs = slide.components.map((c) => paragraphEnter(slide, c, s)).map((p) => (p ? itemLength(p.item) : 0))
-  return Math.max(0, ...paragraphs, ...(beat?.items ?? []).map((i) => i.at + itemLength(i)))
+  const paragraphs = slide.components.map((c) => paragraphEnter(slide, c, s, lib)).map((p) => (p ? itemLength(p.item, lib) : 0))
+  return Math.max(0, ...paragraphs, ...(beat?.items ?? []).map((i) => i.at + itemLength(i, lib)))
 }
 
 // ---- ids ---------------------------------------------------------------------------------
@@ -574,8 +663,8 @@ export function setLeaves(slide: Slide, ids: string[], click: number | null, cli
 }
 
 /** How long one item plays, with its repeats, without its delay. */
-export function itemLength(item: ClipUse): number {
-  const def = clipDef(item.clip)
+export function itemLength(item: ClipUse, lib: MotionLib): number {
+  const def = clipDef(item.clip, lib)
   if (!def) return 0
   const times = def.repeat ? Math.max(1, Math.round(Number(paramOf(def, item.params, def.repeat.$param)))) : 1
   return Math.max(0, item.ms ?? def.ms) * times
@@ -586,29 +675,39 @@ export type Starts = 'with' | 'after' | 'delay'
  * When an item of a click starts, in the words of the build order: together with the item before it
  * (the first one: on the click), when the item before it has ended, or after a delay of its own.
  */
-export function startsOf(beat: Beat, index: number): Starts {
+export function startsOf(beat: Beat, index: number, lib: MotionLib): Starts {
   const item = beat.items[index]
   const prev = beat.items[index - 1]
   if (!item) return 'with'
   if (item.at === (prev?.at ?? 0)) return 'with'
-  if (prev && item.at === prev.at + itemLength(prev)) return 'after'
+  if (prev && item.at === prev.at + itemLength(prev, lib)) return 'after'
   return 'delay'
 }
 /** The delay that makes an item start with, or after, the item before it. */
-export function delayFor(beat: Beat, index: number, starts: 'with' | 'after'): number {
+export function delayFor(beat: Beat, index: number, starts: 'with' | 'after', lib: MotionLib): number {
   const prev = beat.items[index - 1]
   if (!prev) return 0
-  return starts === 'with' ? prev.at : prev.at + itemLength(prev)
+  return starts === 'with' ? prev.at : prev.at + itemLength(prev, lib)
 }
 
-/** The same slide with these items of one click starting one after the other, `gap` milliseconds apart, from the first one's start. */
-export function staggerItems(slide: Slide, itemIds: string[], gap: number): Slide {
+export type StaggerOrder = 'build' | 'leftToRight' | 'topToBottom'
+/**
+ * The same slide with these items of one click starting one after the other, `gap` milliseconds apart, from
+ * the earliest start among them. In the order of the click's list, or of where their objects are on the slide
+ * after that click (objects at the same place keep the list's order).
+ */
+export function staggerItems(slide: Slide, itemIds: string[], gap: number, order: StaggerOrder = 'build'): Slide {
   return {
     ...slide,
-    beats: slide.beats.map((b) => {
-      const mine = b.items.filter((i) => itemIds.includes(i.id))
-      if (mine.length < 2) return b
-      const start = mine[0]!.at
+    beats: slide.beats.map((b, at) => {
+      const listed = b.items.filter((i) => itemIds.includes(i.id))
+      if (listed.length < 2) return b
+      const place = (i: ClipUse): number => {
+        const c = objectAt(slide, i.target, at + 1)
+        return c ? boundsOf(c)[order === 'leftToRight' ? 'x' : 'y'] : 0
+      }
+      const mine = order === 'build' ? listed : [...listed].sort((p, q) => place(p) - place(q))
+      const start = order === 'build' ? mine[0]!.at : Math.min(...mine.map((i) => i.at))
       return { ...b, items: b.items.map((i) => (mine.includes(i) ? { ...i, at: start + mine.indexOf(i) * gap } : i)) }
     })
   }

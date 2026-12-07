@@ -1,4 +1,4 @@
-import { clipDef } from '@core/clips'
+import { clipDef, type MotionLib } from '@core/clips'
 import { boundsOf } from '@core/geometry'
 import { isVisibleAt, keyframesFor, objectAt, paragraphEnter, type Anim } from '@core/motion'
 import type { Component } from '@core/schema'
@@ -119,7 +119,7 @@ function startHtml(el: Element, anims: Anim[], drawn: Component, theme: Theme, s
  * set, so an animation without keyframes keeps the time (delay, length, curve; it ends and is cancelled
  * like the others) and every frame the line is drawn for the moment that animation is at.
  */
-function moveEnds(el: HTMLElement, a: Anim, to: Component | null): Animation[] {
+function moveEnds(el: HTMLElement, a: Anim, to: Component | null, redraw: (() => void)[]): Animation[] {
   const svg = el.querySelector(':scope > svg.line')
   if (!svg || !to || to.type !== 'line') return []
   const ends = a.keyframes.map((k) => JSON.parse(String(k.value)) as [[number, number], [number, number]])
@@ -142,10 +142,18 @@ function moveEnds(el: HTMLElement, a: Anim, to: Component | null): Animation[] {
   let frame = 0
   const tick = (): void => {
     const state = timer.playState
-    if (state === 'idle' || state === 'finished') return draw(1)
-    draw(timer.effect?.getComputedTiming().progress ?? 0)
-    frame = requestAnimationFrame(tick)
+    if (state === 'idle') return draw(1)
+    // Held at a moment (the timeline's playhead): draw that moment once. There is no progress once the time is past the end.
+    const timing = timer.effect?.getComputedTiming()
+    const over = state === 'finished' || Number(timer.currentTime ?? 0) >= Number(timing?.endTime ?? 0)
+    draw(over ? 1 : (timing?.progress ?? 0))
+    if (state === 'running') frame = requestAnimationFrame(tick)
   }
+  // Moved to another moment by hand: draw again, and follow if it runs.
+  redraw.push(() => {
+    cancelAnimationFrame(frame)
+    tick()
+  })
   const end = (): void => {
     cancelAnimationFrame(frame)
     draw(1)
@@ -154,6 +162,16 @@ function moveEnds(el: HTMLElement, a: Anim, to: Component | null): Animation[] {
   timer.addEventListener('cancel', end)
   tick()
   return [timer]
+}
+
+/** A click that is playing: it can be ended, and (for the timeline) held at a moment or let run from one. */
+export interface Playing {
+  /** End everything at once. */
+  stop(): void
+  /** Hold every animation at `ms` after the click. */
+  hold(ms: number): void
+  /** Let it run on from `ms` after the click. */
+  runFrom(ms: number): void
 }
 
 /**
@@ -191,18 +209,19 @@ function insideOf(c: Component | null, path: string[] | undefined): Component | 
 /**
  * Play click `step` of a slide on a stage that already shows the state after that click (objects that
  * leave on it are still drawn as they were). `onLeft` is called for each leaving object when its
- * animations are over. Returns a function that ends everything at once.
+ * animations are over (`atOnce`: it had none). Returns what is playing: to end it, or to hold it at a moment.
  */
-export function playClick(stage: HTMLElement, slide: Slide, step: number, theme: Theme, onLeft: (id: string) => void): () => void {
+export function playClick(stage: HTMLElement, slide: Slide, step: number, theme: Theme, lib: MotionLib, onLeft: (id: string, atOnce: boolean) => void): Playing {
   const beat = slide.beats[step - 1]
   const running: Animation[] = []
+  const redraw: (() => void)[] = []
   let stopped = false
   const ownEl = (id: string): HTMLElement | undefined => [...stage.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id)
   // The objects of an imported HTML slide are drawn in the shadow root of the slide's HTML layer.
   const page = stage.querySelector(':scope > .html-host')?.shadowRoot ?? null
   const pageEl = (id: string): Element | null => page?.querySelector(`[data-ss-id="${CSS.escape(id)}"]`) ?? null
   for (const item of beat?.items ?? []) {
-    const def = clipDef(item.clip)
+    const def = clipDef(item.clip, lib)
     const el = ownEl(item.target)
     if (!def) continue
     const from = isVisibleAt(slide, item.target, step - 1) ? objectAt(slide, item.target, step - 1) : null
@@ -217,10 +236,10 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
     /** The animations of width and height, by the element they run on. */
     const sizing = new Map<HTMLElement, { shape: Component | null; anims: Animation[] }>()
     const mine = el
-      ? keyframesFor(item, def, from, to).flatMap((a) => {
+      ? keyframesFor(item, def, from, to, lib).flatMap((a) => {
           const on = elementOf(a)
           if (!on) return []
-          if (a.part === 'line') return moveEnds(on, a, to)
+          if (a.part === 'line') return moveEnds(on, a, to, redraw)
           const started = start(on, a, theme, leaves)
           if (a.part === 'box' && (a.css === 'width' || a.css === 'height')) {
             const known = sizing.get(on) ?? { shape: insideOf(to ?? from, a.inside), anims: [] }
@@ -233,22 +252,24 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
     for (const [on, { shape, anims }] of sizing) followSize(on, shape, anims)
     const inPage = el ? null : pageEl(item.target)
     const drawn = to ?? from
-    if (inPage && drawn) mine.push(...startHtml(inPage, keyframesFor(item, def, from, to), drawn, theme, leaves, def.tracks === 'auto'))
+    if (inPage && drawn) mine.push(...startHtml(inPage, keyframesFor(item, def, from, to, lib), drawn, theme, leaves, def.tracks === 'auto'))
     running.push(...mine)
     if (leaves) {
+      // With nothing to play (Disappear right on the click) it is gone at once, also while the click is held at a moment.
+      const atOnce = mine.length === 0
       void Promise.all(mine.map((a) => a.finished)).then(
-        () => !stopped && onLeft(item.target),
+        () => !stopped && onLeft(item.target, atOnce),
         () => undefined
       )
     }
   }
   // A text box that shows its paragraphs one by one: the paragraph of this click comes in the way the box did.
   for (const c of slide.components) {
-    const enter = paragraphEnter(slide, c, step)
-    const def = enter ? clipDef(enter.item.clip) : undefined
+    const enter = paragraphEnter(slide, c, step, lib)
+    const def = enter ? clipDef(enter.item.clip, lib) : undefined
     if (!enter || !def) continue
     const shown = objectAt(slide, c.id, step)
-    const boxAnims = keyframesFor(enter.item, def, null, shown).filter((a) => a.part === 'box')
+    const boxAnims = keyframesFor(enter.item, def, null, shown, lib).filter((a) => a.part === 'box')
     const paragraph = ownEl(c.id)?.querySelectorAll<HTMLElement>(':scope > .rt-box > .rt > *')[enter.paragraph]
     // What moves the whole box (fade, fly, zoom, wipe) moves the paragraph; the rest has no meaning for one paragraph.
     if (paragraph) for (const a of boxAnims) running.push(...start(paragraph, a, theme, false))
@@ -256,8 +277,22 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
     const inPage = paragraph || !shown ? null : (pageEl(c.id)?.querySelector(`[data-ss-para="${enter.paragraph}"]`) ?? null)
     if (inPage && shown) running.push(...startHtml(inPage, boxAnims, shown, theme, false, false))
   }
-  return () => {
-    stopped = true
-    for (const a of running) a.cancel()
+  const at = (ms: number, run: boolean): void => {
+    for (const a of running) {
+      a.pause()
+      a.currentTime = ms
+      // play() on an animation that is already over would start it again from the beginning.
+      const end = Number(a.effect?.getComputedTiming().endTime ?? 0)
+      if (run && ms < end) a.play()
+    }
+    for (const draw of redraw) draw()
+  }
+  return {
+    stop: () => {
+      stopped = true
+      for (const a of running) a.cancel()
+    },
+    hold: (ms) => at(ms, false),
+    runFrom: (ms) => at(ms, true)
   }
 }

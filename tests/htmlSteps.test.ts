@@ -3,7 +3,7 @@ import { easeOf, enterChoice, exitChoice, INSIDE, LIST_ORDER, MOVED_BY_CODE, SHO
 import { mapCapturedDeck } from '../src/core/htmlImport'
 import type { CapturedDeck, CapturedElementNode, CapturedSlide, StepDiff, TransitionRan } from '../src/core/htmlCapture'
 import { dropOrphans, isVisibleAt, motionProblem, objectAt, settleMotion, viewAt } from '../src/core/motion'
-import { clipDef, paramOf } from '../src/core/clips'
+import { clipDef, NO_LIB, paramOf } from '../src/core/clips'
 import { NESTED_TARGETS_FORMAT, parseDeck, SCHEMA_VERSION, type Slide } from '../src/core/schema'
 
 // ---- small builders -------------------------------------------------------------------
@@ -241,7 +241,7 @@ describe('clicks on objects of an imported slide', () => {
 
   it('animates an object inside a group, and applies class changes from their click on', () => {
     const s = imported()
-    expect(motionProblem(s)).toBeNull()
+    expect(motionProblem(s, NO_LIB)).toBeNull()
     expect([isVisibleAt(s, 'card', 0), isVisibleAt(s, 'card', 1)]).toEqual([false, true])
     expect(objectAt(s, 'card', 1)!.html!.classes).toEqual(['card'])
     expect(objectAt(s, 'card', 2)!.html!.classes).toEqual(['open', 'big'])
@@ -251,8 +251,8 @@ describe('clicks on objects of an imported slide', () => {
 
   it('still refuses SciStage’s own objects inside a group, and moves of objects a flow layout places', () => {
     const s = imported()
-    expect(motionProblem({ ...s, beats: [{ id: 'c1', items: [{ id: 'i1', target: 'native', clip: 'appear', at: 0 }] }] })).toMatch(/not an object of this slide/)
-    expect(motionProblem({ ...s, beats: [{ id: 'c1', items: [{ id: 'i1', target: 'card', clip: 'change', at: 0, set: { 'layout.x': 40 } }] }] })).toMatch(/placed by the layout of its group/)
+    expect(motionProblem({ ...s, beats: [{ id: 'c1', items: [{ id: 'i1', target: 'native', clip: 'appear', at: 0 }] }] }, NO_LIB)).toMatch(/not an object of this slide/)
+    expect(motionProblem({ ...s, beats: [{ id: 'c1', items: [{ id: 'i1', target: 'card', clip: 'change', at: 0, set: { 'layout.x': 40 } }] }] }, NO_LIB)).toMatch(/placed by the layout of its group/)
   })
 
   it('keeps the animations of an imported object that stays inside its group', () => {
@@ -263,7 +263,7 @@ describe('clicks on objects of an imported slide', () => {
   })
 
   it('does not offer the classes clip in the list of effects, and reads its knobs as text', () => {
-    const def = clipDef('classes')!
+    const def = clipDef('classes', NO_LIB)!
     expect([def.kind, def.importOnly, def.ms]).toEqual(['change', true, 0])
     expect(paramOf(def, { add: 'a b' }, 'add')).toBe('a b')
     expect(paramOf(def, {}, 'remove')).toBe('')
@@ -284,7 +284,7 @@ describe('clicks on objects of an imported slide', () => {
     const s = deck.slides[0]!
     expect(s.components[0]!.type).toBe('group')
     expect(summary(s).map((b) => b.map((x) => x.split(':')[1]!.split(' ')[0]))).toEqual([['fade-in'], ['classes']])
-    expect(motionProblem(s)).toBeNull()
+    expect(motionProblem(s, NO_LIB)).toBeNull()
     expect(deck.schemaVersion).toBe(SCHEMA_VERSION)
   })
 })

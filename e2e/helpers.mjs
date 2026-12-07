@@ -1,7 +1,7 @@
 // Shared pieces for the end-to-end tests: they start the real app with playwright-core and drive it like a user.
 import { _electron as electron, chromium } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url'
 export const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const fixture = (name) => join(root, 'e2e', 'fixtures', name)
 export const outputDir = join(root, 'e2e', 'output')
+/** The format number the app writes now, read from the schema, so the suites follow it when a new format arrives. */
+export const FORMAT = Number(/SCHEMA_VERSION = (\d+)/.exec(readFileSync(join(root, 'src', 'core', 'schema.ts'), 'utf8'))[1])
 mkdirSync(outputDir, { recursive: true })
 
 /**

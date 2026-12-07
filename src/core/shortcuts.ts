@@ -81,6 +81,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   s('prevSlide', 'Previous slide', 'Slides', ['PageUp']),
   s('nextSlideArrow', 'Next slide (nothing selected)', 'Slides', ['Down'], 'noSelection'),
   s('prevSlideArrow', 'Previous slide (nothing selected)', 'Slides', ['Up'], 'noSelection'),
+  s('timeline', 'Open or close the timeline of the click (nothing selected)', 'Slides', ['T'], 'noSelection'),
   // Slide show
   s('show.next', 'Next step or slide', 'Slide show', ['Right', 'Down', 'PageDown', 'Space', 'Enter'], 'slideshow'),
   s('show.prev', 'Previous step or slide', 'Slide show', ['Left', 'Up', 'PageUp', 'Backspace'], 'slideshow'),

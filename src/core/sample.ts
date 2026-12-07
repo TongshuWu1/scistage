@@ -122,12 +122,14 @@ export const sampleDeck: Deck = {
       beats: []
     }
   ],
-  clips: []
+  clips: [],
+    eases: []
 }
 
 /** A new, empty project: one title slide. */
 export function blankDeck(): Deck {
   let n = 0
   const slide: Slide = { id: 'slide-1', background: { kind: 'theme' }, notes: '', layout: 'title', showFooter: false, components: layoutComponents('title', (p) => `${p}-${++n}`), beats: [] }
-  return { schemaVersion: SCHEMA_VERSION, title: 'Untitled presentation', canvas: { width: 1920, height: 1080 }, footer: { ...DEFAULT_FOOTER }, controls: DEFAULT_CONTROLS, theme: CLEAN_LIGHT, slides: [slide], clips: [] }
+  return { schemaVersion: SCHEMA_VERSION, title: 'Untitled presentation', canvas: { width: 1920, height: 1080 }, footer: { ...DEFAULT_FOOTER }, controls: DEFAULT_CONTROLS, theme: CLEAN_LIGHT, slides: [slide], clips: [],
+    eases: [] }
 }

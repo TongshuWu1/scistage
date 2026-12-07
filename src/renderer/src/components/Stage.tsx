@@ -3,7 +3,7 @@ import katex from 'katex'
 import { allIds, normalizeRotation, SHAPES, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 import { clipKind } from '@core/clips'
 import { badgeOf, clickCount, isVisibleAt, itemLength, leavesOn, objectAt, stateAt, viewAt } from '@core/motion'
-import { playClick } from '../motion/play'
+import { playClick, type Playing } from '../motion/play'
 import { groupPath } from '@core/groups'
 import { boundsOf, contains, HANDLES, hasMedia, hasRotation, intersects, moveBy, outOfGroup, resize, resizeRotated, resizeTogether, rotationOf, setBounds, snapAngle, snapMove, toLocal, unionBox, visualBounds, type Handle } from '@core/geometry'
 import { CropOverlay, ImageView, MissingMediaContext, VideoView, VideoWaitContext, type VideoMode } from './Media'
@@ -136,6 +136,13 @@ export function Stage(props: {
   fromStep?: number | null
   /** The saved slide, when `slide` is the view of a click in the editor (objects as they are after that click). */
   home?: Slide
+  /**
+   * With `fromStep`: instead of simply playing the click, hold its animations at `ms` after the click
+   * (the timeline's playhead), or let them run on from there. A new token asks again for the same moment.
+   */
+  moment?: { ms: number; run: boolean; token: number }
+  /** Shown on the top-left corner of the slide, where the editor has its click label: what a display-only stage is showing, and the way back. */
+  note?: React.ReactNode
   editing?: StageEditing
   /** Show videos as a still picture even in a slide show. Used by the presenter view; only the audience screen plays them. */
   stillVideos?: boolean
@@ -177,6 +184,11 @@ export function Stage(props: {
   themeRef.current = theme
   const slideRef = useRef(slide)
   slideRef.current = slide
+  const libRef = useRef(deck)
+  libRef.current = deck
+  const moment = useRef(props.moment)
+  moment.current = props.moment
+  const playingRef = useRef<Playing | null>(null)
   // The objects of an imported HTML slide are drawn one step after the stage itself; the click plays once they are there.
   const pageMode = isHtmlSlide(deck, slide)
   const [pageDrawn, setPageDrawn] = useState(false)
@@ -184,8 +196,22 @@ export function Stage(props: {
   useLayoutEffect(() => {
     if (!playing || step === null || !stageRef.current || (pageMode && !pageDrawn)) return
     setLeft({ key: playKey, ids: [] })
-    return playClick(stageRef.current, slideRef.current, step, themeRef.current, (id) => setLeft((l) => (l.key === playKey ? { key: playKey, ids: [...l.ids, id] } : l)))
+    // Held by the timeline's playhead, a leaving object stays drawn: the playhead may go back.
+    const held = moment.current !== undefined
+    const now = playClick(stageRef.current, slideRef.current, step, themeRef.current, libRef.current, (id, atOnce) => (!held || atOnce) && setLeft((l) => (l.key === playKey ? { key: playKey, ids: [...l.ids, id] } : l)))
+    playingRef.current = now
+    const m = moment.current
+    if (m) (m.run ? now.runFrom : now.hold)(m.ms)
+    return () => {
+      playingRef.current = null
+      now.stop()
+    }
   }, [playing, playKey, step, pageMode, pageDrawn])
+  // The timeline's playhead: hold the click's animations at a moment, or let them run on from it.
+  useLayoutEffect(() => {
+    const m = moment.current
+    if (m && playingRef.current) (m.run ? playingRef.current.runFrom : playingRef.current.hold)(m.ms)
+  }, [props.moment?.ms, props.moment?.run, props.moment?.token])
 
   /** Is this object on its way out: it leaves on the click being played, and its leaving is not over yet? */
   const leaving = (id: string): boolean => playing && step !== null && leavesOn(slide, id) === step && isVisibleAt(slide, id, step - 1) && !(left.key === playKey && left.ids.includes(id))
@@ -415,7 +441,7 @@ export function Stage(props: {
   const videoWait = (c: Component): number => {
     if (!playing || step === null || c.type !== 'video') return 0
     const enter = slide.beats[step - 1]?.items.find((i) => i.target === c.id && clipKind(i.clip) === 'enter')
-    return enter ? enter.at + itemLength(enter) : 0
+    return enter ? enter.at + itemLength(enter, deck) : 0
   }
   /** An object that is only shown. `base`: how far the groups around it are turned. */
   const still = (c: Component, extra = '', base = 0): React.JSX.Element => {
@@ -598,6 +624,11 @@ export function Stage(props: {
           </div>
         )}
 
+        {!editing && props.note && (
+          <div className="click-label note" role="status">
+            {props.note}
+          </div>
+        )}
         {editing?.clickLabel && (
           <div className="click-label" role="status">
             {editing.clickLabel}
