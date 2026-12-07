@@ -28,7 +28,8 @@ The editor follows the habits of PowerPoint, Google Slides and Canva, so there i
 - **Slides:** Title, Title and content, and Blank layouts; duplicate, reorder and delete from the right-click menu; optional slide numbers
 - **Animation:** set any object to appear with the slide or on click 1, 2, 3…
 - **Undo and redo** for everything, plus cut, copy, paste and duplicate
-- **Presenting:** fullscreen, with click, arrow keys, Space, Page Up/Down
+- **Speaker notes:** a notes box under each slide; drag its top edge to resize
+- **Presenting:** fullscreen, with click, arrow keys, Space, Page Up/Down (so clickers work), Home/End, a slide number then Enter, and B or W for a black or white screen. With a second screen, the slides fill that screen and the SciStage window becomes a presenter view with the current slide, the next step, your notes, a timer and the clock. With one screen, Alt+P opens the presenter view in a window. Videos play on the audience screen only, and a video can keep one of its frames as a poster
 - **Projects:** new, open and save a project folder (`project.json` plus `assets/`). Files are validated on open, saves are atomic, and closing with unsaved changes asks first.
 - **Update reminders** from GitHub Releases
 
@@ -52,6 +53,9 @@ Not yet: plots, export to HTML/PDF, zoom.
 | Page Up / Page Down | Previous / next slide |
 | F5 / Shift+F5 | Present from the beginning / from the current slide |
 | Esc | Deselect, or leave the presentation |
+| While presenting: number, Enter | Go to that slide |
+| While presenting: B or . / W | Black / white screen |
+| While presenting: Alt+P | Presenter view in a window (one screen) |
 | Ctrl+N / O / S | New / open / save |
 
 ## Develop

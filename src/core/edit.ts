@@ -202,7 +202,7 @@ export function reorderComponent(deck: Deck, slideId: string, compId: string, to
 
 export function addSlide(deck: Deck, afterIndex: number, layout: SlideLayout = 'content'): { deck: Deck; index: number } {
   const make = idMaker(deck)
-  const slide: Slide = { id: make('slide'), background: { kind: 'theme' }, components: layoutComponents(layout, make) }
+  const slide: Slide = { id: make('slide'), background: { kind: 'theme' }, notes: '', components: layoutComponents(layout, make) }
   const slides = [...deck.slides]
   slides.splice(afterIndex + 1, 0, slide)
   return { deck: { ...deck, slides }, index: afterIndex + 1 }

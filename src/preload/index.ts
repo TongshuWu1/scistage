@@ -14,7 +14,18 @@ const api = {
       files.map((f) => webUtils.getPathForFile(f)).filter((p) => p !== '')
     ),
   pasteMedia: () => ipcRenderer.invoke('asset:paste'),
+  /** Save a video frame, captured by the page as a PNG, into the project. */
+  savePoster: (png: Uint8Array) => ipcRenderer.invoke('asset:savePoster', png),
   clearClipboard: () => ipcRenderer.send('clipboard:clear'),
+  // ---- slide show: the main process owns the position and tells every window ----
+  startPresenting: (deckJson: string, slide: number) => ipcRenderer.invoke('present:start', deckJson, slide),
+  presentInfo: () => ipcRenderer.invoke('present:info'),
+  presentIntent: (intent: unknown) => ipcRenderer.send('present:intent', intent),
+  onPresentState: (cb: (s: unknown) => void) => {
+    const fn = (_e: unknown, s: unknown): void => cb(s)
+    ipcRenderer.on('present:state', fn)
+    return () => ipcRenderer.removeListener('present:state', fn)
+  },
   setState: (state: { dirty: boolean; title: string }) => ipcRenderer.send('app:state', state),
   getVersion: () => ipcRenderer.invoke('app:version'),
   checkForUpdates: () => ipcRenderer.send('update:check'),

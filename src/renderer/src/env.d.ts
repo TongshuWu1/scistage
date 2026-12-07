@@ -1,4 +1,14 @@
 import type { Deck } from '@core/schema'
+import type { Intent, PresentState } from '@core/present'
+
+export type PresentRole = 'audience' | 'presenter'
+/** Sent by the main process to every window of a running slide show. */
+export interface PresentBroadcast {
+  state: PresentState
+  role: PresentRole
+  /** True while the separate presenter window (Alt+P) is open. */
+  presenterWindow: boolean
+}
 
 export interface ImportedAsset {
   src: string
@@ -37,7 +47,12 @@ declare global {
       pickMedia(kind: 'image' | 'video', multiple: boolean): Promise<AssetResult>
       importDropped(files: File[]): Promise<AssetResult>
       pasteMedia(): Promise<AssetResult>
+      savePoster(png: Uint8Array): Promise<AssetResult>
       clearClipboard(): void
+      startPresenting(deckJson: string, slide: number): Promise<{ ok: true } | { ok: false; error: string }>
+      presentInfo(): Promise<{ deckJson: string; state: PresentState; role: PresentRole } | null>
+      presentIntent(intent: Intent): void
+      onPresentState(cb: (s: PresentBroadcast | null) => void): () => void
       setState(state: { dirty: boolean; title: string }): void
       getVersion(): Promise<string>
       checkForUpdates(): void

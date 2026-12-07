@@ -66,10 +66,15 @@ export function VideoView({ c, mode, onPreviewEnd }: { c: VideoComponent; mode: 
   const ref = useRef<HTMLVideoElement>(null)
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const [hover, setHover] = useState(false)
+  /** Has it played since it appeared? Until then a chosen poster picture covers it. */
+  const [started, setStarted] = useState(false)
   const finishRef = useRef<(v: HTMLVideoElement) => void>(() => undefined)
   const p = c.props
   const shouldPlay = mode === 'preview' || (mode === 'present' && p.autoplay)
   const showControls = mode === 'present' && (p.controls === 'always' || (p.controls === 'hover' && hover))
+  // The <video poster> attribute alone is not enough: seeking to the trim start hides it.
+  const showPoster = p.poster !== undefined && (mode === 'still' || (mode === 'present' && !started))
+  useEffect(() => setStarted(false), [mode, p.src])
 
   // Start from the trim start whenever the video appears, the mode changes or the trim changes.
   useEffect(() => {
@@ -124,6 +129,7 @@ export function VideoView({ c, mode, onPreviewEnd }: { c: VideoComponent; mode: 
         style={{ width: '100%', height: '100%', objectFit: OBJECT_FIT[p.fit], cursor: mode === 'present' ? 'pointer' : undefined }}
         onError={() => setFailedSrc(p.src)}
         onEnded={(e) => finish(e.currentTarget)}
+        onPlay={() => setStarted(true)}
         onClick={(e) => {
           if (mode !== 'present') return
           // A click on the video is for the video, not "next slide".
@@ -137,9 +143,52 @@ export function VideoView({ c, mode, onPreviewEnd }: { c: VideoComponent; mode: 
           } else v.pause()
         }}
       />
+      {showPoster && <img className="video-poster" src={assetUrl(p.poster!)} alt="" draggable={false} style={{ objectFit: OBJECT_FIT[p.fit] }} />}
       {mode === 'still' && <span className="video-badge">▶ Video</span>}
     </div>
   )
+}
+
+/**
+ * A PNG of one frame of a video in the asset store, at the video's own size.
+ * The frame is read from a separate, hidden copy of the video, so the one on the slide is not disturbed.
+ */
+export function captureVideoFrame(src: string, time: number): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    const v = document.createElement('video')
+    const timer = setTimeout(() => fail('The video took too long to load.'), 15000)
+    const fail = (message: string): void => {
+      clearTimeout(timer)
+      v.removeAttribute('src')
+      reject(new Error(message))
+    }
+    v.crossOrigin = 'anonymous'
+    v.muted = true
+    v.preload = 'auto'
+    v.addEventListener('error', () => fail('The video could not be read.'))
+    v.addEventListener('loadedmetadata', () => {
+      v.currentTime = Math.max(0, Math.min(time, Number.isFinite(v.duration) ? v.duration : time))
+    })
+    v.addEventListener('seeked', () => {
+      try {
+        const canvas = document.createElement('canvas')
+        canvas.width = v.videoWidth
+        canvas.height = v.videoHeight
+        canvas.getContext('2d')!.drawImage(v, 0, 0)
+        canvas.toBlob((blob) => {
+          if (!blob) return fail('The frame could not be saved.')
+          void blob.arrayBuffer().then((b) => {
+            clearTimeout(timer)
+            v.removeAttribute('src')
+            resolve(new Uint8Array(b))
+          })
+        }, 'image/png')
+      } catch (err) {
+        fail((err as Error).message)
+      }
+    })
+    v.src = assetUrl(src)
+  })
 }
 
 /** Natural pixel size of an image or video in the asset store. Falls back to 16:9 if it cannot be read. */

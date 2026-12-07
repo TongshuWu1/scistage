@@ -75,6 +75,7 @@ export const sampleDeck: Deck = {
     {
       id: 'slide-1',
       background: { kind: 'theme' },
+      notes: '',
       components: [
         text('text-1', 'Dynamics of a drone–cable system', 160, 340, 1600, 150, { fontSize: 84, heading: true, align: 'center' }),
         text('text-2', 'Author Name · Institution', 160, 520, 1600, 80, { fontSize: 40, color: MUTED, align: 'center' }),
@@ -84,6 +85,7 @@ export const sampleDeck: Deck = {
     {
       id: 'slide-2',
       background: { kind: 'theme' },
+      notes: '',
       components: [
         text('text-4', 'Equation of motion', 120, 80, 1680, 110, { fontSize: 60, heading: true }),
         text('text-5', 'The system is modelled as a second-order mechanical system:', 120, 240, 1680, 70),
@@ -100,6 +102,7 @@ export const sampleDeck: Deck = {
     {
       id: 'slide-3',
       background: { kind: 'theme' },
+      notes: '',
       components: [
         text('text-7', 'How to use this deck', 120, 80, 1680, 110, { fontSize: 60, heading: true }),
         text(
@@ -118,6 +121,6 @@ export const sampleDeck: Deck = {
 /** A new, empty project: one title slide. */
 export function blankDeck(): Deck {
   let n = 0
-  const slide: Slide = { id: 'slide-1', background: { kind: 'theme' }, components: layoutComponents('title', (p) => `${p}-${++n}`) }
+  const slide: Slide = { id: 'slide-1', background: { kind: 'theme' }, notes: '', components: layoutComponents('title', (p) => `${p}-${++n}`) }
   return { schemaVersion: SCHEMA_VERSION, title: 'Untitled presentation', canvas: { width: 1920, height: 1080 }, slideNumbers: true, theme: CLEAN_LIGHT, slides: [slide] }
 }

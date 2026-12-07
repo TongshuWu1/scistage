@@ -20,6 +20,9 @@ export interface MediaActions {
   resetSize: () => void
   previewing: boolean
   togglePreview: () => void
+  /** Keep the frame the video shows right now as its still picture. */
+  setPoster: () => void
+  clearPoster: () => void
 }
 
 const FIT_OPTIONS = (
@@ -222,6 +225,12 @@ export function Inspector(props: {
           <div className="btn-row">
             <button onClick={media.togglePreview}>{media.previewing ? '■ Stop' : '▶ Play'}</button>
             <button onClick={media.replace}>Replace…</button>
+          </div>
+          <div className="btn-row">
+            <button title="The picture shown before the video plays, in the presenter view and in PDF export. Play the video and click this at the frame you want." onClick={media.setPoster}>
+              Use current frame as poster
+            </button>
+            {comp.props.poster && <button onClick={media.clearPoster}>Remove poster</button>}
           </div>
           <label className="row">
             <input type="checkbox" checked={comp.props.autoplay} onChange={(e) => onChange({ ...comp, props: { ...comp.props, autoplay: e.target.checked } }, `${comp.id}:autoplay`)} />
@@ -539,6 +548,7 @@ export function DeckPanel(props: { deck: Deck; slide: Slide; onChange: (d: Deck,
           <li>Shift-click or drag a box around objects to select several.</li>
           <li>Drag pictures and videos in from a folder, or paste a screenshot with Ctrl+V.</li>
           <li>Right-click a slide or an object for more actions.</li>
+          <li>Write speaker notes under the slide. With a second screen you get a presenter view; with one screen press Alt+P while presenting.</li>
           <li>
             <kbd>F5</kbd> presents from the first slide, <kbd>Shift</kbd>+<kbd>F5</kbd> from the current one.
           </li>

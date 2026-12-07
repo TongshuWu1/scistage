@@ -90,7 +90,8 @@ export async function importBytes(name: string, data: Uint8Array): Promise<Impor
 /** Must run before app 'ready'. */
 export function registerAssetScheme(): void {
   protocol.registerSchemesAsPrivileged([
-    { scheme: 'asset', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
+    // corsEnabled lets the app read a video frame back ("Use current frame as poster").
+    { scheme: 'asset', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }
   ])
 }
 
@@ -114,6 +115,8 @@ export function handleAssetProtocol(): void {
     const headers = new Headers({
       'Content-Type': MIME[extensionOf(name)] ?? 'application/octet-stream',
       'Accept-Ranges': 'bytes',
+      // Only this app can reach the asset: scheme at all; this lets its own pages read pixels from its own files.
+      'Access-Control-Allow-Origin': '*',
       'Cache-Control': 'no-cache',
       // SVG files are only ever shown through <img>, which never runs their scripts; this is a second lock.
       'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",

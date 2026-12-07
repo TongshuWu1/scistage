@@ -180,6 +180,8 @@ export const Component = z.discriminatedUnion('type', [
 export const Slide = z.object({
   id,
   background: Background.default({ kind: 'theme' }),
+  /** Speaker notes: plain text, shown only to the presenter. */
+  notes: z.string().default(''),
   components: z.array(Component)
 })
 

@@ -1,0 +1,162 @@
+import { useEffect, useRef, useState } from 'react'
+import { parseDeck, type Deck } from '@core/schema'
+import { maxStep, next } from '@core/steps'
+import { presentKey, type Intent, type PresentState } from '@core/present'
+import type { PresentBroadcast } from '../env'
+import { Stage } from './Stage'
+
+type Send = (intent: Intent) => void
+
+/** Slide show keys, the same in every window. Returns the digits typed so far for "number, then Enter". */
+export function usePresentKeys(active: boolean, send: Send): string {
+  const [digits, setDigits] = useState('')
+  const buffer = useRef('')
+  const sendRef = useRef(send)
+  sendRef.current = send
+  useEffect(() => {
+    if (!active) return
+    buffer.current = ''
+    setDigits('')
+    const onKey = (e: KeyboardEvent): void => {
+      const r = presentKey(e, buffer.current)
+      if (!r.handled) return
+      e.preventDefault()
+      e.stopPropagation()
+      buffer.current = r.digits
+      setDigits(r.digits)
+      if (r.intent) sendRef.current(r.intent)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [active])
+  return digits
+}
+
+/** The slides as the audience sees them: one slide filling the window. Click = forward, right-click = back. */
+export function AudienceView({ deck, state, send, digits }: { deck: Deck; state: PresentState; send: Send; digits: string }): React.JSX.Element {
+  const slide = deck.slides[state.slide] ?? deck.slides[0]!
+  return (
+    <div
+      className="presenter audience"
+      onClick={(e) => {
+        // A click on a link follows it: "#slide-id" jumps to that slide, web links open in the browser.
+        const link = e.target instanceof Element ? e.target.closest('a[data-href]') : null
+        const href = link?.getAttribute('data-href')
+        if (href?.startsWith('#')) {
+          e.preventDefault()
+          const to = deck.slides.findIndex((x) => x.id === href.slice(1))
+          if (to >= 0) send({ type: 'goto', slide: to })
+          return
+        }
+        if (href) return
+        send({ type: 'next' })
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        send({ type: 'prev' })
+      }}
+    >
+      <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} />
+      {state.black && <div className="blank-screen" data-blank={state.black} style={{ background: state.black === 'white' ? '#fff' : '#000' }} />}
+      <div className="presenter-hud">
+        {digits ? `Go to slide ${digits} · Enter` : `Slide ${state.slide + 1} of ${deck.slides.length}${maxStep(slide) > 0 ? ` · click ${state.step} of ${maxStep(slide)}` : ''} · Esc to exit`}
+      </div>
+    </div>
+  )
+}
+
+const two = (n: number): string => String(n).padStart(2, '0')
+const clock = (d: Date): string => `${d.getHours()}:${two(d.getMinutes())}`
+function elapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  const h = Math.floor(s / 3600)
+  return `${h > 0 ? `${h}:` : ''}${h > 0 ? two(Math.floor(s / 60) % 60) : Math.floor(s / 60)}:${two(s % 60)}`
+}
+
+/** What the speaker looks at: this slide, what comes next, the notes, a timer and the clock. */
+export function PresenterView({ deck, state, send, digits }: { deck: Deck; state: PresentState; send: Send; digits: string }): React.JSX.Element {
+  const [now, setNow] = useState(() => Date.now())
+  const [startedAt, setStartedAt] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(t)
+  }, [])
+  const slide = deck.slides[state.slide] ?? deck.slides[0]!
+  const after = next(deck, state)
+  const atEnd = after.slide === state.slide && after.step === state.step
+  const nextSlide = deck.slides[after.slide]!
+  const steps = maxStep(slide)
+  return (
+    <div className="presenter-view">
+      <div className="pv-main">
+        <div className="pv-current" title="Click for the next step" onClick={() => send({ type: 'next' })}>
+          <div className="pv-label">
+            Now{steps > 0 ? ` · click ${state.step} of ${steps}` : ''}
+            {state.black ? ` · the audience sees a ${state.black} screen` : ''}
+          </div>
+          <div className="pv-stage">
+            <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} stillVideos />
+          </div>
+        </div>
+        <div className="pv-side">
+          <div className="pv-next">
+            <div className="pv-label">{atEnd ? 'Next' : after.slide === state.slide ? 'Next click' : 'Next slide'}</div>
+            <div className="pv-stage">{atEnd ? <div className="pv-end">End of the presentation</div> : <Stage deck={deck} slide={nextSlide} number={after.slide + 1} step={after.step} stillVideos />}</div>
+          </div>
+          <div className="pv-notes">
+            <div className="pv-label">Notes</div>
+            <div className="pv-notes-text">{slide.notes.trim() ? slide.notes : <span className="pv-empty">No notes for this slide.</span>}</div>
+          </div>
+        </div>
+      </div>
+      <div className="pv-bar">
+        <span className="pv-timer" title="Time since the slide show started">
+          {elapsed(now - startedAt)}
+        </span>
+        <button type="button" onClick={() => setStartedAt(Date.now())}>
+          Reset timer
+        </button>
+        <span className="pv-count">{digits ? `Go to slide ${digits}, then Enter` : `${state.slide + 1} / ${deck.slides.length}`}</span>
+        <span className="spacer" />
+        <button type="button" title="Previous (Left arrow)" onClick={() => send({ type: 'prev' })}>
+          ◀ Previous
+        </button>
+        <button type="button" title="Next (Right arrow or Space)" onClick={() => send({ type: 'next' })}>
+          Next ▶
+        </button>
+        <button type="button" className={state.black === 'black' ? 'on' : ''} title="Black screen for the audience (B)" onClick={() => send({ type: 'black', value: 'black' })}>
+          Black screen
+        </button>
+        <button type="button" title="End the slide show (Esc)" onClick={() => send({ type: 'exit' })}>
+          End show
+        </button>
+        <span className="spacer" />
+        <span className="pv-clock">{clock(new Date(now))}</span>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The page of an extra slide show window: the audience window on a second screen, or the
+ * presenter window opened with Alt+P. It gets the deck once and then follows the position.
+ */
+export function PresentWindow(): React.JSX.Element {
+  const [deck, setDeck] = useState<Deck | null>(null)
+  const [live, setLive] = useState<PresentBroadcast | null>(null)
+  const send: Send = (intent) => window.scistage.presentIntent(intent)
+  const digits = usePresentKeys(true, send)
+  useEffect(() => {
+    const off = window.scistage.onPresentState((s) => setLive(s))
+    void window.scistage.presentInfo().then((info) => {
+      if (!info) return
+      const parsed = parseDeck(info.deckJson)
+      if (!parsed.ok) return
+      setDeck(parsed.deck)
+      setLive((cur) => cur ?? { state: info.state, role: info.role, presenterWindow: false })
+    })
+    return off
+  }, [])
+  if (!deck || !live) return <div className="presenter audience" />
+  return live.role === 'audience' ? <AudienceView deck={deck} state={live.state} send={send} digits={digits} /> : <PresenterView deck={deck} state={live.state} send={send} digits={digits} />
+}

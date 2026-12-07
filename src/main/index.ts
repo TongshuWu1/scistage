@@ -15,6 +15,7 @@ import {
   type ImportedAsset
 } from './assets'
 import { setupUpdater } from './updater'
+import { setupPresenting } from './present'
 
 const PROJECT_FILE = 'project.json'
 const REPO_URL = 'https://github.com/TongshuWu1/scistage'
@@ -29,6 +30,7 @@ let mainWindow: BrowserWindow | null = null
 let dirty = false
 
 const updater = setupUpdater(() => mainWindow)
+const presenting = setupPresenting(() => mainWindow)
 
 registerAssetScheme()
 // Videos set to autoplay must start when their slide appears, without a click on the video itself.
@@ -108,6 +110,8 @@ function createWindow(): BrowserWindow {
     if (choice === 1) e.preventDefault()
   })
   win.on('closed', () => {
+    // The slide show's other windows go with the editor window.
+    presenting.end()
     if (mainWindow === win) mainWindow = null
   })
 
@@ -384,6 +388,17 @@ ipcMain.handle('asset:paste', async (): Promise<AssetResult> => {
     return { ok: false, error: `Could not paste: ${(err as Error).message}` }
   }
   return { ok: false, canceled: true }
+})
+
+/** A still frame of a video, drawn by the page: kept as a picture in the project and shown before the video plays. */
+ipcMain.handle('asset:savePoster', async (_e, data: unknown): Promise<AssetResult> => {
+  const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+  if (!(data instanceof Uint8Array) || data.length > 40 * 1024 * 1024 || PNG.some((b, i) => data[i] !== b)) return { ok: false, error: 'Could not save the video frame.' }
+  try {
+    return { ok: true, assets: [await importBytes('poster.png', data)] }
+  } catch (err) {
+    return { ok: false, error: (err as Error).message }
+  }
 })
 
 /** An object was copied inside SciStage: clear the system clipboard so an older screenshot is not pasted instead. */

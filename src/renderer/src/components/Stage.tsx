@@ -78,6 +78,8 @@ export function Stage(props: {
   /** Current click step; null = show everything (editor and thumbnails). */
   step: number | null
   editing?: StageEditing
+  /** Show videos as a still picture even in a slide show. Used by the presenter view; only the audience screen plays them. */
+  stillVideos?: boolean
 }): React.JSX.Element {
   const { deck, slide, step, editing, number } = props
   const { width, height } = deck.canvas
@@ -173,7 +175,7 @@ export function Stage(props: {
   const live = (c: Component): Component => drag?.cur.find((d) => d.id === c.id) ?? c
   const inv = 1 / scale
   const cropping = editing ? items.find((c) => c.id === editing.croppingId && c.type === 'image') : undefined
-  const videoMode = (c: Component): VideoMode => (!editing && step !== null ? 'present' : editing?.previewId === c.id ? 'preview' : 'still')
+  const videoMode = (c: Component): VideoMode => (!editing && step !== null && !props.stillVideos ? 'present' : editing?.previewId === c.id ? 'preview' : 'still')
 
   /** An object the user can click, drag and edit. */
   const interactive = (orig: Component): React.JSX.Element | null => {

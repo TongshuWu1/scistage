@@ -26,10 +26,13 @@ import {
   moveSlide,
   removeSlide
 } from '@core/edit'
-import type { ImportedAsset, MenuAction, UpdateStatus } from './env'
+import type { ImportedAsset, MenuAction, PresentBroadcast, UpdateStatus } from './env'
+import type { Intent } from '@core/present'
+import { NotesPane } from './components/Notes'
+import { AudienceView, PresenterView, usePresentKeys } from './components/Present'
 import { Stage, type Drawn, type StageEditing, type Tool } from './components/Stage'
 import { DeckPanel, Inspector, MultiPanel, type MediaActions } from './components/Inspector'
-import { measureMedia } from './components/Media'
+import { captureVideoFrame, measureMedia } from './components/Media'
 import { activeEditor, commitActiveEditor } from './components/RichEditor'
 import { clearMark } from '@core/richtext'
 import { FormatBar } from './components/FormatBar'
@@ -58,7 +61,9 @@ export function App(): React.JSX.Element {
   const [croppingId, setCroppingId] = useState<string | null>(null)
   const [previewId, setPreviewId] = useState<string | null>(null)
   const [dropping, setDropping] = useState(false)
-  const [presenting, setPresenting] = useState<Position | null>(null)
+  /** A running slide show, as reported by the main process, which owns its position. */
+  const [show, setShow] = useState<PresentBroadcast | null>(null)
+  const presenting: Position | null = show?.state ?? null
   const [folder, setFolder] = useState<string | null>(null)
   const [status, setStatus] = useState<Status>(null)
   const [version, setVersion] = useState('')
@@ -262,6 +267,28 @@ export function App(): React.JSX.Element {
     if (!same) changeItems([{ ...c, layout, props: { ...c.props, crop } }])
   }
 
+  /** "Use current frame as poster": save the frame the selected video shows now as a picture in the project. */
+  const setPoster = async (): Promise<void> => {
+    if (selected?.type !== 'video') return
+    const target = selected
+    const shown = document.querySelector<HTMLVideoElement>(`main.canvas [data-id="${CSS.escape(target.id)}"] video`)
+    try {
+      const png = await captureVideoFrame(target.props.src, shown?.currentTime ?? target.props.start)
+      const r = await window.scistage.savePoster(png)
+      if (!r.ok) {
+        if ('error' in r) setStatus({ kind: 'error', text: r.error })
+        return
+      }
+      // The video may have been edited while the frame was being saved, so change the latest version of it.
+      const latest = live.current.items.find((c) => c.id === target.id)
+      if (latest?.type !== 'video') return
+      live.current.changeItems([{ ...latest, props: { ...latest.props, poster: r.assets[0]!.src } }])
+      setStatus({ kind: 'info', text: 'Poster set. It is shown before the video plays.' })
+    } catch (err) {
+      setStatus({ kind: 'error', text: `Could not make a poster: ${(err as Error).message}` })
+    }
+  }
+
   const mediaActions: MediaActions = {
     cropping: croppingId !== null && croppingId === selected?.id,
     startCrop: () => selected?.type === 'image' && setCroppingId(selected.id),
@@ -269,7 +296,13 @@ export function App(): React.JSX.Element {
     resetCrop,
     resetSize: () => void resetSize(),
     previewing: previewId !== null && previewId === selected?.id,
-    togglePreview: () => setPreviewId((p) => (selected && p !== selected.id ? selected.id : null))
+    togglePreview: () => setPreviewId((p) => (selected && p !== selected.id ? selected.id : null)),
+    setPoster: () => void setPoster(),
+    clearPoster: () => {
+      if (selected?.type !== 'video') return
+      const { poster: _removed, ...rest } = selected.props
+      changeItems([{ ...selected, props: rest }])
+    }
   }
 
   const insertSlide = (layout: SlideLayout = 'content'): void => {
@@ -396,18 +429,39 @@ export function App(): React.JSX.Element {
   }
 
   const present = (from: number): void => {
+    commitActiveEditor()
     setEditingId(null)
     setCroppingId(null)
     setPreviewId(null)
     setTool(null)
-    setPresenting({ slide: from, step: 0 })
-    void document.documentElement.requestFullscreen?.().catch(() => undefined)
+    // The next tick, so that text just committed above is part of the deck that is shown.
+    setTimeout(() => {
+      void window.scistage.startPresenting(serializeDeck(live.current.deck), from).then((r) => {
+        if (!r.ok) setStatus({ kind: 'error', text: r.error })
+      })
+    }, 0)
   }
-  const stopPresenting = (): void => {
-    if (presenting) setSlideIndex(presenting.slide)
-    setPresenting(null)
-    if (document.fullscreenElement) void document.exitFullscreen()
-  }
+  const sendIntent = useCallback((intent: Intent): void => window.scistage.presentIntent(intent), [])
+  const stopPresenting = (): void => sendIntent({ type: 'exit' })
+  const presentDigits = usePresentKeys(show !== null, sendIntent)
+
+  // The main process says where the slide show is, and when it has ended.
+  useEffect(
+    () =>
+      window.scistage.onPresentState((s) => {
+        setShow((before) => {
+          // Back in the editor, stay on the slide the show ended on.
+          if (!s && before) setSlideIndex(before.state.slide)
+          return s
+        })
+        if (!s && document.fullscreenElement) void document.exitFullscreen()
+      }),
+    []
+  )
+  // With one screen this window shows the slides itself, full screen. With two it becomes the presenter view.
+  useEffect(() => {
+    if (show?.role === 'audience' && !document.fullscreenElement) void document.documentElement.requestFullscreen?.().catch(() => undefined)
+  }, [show?.role])
 
   // ---- menus and keyboard --------------------------------------------------
 
@@ -498,7 +552,7 @@ export function App(): React.JSX.Element {
       setSelectedId(entered)
     } else setSelectedIds([])
   }
-  const liveNow = { presenting, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
+  const liveNow = { presenting, showRole: show?.role ?? null, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
   const live = useRef(liveNow)
   live.current = liveNow
 
@@ -517,15 +571,8 @@ export function App(): React.JSX.Element {
       const ctrl = e.ctrlKey || e.metaKey
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key
 
-      if (s.presenting) {
-        if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'n'].includes(k)) setPresenting(next(s.deck, s.presenting))
-        else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'p'].includes(k)) setPresenting(prev(s.deck, s.presenting))
-        else if (k === 'Home') setPresenting({ slide: 0, step: 0 })
-        else if (k === 'End') setPresenting({ slide: s.deck.slides.length - 1, step: 0 })
-        else if (k === 'Escape') s.stopPresenting()
-        e.preventDefault()
-        return
-      }
+      // Slide show keys are handled by usePresentKeys.
+      if (s.presenting) return
 
       // Shortcuts that work everywhere, including inside text boxes.
       if (ctrl && k === 's') return void (e.preventDefault(), e.shiftKey ? run.saveAs() : run.save())
@@ -580,7 +627,7 @@ export function App(): React.JSX.Element {
   // Leaving fullscreen by other means also ends the presentation.
   useEffect(() => {
     const onFs = (): void => {
-      if (!document.fullscreenElement) setPresenting(null)
+      if (!document.fullscreenElement && live.current.showRole === 'audience') window.scistage.presentIntent({ type: 'exit' })
     }
     document.addEventListener('fullscreenchange', onFs)
     return () => document.removeEventListener('fullscreenchange', onFs)
@@ -590,35 +637,15 @@ export function App(): React.JSX.Element {
 
   // ---- presenting ----------------------------------------------------------
 
-  if (presenting) {
-    const s = deck.slides[presenting.slide]!
+  if (show) {
     return (
-      <div
-        className="presenter"
-        onClick={(e) => {
-          // A click on a link follows it: "#slide-id" jumps to that slide, web links open in the browser.
-          const link = e.target instanceof Element ? e.target.closest('a[data-href]') : null
-          const href = link?.getAttribute('data-href')
-          if (href?.startsWith('#')) {
-            e.preventDefault()
-            const to = deck.slides.findIndex((x) => x.id === href.slice(1))
-            if (to >= 0) setPresenting({ slide: to, step: 0 })
-            return
-          }
-          if (href) return
-          setPresenting(next(deck, presenting))
-        }}
-        onContextMenu={(e) => {
-          e.preventDefault()
-          setPresenting(prev(deck, presenting))
-        }}
-      >
-        <Stage deck={deck} slide={s} number={presenting.slide + 1} step={presenting.step} />
-        <div className="presenter-hud">
-          Slide {presenting.slide + 1} of {deck.slides.length}
-          {maxStep(s) > 0 ? ` · click ${presenting.step} of ${maxStep(s)}` : ''} · Esc to exit
-        </div>
-      </div>
+      <ThemeContext.Provider value={deck.theme}>
+        {show.role === 'audience' ? (
+          <AudienceView deck={deck} state={show.state} send={sendIntent} digits={presentDigits} />
+        ) : (
+          <PresenterView deck={deck} state={show.state} send={sendIntent} digits={presentDigits} />
+        )}
+      </ThemeContext.Provider>
     )
   }
 
@@ -884,7 +911,13 @@ export function App(): React.JSX.Element {
             void insertFrom(window.scistage.importDropped(files))
           }}
         >
-          <Stage deck={deck} slide={slide} number={index + 1} step={null} editing={editing} />
+          <div className="canvas-stage">
+            <Stage deck={deck} slide={slide} number={index + 1} step={null} editing={editing} />
+          </div>
+          <NotesPane
+            value={slide.notes}
+            onChange={(notes) => edit({ ...deck, slides: deck.slides.map((x) => (x.id === slide.id ? { ...x, notes } : x)) }, `${slide.id}:notes`)}
+          />
         </main>
 
         <aside className="panel" aria-label="Format">
