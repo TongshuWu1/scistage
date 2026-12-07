@@ -6,7 +6,7 @@ import { getPath, pathProblem, setPath } from './paths'
 import { allIds, ClipUse, Component, CustomClip, Deck, normalizeRotation, SLIDE_LAYOUTS, type ClickTrigger, type OpenTrigger, type Slide, type Trigger } from './schema'
 import { bezierOf, clipDef, clipKind, type MotionLib, type TrackProp, type Value } from './clips'
 import { clipNameTaken, clipProblem, customClip, newClip, usesInWords, usesOfClip, usesOfEase, withKey, withoutKey } from './clipEdit'
-import { changeLanes, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, viewAt, withClicks } from './motion'
+import { changeLanes, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, staggerList, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
@@ -670,6 +670,28 @@ export const commands = {
         fail(`The animation would not fit the format: ${issue ? `${issue.path.join('.') || '(item)'}: ${issue.message}` : 'unknown problem'}`)
       }
       const items = t.items.map((i) => (i.id === p.itemId ? parsed.data! : i))
+      return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, (x) => x.id === t.id, { ...t, items })), result: null }
+    }
+  }),
+
+  'triggers.stagger': define({
+    title: 'Stagger animations',
+    params: z.object({
+      slideId,
+      trigger: id,
+      itemIds: z.array(id).min(2).describe("Animations of this trigger, which then start one after the other in the order of the trigger's list."),
+      gap: z.number().min(0).max(60000).describe('Milliseconds between one start and the next. The first one keeps its start.'),
+      order: z.enum(['build', 'leftToRight', 'topToBottom']).optional().describe('Which one goes first, as for motion.stagger: "build" (the default) is the order of the list; the other two go by where the objects are on the slide.')
+    }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      const t = triggerOf(slide, p.trigger)
+      for (const itemId of p.itemIds) if (!t.items.some((i) => i.id === itemId)) fail(`The trigger "${p.trigger}" has no animation with the id "${itemId}".`)
+      const items = staggerList(t.items, p.itemIds, p.gap, p.order ?? 'build', (i) => {
+        // An object that only comes on a later click is not on the slide at Start: its own place counts.
+        const ends = triggerEnds(slide, 0, i)
+        return ends.to ?? ends.from ?? slide.components.find((c) => c.id === i.target) ?? null
+      })
       return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, (x) => x.id === t.id, { ...t, items })), result: null }
     }
   }),

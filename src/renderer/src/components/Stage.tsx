@@ -199,6 +199,11 @@ export function Stage(props: {
   handBadges?: boolean
   /** Draw objects that only a click trigger brings in hidden, as the audience sees them (the presenter's next-slide preview). */
   asInShow?: boolean
+  /**
+   * The timeline's playhead on a trigger: these animations (one pass of the trigger, loops left out) are held
+   * at `moment`, or run on from it, on the slide as click `step` leaves it.
+   */
+  heldTrigger?: ClipUse[]
 }): React.JSX.Element {
   const { deck, slide, editing, number } = props
   const step = editing ? null : (props.step ?? clickCount(slide))
@@ -328,6 +333,24 @@ export function Stage(props: {
     // Keyed on the slide, not the click: a loop keeps going while the presenter clicks through the slide.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opener?.id, slide.id, pageMode, pageDrawn])
+  // The timeline's playhead on a trigger: its animations, made once and then held at the moment or let run.
+  const heldItems = props.heldTrigger
+  const heldRun = useRef<TriggerRun | null>(null)
+  useLayoutEffect(() => {
+    if (!heldItems || !stageRef.current || (pageMode && !pageDrawn)) return
+    const run = playTrigger(stageRef.current, slideRef.current, step ?? 0, heldItems, themeRef.current, libRef.current)
+    heldRun.current = run
+    const m = moment.current
+    if (m) (m.run ? run.runFrom : run.hold)(m.ms)
+    return () => {
+      heldRun.current = null
+      run.cancel()
+    }
+  }, [heldItems, playKey, pageMode, pageDrawn])
+  useLayoutEffect(() => {
+    const m = moment.current
+    if (m && heldRun.current) (m.run ? heldRun.current.runFrom : heldRun.current.hold)(m.ms)
+  }, [props.moment?.ms, props.moment?.run, props.moment?.token])
   /** The presenter clicked (or pressed Enter on) an object with a click trigger. */
   const pressTrigger = (id: string): void => {
     const t = clickTrigger(slide, id)

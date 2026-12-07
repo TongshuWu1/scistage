@@ -820,19 +820,25 @@ export type StaggerOrder = 'build' | 'leftToRight' | 'topToBottom'
  * the earliest start among them. In the order of the click's list, or of where their objects are on the slide
  * after that click (objects at the same place keep the list's order).
  */
+/** The animations of one list (a click's, or a trigger's) with the listed ones started `gap` apart. `place`: where an animation's object is on the slide. */
+export function staggerList(items: ClipUse[], itemIds: string[], gap: number, order: StaggerOrder, place: (i: ClipUse) => Component | null): ClipUse[] {
+  const listed = items.filter((i) => itemIds.includes(i.id))
+  if (listed.length < 2) return items
+  const where = (i: ClipUse): number => {
+    const c = place(i)
+    return c ? boundsOf(c)[order === 'leftToRight' ? 'x' : 'y'] : 0
+  }
+  const mine = order === 'build' ? listed : [...listed].sort((p, q) => where(p) - where(q))
+  const start = order === 'build' ? mine[0]!.at : Math.min(...mine.map((i) => i.at))
+  return items.map((i) => (mine.includes(i) ? { ...i, at: start + mine.indexOf(i) * gap } : i))
+}
+
 export function staggerItems(slide: Slide, itemIds: string[], gap: number, order: StaggerOrder = 'build'): Slide {
   return {
     ...slide,
     beats: slide.beats.map((b, at) => {
-      const listed = b.items.filter((i) => itemIds.includes(i.id))
-      if (listed.length < 2) return b
-      const place = (i: ClipUse): number => {
-        const c = objectAt(slide, i.target, at + 1)
-        return c ? boundsOf(c)[order === 'leftToRight' ? 'x' : 'y'] : 0
-      }
-      const mine = order === 'build' ? listed : [...listed].sort((p, q) => place(p) - place(q))
-      const start = order === 'build' ? mine[0]!.at : Math.min(...mine.map((i) => i.at))
-      return { ...b, items: b.items.map((i) => (mine.includes(i) ? { ...i, at: start + mine.indexOf(i) * gap } : i)) }
+      const items = staggerList(b.items, itemIds, gap, order, (i) => objectAt(slide, i.target, at + 1))
+      return items === b.items ? b : { ...b, items }
     })
   }
 }

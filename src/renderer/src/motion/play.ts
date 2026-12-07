@@ -332,6 +332,10 @@ export interface TriggerRun {
   finishNow(): void
   /** Take everything away at once, with no animation: the slide is as React draws it. */
   cancel(): void
+  /** Hold every animation at `ms` after the trigger started (the timeline's playhead). */
+  hold(ms: number): void
+  /** Let it run on from `ms` after the trigger started. */
+  runFrom(ms: number): void
 }
 
 /**
@@ -373,7 +377,18 @@ export function playTrigger(stage: HTMLElement, slide: Slide, step: number, item
       running.push(target.animate(frames, { delay: item.at, duration: Math.max(1, itemLength(item, lib)), fill: 'both' }))
     }
   }
+  const at = (ms: number, run: boolean): void => {
+    for (const a of running) {
+      a.pause()
+      a.currentTime = ms
+      // play() on an animation that is already over would start it again from the beginning.
+      const end = Number(a.effect?.getComputedTiming().endTime ?? 0)
+      if (run && ms < end) a.play()
+    }
+  }
   return {
+    hold: (ms) => at(ms, false),
+    runFrom: (ms) => at(ms, true),
     reverse: () => {
       // Flips direction from wherever each animation is; pressed again while closing, it opens again.
       // The caller decides what to do once it settles (the stage takes a closed trigger away).

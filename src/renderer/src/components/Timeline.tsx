@@ -34,8 +34,8 @@ export interface Moment {
 
 /**
  * What plays without the presenter's click (spec A3), shown in the drawer instead of a click: when the slide
- * opens, or when an object is clicked. Its blocks and their clips are edited as a click's are. It has no
- * playhead yet: Play plays it on the slide.
+ * opens, or when an object is clicked. Its blocks and their clips are edited as a click's are, and the
+ * playhead shows one pass of it.
  */
 export interface TimelineTrigger {
   /** "When the slide opens", "When Agent is clicked". */
@@ -45,7 +45,6 @@ export interface TimelineTrigger {
   loops: string | null
   /** The object before and after one of its animations. */
   ends: (item: ClipUse) => { from: Component | null; to: Component | null }
-  onPlay: () => void
 }
 
 /** One change to a key of the clip an animation plays. A key is moved by taking it away and setting it at its new moment. */
@@ -134,8 +133,8 @@ export function Timeline(props: {
 }): React.JSX.Element {
   const { deck, slide, click, disabled = false } = props
   const trig = props.trigger ?? null
-  // A trigger has no playhead: the slide shows its end, and Play plays it.
-  const moment = trig ? null : props.moment
+  // A trigger's playhead shows one pass of it: a loop is the same pass again.
+  const moment = props.moment
   const beat = click > 0 ? slide.beats[click - 1] : undefined
   const items = useMemo(() => trig?.items ?? beat?.items ?? [], [trig?.items, beat])
   const total = trig ? Math.max(0, ...trig.items.map((i) => i.at + itemLength(i, deck))) : click > 0 ? beatLength(slide, click, deck) : 0
@@ -270,7 +269,7 @@ export function Timeline(props: {
 
   const playFrom = (ms: number): void => props.onMoment({ ms: ms >= total ? 0 : ms, run: true, token: (moment?.token ?? 0) + 1 })
   const hold = (ms: number): void => props.onMoment({ ms: Math.max(0, Math.min(total, Math.round(ms))), run: false, token: (moment?.token ?? 0) + 1 })
-  const toggle = (): void => (trig ? trig.onPlay() : moment?.run ? hold(clock) : playFrom(moment ? moment.ms : 0))
+  const toggle = (): void => (moment?.run ? hold(clock) : playFrom(moment ? moment.ms : 0))
 
   // Space plays from the playhead, or pauses. Not while a field or a button has the keyboard.
   const keys = useRef({ toggle, usable: shows && items.length > 0 })
@@ -444,7 +443,7 @@ export function Timeline(props: {
   // The playhead: pressed or dragged on the ruler, the slide shows that moment.
   const headAt = (e: React.PointerEvent): void => hold((lanesX(e.clientX) - PAD) / scale)
   const onRulerDown = (e: React.PointerEvent): void => {
-    if (e.button !== 0 || total === 0 || trig) return
+    if (e.button !== 0 || total === 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
     setDrag({ kind: 'head' })
     headAt(e)
@@ -536,7 +535,7 @@ export function Timeline(props: {
                     if (disabled || !c || c.prop !== track.prop) return
                     // At the playhead when it is inside the clip, else halfway to the next key (or back to the one before).
                     const near = track.keys[i + 1] ?? track.keys[i - 1]!
-                    const to = (trig ? null : clipMoment(head, at, len)) ?? hundredth((k.t + near.t) / 2)
+                    const to = clipMoment(head, at, len) ?? hundredth((k.t + near.t) / 2)
                     if (to <= 0 || to >= 1) return
                     edit([{ op: 'set', prop: track.prop, t: to, value: c.v, ...(c.ease !== undefined ? { ease: c.ease } : {}), ...(track.when ? { when: track.when } : {}) }], 'Paste key')
                     setKeySel({ ...lane, t: to })
@@ -563,7 +562,7 @@ export function Timeline(props: {
   const selIndex = selTrack && keySel ? selTrack.keys.findIndex((k) => k.t === keySel.t) : -1
   const guide = drag && (drag.kind === 'move' || drag.kind === 'length') && drag.moved ? drag.guide : null
   const summary = `${trig ? trig.title : click === 0 ? 'Start' : `Click ${click}`}${shows ? ` · ${items.length} animation${items.length === 1 ? '' : 's'} · ${inSeconds(total)}` : ''}`
-  const playable = shows && items.length > 0 && (trig !== null || total > 0)
+  const playable = shows && items.length > 0 && total > 0
 
   return (
     <section className="timeline" ref={section} style={{ height }} aria-label="Timeline">
@@ -668,12 +667,9 @@ export function Timeline(props: {
         )}
         {/* The tools for several blocks make room for the open clip's own (its uses, Knobs, Make separate copy). */}
         <span className="tl-tools" hidden={open !== null && open !== undefined}>
-          {/* Staggering a trigger's animations comes with its playhead. */}
-          {!trig && (
-            <Button className="tl-btn" disabled={!several} tooltip="Start the selected animations one after the other" aria-expanded={stagger !== null} onClick={() => setStagger(stagger ? null : { gap: '100', order: 'build' })}>
-              Stagger
-            </Button>
-          )}
+          <Button className="tl-btn" disabled={!several} tooltip="Start the selected animations one after the other" aria-expanded={stagger !== null} onClick={() => setStagger(stagger ? null : { gap: '100', order: 'build' })}>
+            Stagger
+          </Button>
           <Button className="tl-btn" disabled={!several} tooltip="Start the selected animations at the same moment, the earliest of them" onClick={alignStarts}>
             Align starts
           </Button>
@@ -711,11 +707,10 @@ export function Timeline(props: {
           )}
         </span>
         <span className="tl-space" />
-        {trig && items.length > 0 && <span className="tl-playhint">Press Play to see it</span>}
-        <Button className="tl-btn" icon={moment?.run ? <Pause size={12} /> : <Play size={12} />} disabled={!playable} tooltip={trig ? 'Play it on the slide' : moment?.run ? 'Pause' : 'Play this click from its start'} shortcut="Space" onClick={() => (trig ? trig.onPlay() : moment?.run ? hold(clock) : playFrom(0))}>
+        <Button className="tl-btn" icon={moment?.run ? <Pause size={12} /> : <Play size={12} />} disabled={!playable} tooltip={moment?.run ? 'Pause' : trig ? 'Play it once from its start' : 'Play this click from its start'} shortcut="Space" onClick={() => (moment?.run ? hold(clock) : playFrom(0))}>
           {moment?.run ? 'Pause' : 'Play'}
         </Button>
-        {!trig && <IconButton label="Play again and again" icon={<Repeat size={13} />} className="tl-btn" selected={loop} onClick={() => setLoop(!loop)} />}
+        <IconButton label="Play again and again" icon={<Repeat size={13} />} className="tl-btn" selected={loop} onClick={() => setLoop(!loop)} />
         <Button className="tl-btn" selected={zoom === null} tooltip="Show the whole click. Ctrl + wheel zooms." onClick={() => setZoom(null)}>
           Fit
         </Button>
@@ -863,11 +858,9 @@ export function Timeline(props: {
               </div>
             </div>
             {guide !== null && <div className="tl-guide" style={{ left: NAMES + PAD + guide * scale }} />}
-            {!trig && (
-              <div className={'tl-playhead' + (moment ? ' held' : '')} style={{ left: NAMES + PAD + head * scale }} data-ms={Math.round(head)}>
-                <b style={{ marginLeft: -Math.min(25, head * scale + 1) }}>{inSeconds(head)}</b>
-              </div>
-            )}
+            <div className={'tl-playhead' + (moment ? ' held' : '')} style={{ left: NAMES + PAD + head * scale }} data-ms={Math.round(head)}>
+              <b style={{ marginLeft: -Math.min(25, head * scale + 1) }}>{inSeconds(head)}</b>
+            </div>
           </div>
         </div>
         {!(selTrack && selIndex >= 0) && knobsOpen && open && openDef && openDef.tracks !== 'auto' && (

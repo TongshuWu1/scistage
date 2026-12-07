@@ -297,12 +297,13 @@ export function App(): React.JSX.Element {
     return () => clearTimeout(t)
   }, [playToken, playLength])
   // The playhead belongs to one click of one slide: anywhere else, and with the drawer closed, the slide shows the end state again.
-  useEffect(() => setMoment(null), [realSlide.id, editStep, timelineOpen])
+  useEffect(() => setMoment(null), [previewKey, timelineOpen])
   // After a change (a block dragged while the playhead is held), the held animations are made again from the new slide.
   // The same when a clip or a curve of the presentation's own changed: the click plays them.
   const heldRev = useRef({ slide: realSlide, clips: deck.clips, eases: deck.eases, n: 0 })
   if (heldRev.current.slide !== realSlide || heldRev.current.clips !== deck.clips || heldRev.current.eases !== deck.eases) heldRev.current = { slide: realSlide, clips: deck.clips, eases: deck.eases, n: heldRev.current.n + 1 }
-  const held = timelineOpen && editStep > 0 && !trigView && !playingNow ? moment : null
+  // A trigger has a playhead too: it shows one pass of the trigger on the slide as the click left it.
+  const held = timelineOpen && !playingNow && (trigView ? (drawerTrigger?.items.length ?? 0) > 0 : editStep > 0) ? moment : null
   // "Scope" is what the user is editing: the slide's objects, or the children of the group they double-clicked into.
   // Groups can sit inside groups: double-click goes one level deeper, Esc one level up. scopePath is the chain, outermost first.
   const scopePath = groupPath(slide, enteredGroupId)
@@ -1405,16 +1406,18 @@ export function App(): React.JSX.Element {
   const recordChange = (offset: Box, by: Box): void => {
     if (!openItem || !openDef || recordAt === null) return
     const lanes = lanesOf(openDef, openItem) ?? []
-    const [before, after] = [objectAt(realSlide, openItem.target, editStep - 1), objectAt(realSlide, openItem.target, editStep)]
+    const { from: before, to: after } = drawerEnds(openItem)
     const edits: ClipEdit[] = []
     for (const prop of ['x', 'y', 'w', 'h'] as const) {
       const lane = lanes.find((l) => l.prop === prop)
       // What was not changed gets a key only where the clip already animates it, so that the pose is whole.
       if (by[prop] === 0 && !lane) continue
       const travel = before && after && before.type !== 'line' && after.type !== 'line' ? after.layout[prop] - before.layout[prop] : 0
+      // A click's slide draws the object where the click leaves it; a trigger's draws it where the trigger finds it.
+      const drawnBefore = trigView !== null && openDef.kind === 'change' ? travel : 0
       // A new lane beside lanes for other choices of a knob is the lane for this animation's choice.
       const when = lane ? (lane.when ?? null) : whenForNewLane(openDef, openItem, prop)
-      edits.push({ op: 'set', prop, t: recordAt, value: recordedValue(openDef.kind, lane, recordAt, offset[prop] + by[prop], travel), ...(when ? { when } : {}) })
+      edits.push({ op: 'set', prop, t: recordAt, value: recordedValue(openDef.kind, lane, recordAt, offset[prop] - drawnBefore + by[prop], travel), ...(when ? { when } : {}) })
     }
     if (edits.length > 0) clipEdits(openItem.id, edits, 'Record key')
   }
@@ -1845,7 +1848,7 @@ export function App(): React.JSX.Element {
     r.run.cancel()
     trigRun.current = null
   }
-  const playTriggerNow = (id: string): void => {
+  const playTriggerNow = (id: string, released = false): void => {
     const t = triggersOf(realSlide).find((x) => x.id === id)
     const stageEl = document.querySelector<HTMLElement>('main.canvas .canvas-stage .stage')
     if (!t || !stageEl) return
@@ -1854,6 +1857,12 @@ export function App(): React.JSX.Element {
       return
     }
     if (editingId !== null) commitText()
+    // The preview plays on the slide as the editor draws it, not on the picture the playhead holds.
+    if (moment && !released) {
+      setMoment(null)
+      requestAnimationFrame(() => playTriggerNow(id, true))
+      return
+    }
     stopTrigger()
     const loops = isOpen(t) && t.loop !== false ? (t.loop === true ? Infinity : t.loop) : 1
     const run = playTrigger(stageEl, slide, editStep, t.items, deck.theme, deck, loops)
@@ -2346,7 +2355,9 @@ export function App(): React.JSX.Element {
           <div className={'canvas-stage' + (shownOpen || trigView?.kind === 'open' || closedInDrawer ? ' at-trigger' : editStep > 0 ? ' at-click' : '')}>
             {held ? (
               <Stage key={`held:${editStep}:${heldRev.current.n}`} deck={deck} slide={realSlide} number={index + 1} step={editStep}
-                fromStep={editStep - 1}
+                fromStep={trigView ? undefined : editStep - 1}
+                heldTrigger={trigView ? drawerItems : undefined}
+                asInShow={trigView !== null}
                 moment={held}
                 stillVideos
                 record={recordAt !== null && openItem ? { id: openItem.target, onChange: recordChange } : undefined}
@@ -2359,8 +2370,8 @@ export function App(): React.JSX.Element {
                         <span data-testid="recording">Recording into {clipTitle(openItem, deck)}</span>
                       </>
                     )}
-                    Click {editStep} at {(Math.round(held.ms) / 1000).toFixed(2)} s
-                    <button type="button" onClick={() => setMoment(null)} title="Show the end of the click again, where objects can be edited (Esc)">
+                    {trigView ? (trigView.kind === 'open' ? 'When the slide opens' : `When ${triggerName(trigView.objectId)} is clicked`) : `Click ${editStep}`} at {(Math.round(held.ms) / 1000).toFixed(2)} s
+                    <button type="button" onClick={() => setMoment(null)} title={trigView ? 'Show the slide again as it can be edited (Esc)' : 'Show the end of the click again, where objects can be edited (Esc)'}>
                       Back to editing
                     </button>
                   </span>
@@ -2418,8 +2429,7 @@ export function App(): React.JSX.Element {
                       title: trigView.kind === 'open' ? 'When the slide opens' : `When ${triggerName(trigView.objectId)} is clicked`,
                       items: drawerItems,
                       loops: drawerTrigger && isOpen(drawerTrigger) && drawerTrigger.loop !== false ? (drawerTrigger.loop === true ? 'loops forever' : `loops ${drawerTrigger.loop}×`) : null,
-                      ends: drawerEnds,
-                      onPlay: () => drawerTrigger && playTriggerNow(drawerTrigger.id)
+                      ends: drawerEnds
                     }
                   : null
               }
@@ -2445,7 +2455,7 @@ export function App(): React.JSX.Element {
                   if (!r.ok) break
                 }
               }}
-              onStagger={(itemIds, gap, order) => execute('motion.stagger', { slideId: realSlide.id, itemIds, gap, order }, { label: 'Stagger animations' })}
+              onStagger={(itemIds, gap, order) => (drawerTrigger ? execute('triggers.stagger', { slideId: realSlide.id, trigger: drawerTrigger.id, itemIds, gap, order }, { label: 'Stagger animations' }) : execute('motion.stagger', { slideId: realSlide.id, itemIds, gap, order }, { label: 'Stagger animations' }))}
               openId={openItem?.id ?? null}
               onOpen={setOpenClip}
               onClipEdit={clipEdits}

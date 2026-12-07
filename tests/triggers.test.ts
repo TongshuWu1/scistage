@@ -95,6 +95,20 @@ describe('trigger commands (spec A3 section 4)', () => {
     d = run(d, 'triggers.removeItem', { trigger: 'card-clicked', itemId: 'card-change' })
     expect(slideOf(d).triggers?.[0]?.items.map((i) => i.id)).toEqual(['answer-fade-in'])
   })
+  it('stagger starts the listed animations one after the other, by the list or by where the objects are', () => {
+    let d = run(deckWith(), 'triggers.setOpen', { items: [{ target: 'late', clip: 'pulse', at: 200 }, { target: 'answer', clip: 'fade-in' }, { target: 'card', clip: 'pulse', at: 50 }] })
+    const starts = (x: Deck): (string | number)[][] => slideOf(x).triggers![0]!.items.map((i) => [i.target, i.at])
+    const ids = slideOf(d).triggers![0]!.items.map((i) => i.id)
+    // By the list: the first keeps its start. One not listed keeps its own.
+    expect(starts(run(d, 'triggers.stagger', { trigger: 'slide-opens', itemIds: [ids[0], ids[2]], gap: 300 }))).toEqual([['late', 200], ['answer', 0], ['card', 500]])
+    // By place: from the earliest start among them, the leftmost first (card and answer at x 100, late at 900; the list breaks the tie).
+    expect(starts(run(d, 'triggers.stagger', { trigger: 'slide-opens', itemIds: ids, gap: 100, order: 'leftToRight' }))).toEqual([['late', 200], ['answer', 0], ['card', 100]])
+    // Top to bottom: card and late at y 100, the answer at 400.
+    expect(starts(run(d, 'triggers.stagger', { trigger: 'slide-opens', itemIds: ids, gap: 100, order: 'topToBottom' }))).toEqual([['late', 0], ['answer', 200], ['card', 100]])
+    expect(error(d, 'triggers.stagger', { trigger: 'slide-opens', itemIds: [ids[0], 'late-in'], gap: 100 })).toBe('The trigger "slide-opens" has no animation with the id "late-in".')
+    d = run(d, 'triggers.stagger', { trigger: 'slide-opens', itemIds: ids, gap: 0 })
+    expect(starts(d).map((x) => x[1])).toEqual([200, 200, 200])
+  })
   it('ids never clash with the clicks', () => {
     const d = run(deckWith(), 'triggers.setClick', { objectId: 'late', mode: 'toggle', items: [{ target: 'late', clip: 'appear' }] })
     expect(slideOf(d).triggers?.[0]?.items[0]?.id).toBe('late-appear')
