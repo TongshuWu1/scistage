@@ -122,6 +122,9 @@ try {
     c.ok(`${tag}: the deleted object is gone, with what was inside it`, [edit.deleted, ...edit.inside].every((id) => !slideAfter.has(id)))
     const added = [...slideAfter.values()].filter((o) => !slideBefore.has(o.id))
     c.ok(`${tag}: the new paragraph is a new object`, added.some((o) => JSON.stringify(o).includes('A paragraph added by a script.')), JSON.stringify(added.map((o) => o.id)))
+    // The deck's code comes back with its own types (an export may write it inert as text/x-ss-code).
+    const codeTypes = (d) => (d.code ?? []).map((x) => `${x.name}:${x.type ?? ''}`)
+    c.equal(`${tag}: the deck's code comes back with its own types`, codeTypes(back.deck), codeTypes(first.deck))
     // Every slide nobody touched comes back exactly.
     const untouched = first.deck.slides.filter((s) => s.id !== edit.slide)
     const differ = untouched.filter((s) => JSON.stringify(back.deck.slides.find((b) => b.id === s.id)) !== JSON.stringify(s)).map((s) => s.id)
