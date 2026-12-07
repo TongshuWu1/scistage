@@ -113,13 +113,21 @@ export function registerAssetScheme(): void {
  * and nothing else. Range requests are supported so that video can seek.
  */
 export function handleAssetProtocol(): void {
-  protocol.handle('asset', (request) => serveAsset(assetNameFromUrlPath(new URL(request.url).pathname), request))
+  protocol.handle('asset', (request) => assetResponse(request, assetDir))
 }
 
-/** One file of the current project's assets folder, by its plain name. Also used by the slide show's frame (player.ts). */
-export async function serveAsset(name: string | null, request: Request): Promise<Response> {
-  if (!name || !assetDir) return new Response('Not found', { status: 404 })
-  const file = join(assetDir, name)
+/**
+ * The answer to one asset: request, from the given assets folder. Also used by windows of their own
+ * session that draw a deck which is not the open one (the HTML import's check against the original).
+ */
+export function assetResponse(request: Request, dir: string | null): Promise<Response> {
+  return serveAsset(assetNameFromUrlPath(new URL(request.url).pathname), request, dir)
+}
+
+/** One file of an assets folder (the open project's by default), by its name there. Also used by the slide show's frame (player.ts). */
+export async function serveAsset(name: string | null, request: Request, dir: string | null = assetDir): Promise<Response> {
+  if (!name || !dir) return new Response('Not found', { status: 404 })
+  const file = join(dir, name)
   let size: number
   try {
     const st = await fs.stat(file)
