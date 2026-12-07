@@ -281,7 +281,12 @@ function Player({ deck, show }: { deck: Deck; show: PageShow }): React.JSX.Eleme
     else void document.documentElement.requestFullscreen?.().catch(() => undefined)
   }
 
-  useEffect(() => show.go({ slide: state.slide, step: state.step }), [show, state.slide, state.step])
+  // On its own (a file opened in a browser) the page follows its own state. Framed, it never does: there every move
+  // comes from the app through at() below, which moves the page at once. Following the state too would replay a
+  // move late (effects run after paint), after a newer one, and leave the page and the deck's code on the wrong slide.
+  useEffect(() => {
+    if (!framed) show.go({ slide: state.slide, step: state.step })
+  }, [show, state.slide, state.step])
   useEffect(() => {
     const on = (): void => setFullscreen(document.fullscreenElement !== null)
     document.addEventListener('fullscreenchange', on)
