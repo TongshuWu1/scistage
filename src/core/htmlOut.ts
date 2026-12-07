@@ -1,4 +1,6 @@
-import { originalUnits } from './css'
+import { authorCss, authorSelector, originalUnits, parseCss, rewriteSelector, type CssNode } from './css'
+import { DEFAULT_TAG, walkTree } from './html'
+import type { Deck } from './schema'
 
 /**
  * The readable side of an exported HTML deck (spec I 9): markup indented one element per line, and the hash
@@ -158,4 +160,82 @@ export function forAgent<T>(value: T): T {
     )
   }
   return walk(value, null) as T
+}
+
+/** One compound selector such as `h1.title#top` or `.card`, or null when it has combinators or pseudo parts. */
+function compound(sel: string): { tag: string | null; id: string | null; classes: string[] } | null {
+  const m = /^([a-zA-Z][\w-]*)?((?:[.#][\w-]+)*)$/.exec(sel.trim())
+  if (!m || (!m[1] && !m[2])) return null
+  const parts = m[2]!.match(/[.#][\w-]+/g) ?? []
+  const ids = parts.filter((p) => p.startsWith('#'))
+  if (ids.length > 1) return null
+  return { tag: m[1]?.toLowerCase() ?? null, id: ids[0]?.slice(1) ?? null, classes: parts.filter((p) => p.startsWith('.')).map((p) => p.slice(1)) }
+}
+
+/** A selector text in the form commands take: whitespace and the spaces around combinators made the same. */
+const norm = (s: string): string => s.replace(/\s+/g, ' ').replace(/\s*([,>+~])\s*/g, '$1').trim()
+/** Whether `wanted` (one selector) appears in the rule's selector list, alone or as part of a longer selector. */
+function mentions(head: string, wanted: string): boolean {
+  const w = norm(wanted)
+  return head.split(',').some((one) => {
+    const o = norm(one)
+    if (o === w) return true
+    const i = o.indexOf(w)
+    if (i < 0) return false
+    const before = o[i - 1]
+    const after = o[i + w.length]
+    return (before === undefined || /[\s>+~(]/.test(before) || /^[.#[:]/.test(w)) && (after === undefined || /[\s>+~.:#[),]/.test(after))
+  })
+}
+
+export interface StyleRule {
+  /** In the deck author's form (:root, body), as css.setRule takes it. */
+  selector: string
+  /** The @media or @supports conditions it sits in, outermost first. Empty: always applies. */
+  within: string[]
+  /** Its declarations, in the author's units (vh, rem). */
+  css: string
+  /** How many objects of the deck the selector names directly, when it is one simple part such as ".card" or "h2.title"; null otherwise. */
+  usedBy: number | null
+}
+
+/**
+ * The deck stylesheet for an agent (spec I 9, get_styles): the whole sheet in the author's form, or the rules
+ * that mention one selector (".card" finds ".card" and ".card h3").
+ */
+export function stylesForAgent(deck: Deck, selector?: string): { css: string } | { rules: StyleRule[] } | null {
+  const css = deck.styles?.css
+  if (css === undefined) return null
+  if (!selector) return { css: authorCss(css) }
+  const wanted = rewriteSelector(selector)
+  const objects = deck.slides.flatMap((s) => walkTree(s.components))
+  const count = (sel: string): number | null => {
+    const c = compound(authorSelector(sel))
+    if (!c) return null
+    return objects.filter((o) => {
+      const h = o.html
+      if (!h) return false
+      if (c.tag && (h.tag ?? DEFAULT_TAG[o.type] ?? 'div') !== c.tag) return false
+      if (c.id && h.id !== c.id) return false
+      return c.classes.every((k) => h.classes?.includes(k))
+    }).length
+  }
+  const rules: StyleRule[] = []
+  const walk = (nodes: CssNode[], within: string[]): void => {
+    for (const n of nodes) {
+      if (n.kind === 'rule') {
+        if (mentions(n.head, wanted)) {
+          rules.push({
+            selector: authorSelector(n.head),
+            within,
+            css: n.decls.map((d) => `${d.prop}: ${originalUnits(d.value)}${d.important ? ' !important' : ''}`).join('; '),
+            usedBy: n.head.includes(',') ? null : count(n.head)
+          })
+        }
+        walk(n.rules, within)
+      } else if (n.head === 'media' || n.head === 'supports' || n.head === 'layer' || n.head === 'container') walk(n.rules, [...within, `@${n.head} ${n.prelude}`.trim()])
+    }
+  }
+  walk(parseCss(css), [])
+  return { rules }
 }

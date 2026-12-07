@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { contentHash, forAgent, indentHtml, stripBetween } from '@core/htmlOut'
+import { contentHash, forAgent, indentHtml, stripBetween, stylesForAgent } from '@core/htmlOut'
+import { walkTree } from '@core/html'
+import { sampleDeck } from '@core/sample'
+import { htmlDeck } from './htmlFixture'
 
 describe('readable export markup (spec I 9)', () => {
   it('puts block elements that hold only blocks on their own lines, indented', () => {
@@ -67,5 +70,32 @@ describe('what an agent reads (spec I 9)', () => {
     // A "style" that is not an HTML identity's is left alone.
     expect(out.components[0]!.props.style).toEqual({ width: '10cqw' })
     expect((slide.components[0] as { html: { style: { width: string } } }).html.style.width).toBe('10cqw')
+  })
+})
+
+describe('get_styles: the deck stylesheet for an agent (spec I 9)', () => {
+  it('gives the whole sheet in the author\'s form', () => {
+    const r = stylesForAgent(htmlDeck) as { css: string }
+    expect(r.css).toMatch(/:root\s*\{/)
+    expect(r.css).not.toMatch(/ss-html|ss-body|cq[wh]|--ss-rem/)
+  })
+  it('gives the rules that mention a selector, in author units, with how many objects they name', () => {
+    const r = stylesForAgent(htmlDeck, '.card') as { rules: { selector: string; css: string; usedBy: number | null; within: string[] }[] }
+    const sel = r.rules.map((x) => x.selector)
+    expect(sel).toContain('.card')
+    expect(sel).toContain('.card h3')
+    expect(sel.every((x) => /\.card(?![\w-])/.test(x))).toBe(true)
+    const card = r.rules.find((x) => x.selector === '.card')!
+    expect(card.css).toMatch(/padding: 2\.5vh 1\.5vw/)
+    const cards = htmlDeck.slides.flatMap((s) => walkTree(s.components)).filter((c) => c.html?.classes?.includes('card')).length
+    expect(card.usedBy).toBe(cards)
+    expect(r.rules.find((x) => x.selector === '.card h3')!.usedBy).toBeNull()
+    // ":root" is found in its stored form too.
+    expect((stylesForAgent(htmlDeck, ':root') as { rules: { selector: string }[] }).rules[0]!.selector).toBe(':root')
+    // A class whose name starts the same is not a match.
+    expect((stylesForAgent(htmlDeck, '.car') as { rules: unknown[] }).rules).toEqual([])
+  })
+  it('says there is no stylesheet for a deck made in SciStage', () => {
+    expect(stylesForAgent(sampleDeck)).toBeNull()
   })
 })
