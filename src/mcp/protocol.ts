@@ -158,6 +158,8 @@ export interface DesktopInfo {
   added: boolean
   /** Claude Desktop has connected since SciStage started, and how. */
   connected: McpState['desktop']
+  /** The SciStage extension is installed in Claude Desktop (then SciStage never adds a settings entry too). */
+  extension: boolean
   /** How long to wait for Claude Desktop, once it is open again, before offering the extension instead. */
   waitMs: number
 }
