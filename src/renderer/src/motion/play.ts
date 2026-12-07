@@ -2,7 +2,7 @@ import { clipDef } from '@core/clips'
 import { boundsOf } from '@core/geometry'
 import { isVisibleAt, keyframesFor, objectAt, paragraphEnter, type Anim } from '@core/motion'
 import type { Component } from '@core/schema'
-import { lineParts } from '../components/Shapes'
+import { lineParts, shapePath } from '../components/Shapes'
 import type { Slide } from '@core/schema'
 import { resolveColor, type Theme } from '@core/theme'
 
@@ -157,6 +157,38 @@ function moveEnds(el: HTMLElement, a: Anim, to: Component | null): Animation[] {
 }
 
 /**
+ * A shape whose box changes size. Its outline is an SVG path made for one size, and keyframes cannot make
+ * it again, so while the size animates the path is made every frame for the size the box has then. Without
+ * this the shape is drawn at its end size from the first frame and only its text follows the box.
+ */
+function followSize(el: HTMLElement, shape: Component | null, sizing: Animation[]): void {
+  const svg = el.querySelector(':scope > .shape > svg')
+  const path = svg?.querySelector(':scope > path')
+  if (!svg || !path || !shape || shape.type !== 'shape' || sizing.length === 0) return
+  const draw = (w: number, h: number): void => {
+    svg.setAttribute('width', String(w))
+    svg.setAttribute('height', String(h))
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`)
+    path.setAttribute('d', shapePath(shape.props.shape, w, h, shape.props.stroke.width / 2, shape.props.radius))
+  }
+  const tick = (): void => {
+    // The size the box has now. Once the animations are over or were ended early that is the size the slide
+    // gives it, which may already be that of another click, so it is read here and not taken from `shape`.
+    const box = getComputedStyle(el)
+    draw(parseFloat(box.width), parseFloat(box.height))
+    if (el.isConnected && sizing.some((a) => a.playState === 'running' || a.playState === 'paused')) requestAnimationFrame(tick)
+  }
+  tick()
+}
+
+/** The object inside a group that `path` leads to, by ids from the group down. */
+function insideOf(c: Component | null, path: string[] | undefined): Component | null {
+  let at = c
+  for (const id of path ?? []) at = at?.type === 'group' ? (at.children.find((k) => k.id === id) ?? null) : null
+  return at
+}
+
+/**
  * Play click `step` of a slide on a stage that already shows the state after that click (objects that
  * leave on it are still drawn as they were). `onLeft` is called for each leaving object when its
  * animations are over. Returns a function that ends everything at once.
@@ -182,13 +214,23 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
       for (const id of a.inside ?? []) at = at ? ([...at.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id) ?? null) : null
       return at
     }
+    /** The animations of width and height, by the element they run on. */
+    const sizing = new Map<HTMLElement, { shape: Component | null; anims: Animation[] }>()
     const mine = el
       ? keyframesFor(item, def, from, to).flatMap((a) => {
           const on = elementOf(a)
           if (!on) return []
-          return a.part === 'line' ? moveEnds(on, a, to) : start(on, a, theme, leaves)
+          if (a.part === 'line') return moveEnds(on, a, to)
+          const started = start(on, a, theme, leaves)
+          if (a.part === 'box' && (a.css === 'width' || a.css === 'height')) {
+            const known = sizing.get(on) ?? { shape: insideOf(to ?? from, a.inside), anims: [] }
+            known.anims.push(...started)
+            sizing.set(on, known)
+          }
+          return started
         })
       : []
+    for (const [on, { shape, anims }] of sizing) followSize(on, shape, anims)
     const inPage = el ? null : pageEl(item.target)
     const drawn = to ?? from
     if (inPage && drawn) mine.push(...startHtml(inPage, keyframesFor(item, def, from, to), drawn, theme, leaves, def.tracks === 'auto'))
