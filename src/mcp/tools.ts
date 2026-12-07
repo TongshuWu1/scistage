@@ -41,7 +41,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'get_slide',
     title: 'One slide',
-    description: 'One slide as compact JSON, exactly as stored: background, notes and every object with its id, layout and props.',
+    description: 'One slide as compact JSON, exactly as stored: background, notes and every object with its id, layout and props. Objects of a presentation imported from HTML also have their HTML identity (html) and flow groups (arrange); see get_guide.',
     inputSchema: { type: 'object', properties: { slideId }, required: ['slideId'] },
     readOnly: true
   },
