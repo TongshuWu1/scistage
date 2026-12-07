@@ -1,13 +1,13 @@
 import { z } from 'zod'
 import { align, distribute, type AlignMode } from './arrange'
-import { addSlide, duplicateSlide, groupItems, groupPath, idMaker, setSlideLayout, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceAsset, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
+import { addSlide, starterObject, duplicateSlide, groupItems, groupPath, idMaker, setSlideLayout, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceAsset, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
 import { boundsOf, moveBy } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
 import { allIds, ClipUse, Component, Deck, SLIDE_LAYOUTS, type Slide } from './schema'
 import { clipDef } from './clips'
 import { freeMotionId, insertBeat, oneByOneFromClick, motionProblem, moveItem, newBeatId, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
-import { AssetRef, Background, Theme } from './theme'
+import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
 
 /**
@@ -95,7 +95,7 @@ function checked(raw: unknown, what: string): Component {
 
 const TYPES = ['text', 'latex', 'image', 'video', 'shape', 'line', 'group', 'html', 'vector', 'table', 'canvas'] as const
 /** An object as it is written in the file. Its id may be left out: new objects always get new ids. */
-const newObject = z.looseObject({ type: z.enum(TYPES) }).describe('An object as in the presentation file: type, layout, props. Ids are assigned by SciStage.')
+const newObject = z.looseObject({ type: z.enum(TYPES) }).describe('An object as in the presentation file: type, layout, props. Ids are assigned by SciStage. Whatever is left out of layout and props gets what Insert gives a new object (text, equations and shapes even get a box); only the content itself is needed, such as a picture\'s src or a line\'s points.')
 const wholeObject = z.looseObject({ id, type: z.enum(TYPES) }).describe('A whole object as in the presentation file, with the id of the object it replaces.')
 
 /** Give an object from outside (and everything in its groups) placeholder ids, so that it can be checked before real ids are made. */
@@ -104,6 +104,34 @@ function withPlaceholderIds(raw: unknown, n: { next: number }): unknown {
   const o = raw as Record<string, unknown>
   const children = Array.isArray(o.children) ? { children: o.children.map((k) => withPlaceholderIds(k, n)) } : {}
   return { ...o, id: `new-${n.next++}`, ...children }
+}
+
+/**
+ * What Insert gives a new object of each kind, for whatever an object from outside leaves out (spec M2, 2.1).
+ * The content itself (a picture's file, an equation, a line's points…) is never made up: leaving it out is still an error.
+ */
+const CONTENT_KEYS = new Set(['latex', 'src', 'points', 'code', 'svg', 'rows'])
+function insertDefaults(type: unknown): { layout?: { x: number; y: number; w: number; h: number }; props: Record<string, unknown> } | null {
+  if (type === 'text' || type === 'latex') {
+    const s = starterObject(type)
+    return { layout: s.layout, props: s.props as Record<string, unknown> }
+  }
+  if (type === 'shape') return { layout: { x: 760, y: 440, w: 400, h: 200 }, props: { shape: 'roundRect', fill: themeRef('accent1'), color: themeRef('onAccent'), stroke: { color: themeRef('text'), width: 0 } } }
+  if (type === 'line') return { props: { endCap: 'none', stroke: { color: themeRef('text') } } }
+  return null
+}
+
+/** Fill in what a new object from outside leaves out, the way Insert makes it: missing props, missing fields in props, a missing box. */
+function withDefaults(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw
+  const o = raw as Record<string, unknown>
+  const children = Array.isArray(o.children) ? { children: o.children.map(withDefaults) } : {}
+  if (o.type === 'group') return { ...o, ...children }
+  const given = typeof o.props === 'object' && o.props !== null && !Array.isArray(o.props) ? (o.props as Record<string, unknown>) : o.props === undefined ? {} : o.props
+  const d = insertDefaults(o.type)
+  if (!d || typeof given !== 'object' || given === null) return { ...o, props: given }
+  const base = Object.fromEntries(Object.entries(d.props).filter(([k]) => !CONTENT_KEYS.has(k)))
+  return { ...o, ...(o.layout === undefined && d.layout ? { layout: d.layout } : {}), props: { ...base, ...(given as Record<string, unknown>) } }
 }
 
 // ---- the commands ---------------------------------------------------------------
@@ -207,7 +235,7 @@ export const commands = {
     run(deck, p) {
       const { items } = scopeOf(deck, p.slideId, p.groupId)
       const n = { next: 1 }
-      let fresh = p.objects.map((o, i) => checked(withPlaceholderIds(o, n), `Object ${i + 1}`))
+      let fresh = p.objects.map((o, i) => checked(withPlaceholderIds(withDefaults(o), n), `Object ${i + 1}`))
       if (p.avoidOverlap) {
         let d = 0
         const taken = (d: number): boolean => fresh.some((f) => items.some((c) => boundsOf(c).x === boundsOf(f).x + d && boundsOf(c).y === boundsOf(f).y + d))

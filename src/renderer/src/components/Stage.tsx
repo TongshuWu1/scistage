@@ -10,7 +10,7 @@ import { CropOverlay, ImageView, MissingMediaContext, VideoView, VideoWaitContex
 import { LineView, ShapeView } from './Shapes'
 import { RichTextView } from './RichText'
 import type { Committed, RichEditor } from './RichEditor'
-import { backgroundCss, resolveColor, resolveFont } from '@core/theme'
+import { backgroundCss, resolveColor, resolveFont, type Background, type Theme } from '@core/theme'
 import { ThemeContext, useAssetUrl, useTheme } from './Theme'
 import { drawnAsHtml, HtmlSlide, isHtmlSlide } from '../html/HtmlSlide'
 import { HtmlEditLayer, LightHtmlObject } from '../html/HtmlEditing'
@@ -108,6 +108,12 @@ interface Rubber {
 }
 
 const boxOf = (r: Rubber): Layout => ({ x: Math.min(r.x0, r.x1), y: Math.min(r.y0, r.y1), w: Math.abs(r.x1 - r.x0), h: Math.abs(r.y1 - r.y0) })
+
+/** A plain colour that stands for a slide's background: its colour, a gradient's first colour, or the theme's background. */
+function paperOf(own: Background, theme: Theme): string {
+  const bg = own.kind === 'theme' ? theme.background : own
+  return bg.kind === 'color' ? resolveColor(bg.color, theme) : bg.kind === 'gradient' ? resolveColor(bg.from, theme) : theme.colors.background
+}
 
 /**
  * Renders one slide on a fixed logical canvas (e.g. 1920x1080), scaled to fit
@@ -515,6 +521,8 @@ export function Stage(props: {
           transform: `scale(${scale})`,
           background: backgroundCss(slide.background, theme, assetUrl),
           ['--inv' as string]: inv,
+          // One solid colour of this slide's background: the gap inside the text-editing ring (spec V8).
+          ['--sc-paper' as string]: paperOf(slide.background, theme),
           // A few theme values for the stylesheet (links, code, slide number). They come from this deck, not from the app.
           ['--sc-link' as string]: theme.colors.link,
           ['--sc-muted' as string]: theme.colors.muted,
@@ -586,7 +594,7 @@ export function Stage(props: {
               const b = boundsOf(c)
               // A single line shows only its two end handles; a box around it would just be clutter.
               if (c.type === 'line' && handled) return null
-              return <div key={c.id} className={'selection' + (selected.length > 1 ? ' multi' : '') + (c.locked ? ' locked' : '') + (c.hidden ? ' hidden-object' : '')} style={{ left: b.x, top: b.y, width: b.w, height: b.h, ...turned(c) }} />
+              return <div key={c.id} className={'selection' + (c.id === editing?.editingId ? ' editing-ring' : '') + (selected.length > 1 ? ' multi' : '') + (c.locked ? ' locked' : '') + (c.hidden ? ' hidden-object' : '')} style={{ left: b.x, top: b.y, width: b.w, height: b.h, ...turned(c) }} />
             })}
 
             {single?.locked && !single.hidden && (

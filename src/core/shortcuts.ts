@@ -16,8 +16,9 @@ export type ShortcutGroup = 'File' | 'Edit' | 'Text' | 'Arrange' | 'Move and sel
  * - selection / noSelection: like editor, and only with (or without) something selected.
  * - slideshow: during a slide show.
  * - mouse: a gesture, shown in the sheet only.
+ * - menu: the menu bar owns the key (Electron registers it); the page never matches it.
  */
-export type ShortcutWhen = 'editor' | 'anywhere' | 'selection' | 'noSelection' | 'slideshow' | 'mouse'
+export type ShortcutWhen = 'editor' | 'anywhere' | 'selection' | 'noSelection' | 'slideshow' | 'mouse' | 'menu'
 
 export interface Shortcut {
   id: string
@@ -31,6 +32,9 @@ const s = (id: string, label: string, group: ShortcutGroup, keys: string[], when
 
 export const SHORTCUTS: readonly Shortcut[] = [
   // File
+  s('new', 'New presentation', 'File', ['Ctrl+N'], 'menu'),
+  s('open', 'Open a presentation', 'File', ['Ctrl+O'], 'menu'),
+  s('home', 'Home', 'File', ['Ctrl+Shift+H'], 'menu'),
   s('saveVersion', 'Save a numbered version', 'File', ['Ctrl+S'], 'anywhere'),
   s('present', 'Start the slide show from the beginning', 'File', ['F5'], 'anywhere'),
   s('presentCurrent', 'Start the slide show from this slide', 'File', ['Shift+F5'], 'anywhere'),
@@ -49,6 +53,10 @@ export const SHORTCUTS: readonly Shortcut[] = [
   s('editText', 'Edit the text of the selected object', 'Text', ['Enter', 'F2'], 'selection'),
   s('bold', 'Bold', 'Text', ['Ctrl+B']),
   s('italic', 'Italic', 'Text', ['Ctrl+I']),
+  // These three work while typing: the text editor handles them itself.
+  s('underline', 'Underline', 'Text', ['Ctrl+U']),
+  s('bulletList', 'Bulleted list', 'Text', ['Ctrl+Shift+8']),
+  s('numberList', 'Numbered list', 'Text', ['Ctrl+Shift+7']),
   // Arrange
   s('group', 'Group', 'Arrange', ['Ctrl+G']),
   s('ungroup', 'Ungroup', 'Arrange', ['Ctrl+Shift+G']),
@@ -164,7 +172,7 @@ export function matchShortcut(e: KeyLike, ctx: KeyContext): Shortcut | null {
 }
 
 function applies(when: ShortcutWhen, ctx: KeyContext): boolean {
-  if (when === 'mouse') return false
+  if (when === 'mouse' || when === 'menu') return false
   if (when === 'slideshow') return ctx.slideshow
   if (ctx.slideshow) return false
   if (when === 'anywhere') return true
@@ -175,6 +183,9 @@ function applies(when: ShortcutWhen, ctx: KeyContext): boolean {
 }
 
 export const shortcutById = (id: string): Shortcut | undefined => SHORTCUTS.find((x) => x.id === id)
+
+/** The key a tooltip shows for a command: the first of its keys, from this one table. */
+export const keyOf = (id: string): string | undefined => shortcutById(id)?.keys[0]
 
 /** The first key of a shortcut as an Electron menu accelerator ("CmdOrCtrl+Shift+]"), for the menu bar's labels. */
 export function acceleratorFor(id: string): string {

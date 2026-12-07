@@ -79,7 +79,9 @@ t.match('a licence text opens', await win.locator('.about-text pre').innerText()
 await win.locator('.ui-dialog-actions button', { hasText: 'Back' }).click()
 await win.locator('.about-licence', { hasText: 'Show all licence texts' }).click()
 t.match('all library licence texts', await win.locator('.about-text pre').innerText(), /react[\s\S]*MIT/)
+t.ok('the keyboard is in the dialog once the text shows', await win.evaluate(() => !!document.activeElement?.closest('.about-sheet')))
 await win.keyboard.press('Escape')
+t.ok('Esc closes About', await until(async () => (await win.locator('.about-sheet').count()) === 0))
 
 t.equal('spell-check: English (US)', await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => /index\.html$|^http[^?]*$/.test(w.webContents.getURL())).webContents.session.getSpellCheckerLanguages()), ['en-US'])
 
@@ -154,7 +156,10 @@ await win.keyboard.press('Escape'); await wait(100)
 t.match('Esc goes up one level', await crumbs(), /^Slide 3 › Group \d+$/)
 await win.keyboard.press('Escape'); await wait(100)
 t.equal('Esc again leaves the groups', await win.locator('.status .breadcrumb').count(), 0)
-await win.mouse.dblclick(...(await at(350, 600))); await win.mouse.dblclick(...(await at(350, 600))); await wait(150)
+// Two levels down again. Each double-click waits for its level: sent back to back, the second one can arrive
+// before the app has entered the first group and then reads as more clicks on the same level.
+await win.mouse.dblclick(...(await at(350, 600))); await until(async () => /^Slide 3 › Group \d+$/.test(await crumbs()))
+await win.mouse.dblclick(...(await at(350, 600))); await until(async () => /› Group \d+ › Group \d+$/.test(await crumbs()))
 await win.locator('.status .breadcrumb button', { hasText: 'Slide 3' }).click(); await wait(100)
 t.equal('the breadcrumb goes straight back to the slide', await win.locator('.status .breadcrumb').count(), 0)
 

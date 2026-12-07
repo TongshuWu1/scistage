@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { parseDeck, type Deck } from '../core/schema'
 import { hasSteps, pageInches, pngName, printPages, safeFileName, type PrintSteps } from '../core/print'
+import { maxStep } from '../core/steps'
 
 type Fail = { ok: false; error: string } | { ok: false; canceled: true }
 export type PdfResult = { ok: true; path: string; pages: number; bytes: number } | Fail
@@ -28,7 +29,30 @@ const READY_TIMEOUT_MS = 60_000
  * same Stage as everywhere else) and then print or capture it. The page is given the slide's exact
  * size at a scale of 1, so neither the screen size nor Windows display scaling (125 %, 150 %) can change the result.
  */
-export function setupPrintExport(): { thumbnail: (deckJson: string, width: number) => Promise<Buffer> } {
+/** One slide to look at for an AI assistant: its picture (when `width` is given) and the text boxes whose text does not fit. */
+export interface SlideLook {
+  png: Buffer | null
+  overflow: string[]
+}
+
+/**
+ * Run in the unseen page once a slide is drawn: the ids of objects whose text runs out of its box.
+ * The same measure as "shrink text on overflow" (fitText in RichText.tsx), so both agree on what fits.
+ */
+const OVERFLOW_SCRIPT = `(() => {
+  const out = new Set()
+  for (const box of document.querySelectorAll('.print-page .rt-box')) {
+    const rt = box.querySelector('.rt')
+    const owner = box.closest('[data-id]')
+    if (!rt || !owner) continue
+    const cs = getComputedStyle(box)
+    const room = box.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0)
+    if (rt.scrollHeight > room + 1) out.add(owner.getAttribute('data-id'))
+  }
+  return [...out]
+})()`
+
+export function setupPrintExport(): { thumbnail: (deckJson: string, width: number) => Promise<Buffer>; lookAt: (deckJson: string, wanted: { slide: number; step: number | null; width: number | null }[]) => Promise<SlideLook[]> } {
   const jobs = new Map<WebContents, Job>()
 
   ipcMain.handle('print:info', async (e) => {
@@ -238,5 +262,45 @@ export function setupPrintExport(): { thumbnail: (deckJson: string, width: numbe
     thumbQueue = next.catch(() => undefined)
     return next
   }
-  return { thumbnail }
+
+  /**
+   * For the AI connection (spec M1): pictures of slides at a given click step, and which text does not fit.
+   * Several slides share one unseen window. Queued with the thumbnails, so only one such window exists at a time.
+   */
+  const lookAt = (deckJson: string, wanted: { slide: number; step: number | null; width: number | null }[]): Promise<SlideLook[]> => {
+    const run = async (): Promise<SlideLook[]> => {
+      const parsed = parseDeck(deckJson)
+      if (!parsed.ok) throw new Error(parsed.error)
+      const deck = parsed.deck
+      const pages = printPages(deck, 'all')
+      return withPrintWindow(deck, deckJson, 'all', true, async (win, ready) => {
+        const out: SlideLook[] = []
+        for (const w of wanted) {
+          const slide = deck.slides[w.slide]
+          if (!slide) throw new Error(`there is no slide ${w.slide + 1}`)
+          const step = Math.min(w.step ?? maxStep(slide), maxStep(slide))
+          const page = pages.findIndex((p) => p.slide === w.slide && p.step === step)
+          win.webContents.send('print:show', page)
+          await ready(page)
+          const overflow = (await win.webContents.executeJavaScript(OVERFLOW_SCRIPT)) as string[]
+          let png: Buffer | null = null
+          if (w.width !== null) {
+            const shot = (await win.webContents.debugger.sendCommand('Page.captureScreenshot', {
+              format: 'png',
+              clip: { x: 0, y: 0, width: deck.canvas.width, height: deck.canvas.height, scale: w.width / deck.canvas.width },
+              captureBeyondViewport: true
+            })) as { data: string }
+            png = Buffer.from(shot.data, 'base64')
+            if (nativeImage.createFromBuffer(png).getSize().width === 0) throw new Error('the slide could not be captured')
+          }
+          out.push({ png, overflow })
+        }
+        return out
+      })
+    }
+    const next = thumbQueue.then(run, run)
+    thumbQueue = next.catch(() => undefined)
+    return next
+  }
+  return { thumbnail, lookAt }
 }
