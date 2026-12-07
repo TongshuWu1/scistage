@@ -7,15 +7,15 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { checker, launchApp, launchBrowser, outputDir } from './helpers.mjs'
+import { checker, FORMAT, launchApp, launchBrowser, outputDir } from './helpers.mjs'
 
 const t = checker('timeline')
 const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
 const shape = (id, name, x, y, w, h, text) => ({ id, name, type: 'shape', layout: { x, y, w, h }, props: { shape: 'roundRect', content: [{ type: 'p', runs: [{ text }] }] } })
 const line = (id, name, x1, y1, x2, y2) => ({ id, name, type: 'line', props: { points: [[x1, y1], [x2, y2]], endCap: 'arrow', stroke: { color: '#5aa7ff', width: 6 } } })
 const deck = {
-  // The format that brought clips and curves of one's own (spec A2).
-  schemaVersion: 7,
+  // Clips and curves of one's own arrive with spec A2's format, which is the current one.
+  schemaVersion: FORMAT,
   title: 'Loop',
   clips: [
     { id: 'c-enter-1', name: 'Drop in (mine)', kind: 'enter', ms: 800, ease: 'e-1', params: [], from: 'fly-in', custom: true, tracks: [{ prop: 'y', keys: [{ t: 0, v: { $to: true, add: -300 } }, { t: 1, v: '$to' }] }, { prop: 'opacity', keys: [{ t: 0, v: 0 }, { t: 1, v: 1 }] }] }
