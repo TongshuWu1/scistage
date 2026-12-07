@@ -424,7 +424,8 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
         if (rawUrl.length <= DATA_URL_LIMIT) return null // small enough to stay where it is
       }
       const kind = kindHint ?? resourceKind(nameHint(rawUrl))
-      const folder = kind === 'font' ? 'fonts' : kind === 'script' ? 'code' : ''
+      // Flat in assets/: an asset reference in a deck is a file directly inside assets/ (AssetRef).
+      const folder = ''
       try {
         const { bytes, type } = await readUrl(rawUrl)
         const ext = rawUrl.startsWith('data:') ? `.${(type.split('/')[1] ?? 'bin').replace(/[^\w]/g, '')}` : ''

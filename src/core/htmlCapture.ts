@@ -77,7 +77,7 @@ export interface CapturedSlide {
 export interface CapturedResource {
   /** The address as the page resolved it. */
   url: string
-  /** Where the copy is, relative to the deck folder ("assets/fonts/KaTeX_Main-Regular.woff2"), or null when it failed. */
+  /** Where the copy is, relative to the deck folder ("assets/KaTeX_Main-Regular.woff2"; always directly inside assets/), or null when it failed. */
   file: string | null
   kind: 'image' | 'media' | 'font' | 'css' | 'script' | 'other'
   bytes: number
@@ -85,7 +85,7 @@ export interface CapturedResource {
 }
 
 export interface CapturedScript {
-  /** "assets/code/chart.umd.js" for a file, or null for an inline script. */
+  /** "assets/chart.umd.js" for a file, or null for an inline script. */
   file: string | null
   /** The original address of a file. */
   src?: string
