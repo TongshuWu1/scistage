@@ -44,9 +44,9 @@ const TEXT_PAIRS: [string, string][] = [
 ]
 /** Outlines of controls, and disabled text: at least 3 to 1. */
 const OUTLINE_PAIRS: [string, string][] = [
-  // The outline is judged against the surface around the control. Against the field's own sunken
-  // fill the light theme reaches only 2.8 (reported to the design thread, their call).
+  // The outline is judged against the surface around the control and against the field's own sunken fill.
   ['--border-control', '--bg-surface'],
+  ['--border-control', '--bg-sunken'],
   ['--text-disabled', '--bg-surface'],
   ['--accent', '--bg-app']
 ]

@@ -17,10 +17,38 @@ ipcRenderer.on('theme:changed', (_e, t: unknown) => void applyTheme(t))
 
 /** The only capabilities the page gets. No Node, no file paths. */
 const api = {
-  openProject: () => ipcRenderer.invoke('project:open'),
-  saveProject: (deckJson: string) => ipcRenderer.invoke('project:save', deckJson),
-  saveProjectAs: (deckJson: string) => ipcRenderer.invoke('project:saveAs', deckJson),
-  newProject: () => ipcRenderer.invoke('project:new'),
+  // ---- presentations on disk (the main process owns every path) ----
+  homeList: () => ipcRenderer.invoke('home:list'),
+  onHomeChanged: (cb: () => void) => {
+    const fn = (): void => cb()
+    ipcRenderer.on('home:changed', fn)
+    return () => ipcRenderer.removeListener('home:changed', fn)
+  },
+  homeRemove: (path: string) => ipcRenderer.invoke('home:remove', path),
+  homePin: (path: string, pinned: boolean) => ipcRenderer.invoke('home:pin', path, pinned),
+  newPresentation: (kind: 'blank' | 'sample') => ipcRenderer.invoke('pres:new', kind),
+  openPresentation: () => ipcRenderer.invoke('pres:open'),
+  /** Open something the app itself listed: a recent presentation, or a copy it just made. */
+  openListed: (path: string) => ipcRenderer.invoke('pres:openListed', path),
+  currentPresentation: () => ipcRenderer.invoke('pres:current'),
+  writePresentation: (deckJson: string) => ipcRenderer.invoke('pres:write', deckJson),
+  resolveOutside: (choice: 'theirs' | 'mine', deckJson: string) => ipcRenderer.invoke('pres:resolveOutside', choice, deckJson),
+  renamePresentation: (title: string) => ipcRenderer.invoke('pres:rename', title),
+  closePresentation: () => ipcRenderer.invoke('pres:close'),
+  saveCopy: (deckJson: string, where: 'ask' | 'library') => ipcRenderer.invoke('pres:saveCopy', deckJson, where),
+  onOpenRequest: (cb: (path: string) => void) => {
+    const fn = (_e: unknown, p: string): void => cb(p)
+    ipcRenderer.on('pres:openRequest', fn)
+    return () => ipcRenderer.removeListener('pres:openRequest', fn)
+  },
+  /** The window is about to close: the page writes its last changes and answers with closeReady. */
+  onCloseRequest: (cb: () => void) => {
+    const fn = (): void => cb()
+    ipcRenderer.on('app:closeRequest', fn)
+    return () => ipcRenderer.removeListener('app:closeRequest', fn)
+  },
+  closeReady: (ok: boolean) => ipcRenderer.send('app:closeReady', ok),
+  reload: () => ipcRenderer.send('app:reload'),
   /** Export the presentation as one web page that works anywhere. The main process asks where to save it. */
   exportHtml: (deckJson: string) => ipcRenderer.invoke('export:html', deckJson),
   /** Export as PDF or as one PNG picture per slide. The main process asks where to save. */
@@ -54,7 +82,7 @@ const api = {
     ipcRenderer.on('present:state', fn)
     return () => ipcRenderer.removeListener('present:state', fn)
   },
-  setState: (state: { dirty: boolean; title: string }) => ipcRenderer.send('app:state', state),
+  setState: (state: { editing: boolean; title: string }) => ipcRenderer.send('app:state', state),
   getVersion: () => ipcRenderer.invoke('app:version'),
   checkForUpdates: () => ipcRenderer.send('update:check'),
   downloadUpdate: () => ipcRenderer.send('update:download'),

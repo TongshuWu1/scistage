@@ -28,7 +28,7 @@ const READY_TIMEOUT_MS = 60_000
  * same Stage as everywhere else) and then print or capture it. The page is given the slide's exact
  * size at a scale of 1, so neither the screen size nor Windows display scaling (125 %, 150 %) can change the result.
  */
-export function setupPrintExport(): void {
+export function setupPrintExport(): { thumbnail: (deckJson: string, width: number) => Promise<Buffer> } {
   const jobs = new Map<WebContents, Job>()
 
   ipcMain.handle('print:info', async (e) => {
@@ -209,4 +209,34 @@ export function setupPrintExport(): void {
       return { ok: false, error: `Could not export the pictures: ${(err as Error).message}` }
     }
   })
+
+  /**
+   * A small PNG of the first slide, for the Home screen. Drawn in the same unseen window as the
+   * exports, in a process of its own, so the editor stays responsive. One at a time.
+   */
+  let thumbQueue: Promise<unknown> = Promise.resolve()
+  const thumbnail = (deckJson: string, width: number): Promise<Buffer> => {
+    const run = async (): Promise<Buffer> => {
+      const parsed = parseDeck(deckJson)
+      if (!parsed.ok) throw new Error(parsed.error)
+      const deck = parsed.deck
+      const canvas = deck.canvas
+      return withPrintWindow(deck, deckJson, 'final', true, async (win, ready) => {
+        win.webContents.send('print:show', 0)
+        await ready(0)
+        const shot = (await win.webContents.debugger.sendCommand('Page.captureScreenshot', {
+          format: 'png',
+          clip: { x: 0, y: 0, width: canvas.width, height: canvas.height, scale: width / canvas.width },
+          captureBeyondViewport: true
+        })) as { data: string }
+        const image = nativeImage.createFromBuffer(Buffer.from(shot.data, 'base64'))
+        if (image.getSize().width === 0) throw new Error('the slide could not be captured')
+        return image.toPNG()
+      })
+    }
+    const next = thumbQueue.then(run, run)
+    thumbQueue = next.catch(() => undefined)
+    return next
+  }
+  return { thumbnail }
 }

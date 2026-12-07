@@ -16,6 +16,7 @@ import './theme/deck.css'
 import './stage.css'
 import './app.css'
 import { App } from './App'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { PresentWindow } from './components/Present'
 import { PrintWindow } from './components/Print'
 import { Gallery } from './components/Gallery'
@@ -29,6 +30,6 @@ const extra = mode === 'audience' || mode === 'presenter'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AssetUrlContext.Provider value={assetUrl}>{mode === 'gallery' ? <Gallery /> : mode === 'print' ? <PrintWindow /> : extra ? <PresentWindow /> : <App />}</AssetUrlContext.Provider>
+    <AssetUrlContext.Provider value={assetUrl}>{mode === 'gallery' ? <Gallery /> : mode === 'print' ? <PrintWindow /> : extra ? <PresentWindow /> : <ErrorBoundary><App /></ErrorBoundary>}</AssetUrlContext.Provider>
   </StrictMode>
 )

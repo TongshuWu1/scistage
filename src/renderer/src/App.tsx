@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { serializeDeck, type Component, type Deck } from '@core/schema'
-import { blankDeck, sampleDeck, type SlideLayout } from '@core/sample'
+import { blankDeck, type SlideLayout } from '@core/sample'
+import { retryDelayMs, UNTITLED, type OpenResult, type PresInfo } from '@core/library'
 import { next, prev, maxStep, type Position } from '@core/steps'
 import { commit, initHistory, redo, undo, type History } from '@core/history'
 import { boundsOf, moveBy, setBounds } from '@core/geometry'
@@ -33,14 +35,16 @@ import { AudienceView, PresenterView, usePresentKeys } from './components/Presen
 import { Stage, type Drawn, type StageEditing, type Tool } from './components/Stage'
 import { DeckPanel, Inspector, MultiPanel, type MediaActions } from './components/Inspector'
 import { captureVideoFrame, measureMedia } from './mediaTools'
-import { activeEditor, commitActiveEditor, RichEditor } from './components/RichEditor'
+import { activeEditor, commitActiveEditor, onEditorChange, peekActiveEditor, RichEditor, type Committed } from './components/RichEditor'
 import { clearMark } from '@core/richtext'
 import { FormatBar } from './components/FormatBar'
 import { ContextMenu, type MenuItem } from './components/ContextMenu'
 import { UpdateBanner } from './components/UpdateBanner'
-import { Check, CircleDot, Palette } from 'lucide-react'
-import { IconArrange, IconArrow, IconChevron, IconEquation, IconImage, IconLine, IconOpen, IconPlay, IconRedo, IconSave, IconShape, IconSlide, IconText, IconUndo, IconVideo } from './components/Icons'
-import { Button, Chip, Icon, IconButton, Tabs, Thumbnail } from './ui'
+import { Check, CircleDot, Lock, LoaderCircle, Palette } from 'lucide-react'
+import { AppMark, Home } from './components/Home'
+import { autosaveStopped, setBeforeClose } from './session'
+import { IconArrange, IconArrow, IconChevron, IconEquation, IconImage, IconLine, IconOpen, IconPlay, IconRedo, IconShape, IconSlide, IconText, IconUndo, IconVideo } from './components/Icons'
+import { Banner, Button, Chip, Dialog, Icon, IconButton, Thumbnail, Toast, Toasts } from './ui'
 
 type Status = { kind: 'info' | 'error'; text: string } | null
 
@@ -49,9 +53,28 @@ const isTextField = (el: Element | null): boolean =>
   (el instanceof HTMLInputElement && !['checkbox', 'color', 'button'].includes(el.type)) ||
   (el instanceof HTMLElement && el.isContentEditable)
 
+/** A text box or shape with the text from its editor. */
+function withText(c: Component, r: Committed): Component {
+  if (c.type !== 'text' && c.type !== 'shape') return c
+  const next = { ...c, props: { ...c.props, content: r.content, bold: r.bold, italic: r.italic } } as Component
+  // "Resize box to fit text": the box becomes as tall as its text.
+  return c.type === 'text' && c.props.autofit === 'grow' && r.height > 0 ? setBounds(next, { ...boundsOf(c), h: Math.max(20, Math.ceil(r.height)) }) : next
+}
+
 export function App(): React.JSX.Element {
-  const [hist, setHist] = useState<History>(() => initHistory(sampleDeck))
-  const [saved, setSaved] = useState<Deck>(sampleDeck)
+  // The window shows either the Home screen or one presentation. Until one is opened, `hist` holds an empty deck that is never shown.
+  const [view, setView] = useState<'home' | 'editor'>('home')
+  const [pres, setPres] = useState<PresInfo | null>(null)
+  const [hist, setHist] = useState<History>(() => initHistory(blankDeck()))
+  /** Where the copy on disk stands: written, being written, or not written (with the reason). */
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'failed' | 'outside'>('saved')
+  const [saveError, setSaveError] = useState('')
+  const [opening, setOpening] = useState(false)
+  const [homeError, setHomeError] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  /** A question in the middle of the window. `leave` holds what to do if the user goes on without saving. */
+  const [ask, setAsk] = useState<{ kind: 'leave'; go: () => void } | { kind: 'notSaved' } | { kind: 'copied'; path: string; name: string } | null>(null)
   const [slideIndex, setSlideIndex] = useState(0)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [enteredGroupId, setEnteredGroupId] = useState<string | null>(null)
@@ -66,7 +89,6 @@ export function App(): React.JSX.Element {
   /** A running slide show, as reported by the main process, which owns its position. */
   const [show, setShow] = useState<PresentBroadcast | null>(null)
   const presenting: Position | null = show?.state ?? null
-  const [folder, setFolder] = useState<string | null>(null)
   const [status, setStatus] = useState<Status>(null)
   const [version, setVersion] = useState('')
   const [update, setUpdate] = useState<UpdateStatus>({ state: 'idle' })
@@ -77,7 +99,6 @@ export function App(): React.JSX.Element {
   const clipboard = useRef<Component[]>([])
 
   const deck = hist.present
-  const dirty = deck !== saved
   const index = Math.min(slideIndex, deck.slides.length - 1)
   const slide = deck.slides[index]!
   // "Scope" is what the user is editing: the slide's objects, or the children of the group they double-clicked into.
@@ -109,21 +130,139 @@ export function App(): React.JSX.Element {
   }, [])
 
   useEffect(() => {
-    window.scistage.setState({ dirty, title: deck.title })
-  }, [dirty, deck.title])
+    window.scistage.setState({ editing: view === 'editor', title: deck.title })
+  }, [view, deck.title])
+
+  // ---- autosave --------------------------------------------------------------
+  // Every change is written to the presentation's file a moment later: 0.8 s after the last
+  // edit, and at least every 5 s while edits keep coming. There is no Save command.
+
+  const auto = useRef({
+    /** The deck that is on disk, and the text of an open text box that was written with it. */
+    saved: null as Deck | null,
+    draft: null as string | null,
+    timer: null as ReturnType<typeof setTimeout> | null,
+    /** When the oldest change that is not on disk yet was made. */
+    since: 0,
+    attempt: 0,
+    retrying: false,
+    /** Writing waits for the user's answer: the file changed outside SciStage. */
+    blocked: false,
+    writing: null as Promise<boolean> | null
+  })
+
+  /** The deck as it should be on disk: with the text of a text box that is still open, so typing is saved too. */
+  const deckToWrite = (): { deck: Deck; base: Deck; draft: string | null } => {
+    const l = live.current
+    const r = l.editingId ? peekActiveEditor() : null
+    const c = r ? l.items.find((x) => x.id === l.editingId) : undefined
+    if (!r || !c) return { deck: l.deck, base: l.deck, draft: null }
+    return { deck: setScopeItems(l.deck, l.slideId, l.entered, replaceItems(l.items, [withText(c, r)])), base: l.deck, draft: JSON.stringify(r) }
+  }
+
+  /** Write now. Resolves true when everything is on disk. */
+  const flush = useCallback(async (): Promise<boolean> => {
+    const a = auto.current
+    if (a.timer) clearTimeout(a.timer)
+    a.timer = null
+    if (a.writing) await a.writing
+    const l = live.current
+    if (autosaveStopped() || !l.pres) return true
+    const next = deckToWrite()
+    if (next.base === a.saved && next.draft === a.draft) return true
+    if (l.pres.readOnly || a.blocked) return false
+    setSaveState('saving')
+    a.writing = window.scistage.writePresentation(serializeDeck(next.deck)).then(
+      (r) => {
+        a.writing = null
+        if (r.ok) {
+          a.saved = next.base
+          a.draft = next.draft
+          a.attempt = 0
+          a.retrying = false
+          a.since = 0
+          const now = deckToWrite()
+          if (now.base !== a.saved || now.draft !== a.draft) scheduleRef.current()
+          else setSaveState('saved')
+          return true
+        }
+        if (r.reason === 'outside') {
+          a.blocked = true
+          setSaveState('outside')
+        } else if (r.reason === 'readonly') {
+          setPres((p) => (p ? { ...p, readOnly: true } : p))
+          setSaveState('saved')
+        } else {
+          // Keep the work in memory and try again after 1, 2, 5, then every 10 seconds.
+          setSaveState('failed')
+          setSaveError(r.error)
+          a.retrying = true
+          a.timer = setTimeout(() => void flush(), retryDelayMs(a.attempt++))
+        }
+        return false
+      },
+      () => {
+        a.writing = null
+        return false
+      }
+    )
+    return a.writing
+  }, [])
+
+  /** Something changed: write soon. */
+  const schedule = (): void => {
+    const a = auto.current
+    const l = live.current
+    if (autosaveStopped() || l.view !== 'editor' || !l.pres || l.pres.readOnly || a.blocked || a.retrying) return
+    const next = deckToWrite()
+    if (next.base === a.saved && next.draft === a.draft) return
+    const now = Date.now()
+    if (!a.since) a.since = now
+    if (a.timer) clearTimeout(a.timer)
+    a.timer = setTimeout(() => void flush(), Math.max(0, Math.min(800, a.since + 5000 - now)))
+    setSaveState((st) => (st === 'saved' ? 'saving' : st))
+  }
+  const scheduleRef = useRef(schedule)
+  scheduleRef.current = schedule
+
+  useEffect(() => scheduleRef.current(), [deck, view, pres])
+  useEffect(() => onEditorChange(() => scheduleRef.current()), [])
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 10000)
+    return () => clearTimeout(t)
+  }, [toast])
+  // Leaving the window is a good moment to write: another program may be about to read the file.
+  useEffect(() => {
+    const onBlur = (): void => void flush()
+    window.addEventListener('blur', onBlur)
+    return () => window.removeEventListener('blur', onBlur)
+  }, [flush])
+
+  /** Close an open text box and take its text into the deck right now, not on the next tick. */
+  const commitText = (): void => flushSync(() => commitActiveEditor())
+
+  /** Close open text, write, and say whether everything is on disk. */
+  const settle = async (): Promise<boolean> => {
+    commitText()
+    const ok = await flush()
+    if (ok) return true
+    const l = live.current
+    // A read-only presentation that was not changed has nothing to lose.
+    return !!l.pres?.readOnly && l.deck === auto.current.saved
+  }
+
+  // The window is closing: write the last changes first. Only if that fails is the user asked.
+  useEffect(() => {
+    setBeforeClose(async () => {
+      if (live.current.view !== 'editor' || (await settle())) return true
+      setAsk({ kind: 'leave', go: () => window.scistage.closeReady(true) })
+      return false
+    })
+    return () => setBeforeClose(null)
+  }, [])
 
   // ---- file actions --------------------------------------------------------
-
-  const save = async (asNew: boolean): Promise<void> => {
-    const r = asNew ? await window.scistage.saveProjectAs(serializeDeck(deck)) : await window.scistage.saveProject(serializeDeck(deck))
-    if (r.ok) {
-      setFolder(r.folder)
-      setSaved(deck)
-      setStatus({ kind: 'info', text: 'Saved' })
-    } else if ('error' in r) {
-      setStatus({ kind: 'error', text: r.error })
-    }
-  }
 
   /** File > Export > Single HTML File…: one web page with everything inside, for sending to anyone. */
   const exportHtml = (): void => {
@@ -154,10 +293,18 @@ export function App(): React.JSX.Element {
     }, 0)
   }
 
-  const load = (d: Deck, f: string | null, message: string): void => {
-    setHist(initHistory(d))
-    setSaved(d)
-    setFolder(f)
+  /** Show a presentation that the main process has opened. */
+  const load = (r: Extract<OpenResult, { ok: true }>, isNew = false): void => {
+    const a = auto.current
+    if (a.timer) clearTimeout(a.timer)
+    Object.assign(a, { saved: r.deck, draft: null, timer: null, since: 0, attempt: 0, retrying: false, blocked: false })
+    setHist(initHistory(r.deck))
+    setPres(r.info)
+    setView('editor')
+    setSaveState('saved')
+    setHomeError(null)
+    setRenaming(isNew ? r.deck.title : null)
+    setToast(r.crashed ? 'SciStage closed unexpectedly last time. Your work was autosaved.' : null)
     setSlideIndex(0)
     setSelectedId(null)
     setEnteredGroupId(null)
@@ -165,21 +312,98 @@ export function App(): React.JSX.Element {
     setEditingId(null)
     setCroppingId(null)
     setPreviewId(null)
-    setStatus({ kind: 'info', text: message })
+    setStatus(r.migrated ? { kind: 'info', text: `This older project now uses the file "${r.info.name}.scistage". The old project.json was kept as project.json.old.` } : null)
   }
 
-  const open = async (): Promise<void> => {
-    if (dirty && !confirm('Discard unsaved changes?')) return
-    const r = await window.scistage.openProject()
-    if (r.ok) load(r.deck, r.folder, 'Opened')
-    else if ('error' in r) setStatus({ kind: 'error', text: r.error })
+  /** Run something that leaves the open presentation, once its last changes are on disk. */
+  const leaving = (go: () => void): void => {
+    if (live.current.view !== 'editor') return go()
+    void settle().then((ok) => (ok ? go() : setAsk({ kind: 'leave', go })))
   }
 
-  const newProject = async (): Promise<void> => {
-    if (dirty && !confirm('Discard unsaved changes?')) return
-    await window.scistage.newProject()
-    load(blankDeck(), null, 'New presentation')
+  /** Open through the main process: a file dialog, a new folder, or a listed presentation. */
+  const openWith = (request: () => Promise<OpenResult>, isNew = false): void =>
+    leaving(() => {
+      setOpening(true)
+      void request()
+        .then((r) => {
+          if (r.ok) load(r, isNew)
+          else if ('error' in r) {
+            if (live.current.view === 'editor') setStatus({ kind: 'error', text: r.error })
+            else setHomeError(r.error)
+          }
+        })
+        .finally(() => setOpening(false))
+    })
+  const open = (): void => openWith(() => window.scistage.openPresentation())
+  const newPresentation = (kind: 'blank' | 'sample' = 'blank'): void => openWith(() => window.scistage.newPresentation(kind), kind === 'blank')
+  const openListed = (path: string): void => openWith(() => window.scistage.openListed(path))
+
+  const goHome = (): void =>
+    leaving(() => {
+      // Home shows at once; the main process finishes with the presentation (its thumbnail, its folder name) meanwhile.
+      void window.scistage.closePresentation()
+      setPres(null)
+      setView('home')
+      setHist(initHistory(blankDeck()))
+      setStatus(null)
+      setToast(null)
+    })
+
+  /** The title was typed in the top bar: the deck's title changes, and the folder and file are renamed to match. */
+  const commitTitle = (text: string): void => {
+    setRenaming(null)
+    const title = text.replace(/\s+/g, ' ').trim()
+    if (!title || title === deck.title) return
+    edit({ ...deck, title })
+    void window.scistage.renamePresentation(title).then((info) => info && setPres(info))
   }
+
+  /** File > Save a Copy…, and "Save a copy" on the read-only and not-saved messages. */
+  const saveCopy = (where: 'ask' | 'library'): void => {
+    commitText()
+    void window.scistage.saveCopy(serializeDeck(live.current.deck), where).then((r) => {
+      if (r.ok) setAsk({ kind: 'copied', path: r.path, name: r.name })
+      else if ('error' in r) setStatus({ kind: 'error', text: r.error })
+    })
+  }
+
+  /** The file was changed outside SciStage: take their version or keep ours. The other side is kept as an automatic version. */
+  const resolveOutside = (choice: 'theirs' | 'mine'): void => {
+    commitText()
+    {
+      const mine = live.current.deck
+      void window.scistage.resolveOutside(choice, serializeDeck(mine)).then((r) => {
+        if (!r.ok) return setStatus({ kind: 'error', text: r.error })
+        const a = auto.current
+        a.blocked = false
+        a.since = 0
+        if (r.deck) {
+          a.saved = r.deck
+          a.draft = null
+          setHist(initHistory(r.deck))
+          setSlideIndex(0)
+          setSelectedIds([])
+          setEnteredGroupId(null)
+          setStatus({ kind: 'info', text: 'Loaded the changed presentation. Your version was kept as an automatic version.' })
+        } else {
+          a.saved = mine
+          a.draft = null
+          setStatus({ kind: 'info', text: 'Kept your version. The other one was kept as an automatic version.' })
+        }
+        setSaveState('saved')
+        scheduleRef.current()
+      })
+    }
+  }
+
+  // When the page starts (or reloads after an error), pick up the presentation that is open, if any.
+  useEffect(() => {
+    void window.scistage.currentPresentation().then((r) => r?.ok && load(r))
+    return window.scistage.onOpenRequest((path) => openListedRef.current(path))
+  }, [])
+  const openListedRef = useRef(openListed)
+  openListedRef.current = openListed
 
   // ---- editing actions -----------------------------------------------------
 
@@ -508,10 +732,10 @@ export function App(): React.JSX.Element {
   }
 
   const actions: Record<MenuAction, () => void> = {
-    new: () => void newProject(),
-    open: () => void open(),
-    save: () => void save(false),
-    saveAs: () => void save(true),
+    new: () => newPresentation(),
+    open: () => open(),
+    home: () => goHome(),
+    saveCopy: () => saveCopy('ask'),
     exportHtml: () => exportHtml(),
     exportPdf: () => exportPrint('pdf'),
     exportPng: () => exportPrint('png'),
@@ -574,6 +798,10 @@ export function App(): React.JSX.Element {
       setTimeout(() => actionsRef.current[k](), 0)
     }
   }
+  const saveNow = (): void =>
+    void flush().then((ok) => {
+      if (ok) setStatus({ kind: 'info', text: 'Saved. SciStage saves your work as you go.' })
+    })
   const actionsRef = useRef(actions)
   actionsRef.current = actions
   const escape = (): void => {
@@ -586,14 +814,15 @@ export function App(): React.JSX.Element {
       setSelectedId(entered)
     } else setSelectedIds([])
   }
-  const liveNow = { presenting, showRole: show?.role ?? null, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
+  const liveNow = { view, pres, editingId, entered, slideId: slide.id, saveNow, presenting, showRole: show?.role ?? null, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
   const live = useRef(liveNow)
   live.current = liveNow
 
   useEffect(
     () =>
       window.scistage.onMenuAction((a) => {
-        if (!live.current.presenting) actionsRef.current[a]?.()
+        // On the Home screen only New and Open mean anything.
+        if (!live.current.presenting && (live.current.view === 'editor' || a === 'new' || a === 'open')) actionsRef.current[a]?.()
       }),
     []
   )
@@ -606,10 +835,11 @@ export function App(): React.JSX.Element {
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key
 
       // Slide show keys are handled by usePresentKeys.
-      if (s.presenting) return
+      if (s.presenting || s.view !== 'editor') return
 
       // Shortcuts that work everywhere, including inside text boxes.
-      if (ctrl && k === 's') return void (e.preventDefault(), e.shiftKey ? run.saveAs() : run.save())
+      // Ctrl+S is a habit: it writes right away and says that saving happens by itself.
+      if (ctrl && k === 's') return void (e.preventDefault(), s.saveNow())
       if (k === 'F5') return void (e.preventDefault(), e.shiftKey ? run.presentCurrent() : run.present())
       if (ctrl && k === 'm') return void (e.preventDefault(), run.addSlide())
 
@@ -779,10 +1009,8 @@ export function App(): React.JSX.Element {
       setEditingId(null)
       setEditingSeed('')
       const c = items.find((x) => x.id === id)
-      if (c?.type !== 'text' && c?.type !== 'shape') return
-      let next = { ...c, props: { ...c.props, content: r.content, bold: r.bold, italic: r.italic } } as Component
-      // "Resize box to fit text": the box becomes as tall as its text.
-      if (c.type === 'text' && c.props.autofit === 'grow' && r.height > 0) next = setBounds(next, { ...boundsOf(c), h: Math.max(20, Math.ceil(r.height)) })
+      if (!c) return
+      const next = withText(c, r)
       if (JSON.stringify(next) !== JSON.stringify(c)) changeItems([next])
     },
     onContextMenu: (e, onObject) => {
@@ -796,32 +1024,135 @@ export function App(): React.JSX.Element {
     onPreviewEnd: () => setPreviewId(null)
   }
 
+  const dialogs = ask && (
+    <Dialog
+      title={ask.kind === 'copied' ? 'Copy saved' : ask.kind === 'leave' ? 'Your latest changes aren’t saved' : 'Not saved'}
+      onClose={() => setAsk(null)}
+      actions={
+        ask.kind === 'copied' ? (
+          <>
+            <Button onClick={() => setAsk(null)}>Stay here</Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                const path = ask.path
+                setAsk(null)
+                // The copy holds everything, so there is nothing to lose by leaving this one.
+                auto.current.saved = live.current.deck
+                openListed(path)
+              }}
+            >
+              Open the copy
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              onClick={() => {
+                setAsk(null)
+                saveCopy(pres?.readOnly ? 'library' : 'ask')
+              }}
+            >
+              Save a copy…
+            </Button>
+            {ask.kind === 'leave' && (
+              <Button
+                variant="danger"
+                onClick={() => {
+                  const go = ask.go
+                  setAsk(null)
+                  // Nothing more is written for this presentation.
+                  auto.current.saved = live.current.deck
+                  auto.current.draft = null
+                  go()
+                }}
+              >
+                Close anyway
+              </Button>
+            )}
+            <Button variant="primary" onClick={() => setAsk(null)}>
+              {ask.kind === 'leave' ? 'Keep editing' : 'OK'}
+            </Button>
+          </>
+        )
+      }
+    >
+      {ask.kind === 'copied' ? (
+        <p>“{ask.name}” was saved. Open the copy?</p>
+      ) : pres?.readOnly ? (
+        <p>This presentation is read-only here, so your changes are only in this window. Save a copy to keep them.</p>
+      ) : (
+        <p>
+          SciStage could not write the presentation’s file{saveError ? `: ${saveError}` : '.'} {ask.kind === 'leave' ? 'Close anyway?' : 'It keeps trying. Your work stays in this window meanwhile.'}
+        </p>
+      )}
+    </Dialog>
+  )
+
+  if (view === 'home')
+    return (
+      <>
+        <UpdateBanner status={update} onDismiss={() => setUpdate({ state: 'idle' })} />
+        <Home version={version} busy={opening} error={homeError} onNew={newPresentation} onOpen={open} onOpenItem={openListed} />
+        {dialogs}
+      </>
+    )
+
+  const unsaved = saveState === 'failed' || saveState === 'outside' || (!!pres?.readOnly && deck !== auto.current.saved)
   return (
     <ThemeContext.Provider value={deck.theme}>
     <div className="app">
       <div className="topbar">
-        <svg className="app-mark" role="img" aria-label="SciStage" width="22" height="22" viewBox="0 0 24 24">
-          <rect width="24" height="24" rx="6" fill="currentColor" />
-          <path className="mark-line" d="M5 14c3 0 3-7 6-7s3 9 6 9 2-3 3-3" fill="none" strokeWidth="2" strokeLinecap="round" />
-        </svg>
-        <span className="wordmark">SciStage</span>
-        <span className="deck-title" title={deck.title}>
-          {deck.title}
-        </span>
-        <div className="center">
-          {/* Only workspaces that exist are listed. More tabs come with the Animation Studio. */}
-          <Tabs label="Workspace" value="slides" tabs={[{ id: 'slides', label: 'Slides' }]} onChange={() => undefined} />
-        </div>
+        <button type="button" className="home-link" title="Home" aria-label="Home" onClick={goHome}>
+          <AppMark />
+        </button>
+        {renaming !== null ? (
+          <input
+            className="deck-title-edit"
+            aria-label="Presentation name"
+            autoFocus
+            defaultValue={renaming}
+            maxLength={80}
+            spellCheck={false}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={(e) => commitTitle(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation()
+              if (e.key === 'Enter') e.currentTarget.blur()
+              if (e.key === 'Escape') {
+                e.currentTarget.value = deck.title
+                e.currentTarget.blur()
+              }
+            }}
+          />
+        ) : (
+          <button type="button" className="deck-title" title={pres?.readOnly ? deck.title : 'Rename'} disabled={!!pres?.readOnly} onClick={() => setRenaming(deck.title)}>
+            {deck.title || UNTITLED}
+          </button>
+        )}
+        {pres?.parent && <span className="deck-folder">{pres.parent}</span>}
+        {/* The workspace tabs come back when there is a second workspace (the Animation Studio). */}
+        <div className="center" />
         <div className="right">
-          {dirty ? (
-            <Chip tone="warning" icon={<Icon of={CircleDot} size={14} />} title={folder ?? 'Not saved to a folder yet'}>
-              Unsaved changes
+          {pres?.readOnly ? (
+            <Chip tone="warning" icon={<Icon of={Lock} size={14} />} title={pres.folder}>
+              {unsaved ? 'Read-only · changes not saved' : 'Read-only'}
             </Chip>
-          ) : folder ? (
-            <Chip tone="success" icon={<Icon of={Check} size={14} />} title={folder}>
+          ) : saveState === 'failed' || saveState === 'outside' ? (
+            <button type="button" className="chip-button" title="Why?" onClick={() => saveState === 'failed' && setAsk({ kind: 'notSaved' })}>
+              <Chip tone="warning" icon={<Icon of={CircleDot} size={14} />}>
+                Not saved
+              </Chip>
+            </button>
+          ) : saveState === 'saving' ? (
+            <Chip icon={<Icon of={LoaderCircle} size={14} />} title={pres?.folder}>
+              Saving…
+            </Chip>
+          ) : (
+            <Chip tone="success" icon={<Icon of={Check} size={14} />} title={pres?.folder}>
               Saved
             </Chip>
-          ) : null}
+          )}
           <Button variant="primary" size={32} icon={<IconPlay />} tooltip="Present from this slide" shortcut="Shift+F5" onClick={() => present(index)}>
             Present
           </Button>
@@ -830,7 +1161,6 @@ export function App(): React.JSX.Element {
 
       <header className="toolbar">
         <IconButton size={32} label="Open" shortcut="Ctrl+O" icon={<IconOpen />} onClick={actions.open} />
-        <IconButton size={32} label="Save" shortcut="Ctrl+S" icon={<IconSave />} onClick={actions.save} />
         <span className="sep" />
         <div className="split">
           <Button size={32} icon={<IconSlide />} tooltip="New slide" shortcut="Ctrl+M" onClick={() => insertSlide()}>
@@ -919,6 +1249,24 @@ export function App(): React.JSX.Element {
       </div>
 
       <UpdateBanner status={update} onDismiss={() => setUpdate({ state: 'idle' })} />
+      {saveState === 'outside' && (
+        <Banner
+          tone="warning"
+          actions={
+            <>
+              <Button onClick={() => resolveOutside('theirs')}>Load their version</Button>
+              <Button onClick={() => resolveOutside('mine')}>Keep mine</Button>
+            </>
+          }
+        >
+          This presentation was changed outside SciStage.
+        </Banner>
+      )}
+      {pres?.readOnly && (
+        <Banner tone="warning" actions={<Button onClick={() => saveCopy('library')}>Save a copy to Documents\SciStage</Button>}>
+          This presentation is read-only here.
+        </Banner>
+      )}
 
       <div className="workspace">
         <aside className="slides" role="listbox" aria-label="Slides">
@@ -992,9 +1340,15 @@ export function App(): React.JSX.Element {
         </span>
         <span className={status?.kind ?? ''}>{status?.text ?? ''}</span>
         <span className="spacer" />
-        <span title={folder ?? undefined}>{folder ?? 'Not saved to a folder yet'}</span>
         <span>v{version}</span>
       </footer>
+
+      {toast && (
+        <Toasts>
+          <Toast>{toast}</Toast>
+        </Toasts>
+      )}
+      {dialogs}
 
       {menu && (
         <ContextMenu

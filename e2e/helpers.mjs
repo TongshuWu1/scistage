@@ -15,15 +15,18 @@ mkdirSync(outputDir, { recursive: true })
  * Start SciStage. By default the built app in out/ (run `npm run build` first);
  * set SCISTAGE_APP to a packaged executable to test that instead.
  */
-export async function launchApp(env = {}, { userData } = {}) {
+export async function launchApp(env = {}, { userData, library, home = false, args = [] } = {}) {
   const packed = process.env.SCISTAGE_APP
+  // Presentations go to a folder of the test's own, never to the real Documents folder.
+  const lib = library ?? mkdtempSync(join(tmpdir(), 'scistage-library-'))
+  env = { SCISTAGE_LIBRARY_DIR: lib, ...env }
   // A fresh settings folder for every start, so tests never see each other's (or a person's) settings.
   const data = `--user-data-dir=${userData ?? mkdtempSync(join(tmpdir(), 'scistage-userdata-'))}`
   const electronPath = createRequire(import.meta.url)('electron')
   const app = await electron.launch(
     packed
-      ? { executablePath: packed, args: ['--no-sandbox', data], env: { ...process.env, ...env } }
-      : { executablePath: electronPath, args: [root, '--no-sandbox', data], cwd: root, env: { ...process.env, ...env } }
+      ? { executablePath: packed, args: ['--no-sandbox', data, ...args], env: { ...process.env, ...env } }
+      : { executablePath: electronPath, args: [root, '--no-sandbox', data, ...args], cwd: root, env: { ...process.env, ...env } }
   )
   const win = await app.firstWindow()
   const errors = []
@@ -31,13 +34,27 @@ export async function launchApp(env = {}, { userData } = {}) {
   win.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
   win.on('dialog', (d) => d.accept())
   await win.setViewportSize({ width: 1440, height: 880 })
-  await win.waitForSelector('.thumb')
+  // The app starts on the Home screen. Most tests want a presentation: they get a new copy of the sample.
+  await win.waitForSelector('.home, .thumb')
+  if (!home) {
+    await win.click('[data-start="sample"]')
+    await win.waitForSelector('.thumb')
+  }
   return {
     app,
     win,
     errors,
+    /** The folder that stands in for Documents\\SciStage. */
+    library: lib,
+    // The app's own window is found by its address: unseen helper windows (thumbnails, export) load the same page with ?mode=…, and have no address at all while they start.
     /** What a click on a menu item does. */
-    menu: (action) => app.evaluate(({ BrowserWindow }, a) => BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('mode='))?.webContents.send('menu:action', a), action),
+    menu: (action) => app.evaluate(({ BrowserWindow }, a) => BrowserWindow.getAllWindows().find((w) => /index\.html$|^http[^?]*$/.test(w.webContents.getURL()))?.webContents.send('menu:action', a), action),
+    /** The title of the app's window, as the taskbar shows it. */
+    title: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => /index\.html$|^http[^?]*$/.test(w.webContents.getURL()))?.getTitle()),
+    /** The colour the app's window shows behind its page. */
+    background: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => /index\.html$|^http[^?]*$/.test(w.webContents.getURL()))?.getBackgroundColor().toLowerCase()),
+    /** Close the app's window the way the X button does. (Unseen helper windows may exist too, so it is looked up by its address.) */
+    closeWindow: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => /index\.html$|^http[^?]*$/.test(w.webContents.getURL()))?.close()),
     /** The next "Open" dialogs answer with these paths. */
     stubOpen: (paths) => app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: p }) }, paths),
     /** The next "Save" dialogs answer with this path. */
@@ -66,7 +83,7 @@ export async function launchApp(env = {}, { userData } = {}) {
         found.click()
       }, path),
     status: () => win.locator('.status').innerText().then((t) => t.split('\n')[1] ?? t),
-    // app.exit, because closing the window would stop at the "unsaved changes" question.
+    // app.exit ends the app at once, like Task Manager would; tests of a normal close use win.close().
     close: () => app.evaluate(({ app }) => app.exit(0)).catch(() => undefined)
   }
 }

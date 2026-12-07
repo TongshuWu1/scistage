@@ -262,6 +262,7 @@ const extensionsFor = (theme: Theme) => [
 
 let current: Editor | null = null
 let commitCurrent: (() => void) | null = null
+let peekCurrent: (() => Committed | null) | null = null
 let version = 0
 const listeners = new Set<() => void>()
 const notify = (): void => {
@@ -273,6 +274,13 @@ const notify = (): void => {
 export const activeEditor = (): Editor | null => current
 /** Save and close the open text editor, if any. Call before anything that acts on the whole slide. */
 export const commitActiveEditor = (): void => commitCurrent?.()
+/** The text in the open editor as it would be stored, without closing it. Autosave uses it, so text being typed is on disk too. */
+export const peekActiveEditor = (): Committed | null => peekCurrent?.() ?? null
+/** Calls back whenever the open editor's text or selection changes, or it opens or closes. */
+export const onEditorChange = (l: () => void): (() => void) => {
+  listeners.add(l)
+  return () => void listeners.delete(l)
+}
 /** Re-renders the caller whenever the editor opens, closes, or its selection or content changes. */
 export function useActiveEditor(): Editor | null {
   useSyncExternalStore(
@@ -358,9 +366,8 @@ export function RichEditor(props: { content: RichText; box: TextBox; theme: Them
     })
     const fit = (): void => fitText(boxRef.current, latest.current.shrink)
     let done = false
-    const commit = (): void => {
-      if (done) return
-      done = true
+    /** What the box holds right now, in the form it is stored in. */
+    const read = (): Committed => {
       let out = fromDoc(editor.getJSON() as PMNode)
       const empty = isEmpty(out)
       const bold = empty ? latest.current.box.bold : everyRunHas(out, 'bold')
@@ -368,7 +375,12 @@ export function RichEditor(props: { content: RichText; box: TextBox; theme: Them
       if (bold) out = clearMark(out, 'bold')
       if (italic) out = clearMark(out, 'italic')
       const rt = boxRef.current?.querySelector<HTMLElement>('.rt')
-      latest.current.onCommit({ content: empty ? [] : out, bold, italic, height: rt ? rt.scrollHeight : 0 })
+      return { content: empty ? [] : out, bold, italic, height: rt ? rt.scrollHeight : 0 }
+    }
+    const commit = (): void => {
+      if (done) return
+      done = true
+      latest.current.onCommit(read())
     }
     // Typing on a selected shape opened the editor: those first characters are text too.
     editor.commands.focus('end')
@@ -380,6 +392,7 @@ export function RichEditor(props: { content: RichText; box: TextBox; theme: Them
     fit()
     current = editor
     commitCurrent = commit
+    peekCurrent = () => (done ? null : read())
     notify()
 
     const onKey = (e: KeyboardEvent): void => {
@@ -403,6 +416,7 @@ export function RichEditor(props: { content: RichText; box: TextBox; theme: Them
       if (current === editor) {
         current = null
         commitCurrent = null
+        peekCurrent = null
       }
       editor.destroy()
       notify()

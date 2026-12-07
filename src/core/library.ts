@@ -1,0 +1,160 @@
+/**
+ * Presentations on disk (spec T). A presentation is a folder:
+ *   <name>/<name>.scistage   the deck (the same JSON as the old project.json)
+ *   <name>/assets/           pictures and video
+ *   <name>/.scistage/        SciStage's own files: versions, thumbnail, session lock
+ * Everything here is plain logic, without files, so it can be tested directly.
+ */
+
+export const DECK_EXT = '.scistage'
+/** Projects made before v0.11 kept the deck in this file. */
+export const LEGACY_FILE = 'project.json'
+/** The hidden folder inside a presentation for SciStage's own files. */
+export const META_DIR = '.scistage'
+export const UNTITLED = 'Untitled presentation'
+
+/** A name that Windows accepts for a file or folder. */
+export function safeFileName(title: string): string {
+  const cleaned = title
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[. ]+$/, '')
+    .slice(0, 80)
+    .trim()
+  // Windows also refuses a few old device names, whatever the extension.
+  return !cleaned || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(cleaned) ? 'presentation' : cleaned
+}
+
+/** `base`, or "base 2", "base 3"… if that is taken. Windows names ignore upper and lower case. */
+export function uniqueName(base: string, taken: Iterable<string>): string {
+  const used = new Set([...taken].map((n) => n.toLowerCase()))
+  if (!used.has(base.toLowerCase())) return base
+  for (let n = 2; ; n++) {
+    const name = `${base} ${n}`
+    if (!used.has(name.toLowerCase())) return name
+  }
+}
+
+/** One line of the recent list (userData/recent.json). */
+export interface RecentEntry {
+  /** Full path of the .scistage file. */
+  path: string
+  name: string
+  /** ISO time of the last open. */
+  openedAt: string
+  pinned: boolean
+}
+
+export const MAX_RECENT = 50
+const samePath = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
+
+/** Reads recent.json. Anything unreadable gives an empty list; broken entries are dropped. */
+export function parseRecent(text: string | null): RecentEntry[] {
+  try {
+    const raw: unknown = text ? JSON.parse(text) : []
+    if (!Array.isArray(raw)) return []
+    const out: RecentEntry[] = []
+    for (const r of raw as unknown[]) {
+      if (!r || typeof r !== 'object') continue
+      const e = r as Record<string, unknown>
+      if (typeof e['path'] !== 'string' || !e['path'] || typeof e['name'] !== 'string') continue
+      if (out.some((o) => samePath(o.path, e['path'] as string))) continue
+      out.push({ path: e['path'], name: e['name'], openedAt: typeof e['openedAt'] === 'string' ? e['openedAt'] : '', pinned: e['pinned'] === true })
+    }
+    return out.slice(0, MAX_RECENT)
+  } catch {
+    return []
+  }
+}
+
+/** A presentation was opened: it goes to the top. A pin is kept. At most 50 are remembered; pinned ones are dropped last. */
+export function touchRecent(list: RecentEntry[], path: string, name: string, now: string): RecentEntry[] {
+  const old = list.find((e) => samePath(e.path, path))
+  const next = [{ path, name, openedAt: now, pinned: old?.pinned ?? false }, ...list.filter((e) => !samePath(e.path, path))]
+  if (next.length <= MAX_RECENT) return next
+  const keep = new Set([...next.filter((e) => e.pinned), ...next.filter((e) => !e.pinned)].slice(0, MAX_RECENT))
+  return next.filter((e) => keep.has(e))
+}
+
+export const removeRecent = (list: RecentEntry[], path: string): RecentEntry[] => list.filter((e) => !samePath(e.path, path))
+
+/** The presentation moved or was renamed: keep its place, pin and time. */
+export const moveRecent = (list: RecentEntry[], from: string, to: string, name: string): RecentEntry[] => list.map((e) => (samePath(e.path, from) ? { ...e, path: to, name } : e))
+
+export const pinRecent = (list: RecentEntry[], path: string, pinned: boolean): RecentEntry[] => list.map((e) => (samePath(e.path, path) ? { ...e, pinned } : e))
+
+/** What we know about a file right after writing it. */
+export interface FileStamp {
+  mtimeMs: number
+  size: number
+}
+
+/**
+ * Did something other than SciStage change the deck file since we last wrote it?
+ * `last` is what we saw after our own write, `now` is the file at this moment (null = it is gone).
+ * Before our first write (`last` null) nothing can have been overwritten.
+ */
+export function changedOutside(last: FileStamp | null, now: FileStamp | null): boolean {
+  if (!last) return false
+  if (!now) return true
+  return now.size !== last.size || Math.abs(now.mtimeMs - last.mtimeMs) > 1
+}
+
+/** "2 hours ago", "yesterday", "Dec 5"… for cards on the Home screen. */
+export function timeAgo(iso: string, now: Date): string {
+  const then = new Date(iso)
+  if (!iso || Number.isNaN(then.getTime())) return ''
+  const minutes = Math.floor((now.getTime() - then.getTime()) / 60000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`
+  const days = Math.floor(hours / 24)
+  if (days === 1) return 'yesterday'
+  if (days < 7) return `${days} days ago`
+  return then.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(then.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
+}
+
+/** How long to wait before trying a failed save again: 1, 2, 5, then every 10 seconds. */
+export const retryDelayMs = (attempt: number): number => [1000, 2000, 5000][attempt] ?? 10000
+
+// ---- what the main process tells the page ----------------------------------
+
+import type { Deck } from './schema'
+
+/** The presentation that is open. */
+export interface PresInfo {
+  /** The name of its file, without ".scistage". */
+  name: string
+  /** Its folder on disk, shown in tooltips. */
+  folder: string
+  /** The name of the folder it sits in, or '' directly in the library folder. */
+  parent: string
+  /** It cannot be written here (a read-only share, a zip, an email attachment folder). */
+  readOnly: boolean
+}
+
+type Fail = { ok: false; error: string } | { ok: false; canceled: true }
+export type OpenResult = { ok: true; deck: Deck; info: PresInfo; /** SciStage did not close properly last time. */ crashed: boolean; /** An older project.json was converted. */ migrated: boolean } | Fail
+export type WriteResult = { ok: true } | { ok: false; reason: 'outside' | 'readonly' | 'error'; error: string }
+export type CopyResult = { ok: true; path: string; name: string } | Fail
+
+/** One card on the Home screen. */
+export interface HomeItem extends RecentEntry {
+  /** The file is no longer where it was. */
+  missing: boolean
+  /** ISO time of the last change to the file, '' if missing. */
+  editedAt: string
+  /** The name of the folder the presentation sits in, '' directly in the library folder. */
+  parent: string
+  /** The first slide as a data: URL, or null if there is no thumbnail yet. */
+  thumb: string | null
+}
+export interface HomeData {
+  libraryDir: string
+  recent: HomeItem[]
+}
+
+/** The file name of an automatic version: a-20261207T190000.json (UTC). */
+export const autoVersionName = (at: Date, n = 0): string => `a-${at.toISOString().replace(/[-:]/g, '').slice(0, 15)}${n ? `-${n}` : ''}.json`

@@ -1,5 +1,8 @@
 import type { Deck } from './schema'
 import { maxStep } from './steps'
+import { safeFileName } from './library'
+
+export { safeFileName }
 
 /** PDF pages: each slide once with everything showing, or one page for every click step. */
 export type PrintSteps = 'final' | 'all'
@@ -23,16 +26,6 @@ export function printPages(deck: Deck, steps: PrintSteps): PrintPage[] {
 
 /** Does any slide build up in clicks? Only then is "one page per click step" worth asking about. */
 export const hasSteps = (deck: Deck): boolean => deck.slides.some((s) => maxStep(s) > 0)
-
-/** A name that is allowed as a file name on Windows. */
-export const safeFileName = (title: string): string =>
-  title
-    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/[. ]+$/, '')
-    .slice(0, 80)
-    .trim() || 'presentation'
 
 /** "talk-01.png", "talk-02.png"…: enough digits that the files sort in slide order. */
 export function pngName(title: string, index: number, total: number): string {

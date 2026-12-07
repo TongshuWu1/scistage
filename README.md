@@ -33,7 +33,7 @@ The editor follows the habits of PowerPoint, Google Slides and Canva, so there i
 - **Export to a web page:** **File → Export → Single HTML File…** writes one `.html` file with the slides, pictures, video and fonts inside. It opens in any modern browser with a double-click, with no internet and without SciStage, and can be emailed or put on a website. Arrow keys, Space or a click move through it, **F** is full screen, **N** shows the notes, and adding `#7` to the address opens slide 7. A presentation that would be larger than about 100 MB can be exported as a folder instead
 - **Export to PDF and pictures:** **File → Export → PDF…** makes one page per slide, or one page per click for slides that build up, at the slide's exact shape with the fonts inside. **File → Export → PNG Images…** writes one 1920 × 1080 picture per slide (`talk-01.png`, `talk-02.png`…). A video appears as its poster or its first frame
 - **Light and dark:** **View → Appearance** switches the app between Light, Dark and Match Windows. Only the app changes; slides always look the way their own theme says
-- **Projects:** new, open and save a project folder (`project.json` plus `assets/`). Files are validated on open, saves are atomic, and closing with unsaved changes asks first.
+- **Presentations:** a Home screen with your recent presentations. A new presentation gets its own folder in `Documents\SciStage` right away, and every change is saved by itself a moment later (there is no Save command). Renaming the title renames the folder. If the file is changed by another program, SciStage asks which version to keep and keeps the other one too. Files are validated on open and written atomically.
 - **Update reminders** from GitHub Releases
 
 Not yet: plots, zoom.
@@ -88,19 +88,22 @@ Change `"version"` in `package.json` (for example to `0.2.2`), commit and push t
 
 The **Release Windows installer** workflow runs on every push to `main`. When the version in `package.json` has no GitHub Release yet, it builds the setup wizard, the zip and `latest.yml`, and publishes them. Installed copies see the new version the next time they start. Pushes that do not change the version publish nothing.
 
-## Project file format
+## Presentation file format
 
-A project is a folder:
+A presentation is a folder:
 
 ```
-my-talk/
-  project.json   slides and objects (schemaVersion 1)
-  assets/        images and video, copied in when you insert them
+My talk/
+  My talk.scistage   slides and objects (JSON, schemaVersion 1)
+  assets/            images and video, copied in when you insert them
+  .scistage/         SciStage's own files (thumbnail, automatic versions); hidden on Windows
 ```
 
-Media files are copied into `assets/` and named by a short content hash plus the original name (for example `assets/3f9a1c2e-robot.png`), so the same file is stored once and a project folder can be moved or zipped as a whole. The app only ever shows files from that folder. Saving never deletes files from `assets/`.
+Media files are copied into `assets/` and named by a short content hash plus the original name (for example `assets/3f9a1c2e-robot.png`), so the same file is stored once and a presentation folder can be moved or zipped as a whole. The app only ever shows files from that folder. Saving never deletes files from `assets/`.
 
-`project.json` is plain JSON, so you can write or edit it by hand or with a coding agent; the app checks it against the schema in `src/core/schema.ts` when it opens.
+The `.scistage` file is plain JSON, so you can write or edit it by hand or with a coding agent; the app checks it against the schema in `src/core/schema.ts` when it opens. If it changes while the presentation is open in SciStage, the app notices before its next save and asks which version to keep.
+
+Older projects kept the deck in `project.json`. Opening one (File > Open, file type "Older projects") converts it: the deck moves to `<folder name>.scistage` and the old file is kept as `project.json.old`.
 
 ## Layout
 

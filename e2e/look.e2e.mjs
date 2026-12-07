@@ -28,7 +28,6 @@ t.equal('light: app background', await css('body', 'backgroundColor'), 'rgb(236,
 t.equal('light: bar background', await css('.topbar', 'backgroundColor'), 'rgb(255, 255, 255)')
 t.match('interface font is Inter', await css('body', 'fontFamily'), /^"?Inter Variable/)
 t.ok('Inter is loaded from the app', await win.evaluate(async () => { await document.fonts.load('500 13px "Inter Variable"'); return [...document.fonts].some((f) => f.family.includes('Inter Variable') && f.status === 'loaded') }))
-t.match('wordmark font is Space Grotesk', await css('.wordmark', 'fontFamily'), /Space Grotesk/)
 t.ok('Space Grotesk is loaded from the app', await win.evaluate(async () => { await document.fonts.load('700 15px "Space Grotesk"'); return [...document.fonts].some((f) => f.family.includes('Space Grotesk') && f.status === 'loaded') }))
 t.equal('bars have their heights', [await css('.topbar', 'height'), await css('header.toolbar', 'height'), await css('.status', 'height')], ['46px', '44px', '26px'])
 await win.locator('.thumb').nth(1).click(); await settle()
@@ -45,7 +44,7 @@ t.equal('View > Appearance > Dark', await theme(), 'dark')
 t.equal('dark: app background', await css('body', 'backgroundColor'), 'rgb(18, 20, 23)')
 t.equal('dark: bar background', await css('.topbar', 'backgroundColor'), 'rgb(27, 30, 35)')
 t.equal('dark: text colour', await css('.status', 'color'), 'rgb(162, 171, 183)')
-t.equal('dark: window background behind the page', await s.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase()), '#121417')
+t.equal('dark: window background behind the page', await s.background(), '#121417')
 t.equal('native menus and dialogs follow', await s.app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), 'dark')
 t.equal('the menu shows which one is on', await s.app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find((i) => i.label === '&View').submenu.items.find((i) => i.label === 'Appearance').submenu.items.filter((i) => i.checked).map((i) => i.label)), ['Dark'])
 const darkSlide = await stageShot()
@@ -97,7 +96,7 @@ t.equal('settings file', existsSync(settingsFile) ? JSON.parse(readFileSync(sett
 await s.close()
 s = await launchApp({}, { userData }); win = s.win
 t.equal('next start is dark', await theme(), 'dark')
-t.equal('next start: window background before the page draws', await s.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase()), '#121417')
+t.equal('next start: window background before the page draws', await s.background(), '#121417')
 
 // ---------- Match Windows follows the system
 await s.clickMenu(['View', 'Appearance', 'Match Windows']); await settle()
@@ -119,15 +118,15 @@ t.equal('slide show: black around the slide', await css('.presenter', 'backgroun
 await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
 
 // ---------- the gallery of shared components
-const [gallery] = await Promise.all([
-  s.app.waitForEvent('window'),
-  s.app.evaluate(({ BrowserWindow }) => {
-    const main = BrowserWindow.getAllWindows()[0]
-    const g = new BrowserWindow({ width: 1500, height: 1000, webPreferences: main.webContents.getLastWebPreferences() })
-    const url = new URL(main.webContents.getURL()); url.search = '?mode=gallery'
-    void g.loadURL(url.toString())
-  })
-])
+// Other unseen windows may open meanwhile (the Home thumbnail is drawn in one), so the gallery is found by its address.
+await s.app.evaluate(({ BrowserWindow }) => {
+  const main = BrowserWindow.getAllWindows().find((w) => /index\.html$|^http[^?]*$/.test(w.webContents.getURL()))
+  const g = new BrowserWindow({ width: 1500, height: 1000, webPreferences: main.webContents.getLastWebPreferences() })
+  const url = new URL(main.webContents.getURL()); url.search = '?mode=gallery'
+  void g.loadURL(url.toString())
+})
+let gallery
+for (let i = 0; i < 100 && !gallery; i++) { gallery = s.app.windows().find((w) => w.url().includes('mode=gallery')); if (!gallery) await win.waitForTimeout(100) }
 await gallery.waitForSelector('.gallery[data-ready=true]')
 await gallery.evaluate(() => document.fonts.ready)
 const boards = await gallery.evaluate(() => [...document.querySelectorAll('.g-board')].map((b) => ({ theme: b.dataset.board, bg: getComputedStyle(b).backgroundColor, text: getComputedStyle(b).color, classes: [...new Set([...b.querySelectorAll('[class*="ui-"]')].flatMap((e) => [...e.classList].filter((c) => /^ui-[a-z]+$/.test(c))))].sort(), controls: b.querySelectorAll('button, input, select').length })))

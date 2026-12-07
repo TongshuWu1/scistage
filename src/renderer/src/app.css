@@ -33,7 +33,16 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .topbar .app-mark { flex: none; color: var(--accent); }
 .topbar .app-mark .mark-line { stroke: var(--on-accent); }
 .wordmark { font: 700 15px/1 var(--font-wordmark); letter-spacing: -.01em; }
-.deck-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-muted); }
+/* The mark goes to the Home screen; the title is a button that turns into a field to rename. */
+.home-link { flex: none; display: flex; height: auto; padding: 3px; margin: -3px; border: 0; border-radius: var(--r-md); background: none; cursor: pointer; }
+.home-link:hover { background: var(--bg-hover); }
+.deck-title { min-width: 0; max-width: 40%; height: var(--h-control); padding: 0 var(--sp-2); margin: 0 -6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid transparent; border-radius: var(--r-sm); background: none; font: 600 13px var(--font-ui); color: var(--text); cursor: text; }
+.deck-title:hover:not(:disabled) { border-color: var(--border-control); }
+.deck-title:disabled { cursor: default; }
+.deck-title-edit { width: 280px; max-width: 40%; height: var(--h-control); padding: 0 var(--sp-2); margin: 0 -6px; border: 1px solid var(--accent); border-radius: var(--r-sm); background: var(--bg-sunken); font: 600 13px var(--font-ui); color: var(--text); outline: 2px solid var(--accent-soft); }
+.deck-folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-muted); }
+.chip-button { display: flex; height: auto; padding: 0; border: 0; border-radius: var(--r-pill); background: none; cursor: pointer; }
+.chip-button:hover .ui-chip { background: var(--bg-hover); }
 .topbar .center { flex: 1; display: flex; justify-content: center; min-width: 0; }
 .topbar .right { display: flex; align-items: center; gap: var(--sp-2); }
 
@@ -227,3 +236,48 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .g-stack .ui-banner { align-self: stretch; border: 1px solid var(--border); border-radius: var(--r-md); }
 .g-thumbs { display: flex; flex-direction: column; gap: 10px; width: 204px; padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-2); }
 .g-slide { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--deck-muted); font-size: 11px; }
+
+/* ---- Home screen (spec T2): sidebar 232 px, content at most 1200 px ---- */
+.home { display: flex; flex: 1; min-height: 0; height: 100%; background: var(--bg-app); }
+#root:has(> .home) { display: flex; flex-direction: column; height: 100%; }
+.home-side { flex: none; display: flex; flex-direction: column; gap: var(--sp-1); width: 232px; padding: var(--sp-4) var(--sp-3); background: var(--bg-surface); border-right: 1px solid var(--border); }
+.home-side .spacer { flex: 1; }
+.home-brand { display: flex; align-items: center; gap: 10px; padding: 0 var(--sp-2) var(--sp-4); }
+.home-brand .app-mark { color: var(--accent); }
+.home-brand .app-mark .mark-line { stroke: var(--on-accent); }
+.home-nav { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 var(--sp-2); border-radius: var(--r-sm); font: 500 13px var(--font-ui); color: var(--text-muted); }
+.home-nav.active { background: var(--bg-active); color: var(--on-accent-soft); }
+.home-version { padding: 0 var(--sp-2); font-size: 12px; color: var(--text-muted); }
+.home-main { flex: 1; min-width: 0; overflow-y: auto; }
+.home-content { max-width: 1264px; margin: 0 auto; padding: var(--sp-6) 32px 48px; }
+.home-header { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-6); }
+.home-header h1 { flex: 1; margin: 0; font: 600 20px/1.2 var(--font-ui); color: var(--text); }
+.home-content h2 { margin: 32px 0 var(--sp-3); font: 600 13px var(--font-ui); color: var(--text-muted); }
+.home-welcome { margin: 0 0 var(--sp-4); font-size: 14px; color: var(--text-muted); }
+.home-grid { display: grid; grid-template-columns: repeat(auto-fill, 240px); gap: var(--sp-6); }
+.home-card { position: relative; display: block; width: 240px; height: auto; padding: 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.home-card:disabled { cursor: default; }
+.home-card.missing { cursor: default; }
+.home-thumb { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2); aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-sunken); color: var(--text-muted); font-size: 12px; transition: box-shadow var(--t-fast), transform var(--t-fast), border-color var(--t-fast); }
+.home-thumb.paper { background: var(--deck-paper); }
+.home-thumb img { width: 100%; height: 100%; object-fit: cover; animation: home-fade var(--t-fast); }
+.home-thumb .stage-outer { pointer-events: none; }
+@keyframes home-fade { from { opacity: 0; } }
+.home-card:not(.missing):not(:disabled):hover .home-thumb { box-shadow: var(--shadow-pop); transform: translateY(-2px); border-color: var(--border-control); }
+.home-card:focus-visible { outline: none; }
+.home-card:focus-visible .home-thumb { outline: 2px solid var(--accent); outline-offset: 2px; }
+.home-card-name { display: flex; align-items: center; gap: 6px; margin-top: 10px; font: 600 13px/1.3 var(--font-ui); color: var(--text); }
+.home-card-name span, .home-card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-card-name svg { flex: none; color: var(--text-muted); }
+.home-card-line { margin-top: 2px; min-height: 18px; font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-card.missing .home-card-line { margin-top: var(--sp-2); overflow: visible; }
+.home-card-more { position: absolute; top: var(--sp-2); right: var(--sp-2); border-radius: var(--r-sm); background: var(--bg-surface); box-shadow: 0 0 0 1px var(--border); opacity: 0; transition: opacity var(--t-fast); }
+.home-card:hover .home-card-more, .home-card:focus-within .home-card-more { opacity: 1; }
+
+/* ---- After an error on the page ---- */
+.crash { display: flex; align-items: center; justify-content: center; height: 100%; background: var(--bg-app); }
+.crash-card { max-width: 420px; padding: var(--sp-6); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-surface); box-shadow: var(--shadow-pop); }
+.crash-card h1 { margin: 0 0 var(--sp-2); font: 600 16px var(--font-ui); }
+.crash-card p { margin: 0 0 var(--sp-4); color: var(--text-muted); }
+/* Cards that are buttons keep the card look, not the plain button's hover fill. */
+.home-card.home-start:hover:not(:disabled), .home-card.home-start:active:not(:disabled), .chip-button:hover:not(:disabled), .chip-button:active:not(:disabled) { background: none; }

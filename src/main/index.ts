@@ -1,17 +1,13 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
-import { promises as fs, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { parseDeck, serializeDeck, type Deck } from '../core/schema'
 import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, extensionForMime, kindOf } from '../core/assets'
 import {
   cleanupTempAssets,
   handleAssetProtocol,
   importBytes,
   importFile,
-  moveAssetsTo,
   registerAssetScheme,
-  resetAssets,
-  useProjectAssets,
   type ImportedAsset
 } from './assets'
 import { setupUpdater } from './updater'
@@ -20,18 +16,13 @@ import { setupHtmlExport } from './exportHtml'
 import { setupPrintExport } from './exportPrint'
 import { setupAppearance } from './appearance'
 import { APPEARANCES } from '../core/appearance'
+import { setupPresentations } from './presentation'
 
-const PROJECT_FILE = 'project.json'
 const REPO_URL = 'https://github.com/TongshuWu1/scistage'
 
-/**
- * The renderer never sends file paths. The main process remembers the project
- * folder the user picked in a native dialog and only reads/writes project.json
- * inside it.
- */
-let projectDir: string | null = null
 let mainWindow: BrowserWindow | null = null
-let dirty = false
+/** True while the page shows a presentation (not the Home screen): the editing menus follow it. */
+let editing = false
 
 const updater = setupUpdater(() => mainWindow)
 let appearance: ReturnType<typeof setupAppearance> | null = null
@@ -40,7 +31,49 @@ const presenting = setupPresenting(
   () => appearance?.background()
 )
 setupHtmlExport()
-setupPrintExport()
+const printing = setupPrintExport()
+/**
+ * Presentations on disk. The page never makes up file paths: it opens what the user picked in a
+ * native dialog, or what the app itself listed (recent presentations).
+ */
+const presentations = setupPresentations({
+  getMain: () => mainWindow,
+  thumbnail: printing.thumbnail,
+  onChange: () => {
+    if (app.isReady()) buildMenu()
+  }
+})
+
+// ---- closing ----------------------------------------------------------------
+// Work is saved as you go, so closing never asks. The page gets a moment to write its last
+// changes; only if that write fails does it ask (in the page) before the window closes.
+let allowClose = false
+let closeTimer: ReturnType<typeof setTimeout> | null = null
+let afterClose: (() => void) | null = null
+
+function requestClose(): void {
+  if (closeTimer || !mainWindow) return
+  mainWindow.webContents.send('app:closeRequest')
+  // A page that no longer answers must not keep the window open. Everything up to the last autosave is on disk.
+  closeTimer = setTimeout(() => void finishClose(), 5000)
+}
+async function finishClose(): Promise<void> {
+  if (closeTimer) clearTimeout(closeTimer)
+  closeTimer = null
+  // The window goes away at once; drawing the last thumbnail may take a second.
+  if (!afterClose) mainWindow?.hide()
+  await presentations.closeCurrent().catch(() => undefined)
+  allowClose = true
+  if (afterClose) afterClose()
+  else mainWindow?.close()
+}
+ipcMain.on('app:closeReady', (_e, ok: unknown) => {
+  if (ok === true) return void finishClose()
+  // The page is asking the user; it answers again if they choose to close anyway.
+  if (closeTimer) clearTimeout(closeTimer)
+  closeTimer = null
+  afterClose = null
+})
 
 registerAssetScheme()
 // Videos set to autoplay must start when their slide appears, without a click on the video itself.
@@ -107,17 +140,9 @@ function createWindow(): BrowserWindow {
 
   win.on('close', (e) => {
     saveBounds(win)
-    if (!dirty) return
-    const choice = dialog.showMessageBoxSync(win, {
-      type: 'warning',
-      buttons: ['Discard changes', 'Cancel'],
-      defaultId: 1,
-      cancelId: 1,
-      title: 'Unsaved changes',
-      message: 'This project has unsaved changes.',
-      detail: 'Close SciStage and discard them?'
-    })
-    if (choice === 1) e.preventDefault()
+    if (allowClose || !presentations.isOpen()) return
+    e.preventDefault()
+    requestClose()
   })
   win.on('closed', () => {
     // The slide show's other windows go with the editor window.
@@ -147,18 +172,26 @@ function buildMenu(): void {
     registerAccelerator: false,
     click: act(a)
   })
+  const recent = presentations.recent().slice(0, 10)
   const template: MenuItemConstructorOptions[] = [
     {
       label: '&File',
       submenu: [
         { label: 'New Presentation', accelerator: 'CmdOrCtrl+N', click: act('new') },
         { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: act('open') },
+        {
+          label: 'Open Recent',
+          enabled: recent.length > 0,
+          submenu: recent.map((r) => ({ label: r.name.replace(/&/g, '&&'), sublabel: r.path, click: () => presentations.requestOpen(r.path) }))
+        },
+        { label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', enabled: editing, click: act('home') },
+        { label: 'Close Presentation', accelerator: 'CmdOrCtrl+W', enabled: editing, click: act('home') },
         { type: 'separator' },
-        shown('Save', 'CmdOrCtrl+S', 'save'),
-        shown('Save As…', 'CmdOrCtrl+Shift+S', 'saveAs'),
+        { label: 'Save a Copy…', enabled: editing, click: act('saveCopy') },
         { type: 'separator' },
         {
           label: 'Export',
+          enabled: editing,
           submenu: [
             { label: 'PDF…', click: act('exportPdf') },
             { label: 'Single HTML File…', click: act('exportHtml') },
@@ -171,6 +204,7 @@ function buildMenu(): void {
     },
     {
       label: '&Edit',
+      enabled: editing,
       submenu: [
         shown('Undo', 'CmdOrCtrl+Z', 'undo'),
         shown('Redo', 'CmdOrCtrl+Y', 'redo'),
@@ -186,6 +220,7 @@ function buildMenu(): void {
     },
     {
       label: '&Insert',
+      enabled: editing,
       submenu: [
         { label: 'Text Box', click: act('addText') },
         { label: 'Equation', click: act('addEquation') },
@@ -210,6 +245,7 @@ function buildMenu(): void {
     },
     {
       label: '&Arrange',
+      enabled: editing,
       submenu: [
         {
           label: 'Align',
@@ -237,6 +273,7 @@ function buildMenu(): void {
     },
     {
       label: '&Slide',
+      enabled: editing,
       submenu: [
         shown('New Slide', 'CmdOrCtrl+M', 'addSlide'),
         shown('Duplicate Slide', 'CmdOrCtrl+Shift+D', 'duplicateSlide'),
@@ -248,6 +285,7 @@ function buildMenu(): void {
     },
     {
       label: 'Slide Sho&w',
+      enabled: editing,
       submenu: [
         shown('From Beginning', 'F5', 'present'),
         shown('From Current Slide', 'Shift+F5', 'presentCurrent')
@@ -288,76 +326,6 @@ function buildMenu(): void {
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
-
-// ---- project files --------------------------------------------------------
-
-/** Write to a temp file, then rename, so a crash mid-save never leaves a half-written project. */
-async function atomicWrite(file: string, text: string): Promise<void> {
-  const tmp = `${file}.tmp-${process.pid}`
-  await fs.writeFile(tmp, text, 'utf8')
-  await fs.rename(tmp, file)
-}
-
-async function pickFolder(win: BrowserWindow, title: string): Promise<string | null> {
-  const r = await dialog.showOpenDialog(win, { title, properties: ['openDirectory', 'createDirectory'] })
-  return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]!
-}
-
-type OpenResult = { ok: true; deck: Deck; folder: string } | { ok: false; error: string } | { ok: false; canceled: true }
-type SaveResult = { ok: true; folder: string } | { ok: false; error: string } | { ok: false; canceled: true }
-
-ipcMain.handle('project:open', async (e): Promise<OpenResult> => {
-  const win = BrowserWindow.fromWebContents(e.sender)!
-  const dir = await pickFolder(win, 'Open a SciStage project folder')
-  if (!dir) return { ok: false, canceled: true }
-  let text: string
-  try {
-    text = await fs.readFile(join(dir, PROJECT_FILE), 'utf8')
-  } catch {
-    return { ok: false, error: `No ${PROJECT_FILE} found in that folder.` }
-  }
-  const parsed = parseDeck(text)
-  if (!parsed.ok) return { ok: false, error: parsed.error }
-  projectDir = dir
-  useProjectAssets(dir)
-  return { ok: true, deck: parsed.deck, folder: dir }
-})
-
-async function saveTo(dir: string, deckJson: string): Promise<SaveResult> {
-  // Re-validate in the trusted process: never write something we could not open again.
-  const parsed = parseDeck(deckJson)
-  if (!parsed.ok) return { ok: false, error: parsed.error }
-  try {
-    // Pictures and video go first, so the saved project never points at files that are not there.
-    await moveAssetsTo(dir)
-    await atomicWrite(join(dir, PROJECT_FILE), serializeDeck(parsed.deck))
-  } catch (err) {
-    return { ok: false, error: `Could not save: ${(err as Error).message}` }
-  }
-  projectDir = dir
-  return { ok: true, folder: dir }
-}
-
-ipcMain.handle('project:save', async (e, deckJson: unknown): Promise<SaveResult> => {
-  if (typeof deckJson !== 'string') return { ok: false, error: 'Bad save request.' }
-  if (projectDir) return saveTo(projectDir, deckJson)
-  const win = BrowserWindow.fromWebContents(e.sender)!
-  const dir = await pickFolder(win, 'Choose a folder for this project')
-  return dir ? saveTo(dir, deckJson) : { ok: false, canceled: true }
-})
-
-ipcMain.handle('project:saveAs', async (e, deckJson: unknown): Promise<SaveResult> => {
-  if (typeof deckJson !== 'string') return { ok: false, error: 'Bad save request.' }
-  const win = BrowserWindow.fromWebContents(e.sender)!
-  const dir = await pickFolder(win, 'Choose a folder for this project')
-  return dir ? saveTo(dir, deckJson) : { ok: false, canceled: true }
-})
-
-/** The renderer started a blank project: forget the old folder so Save asks where to put it. */
-ipcMain.handle('project:new', () => {
-  projectDir = null
-  resetAssets()
-})
 
 // ---- pictures and video ---------------------------------------------------
 
@@ -428,20 +396,27 @@ ipcMain.handle('asset:savePoster', async (_e, data: unknown): Promise<AssetResul
 /** An object was copied inside SciStage: clear the system clipboard so an older screenshot is not pasted instead. */
 ipcMain.on('clipboard:clear', () => clipboard.clear())
 
+/** The page says what it shows: a presentation (its title goes in the window title) or the Home screen. */
 ipcMain.on('app:state', (_e, state: unknown) => {
   if (typeof state !== 'object' || state === null) return
-  const s = state as { dirty?: unknown; title?: unknown }
-  dirty = s.dirty === true
-  const name = typeof s.title === 'string' ? s.title.slice(0, 120) : 'Untitled'
-  mainWindow?.setTitle(`${dirty ? '● ' : ''}${name} — SciStage`)
+  const s = state as { editing?: unknown; title?: unknown }
+  const name = s.editing === true && typeof s.title === 'string' ? s.title.slice(0, 120) : ''
+  mainWindow?.setTitle(name ? `${name} — SciStage` : 'SciStage')
+  if (editing !== (s.editing === true)) {
+    editing = s.editing === true
+    buildMenu()
+  }
 })
+/** "Reload" after the page hit an error: it starts again and reads the presentation from disk. */
+ipcMain.on('app:reload', () => mainWindow?.webContents.reload())
 
 ipcMain.handle('app:version', () => app.getVersion())
 ipcMain.on('update:check', () => updater.check(true))
 ipcMain.on('update:download', () => updater.download())
 ipcMain.on('update:install', () => {
-  dirty = false
-  updater.install()
+  // Write the last changes first, then let the installer take over.
+  afterClose = () => updater.install()
+  requestClose()
 })
 
 // ---- lifecycle ------------------------------------------------------------
