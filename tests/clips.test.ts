@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { CLIPS, bezierOf, clipDef, clipKind, easeCss, easeName, NO_LIB, type ClipDef } from '@core/clips'
+import { CLIPS, bezierAt, bezierOf, clipDef, clipKind, easeAt, easeCss, easeName, NO_LIB, type ClipDef } from '@core/clips'
 import { clipProblem, lockedEnds, usesInWords, usesOfClip } from '@core/clipEdit'
 import { runCommand } from '@core/commands'
-import { PATH_SAMPLES, itemLength, keyframesFor, pathPoint, type Anim } from '@core/motion'
-import { parseDeck, SCHEMA_VERSION, serializeDeck, type ClipUse, type Component, type Deck } from '@core/schema'
+import { PATH_SAMPLES, inPathFrame, itemLength, keyframesFor, objectAt, pathPoint, pathTurn, trailOf, type Anim } from '@core/motion'
+import { normalizeRotation, parseDeck, SCHEMA_VERSION, serializeDeck, type ClipUse, type Component, type Deck } from '@core/schema'
 
 // Spec A2: clips of one's own, the new kinds of key values, saved curves, and curved paths.
 
@@ -290,15 +290,82 @@ describe('curved paths', () => {
     const out = keyframesFor(use({ clip: 'change', path }), change, from(), moved(from(), 100, 900), NO_LIB)
     expect(point(out, 24)).toEqual([250, 700])
   })
-  it('turn along the path: the tangent angle is added to the object\'s own turn', () => {
-    const to = moved(from(), 900, 500)
-    const out = keyframesFor(use({ clip: 'change', path: { c1: [0.3, 0.5], c2: [0.7, 0.5], turn: true } }), change, from(), to, NO_LIB)
+  it('turn along the path: it turns as the path does, from its own turn, with no jump at either end', () => {
+    const net = (2 * Math.atan2(0.5, 0.3) * 180) / Math.PI
+    const path = { c1: [0.3, 0.5] as [number, number], c2: [0.7, 0.5] as [number, number], turn: true }
+    expect(pathTurn(path)).toBeCloseTo(net, 1)
+    // After the click the object is turned by what the path turned (the update command sets this).
+    const turned = { ...moved(from(), 900, 500), rotation: net } as Component
+    const out = keyframesFor(use({ clip: 'change', path }), change, from(), turned, NO_LIB)
     const turn = values(anim(out, 'rotate')).map((v) => parseFloat(String(v)))
     expect(turn.length).toBe(PATH_SAMPLES + 1)
-    // It leaves upwards (towards the first handle), is level at the top, and arrives downwards.
-    expect(turn[0]).toBeCloseTo((-Math.atan2(0.5, 0.3) * 180) / Math.PI, 1)
-    expect(turn[24]).toBeCloseTo(0, 5)
-    expect(turn[48]).toBeCloseTo((Math.atan2(0.5, 0.3) * 180) / Math.PI, 1)
+    // It starts as it stands, has made half the turn at the top of the arc, and ends as it then stays.
+    expect(turn[0]).toBeCloseTo(0, 5)
+    expect(turn[24]).toBeCloseTo(net / 2, 1)
+    expect(turn[48]).toBeCloseTo(net, 1)
+    // Each step follows the direction of travel: the turn between two samples is the path's turn between them.
+    for (let i = 1; i <= 48; i++) expect(turn[i]! - turn[i - 1]!).toBeGreaterThan(0)
+  })
+  it('turn along the path: an object that ends with another turn gets there evenly, still without a jump', () => {
+    const path = { c1: [0.3, 0.5] as [number, number], c2: [0.7, 0.5] as [number, number], turn: true }
+    // The same turn before and after: it swings out and comes back to where it was.
+    const out = keyframesFor(use({ clip: 'change', path }), change, from(), moved(from(), 900, 500), NO_LIB)
+    const turn = values(anim(out, 'rotate')).map((v) => parseFloat(String(v)))
+    expect([turn[0], turn[48]]).toEqual([0, 0])
+    expect(turn[24]).toBeCloseTo(0, 1)
+    expect(Math.abs(turn[8]!)).toBeGreaterThan(5)
+    // From 350 to 10 degrees it goes the short way round, not back through 180.
+    const a = { ...from(), rotation: 350 } as Component
+    const b = { ...moved(from(), 900, 500), rotation: 10 } as Component
+    const short = values(anim(keyframesFor(use({ clip: 'change', path: { c1: [1 / 3, 0], c2: [2 / 3, 0], turn: true } }), change, a, b, NO_LIB), 'rotate')).map((v) => parseFloat(String(v)))
+    expect([short[0], short[24], short[48]]).toEqual([350, 360, 370])
+  })
+  it('how far a path turns: nothing when straight, and a handle on an end point still has a direction', () => {
+    expect(pathTurn({ c1: [1 / 3, 0], c2: [2 / 3, 0] })).toBe(0)
+    expect(pathTurn({ c1: [0.3, -0.5], c2: [0.7, -0.5] })).toBeCloseTo((-2 * Math.atan2(0.5, 0.3) * 180) / Math.PI, 1)
+    expect(Number.isFinite(pathTurn({ c1: [0, 0], c2: [1, 0] }))).toBe(true)
+    // Both handles on one point above the middle: up towards it, down from it.
+    expect(pathTurn({ c1: [0.5, 0.5], c2: [0.5, 0.5] })).toBeCloseTo(90, 0)
+  })
+  it('the update command keeps the turn after the click in step with the path', () => {
+    const d = deckOf([{ id: 'c1', items: [{ id: 'i2', target: 'dot', clip: 'change', set: { 'layout.x': 300 } }] }])
+    const item = (deck: Deck): ClipUse => deck.slides[0]!.beats[0]!.items[0]!
+    // Turns are kept to a tenth of a degree, as everywhere.
+    const net = normalizeRotation(pathTurn({ c1: [0.3, 0.5], c2: [0.7, 0.5] }))
+    let deck = run(d, 'motion.update', { slideId: 's', itemId: 'i2', patch: { path: { c1: [0.3, 0.5], c2: [0.7, 0.5], turn: true } } })
+    expect(item(deck).set).toEqual({ 'layout.x': 300, rotation: net })
+    expect((objectAt(deck.slides[0]!, 'dot', 1) as { rotation: number }).rotation).toBe(net)
+    // The handles move: the turn follows.
+    deck = run(deck, 'motion.update', { slideId: 's', itemId: 'i2', patch: { path: { c1: [0.3, 0.2], c2: [0.7, 0.2], turn: true } } })
+    expect(item(deck).set!['rotation']).toBe(normalizeRotation(pathTurn({ c1: [0.3, 0.2], c2: [0.7, 0.2] })))
+    // Another change of the animation leaves it alone.
+    expect(item(run(deck, 'motion.update', { slideId: 's', itemId: 'i2', patch: { ms: 900 } })).set!['rotation']).toBe(normalizeRotation(pathTurn({ c1: [0.3, 0.2], c2: [0.7, 0.2] })))
+    // Turn off: the object keeps its own turn again.
+    expect(item(run(deck, 'motion.update', { slideId: 's', itemId: 'i2', patch: { path: { c1: [0.3, 0.2], c2: [0.7, 0.2] } } })).set).toEqual({ 'layout.x': 300 })
+    expect(item(run(deck, 'motion.update', { slideId: 's', itemId: 'i2', patch: { path: null } })).set).toEqual({ 'layout.x': 300 })
+    // Unless its turn after the click was set to something else meanwhile.
+    const own = run(deck, 'motion.update', { slideId: 's', itemId: 'i2', patch: { set: { 'layout.x': 300, rotation: 45 } } })
+    expect(item(run(own, 'motion.update', { slideId: 's', itemId: 'i2', patch: { path: null } })).set).toEqual({ 'layout.x': 300, rotation: 45 })
+    // A turn to the left is kept between 0 and 360.
+    const left = run(d, 'motion.update', { slideId: 's', itemId: 'i2', patch: { path: { c1: [0.3, -0.5], c2: [0.7, -0.5], turn: true } } })
+    expect(item(left).set!['rotation']).toBeCloseTo(360 - net, 1)
+  })
+  it('the way an object takes, for drawing it on the slide', () => {
+    const d = deckOf([{ id: 'c1', items: [{ id: 'i1', target: 'box', clip: 'change', set: { 'layout.x': 900 }, path: { c1: [0.3, 0.5], c2: [0.7, 0.5] } }, { id: 'i2', target: 'dot', clip: 'fade-out' }, { id: 'i3', target: 'tag', clip: 'change', set: { 'layout.y': 700 } }] }])
+    const [i1, i2, i3] = d.slides[0]!.beats[0]!.items
+    const t = trailOf(d.slides[0]!, i1!, 1, d)!
+    expect([t.start, t.end, t.points.length, t.bent]).toEqual([{ x: 100, y: 500 }, { x: 900, y: 500 }, PATH_SAMPLES + 1, true])
+    // The handles are 30% and 70% along, half the way's length to the left: up the slide for a move to the right.
+    expect([t.c1, t.c2]).toEqual([{ x: 340, y: 100 }, { x: 660, y: 100 }])
+    expect(t.points[24]).toEqual({ x: 500, y: 200 })
+    // A point on the slide, back in the frame of the move.
+    expect(inPathFrame(t.start, t.end, t.c1)).toEqual([0.3, 0.5])
+    expect(inPathFrame(t.start, t.end, { x: 500, y: 700 })).toEqual([0.5, -0.25])
+    // Nothing to draw for an animation that does not move the object.
+    expect(trailOf(d.slides[0]!, i2!, 1, d)).toBeNull()
+    // A straight move: its handles lie on the line, a third and two thirds along.
+    const s = trailOf(d.slides[0]!, i3!, 1, d)!
+    expect([s.bent, s.start, s.end, Math.round(s.c1.y), Math.round(s.c2.y), s.c1.x]).toEqual([false, { x: 500, y: 300 }, { x: 500, y: 700 }, 433, 567, 500])
   })
   it('a move shorter than 4 px stays straight, and other animations of the use are untouched', () => {
     const near = keyframesFor(use({ clip: 'change', path: { c1: [0.3, 2], c2: [0.7, 2] } }), change, from(), moved(from(), 102, 500), NO_LIB)
@@ -327,5 +394,34 @@ describe('curved paths', () => {
     const bent = run(d, 'motion.update', { slideId: 's', itemId: 'i2', patch: { path: { c1: [0.3, 0.5], c2: [0.7, 0.5] } } })
     expect(bent.slides[0]!.beats[0]!.items[1]!.path).toEqual({ c1: [0.3, 0.5], c2: [0.7, 0.5] })
     expect(run(bent, 'motion.update', { slideId: 's', itemId: 'i2', patch: { path: null } }).slides[0]!.beats[0]!.items[1]!.path).toBeUndefined()
+  })
+})
+
+describe('how far a curve has come at a moment', () => {
+  it('starts at 0 and ends at 1, whatever the curve', () => {
+    for (const ease of ['smooth', 'slowDown', 'speedUp', 'linear', 'overshoot', 'bounce', 'cubic-bezier(0.2, 1.4, 0.4, 1)']) {
+      expect(easeAt(ease, NO_LIB, 0)).toBeCloseTo(0, 6)
+      expect(easeAt(ease, NO_LIB, 1)).toBeCloseTo(1, 6)
+    }
+  })
+  it('follows the curve in between', () => {
+    expect(easeAt('linear', NO_LIB, 0.3)).toBe(0.3)
+    // Slow down is ahead of even speed, speed up behind it.
+    expect(easeAt('slowDown', NO_LIB, 0.5)).toBeGreaterThan(0.7)
+    expect(easeAt('speedUp', NO_LIB, 0.5)).toBeLessThan(0.4)
+    // A curve that is its own mirror image is half-way at half time.
+    expect(bezierAt([0.4, 0, 0.6, 1], 0.5)).toBeCloseTo(0.5, 6)
+    // Overshoot goes past the end before it settles.
+    expect(Math.max(...[0.5, 0.6, 0.7, 0.8].map((t) => easeAt('overshoot', NO_LIB, t)))).toBeGreaterThan(1)
+    // Jump at the end: nothing until the very end.
+    expect([easeAt('hold', NO_LIB, 0.99), easeAt('hold', NO_LIB, 1)]).toEqual([0, 1])
+    // Bounce first lands at 40.9% of its time (12 even steps up to its first marked stop), and is in the air again after.
+    expect(easeAt('bounce', NO_LIB, 0.3636)).toBeCloseTo(1, 2)
+    expect(easeAt('bounce', NO_LIB, 0.5)).toBeLessThan(0.9)
+  })
+  it('reads a saved curve by its id', () => {
+    const lib = { clips: [], eases: [{ id: 'e-1', name: 'Snap', bezier: [0.2, 0, 0, 1] as [number, number, number, number] }] }
+    expect(easeAt('e-1', lib, 0.5)).toBeCloseTo(bezierAt([0.2, 0, 0, 1], 0.5), 10)
+    expect(easeAt('e-1', lib, 0.5)).toBeGreaterThan(0.8)
   })
 })

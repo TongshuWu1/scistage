@@ -202,6 +202,47 @@ export function bezierOf(text: string): [number, number, number, number] | null 
 const isPreset = (ease: string): ease is EaseId => (EASE_IDS as readonly string[]).includes(ease)
 /** Is this a curve that can be played: a built-in one, one saved in the presentation, or a cubic-bezier? */
 export const easeKnown = (ease: EaseRef, lib: MotionLib): boolean => isPreset(ease) || lib.eases.some((e) => e.id === ease) || bezierOf(ease) !== null
+/** y of the cubic Bezier through (0,0), (a,b), (c,d), (1,1) at x: the progress of a curve at a moment of its time. */
+export function bezierAt([a, b, c, d]: readonly [number, number, number, number], x: number): number {
+  if (x <= 0) return 0
+  if (x >= 1) return 1
+  const xOf = (s: number): number => 3 * (1 - s) * (1 - s) * s * a + 3 * (1 - s) * s * s * c + s * s * s
+  // x grows with s (a and c are within 0..1), so halving finds s.
+  let [lo, hi] = [0, 1]
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2
+    if (xOf(mid) < x) lo = mid
+    else hi = mid
+  }
+  const s = (lo + hi) / 2
+  return 3 * (1 - s) * (1 - s) * s * b + 3 * (1 - s) * s * s * d + s * s * s
+}
+/** How far a curve has come (0 to 1, past either for an overshoot) when `t` of its time (0 to 1) has passed. */
+export function easeAt(ease: EaseRef, lib: MotionLib, t: number): number {
+  const css = easeCss(ease, lib)
+  if (css === 'linear') return Math.min(1, Math.max(0, t))
+  const bezier = bezierOf(css)
+  if (bezier) return bezierAt(bezier, t)
+  if (css.startsWith('steps(')) return t >= 1 ? 1 : 0
+  if (css.startsWith('linear(')) {
+    // "linear(0, 0.004, 0.141 13.6%, …)": values at even steps between the ones that say where they are.
+    const stops = css.slice(7, -1).split(',').map((part) => part.trim().split(/\s+/))
+    const value = stops.map((p) => Number(p[0]))
+    const where: (number | null)[] = stops.map((p, i) => (p[1] ? parseFloat(p[1]) / 100 : i === 0 ? 0 : i === stops.length - 1 ? 1 : null))
+    for (let i = 0; i < where.length; i++) {
+      if (where[i] !== null) continue
+      const next = where.findIndex((w, j) => j > i && w !== null)
+      const [p, q] = [where[i - 1]!, where[next]!]
+      for (let k = i; k < next; k++) where[k] = p + ((q - p) * (k - i + 1)) / (next - i + 1)
+    }
+    const x = Math.min(1, Math.max(0, t))
+    const at = where.findIndex((w) => w! >= x)
+    if (at <= 0) return value[0]!
+    const [p, q] = [where[at - 1]!, where[at]!]
+    return q === p ? value[at]! : value[at - 1]! + ((value[at]! - value[at - 1]!) * (x - p)) / (q - p)
+  }
+  return t
+}
 /** The CSS timing function of a curve. A curve that no longer exists plays as Smooth. */
 export function easeCss(ease: EaseRef, lib: MotionLib): string {
   if (isPreset(ease)) return EASES[ease].css
