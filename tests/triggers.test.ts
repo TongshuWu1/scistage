@@ -261,31 +261,39 @@ describe('imported slides: cards inside their group, opened by a class (spec A3 
   })
 })
 
-// Spec A4 rule M1, cleanup C3.2: two animations driving one property of one object at once are reported, never refused.
+// Spec A4 rule M1, cleanup C3.2: two animations on one property of one object in one click or trigger are reported
+// (at the same time or one after the other: playback can do neither, see e2e/sameprop), never refused.
 describe('motion clashes (C3.2)', () => {
   const move = (id: string, at: number, x: number) => ({ id, target: 'card', clip: 'change', at, ms: 500, set: { 'layout.x': x } })
   it('two moves of one object at the same time, on one click', () => {
     const d = deckWith({ beats: [{ id: 'c1', items: [move('m1', 0, 300), move('m2', 200, 600)] }] })
-    expect(motionClashes(slideOf(d), d)).toEqual([{ where: 'click 1', target: 'card', property: 'left', items: ['m1', 'm2'] }])
+    expect(motionClashes(slideOf(d), d)).toEqual([{ where: 'click 1', target: 'card', properties: ['left'], items: ['m1', 'm2'] }])
   })
-  it('one after the other is fine, and so are two objects', () => {
-    const d = deckWith({ beats: [{ id: 'c1', items: [move('m1', 0, 300), move('m2', 500, 600), { id: 'f', target: 'late', clip: 'fade-in', at: 0 }] }] })
-    expect(motionClashes(slideOf(d), d)).toEqual([])
+  it('one after the other too', () => {
+    const d = deckWith({ beats: [{ id: 'c1', items: [move('m1', 0, 300), move('m2', 2000, 600)] }] })
+    expect(motionClashes(slideOf(d), d)).toEqual([{ where: 'click 1', target: 'card', properties: ['left'], items: ['m1', 'm2'] }])
   })
-  it('different clicks never clash', () => {
+  it('two objects, and different clicks, are fine', () => {
+    const fade = { id: 'f', target: 'late', clip: 'fade-in', at: 0 }
+    const one = deckWith({ beats: [{ id: 'c1', items: [move('m1', 0, 300), fade] }] })
+    expect(motionClashes(slideOf(one), one)).toEqual([])
     const d = deckWith({ beats: [{ id: 'c1', items: [move('m1', 0, 300)] }, { id: 'c2', items: [move('m2', 0, 600)] }] })
     expect(motionClashes(slideOf(d), d)).toEqual([])
   })
-  it('in a trigger too', () => {
-    const d = deckWith({ triggers: [{ id: 't', on: { open: true }, items: [{ id: 'p1', target: 'card', clip: 'pulse', at: 0 }, { id: 'p2', target: 'card', clip: 'pulse', at: 100 }] }] })
-    const found = motionClashes(slideOf(d), d)
-    expect(found.length).toBeGreaterThan(0)
-    expect(found.every((k) => k.where === 'when the slide opens' && k.items.join() === 'p1,p2')).toBe(true)
+  it('two change items on one object clash even when they set different properties: each runs the whole click', () => {
+    const colour = { id: 'col', target: 'card', clip: 'change', at: 1000, ms: 500, set: { 'props.fill': '#00ff00' } }
+    const d = deckWith({ beats: [{ id: 'c1', items: [move('m1', 0, 300), colour] }] })
+    expect(motionClashes(slideOf(d), d)).toEqual([{ where: 'click 1', target: 'card', properties: ['left', 'fill'], items: ['m1', 'col'] }])
   })
-  it('check_slide reports it as a problem; the edit itself is allowed', () => {
-    const d = run(deckWith({ beats: [{ id: 'c1', items: [move('m1', 0, 300)] }] }), 'motion.add', { click: 1, item: { target: 'card', clip: 'change', at: 100, ms: 500, set: { 'layout.x': 600 } } })
+  it('in a trigger too', () => {
+    const d = deckWith({ triggers: [{ id: 't', on: { open: true }, items: [{ id: 'p1', target: 'card', clip: 'pulse', at: 0 }, { id: 'p2', target: 'card', clip: 'pulse', at: 2000 }] }] })
+    const found = motionClashes(slideOf(d), d)
+    expect(found.map((k) => [k.where, k.items.join()])).toEqual([['when the slide opens', 'p1,p2']])
+  })
+  it('check_slide reports it as a problem, once per pair; the edit itself is allowed', () => {
+    const d = run(deckWith({ beats: [{ id: 'c1', items: [{ ...move('m1', 0, 300), set: { 'layout.x': 300, 'props.opacity': 0.5 } }] }] }), 'motion.add', { click: 1, item: { target: 'card', clip: 'change', at: 1000, ms: 500, set: { 'layout.x': 600, 'props.opacity': 0.2 } } })
     const p = checkSlide(d, slideOf(d)).filter((x) => x.kind === 'motionClash')
     expect(p.map((x) => [x.id, x.advice ?? false])).toEqual([['card', false]])
-    expect(p[0]!.message).toMatch(/^On click 1, two animations \(m1 and .+\) change the position of the rect shape at the same time/)
+    expect(p[0]!.message).toMatch(/^On click 1, two animations \(m1 and .+\) change the position and opacity of the rect shape; only the second plays, from where the click starts\. To change it in several stretches, use one change clip with keys/)
   })
 })

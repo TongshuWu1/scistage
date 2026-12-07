@@ -177,10 +177,13 @@ export function checkSlide(deck: Deck, slide: Slide, overflowIds: readonly strin
     if (bottom <= height * TOP_SHARE)
       out.push({ id: content[0]!.id, kind: 'topHeavy', advice: true, message: `Everything on the slide sits in its top ${Math.round(TOP_SHARE * 100)}% and the rest is empty: spread the content out (larger text, spaceAfter between bullets, or a picture below).` })
   }
-  // Two animations driving one property of an object at once (spec A4 rule M1, cleanup C3.2): the second silently wins.
+  // Two animations on one property of an object in one click or trigger (spec A4 rule M1, cleanup C3.2): today the
+  // second covers the first and runs from where the click starts.
   for (const k of motionClashes(slide, deck)) {
     const c = findObject(slide.components, k.target)
-    out.push({ id: k.target, kind: 'motionClash', message: `On ${k.where}, two animations (${k.items[0]} and ${k.items[1]}) change the ${PLAIN_PROPERTY[k.property] ?? k.property} of ${c ? what(c) : k.target} at the same time; only the second shows while both run. Give them times that don't overlap, or keep one.` })
+    const props = [...new Set(k.properties.map((p) => PLAIN_PROPERTY[p] ?? p))]
+    const list = props.length === 1 ? props[0]! : `${props.slice(0, -1).join(', ')} and ${props[props.length - 1]!}`
+    out.push({ id: k.target, kind: 'motionClash', message: `On ${k.where}, two animations (${k.items[0]} and ${k.items[1]}) change the ${list} of ${c ? what(c) : k.target}; only the second plays, from where the ${k.where.startsWith('click') ? 'click' : 'trigger'} starts. To change it in several stretches, use one change clip with keys; otherwise keep one.` })
   }
   return out
 }

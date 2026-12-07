@@ -92,7 +92,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'check_slide',
     title: 'Check a slide for problems',
-    description: `Problems a person would see: text that does not fit its box, objects off the slide, objects overlapping by accident, text smaller than ${MIN_TEXT_PX} px, text with too little contrast, two animations changing one property of an object at the same time. Then advice: objects nearer than ${MARGIN_PX} px to an edge, and everything in the top ${Math.round(TOP_SHARE * 100)}% of the slide. Each with the object id.`,
+    description: `Problems a person would see: text that does not fit its box, objects off the slide, objects overlapping by accident, text smaller than ${MIN_TEXT_PX} px, text with too little contrast, two animations changing one property of an object in one click or trigger. Then advice: objects nearer than ${MARGIN_PX} px to an edge, and everything in the top ${Math.round(TOP_SHARE * 100)}% of the slide. Each with the object id.`,
     inputSchema: { type: 'object', properties: { slideId }, required: ['slideId'] },
     readOnly: true
   },

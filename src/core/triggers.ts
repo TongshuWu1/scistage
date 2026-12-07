@@ -256,49 +256,40 @@ export function recordTriggerEdits(slide: Slide, s: number, triggerId: string, e
   return { ...slide, components: out, triggers: triggersOf(slide).map((x) => (x.id === t.id ? { ...t, items } : x)) }
 }
 
-/** Two animations that drive one property of one object at the same time (spec A4 rule M1). */
+/** Two animations that drive the same properties of one object in one click or one trigger (spec A4 rule M1). */
 export interface MotionClash {
   /** Where: "click 2", "when the slide opens" or "when <id> is clicked". */
   where: string
   target: string
-  /** The CSS property both drive, such as "opacity" or "left". */
-  property: string
-  /** The two animations' ids, in their list's order: where both run, the second one wins (it is started last). */
+  /** The CSS properties both drive, such as "opacity" or "left". */
+  properties: string[]
+  /** The two animations' ids, in their list's order. */
   items: [string, string]
 }
 
 /**
- * Animations that drive one property of one object at the same time, in one click or one trigger (spec A4 rule M1).
- * Today the later one silently wins; this only reports it (cleanup C3.2): a warning for check_slide, never a refusal.
- * Two animations may share a property when their times don't overlap.
+ * Two animations that drive one property of one object in one click or one trigger (spec A4 rule M1, cleanup C3.2),
+ * at the same time or one after the other. Playback can't do either: every item runs from where the click starts
+ * to where it ends, and the later one covers the earlier (e2e/sameprop pins that). This only reports it, for
+ * check_slide; nothing is refused. Several stretches on one property are one change clip with keys.
  */
 export function motionClashes(slide: Slide, lib: MotionLib): MotionClash[] {
   const out: MotionClash[] = []
   const look = (where: string, items: ClipUse[], ends: (item: ClipUse) => { from: Component | null; to: Component | null }): void => {
-    // Every property each item drives, with when: [start, end) in ms from the click.
-    const spans: { item: ClipUse; key: string; css: string; start: number; end: number }[] = []
-    for (const item of items) {
+    // What each item drives: "target part inside css" keys, and the CSS name of each.
+    const drives = items.map((item) => {
       const def = clipDef(item.clip, lib)
-      if (!def) continue
+      const keys = new Map<string, string>()
+      if (!def) return keys
       const { from, to } = ends(item)
-      for (const a of keyframesFor(item, def, from, to, lib)) {
-        const start = item.at + a.delay
-        const end = start + a.duration * (Number.isFinite(a.iterations) ? a.iterations : 1e9)
-        if (end <= start) continue
-        spans.push({ item, key: `${item.target} ${a.part} ${(a.inside ?? []).join('/')} ${a.css}`, css: a.css, start, end })
-      }
-    }
-    const seen = new Set<string>()
-    for (let i = 0; i < spans.length; i++) {
-      for (let j = i + 1; j < spans.length; j++) {
-        const a = spans[i]!
-        const b = spans[j]!
-        if (a.item.id === b.item.id || a.key !== b.key || !(a.start < b.end && b.start < a.end)) continue
-        const pair = [a, b].sort((x, y) => items.indexOf(x.item) - items.indexOf(y.item))
-        const id = `${pair[0]!.item.id} ${pair[1]!.item.id} ${a.css}`
-        if (seen.has(id)) continue
-        seen.add(id)
-        out.push({ where, target: a.item.target, property: a.css, items: [pair[0]!.item.id, pair[1]!.item.id] })
+      for (const a of keyframesFor(item, def, from, to, lib)) if (a.duration > 0) keys.set(`${item.target} ${a.part} ${(a.inside ?? []).join('/')} ${a.css}`, a.css)
+      return keys
+    })
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        if (items[i]!.target !== items[j]!.target) continue
+        const shared = [...drives[i]!].filter(([key]) => drives[j]!.has(key)).map(([, css]) => css)
+        if (shared.length > 0) out.push({ where, target: items[i]!.target, properties: [...new Set(shared)], items: [items[i]!.id, items[j]!.id] })
       }
     }
   }
