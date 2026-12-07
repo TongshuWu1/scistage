@@ -408,9 +408,18 @@ const timeOf = (item: ClipUse): string => (item.at > 0 ? `+${seconds(item.at).to
 
 /** An imported object has no name of its own: its first words tell rows apart ("Q-table card"), else its kind. */
 export function wordsOfImported(c: Component): string {
-  const text = (x: Component): string =>
-    x.type === 'text' ? toPlain(x.props.content) : x.type === 'group' ? x.children.map(text).join(' ') : x.type === 'html' ? x.props.code.replace(/<[^>]*>/g, ' ') : ''
-  const t = text(c).replace(/\s+/g, ' ').trim()
+  // Its first heading (h1-h6), else its first element with words: never words joined across elements.
+  const own = (x: Component): string =>
+    (x.type === 'text' ? toPlain(x.props.content) : x.type === 'html' ? x.props.code.replace(/<[^>]*>/g, ' ') : '').replace(/\s+/g, ' ').trim()
+  const first = (x: Component, ok: (y: Component) => boolean): string => {
+    if (x.type !== 'group') return ok(x) ? own(x) : ''
+    for (const k of x.children) {
+      const t = first(k, ok)
+      if (t) return t
+    }
+    return ''
+  }
+  const t = first(c, (y) => /^h[1-6]$/.test(y.html?.tag ?? '')) || first(c, () => true)
   return t.length > 28 ? t.slice(0, 27).trimEnd() + '…' : t
 }
 

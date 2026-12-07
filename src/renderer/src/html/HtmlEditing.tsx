@@ -437,7 +437,7 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
         const badge = badges.find((x) => x.id === b.id)?.badge
         const ghost = !editing.hideGhosts && ghostIds.includes(b.id)
         return (
-          <div key={`m${b.id}`} className={'html-mark' + (ghost ? ' ghost' : '') + (editing.markIds?.includes(b.id) ? ' marked' : '') + (hands.includes(b.id) ? ' has-trigger' : '')} style={at(b)} data-html-mark={b.id}>
+          <div key={`m${b.id}`} className={'html-mark' + (ghost ? ' ghost' : '') + (editing.markIds?.includes(b.id) ? ' marked' : '') + (hands.includes(b.id) ? ' has-trigger' : '') + (hands.includes(b.id) && !slide.components.some((c) => c.id === b.id) ? ' nested' : '')} style={at(b)} data-html-mark={b.id}>
             {hands.includes(b.id) && (
               <span className="hand-badge editor" title="Clickable in the show. Point here to see what it plays." onPointerEnter={() => editing.onHandHover?.(b.id)} onPointerLeave={() => editing.onHandHover?.(null)}>
                 <HandIcon />
