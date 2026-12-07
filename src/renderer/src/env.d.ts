@@ -1,7 +1,7 @@
 import type { Deck } from '@core/schema'
 import type { Intent, PresentState } from '@core/present'
 import type { PrintSteps } from '@core/print'
-import type { CopyResult, HomeData, OpenResult, PresInfo, WriteResult } from '@core/library'
+import type { CopyResult, HomeData, HomeOps, OpenResult, PresInfo, WriteResult } from '@core/library'
 
 export type PresentRole = 'audience' | 'presenter'
 /** Sent by the main process to every window of a running slide show. */
@@ -46,7 +46,9 @@ declare global {
       onHomeChanged(cb: () => void): () => void
       homeRemove(path: string): Promise<void>
       homePin(path: string, pinned: boolean): Promise<void>
-      newPresentation(kind: 'blank' | 'sample'): Promise<OpenResult>
+      newPresentation(kind: 'blank' | 'sample', folder: string | null): Promise<OpenResult>
+      openDropped(files: File[]): Promise<OpenResult>
+      homeOp<K extends keyof HomeOps>(op: K, ...args: Parameters<HomeOps[K]>): ReturnType<HomeOps[K]>
       openPresentation(): Promise<OpenResult>
       openListed(path: string): Promise<OpenResult>
       currentPresentation(): Promise<OpenResult | null>

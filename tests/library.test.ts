@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { autoVersionName, changedOutside, MAX_RECENT, moveRecent, parseRecent, pinRecent, removeRecent, retryDelayMs, safeFileName, timeAgo, touchRecent, uniqueName, type RecentEntry } from '../src/core/library'
+import { autoVersionName, changedOutside, isInside, matchesQuery, rebase, MAX_RECENT, moveRecent, parseRecent, pinRecent, removeRecent, retryDelayMs, safeFileName, timeAgo, touchRecent, uniqueName, type RecentEntry } from '../src/core/library'
 
 describe('names on disk', () => {
   it('removes what Windows does not allow', () => {
@@ -84,5 +84,25 @@ describe('automatic version files', () => {
     const at = new Date('2026-12-07T19:00:05.123Z')
     expect(autoVersionName(at)).toBe('a-20261207T190005.json')
     expect(autoVersionName(at, 2)).toBe('a-20261207T190005-2.json')
+  })
+})
+
+describe('the library folder', () => {
+  it('knows what is inside it', () => {
+    expect(isInside('C:\\Docs\\SciStage', 'C:\\Docs\\SciStage', '\\')).toBe(true)
+    expect(isInside('C:\\Docs\\SciStage', 'c:\\docs\\scistage\\Teaching\\a.scistage', '\\')).toBe(true)
+    expect(isInside('C:\\Docs\\SciStage', 'C:\\Docs\\SciStage2\\a.scistage', '\\')).toBe(false)
+    expect(isInside('C:\\Docs\\SciStage', 'C:\\Docs', '\\')).toBe(false)
+    expect(isInside('/lib/', '/lib/x', '/')).toBe(true)
+  })
+  it('searches by every word, any case', () => {
+    expect(matchesQuery('RL guest lecture', 'lect rl')).toBe(true)
+    expect(matchesQuery('RL guest lecture', 'lecture 2')).toBe(false)
+    expect(matchesQuery('anything', '  ')).toBe(true)
+  })
+  it('moves recent paths along with a renamed folder', () => {
+    expect(rebase('/lib/Old/Talk/Talk.scistage', '/lib/Old', '/lib/New', '/')).toBe('/lib/New/Talk/Talk.scistage')
+    expect(rebase('/lib/Older/Talk/Talk.scistage', '/lib/Old', '/lib/New', '/')).toBe(null)
+    expect(rebase('/lib/Old', '/lib/Old', '/lib/New', '/')).toBe(null)
   })
 })

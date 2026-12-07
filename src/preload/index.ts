@@ -26,7 +26,12 @@ const api = {
   },
   homeRemove: (path: string) => ipcRenderer.invoke('home:remove', path),
   homePin: (path: string, pinned: boolean) => ipcRenderer.invoke('home:pin', path, pinned),
-  newPresentation: (kind: 'blank' | 'sample') => ipcRenderer.invoke('pres:new', kind),
+  newPresentation: (kind: 'blank' | 'sample', folder: string | null) => ipcRenderer.invoke('pres:new', kind, folder),
+  /** A .scistage file dropped onto the window. Its path is looked up here, so the page never handles paths of its own making. */
+  openDropped: (files: File[]) =>
+    ipcRenderer.invoke('pres:openDropped', files.map((f) => webUtils.getPathForFile(f)).find((p) => /\.scistage$/i.test(p)) ?? ''),
+  /** Folders and presentations of the library: see HomeOps in core/library.ts. */
+  homeOp: (op: string, ...args: unknown[]) => ipcRenderer.invoke('home:op', op, args),
   openPresentation: () => ipcRenderer.invoke('pres:open'),
   /** Open something the app itself listed: a recent presentation, or a copy it just made. */
   openListed: (path: string) => ipcRenderer.invoke('pres:openListed', path),

@@ -336,7 +336,8 @@ export function App(): React.JSX.Element {
         .finally(() => setOpening(false))
     })
   const open = (): void => openWith(() => window.scistage.openPresentation())
-  const newPresentation = (kind: 'blank' | 'sample' = 'blank'): void => openWith(() => window.scistage.newPresentation(kind), kind === 'blank')
+  const newPresentation = (kind: 'blank' | 'sample' = 'blank', folder: string | null = null): void => openWith(() => window.scistage.newPresentation(kind, folder), kind === 'blank')
+  const openDropped = (files: File[]): void => openWith(() => window.scistage.openDropped(files))
   const openListed = (path: string): void => openWith(() => window.scistage.openListed(path))
 
   const goHome = (): void =>
@@ -1093,7 +1094,7 @@ export function App(): React.JSX.Element {
     return (
       <>
         <UpdateBanner status={update} onDismiss={() => setUpdate({ state: 'idle' })} />
-        <Home version={version} busy={opening} error={homeError} onNew={newPresentation} onOpen={open} onOpenItem={openListed} />
+        <Home version={version} busy={opening} error={homeError} onNew={newPresentation} onOpen={open} onOpenItem={openListed} onOpenDropped={openDropped} />
         {dialogs}
       </>
     )

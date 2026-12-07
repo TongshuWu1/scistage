@@ -158,3 +158,59 @@ export interface HomeData {
 
 /** The file name of an automatic version: a-20261207T190000.json (UTC). */
 export const autoVersionName = (at: Date, n = 0): string => `a-${at.toISOString().replace(/[-:]/g, '').slice(0, 15)}${n ? `-${n}` : ''}.json`
+
+// ---- the library folder on the Home screen ----------------------------------
+
+/** Is `path` the folder `root` itself or something inside it? Both must be absolute and already normalised. */
+export function isInside(root: string, path: string, sep: string): boolean {
+  const r = root.endsWith(sep) ? root.slice(0, -1) : root
+  if (path.length < r.length) return false
+  const head = path.slice(0, r.length)
+  return head.toLowerCase() === r.toLowerCase() && (path.length === r.length || path[r.length] === sep)
+}
+
+/** The search field: every word typed must be somewhere in the name, upper or lower case alike. */
+export function matchesQuery(name: string, query: string): boolean {
+  const n = name.toLowerCase()
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => n.includes(w))
+}
+
+/** A recent entry whose file sat inside a folder that was renamed or moved: its new path, or null if it was elsewhere. */
+export function rebase(path: string, from: string, to: string, sep: string): string | null {
+  return isInside(from, path, sep) && path.length > from.length ? to + path.slice(from.length) : null
+}
+
+/** A folder of the library in the sidebar. Folders that are presentations are left out. */
+export interface FolderNode {
+  name: string
+  path: string
+  children: FolderNode[]
+}
+/** What the main area shows for one library folder. */
+export interface FolderView {
+  path: string
+  /** From the library folder down to this one. The first is the library itself. */
+  crumbs: { name: string; path: string }[]
+  folders: { name: string; path: string }[]
+  items: HomeItem[]
+}
+export type HomeResult = { ok: true; path?: string } | { ok: false; error: string } | { ok: false; canceled: true }
+
+/** Everything the Home screen can ask the main process to do with folders and presentations. */
+export interface HomeOps {
+  tree(): Promise<FolderNode[]>
+  folder(path: string | null): Promise<FolderView | null>
+  newFolder(parent: string | null, name: string): Promise<HomeResult>
+  renameFolder(path: string, name: string): Promise<HomeResult>
+  trashFolder(path: string): Promise<HomeResult>
+  show(path: string): Promise<HomeResult>
+  rename(path: string, name: string): Promise<HomeResult>
+  duplicate(path: string): Promise<HomeResult>
+  move(path: string, folder: string | null): Promise<HomeResult>
+  trash(path: string): Promise<HomeResult>
+  locate(path: string): Promise<HomeResult>
+}

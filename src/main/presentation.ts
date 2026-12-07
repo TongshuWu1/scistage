@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { execFile } from 'node:child_process'
 import { promises as fs } from 'node:fs'
-import { basename, dirname, extname, join, resolve } from 'node:path'
+import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { parseDeck, serializeDeck, type Deck } from '../core/schema'
 import { blankDeck, sampleDeck } from '../core/sample'
 import { deckAssets } from '../core/exportHtml'
@@ -9,6 +9,7 @@ import {
   autoVersionName,
   changedOutside,
   DECK_EXT,
+  isInside,
   LEGACY_FILE,
   META_DIR,
   moveRecent,
@@ -28,7 +29,8 @@ import {
   type RecentEntry,
   type WriteResult
 } from '../core/library'
-import { assetFile, resetAssets, useProjectAssets } from './assets'
+import { resetAssets, useProjectAssets } from './assets'
+import { atomicWrite, copyPresentation, setupHomeLibrary } from './homeLibrary'
 
 /** The presentation that is open. One at a time for now; everything about it lives here, so several windows stay a small change. */
 interface Presentation {
@@ -52,18 +54,6 @@ interface Presentation {
 const RENAME_NOTE = 'rename-to.txt'
 const THUMB_WIDTH = 480
 const THUMB_EVERY_MS = 60_000
-
-/** Write to a temp file, then rename, so a crash mid-save never leaves a half-written file. */
-export async function atomicWrite(file: string, data: string | Uint8Array): Promise<void> {
-  const tmp = `${file}.tmp-${process.pid}`
-  try {
-    await fs.writeFile(tmp, data)
-    await fs.rename(tmp, file)
-  } catch (err) {
-    await fs.rm(tmp, { force: true }).catch(() => undefined)
-    throw err
-  }
-}
 
 const stampOf = async (file: string): Promise<FileStamp | null> => {
   try {
@@ -343,7 +333,18 @@ export function setupPresentations(o: {
 
   // ---- what the page can ask for ----
 
-  ipcMain.handle('pres:new', (_e, kind: unknown): Promise<OpenResult> => serial(() => createIn(libraryDir(), kind === 'sample' ? sampleDeck : { ...blankDeck(), title: UNTITLED })))
+  ipcMain.handle('pres:new', (_e, kind: unknown, folder: unknown): Promise<OpenResult> => {
+    // A new presentation goes into the library folder that Home is showing, never anywhere else.
+    const lib = resolve(libraryDir())
+    const outer = typeof folder === 'string' && isInside(lib, resolve(folder), sep) ? resolve(folder) : lib
+    return serial(() => createIn(outer, kind === 'sample' ? sampleDeck : { ...blankDeck(), title: UNTITLED }))
+  })
+
+  /** A .scistage file dropped onto the window. The preload script looked up its path. */
+  ipcMain.handle('pres:openDropped', (_e, path: unknown): Promise<OpenResult> => {
+    if (typeof path !== 'string' || extname(path).toLowerCase() !== DECK_EXT) return Promise.resolve({ ok: false, error: 'Only SciStage presentations (.scistage) can be opened by dropping them here.' })
+    return serial(() => openPath(path))
+  })
 
   ipcMain.handle('pres:open', async (e): Promise<OpenResult> => {
     const win = BrowserWindow.fromWebContents(e.sender)!
@@ -364,7 +365,9 @@ export function setupPresentations(o: {
   /** Open from the Home screen or the Open recent menu. Only paths the app itself listed are accepted. */
   ipcMain.handle('pres:openListed', async (_e, path: unknown): Promise<OpenResult> => {
     if (typeof path !== 'string') return { ok: false, error: 'Bad open request.' }
-    const known = offered.has(path) || (await loadRecent()).some((r) => r.path === path)
+    // …that is: a recent one, one the main process offered, or a .scistage file inside the library folder.
+    const inLibrary = extname(path).toLowerCase() === DECK_EXT && isInside(resolve(libraryDir()), resolve(path), sep)
+    const known = offered.has(path) || inLibrary || (await loadRecent()).some((r) => r.path === path)
     if (!known) return { ok: false, error: 'Bad open request.' }
     return serial(() => openPath(path))
   })
@@ -485,20 +488,9 @@ export function setupPresentations(o: {
     }
     return serial(async () => {
       try {
-        await fs.mkdir(outer, { recursive: true })
-        const name = uniqueName(wanted, await fs.readdir(outer))
-        const dir = join(outer, name)
-        await fs.mkdir(dir)
-        await fs.mkdir(join(dir, 'assets'))
-        for (const src of deckAssets(parsed.deck)) {
-          const from = assetFile(src)
-          // A picture that is already missing stays missing in the copy.
-          if (from) await fs.copyFile(from, join(dir, src)).catch(() => undefined)
-        }
-        const file = join(dir, name + DECK_EXT)
-        await atomicWrite(file, serializeDeck({ ...parsed.deck, title: name }))
-        offered.add(file)
-        return { ok: true, path: file, name }
+        const copy = await copyPresentation(parsed.deck, join(current?.dir ?? outer, 'assets'), outer, wanted)
+        offered.add(copy.file)
+        return { ok: true, path: copy.file, name: copy.name }
       } catch (err) {
         return { ok: false, error: `Could not save the copy: ${(err as Error).message}` }
       }
@@ -507,24 +499,7 @@ export function setupPresentations(o: {
 
   // ---- Home ----
 
-  ipcMain.handle('home:list', async (): Promise<HomeData> => {
-    const lib = libraryDir()
-    const items: HomeItem[] = []
-    for (const r of await loadRecent()) {
-      const st = await fs.stat(r.path).catch(() => null)
-      const dir = dirname(r.path)
-      const outer = sameName(basename(dir), basename(r.path, extname(r.path))) ? dirname(dir) : dir
-      const png = st ? await fs.readFile(join(dir, META_DIR, 'thumb.png')).catch(() => null) : null
-      items.push({
-        ...r,
-        missing: !st,
-        editedAt: st ? st.mtime.toISOString() : '',
-        parent: sameName(resolve(outer), resolve(lib)) ? '' : basename(outer),
-        thumb: png ? `data:image/png;base64,${png.toString('base64')}` : null
-      })
-    }
-    return { libraryDir: lib, recent: items }
-  })
+  setupHomeLibrary({ libraryDir, serial, loadRecent, setRecent, offer: (path) => void offered.add(path), openFile: () => current?.file ?? null })
   ipcMain.handle('home:remove', async (_e, path: unknown) => {
     if (typeof path === 'string') await setRecent(removeRecent(await loadRecent(), path))
   })
