@@ -96,7 +96,7 @@ A presentation is a folder:
 
 ```
 My talk/
-  My talk.scistage   slides and objects (JSON, schemaVersion 3)
+  My talk.scistage   slides and objects (JSON, schemaVersion 6)
   assets/            images and video, copied in when you insert them
   .scistage/         SciStage's own files (thumbnail, automatic versions); hidden on Windows
 ```

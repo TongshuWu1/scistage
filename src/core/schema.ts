@@ -6,9 +6,9 @@ import { Controls, Footer } from './controls'
 export { AssetRef }
 
 /** Current on-disk format version. Bump it and add a migration when the format changes. */
-export const SCHEMA_VERSION = 4
-/** The format in which clicks became lists of clips (slide.beats) and objects lost their `step` number. */
-export const BEATS_FORMAT = 4
+export const SCHEMA_VERSION = 6
+/** The format in which clicks became lists of clips (slide.beats) and objects lost their `step` number. Every older file, 3 or 5, still has steps. */
+export const BEATS_FORMAT = 6
 
 const id = z.string().min(1)
 
@@ -374,7 +374,7 @@ export function parseDeck(text: string): ParseResult {
   if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
     const v = (raw as Record<string, unknown>)['schemaVersion']
     if (typeof v === 'number' && v > SCHEMA_VERSION) return { ok: false, error: `This presentation was made with a newer SciStage (format ${v}). Update SciStage to open it.` }
-    // Each step brings a file one format further, in order: sections and footer (3), then clicks as lists of clips (4).
+    // Each step brings a file one format further, in order: sections and footer (3), then clicks as lists of clips (6). Format 5 (HTML decks) still had `step` numbers, and 4 was never used, so that step runs for every file below 6.
     if (typeof v === 'number' && v >= 1 && v < SCHEMA_VERSION) {
       let r = raw as Record<string, unknown>
       if (v < 3) r = migrateTo3(r)

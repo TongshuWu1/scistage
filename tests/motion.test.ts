@@ -31,7 +31,7 @@ import { parseDeck, serializeDeck, type ClipUse, type Component, type Deck, type
 function deckWith(beats: unknown[], extra: Record<string, unknown> = {}): Deck {
   const r = parseDeck(
     JSON.stringify({
-      schemaVersion: 4,
+      schemaVersion: 6,
       title: 'Motion',
       slides: [
         {
@@ -143,9 +143,10 @@ describe('bullets one by one', () => {
   })
 })
 
-describe('opening a presentation from before clicks were lists', () => {
+// Format 3 and format 5 (HTML decks, which only changed the number) both still have `step` on objects. 4 was never used.
+describe.each([3, 5])('opening a presentation from before clicks were lists (format %i)', (format) => {
   const old = {
-    schemaVersion: 3,
+    schemaVersion: format,
     title: 'Old',
     slides: [
       {
@@ -166,7 +167,7 @@ describe('opening a presentation from before clicks were lists', () => {
     const r = parseDeck(JSON.stringify(old))
     if (!r.ok) throw new Error(r.error)
     const s = r.deck.slides[0]!
-    expect(r.deck.schemaVersion).toBe(4)
+    expect(r.deck.schemaVersion).toBe(6)
     expect(s.beats.map((b) => b.items.map((i) => `${i.target}:${i.clip}`))).toEqual([['c:appear', 'g:appear'], [], ['b:appear', 'd:appear']])
     expect(s.components.every((c) => !('step' in c))).toBe(true)
     expect(r.deck.slides[1]!.beats).toEqual([])
@@ -183,7 +184,7 @@ describe('opening a presentation from before clicks were lists', () => {
     expect(clickCount(s)).toBe(3)
   })
 
-  it('is written as format 4 and reads back the same', () => {
+  it('is written as format 6 and reads back the same', () => {
     const r = parseDeck(JSON.stringify(old))
     if (!r.ok) throw new Error(r.error)
     const again = parseDeck(serializeDeck(r.deck))

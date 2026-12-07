@@ -229,7 +229,7 @@ await s.close()
 const shape = (id, x, y, w, h, text, more = {}) => ({ id, type: 'shape', layout: { x, y, w, h }, props: { shape: 'roundRect', fill: '#1f3a5f', stroke: { color: '#5aa7ff', width: 4 }, content: [{ type: 'p', runs: [{ text }] }], color: '#ffffff', ...more } })
 const line = (id, x1, y1, x2, y2) => ({ id, type: 'line', props: { points: [[x1, y1], [x2, y2]], endCap: 'arrow', stroke: { color: '#5aa7ff', width: 6 } } })
 const loopDeck = {
-  schemaVersion: 4,
+  schemaVersion: 6,
   title: 'Loop',
   slides: [
     {
@@ -388,7 +388,7 @@ t.equal('format 3: presents exactly as before, click by click', old, [['a'], ['a
 await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
 // The first change saves it in the current format.
 await win.locator('.step-add').click()
-t.ok('format 3: the next save writes format 4, with clicks and without steps', await until(() => { const k = JSON.parse(readFileSync(oldFile, 'utf8')); return k.schemaVersion === 4 && k.slides[0].beats.length === 4 && k.slides[0].components.every((c) => !('step' in c)) }))
+t.ok('format 3: the next save writes format 6, with clicks and without steps', await until(() => { const k = JSON.parse(readFileSync(oldFile, 'utf8')); return k.schemaVersion === 6 && k.slides[0].beats.length === 4 && k.slides[0].components.every((c) => !('step' in c)) }))
 t.equal('no errors with the old deck', s.errors, [])
 await s.close()
 
