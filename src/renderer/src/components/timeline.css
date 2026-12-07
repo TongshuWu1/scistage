@@ -21,14 +21,14 @@
 .tl-tick { position: absolute; top: 0; height: 24px; padding: 5px 0 0 4px; border-left: 1px solid var(--border); font: 400 11px var(--font-code); color: var(--text-muted); pointer-events: none; user-select: none; }
 .tl-rows { display: flex; }
 .tl-names { position: sticky; left: 0; z-index: 6; flex: none; width: 200px; background: var(--bg-surface); border-right: 1px solid var(--border); }
-.timeline .tl-name { display: flex; align-items: center; gap: 8px; width: 100%; height: 26px; padding: 0 10px; border: 0; border-bottom: 1px solid var(--bg-hover); border-radius: 0; background: transparent; color: var(--text); font: 400 12px var(--font-ui); text-align: left; cursor: pointer; }
+.timeline .tl-name { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; height: 26px; padding: 0 10px; border: 0; border-bottom: 1px solid var(--bg-hover); border-radius: 0; background: transparent; color: var(--text); font: 400 12px var(--font-ui); text-align: left; cursor: pointer; }
 .tl-name svg { flex: none; color: var(--text-muted); }
 .tl-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline .tl-name:hover { background: var(--bg-hover); }
 .timeline .tl-name.selrow { background: var(--bg-active); }
 .tl-name:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .tl-lanes { position: relative; flex: 1; touch-action: none; }
-.tl-lane { position: relative; height: 26px; border-bottom: 1px solid var(--bg-hover); }
+.tl-lane { position: relative; box-sizing: border-box; height: 26px; border-bottom: 1px solid var(--bg-hover); }
 .tl-block { position: absolute; top: 3px; height: 20px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 7px; border: 1px solid var(--accent); border-radius: 5px; background: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--on-accent-soft); font: 600 11px var(--font-ui); white-space: nowrap; overflow: hidden; cursor: grab; user-select: none; touch-action: none; }
 .tl-block.sel { background: var(--accent); color: var(--on-accent); }
 .tl-block.instant { padding: 0; border-radius: 3px; }
@@ -50,3 +50,6 @@
 
 /* The Timeline button at the right of the step strip. */
 .step-strip .step-timeline { height: 26px; flex: none; }
+
+/* Over the slide while the playhead holds a moment. */
+.held-chip { border-color: var(--accent); color: var(--text); font-variant-numeric: tabular-nums; }

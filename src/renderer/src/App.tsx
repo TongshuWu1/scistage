@@ -2125,7 +2125,16 @@ export function App(): React.JSX.Element {
             ) : (
               <Stage deck={deck} slide={slide} home={realSlide} number={index + 1} step={null} editing={editing} />
             )}
-            {hiddenHere.length > 0 && !preview && (
+            {held && (
+              // While the playhead holds a moment the slide is a picture of that moment: it says so, and how to get back.
+              <div className="hidden-chip held-chip" role="status">
+                Click {editStep} at {(Math.round(held.ms) / 1000).toFixed(2)} s
+                <button type="button" onClick={() => setMoment(null)} title="Show the end of the click again, where objects can be edited (Esc)">
+                  Back to editing
+                </button>
+              </div>
+            )}
+            {hiddenHere.length > 0 && !preview && !held && (
               <div className="hidden-chip" role="status">
                 {hiddenHere.length} hidden
                 <button type="button" onClick={showAll} title="Hidden objects still show in the slide show and in exports">

@@ -78,8 +78,8 @@ const block = (id) => win.locator(`.tl-block[data-item="${id}"]`)
 const blocks = () => win.locator('.tl-block').evaluateAll((els) => els.map((e) => [e.dataset.item, Number(e.dataset.at), Number(e.dataset.length), e.classList.contains('sel')]))
 const picked = async () => (await blocks()).filter((b) => b[3]).map((b) => b[0])
 const box = async (id) => block(id).boundingBox()
-/** Pixels per millisecond of the ruler, read from two blocks 500 ms apart. */
-const scaleNow = async () => ((await box('i4')).x - (await box('i3')).x) / (item('i4').at - (item('i3').at ?? 0))
+/** Pixels per millisecond of the ruler, read from a block's width and its length. */
+const scaleNow = async () => (await box('i3')).width / Number(await block('i3').getAttribute('data-length'))
 const lanesLeft = async () => (await win.locator('.tl-lanes').boundingBox()).x
 /** Drag from a point by dx pixels. `keep` leaves the button down, to look at the drag. */
 const dragBy = async (x, y, dx, { alt = false, keep = false } = {}) => {
@@ -95,7 +95,9 @@ const middle = async (id) => { const b = await box(id); return [b.x + b.width / 
 const comp = (id) => win.locator(`main.canvas .stage > .comp[data-id="${id}"]`)
 const place = (page, sel) => page.locator(sel).evaluate((e) => { const c = getComputedStyle(e); return [parseFloat(c.left), parseFloat(c.top), Number(c.opacity)] })
 const head = () => win.locator('.tl-playhead').evaluate((e) => [Number(e.dataset.ms), e.classList.contains('held')])
-const undo = async () => { await win.keyboard.press('Control+z'); await wait(150) }
+const tl = win.locator('.timeline')
+/** Undo, and wait until autosave has written it (it takes over 400 ms). */
+const undo = async () => { const before = readFileSync(file, 'utf8'); await win.keyboard.press('Control+z'); await until(() => readFileSync(file, 'utf8') !== before, 3000) }
 
 // ============================================================ opening
 t.equal('the drawer is closed at first', await win.locator('.timeline').count(), 0)
@@ -112,7 +114,9 @@ t.equal('blocks say what plays', await win.locator('.tl-block .tl-label').allInn
   const [a, b] = [await box('i4'), await box('i6')]
   t.ok('a block is as wide as its time', Math.abs(a.width - 500 * scale) < 1.5 && Math.abs(b.width - 1000 * scale) < 1.5, `${a.width} ${b.width} at ${scale}`)
   t.ok('the whole click fits in the drawer', b.x + b.width < (await win.locator('.tl-scroll').boundingBox()).x + (await win.locator('.tl-scroll').boundingBox()).width)
-  t.equal('the ruler is labelled in seconds', (await win.locator('.tl-tick').allInnerTexts()).slice(0, 3), ['0', '0.5', '1.0'])
+  // Labels every 100, 200 or 500 ms, whichever is the first to be at least 56 px apart.
+  const step = [100, 200, 500, 1000].find((ms) => ms * scale >= 56)
+  t.equal('the ruler is labelled in seconds, at least 56 px apart', (await win.locator('.tl-tick').allInnerTexts()).slice(0, 3), ['0', (step / 1000).toFixed(1), ((2 * step) / 1000).toFixed(1)])
 }
 await win.keyboard.press('t'); await wait(150)
 t.equal('T closes it again', await win.locator('.timeline').count(), 0)
@@ -164,7 +168,7 @@ await win.screenshot({ path: join(outputDir, 'a2a-timeline-open.png') })
   await dragBy(x5, y5, -900 * scale)
   t.ok('a block cannot start before the click', await until(() => (item('i4').at ?? 0) === 0), String(item('i4').at))
   await undo()
-  t.equal('back to the starts of the file', ats(['i3', 'i4', 'i5', 'i6']), [0, 500, 800, 1000])
+  t.ok('back to the starts of the file', await until(() => ats(['i3', 'i4', 'i5', 'i6']).join() === '0,500,800,1000'), ats(['i3', 'i4', 'i5', 'i6']).join())
 }
 
 // ============================================================ dragging the right edge
@@ -191,9 +195,9 @@ await win.screenshot({ path: join(outputDir, 'a2a-timeline-open.png') })
   await block('i3').click(); await block('i4').click({ modifiers: ['Shift'] }); await block('i5').click({ modifiers: ['Shift'] }); await wait(100)
   t.equal('Shift-click selects several', await picked(), ['i3', 'i4', 'i5'])
   t.equal('their objects are selected on the slide', (await win.locator('.tl-name.selrow').allInnerTexts()).length, 3)
-  await win.getByRole('button', { name: 'Stagger', exact: true }).click()
-  t.equal('Stagger asks how far apart and in which order', [await win.getByLabel('Milliseconds between starts').inputValue(), await win.getByLabel('Order').inputValue()], ['100', 'build'])
-  await win.getByLabel('Milliseconds between starts').fill('150'); await win.getByRole('button', { name: 'Apply', exact: true }).click(); await wait(150)
+  await tl.getByRole('button', { name: 'Stagger', exact: true }).click()
+  t.equal('Stagger asks how far apart and in which order', [await tl.getByLabel('Milliseconds between starts').inputValue(), await tl.getByLabel('Order').inputValue()], ['100', 'build'])
+  await tl.getByLabel('Milliseconds between starts').fill('150'); await tl.getByRole('button', { name: 'Apply', exact: true }).click(); await wait(150)
   t.ok('stagger three: each one 0.15 s later', await until(() => ats(['i3', 'i4', 'i5']).join() === '0,150,300'), ats(['i3', 'i4', 'i5']).join())
   t.equal('the fourth keeps its start', item('i6').at, 1000)
   t.equal('the blocks moved', (await blocks()).map((b) => b[1]), [0, 150, 300, 1000])
@@ -201,8 +205,8 @@ await win.screenshot({ path: join(outputDir, 'a2a-timeline-open.png') })
   t.ok('stagger is one undo step', await until(() => ats(['i3', 'i4', 'i5']).join() === '0,500,800'), ats(['i3', 'i4', 'i5']).join())
 
   // By place: Action is highest on the slide, then Reward, then the label.
-  await win.getByRole('button', { name: 'Stagger', exact: true }).click()
-  await win.getByLabel('Order').selectOption('topToBottom'); await win.getByLabel('Milliseconds between starts').fill('200'); await win.keyboard.press('Enter'); await wait(150)
+  await tl.getByRole('button', { name: 'Stagger', exact: true }).click()
+  await tl.getByLabel('Order').selectOption('topToBottom'); await tl.getByLabel('Milliseconds between starts').fill('200'); await win.keyboard.press('Enter'); await wait(150)
   t.ok('stagger from top to bottom: by where the objects are', await until(() => ats(['i3', 'i4', 'i5']).join() === '0,200,400'), ats(['i3', 'i4', 'i5']).join())
   await undo()
 
@@ -214,13 +218,13 @@ await win.screenshot({ path: join(outputDir, 'a2a-timeline-open.png') })
   await undo()
   t.ok('and it is one undo step', await until(() => ats(['i3', 'i4', 'i5']).join() === '0,500,800'), ats(['i3', 'i4', 'i5']).join())
 
-  await win.getByRole('button', { name: 'Align starts', exact: true }).click(); await wait(150)
+  await tl.getByRole('button', { name: 'Align starts', exact: true }).click(); await wait(150)
   t.ok('Align starts: all at the earliest start', await until(() => ats(['i3', 'i4', 'i5']).join() === '0,0,0'), ats(['i3', 'i4', 'i5']).join())
   await undo()
   t.ok('Align starts is one undo step', await until(() => ats(['i3', 'i4', 'i5']).join() === '0,500,800'))
 
   await block('i5').click(); await block('i6').click({ modifiers: ['Shift'] })
-  await win.getByRole('button', { name: 'Same length', exact: true }).click(); await wait(150)
+  await tl.getByRole('button', { name: 'Same length', exact: true }).click(); await wait(150)
   t.ok('Same length: as long as the longest (the pulse x2 stays, the fade takes 1 s)', await until(() => item('i5').ms === 1000 && item('i6').ms === undefined), `${item('i5').ms} ${item('i6').ms}`)
   await undo()
 
@@ -242,7 +246,7 @@ await win.screenshot({ path: join(outputDir, 'a2a-timeline-open.png') })
   t.equal('the selection is kept', await picked(), ['i3', 'i4'])
   await win.mouse.click(lanes.x + lanes.width - 8, b3.y + 10); await wait(100)
   t.equal('a click on an empty lane selects nothing', await picked(), [])
-  t.equal('with fewer than two selected the three buttons are off', await win.locator('.tl-tools > span > button:disabled, .tl-tools > button:disabled').count(), 3)
+  t.equal('with fewer than two selected the three buttons are off', await win.locator('.tl-tools button:disabled').count(), 3)
 
   // The keyboard moves a block too.
   await block('i5').focus(); await win.keyboard.press('ArrowRight'); await wait(150)
@@ -267,6 +271,7 @@ t.equal('another click: its own animations', (await win.getByTestId('timeline-su
   t.ok('a press on the ruler holds that moment', held && Math.abs(ms - 250) <= 10, `${ms} ${held}`)
   const mid = await place(win, 'main.canvas .stage > .comp[data-id="env"]')
   t.ok('scrub to the middle: the object is half-way in', Math.abs(mid[0] - (1220 + 300 * (1 - ms / 500))) < 2 && mid[2] > 0.3 && mid[2] < 0.7, mid.join())
+  t.match('the slide says which moment it shows, and offers the way back', await win.locator('.held-chip').innerText(), /^Click 1 at 0\.2[45] s\s*Back to editing$/)
   await wait(300)
   t.equal('it is held: a moment later it is still there', await place(win, 'main.canvas .stage > .comp[data-id="env"]'), mid)
   await win.screenshot({ path: join(outputDir, 'a2a-timeline-scrub.png') })
@@ -284,6 +289,10 @@ t.equal('another click: its own animations', (await win.getByTestId('timeline-su
   await win.keyboard.press('Escape'); await wait(200)
   t.equal('Esc: back to the end of the click', [(await place(win, 'main.canvas .stage > .comp[data-id="env"]'))[0], await head(), await chip(1).getAttribute('aria-selected')], [1220, [500, false], 'true'])
 
+  await win.mouse.click(b.x + b.width / 2, ruler.y + ruler.height / 2); await wait(150)
+  await win.getByRole('button', { name: 'Back to editing', exact: true }).click(); await wait(150)
+  t.equal('Back to editing does the same', [(await head())[1], await win.locator('.held-chip').count()], [false, 0])
+
   // Space plays from the playhead and ends by itself.
   await win.mouse.click(b.x + b.width * 0.4, ruler.y + ruler.height / 2); await wait(150)
   const from = (await head())[0]
@@ -295,9 +304,9 @@ t.equal('another click: its own animations', (await win.getByTestId('timeline-su
   t.ok('at the end the slide is back at the end state', await until(async () => !(await head())[1] && (await place(win, 'main.canvas .stage > .comp[data-id="env"]'))[0] === 1220 && (await win.locator('main.canvas .overlay').count()) > 0, 3000))
 
   // Play starts from the beginning; Pause holds.
-  await win.getByRole('button', { name: 'Play', exact: true }).click()
+  await tl.getByRole('button', { name: 'Play', exact: true }).click()
   t.ok('Play: from the start of the click', await until(async () => (await head())[1], 1000))
-  await win.getByRole('button', { name: 'Pause', exact: true }).click(); await wait(150)
+  await tl.getByRole('button', { name: 'Pause', exact: true }).click(); await wait(150)
   const paused = await head()
   const where = await place(win, 'main.canvas .stage > .comp[data-id="env"]')
   await wait(300)
@@ -305,14 +314,14 @@ t.equal('another click: its own animations', (await win.getByTestId('timeline-su
   t.ok('somewhere on the way', paused[0] > 0 && paused[0] < 500 && where[0] > 1220, `${paused[0]} ${where[0]}`)
 
   // Loop.
-  await win.getByRole('button', { name: 'Play again and again', exact: true }).click()
-  await win.getByRole('button', { name: 'Play', exact: true }).click()
+  await tl.getByRole('button', { name: 'Play again and again', exact: true }).click()
+  await tl.getByRole('button', { name: 'Play', exact: true }).click()
   const seen = []
   const end = Date.now() + 1800
   while (Date.now() < end) { seen.push((await head())[0]); await wait(40) }
   const restarts = seen.filter((v, i) => i > 0 && v < seen[i - 1] - 100).length
   t.ok('with Loop on it starts again by itself', restarts >= 1, seen.join())
-  await win.getByRole('button', { name: 'Play again and again', exact: true }).click()
+  await tl.getByRole('button', { name: 'Play again and again', exact: true }).click()
 
   // Another click lets go of the playhead.
   await chip(2).click(); await wait(250)
@@ -329,7 +338,7 @@ t.equal('another click: its own animations', (await win.getByTestId('timeline-su
   t.ok('held at 0.9 s: the label is partly in; started 0.1 s later, it has not begun', (await head())[1] && o1 > 0.02 && o1 < 0.6 && o2 < 0.02, `${o1} ${o2}`)
   await win.keyboard.press('Escape'); await wait(150)
   await undo()
-  t.equal('back to the starts of the file', ats(['i3', 'i4', 'i5', 'i6']), [0, 500, 800, 1000])
+  t.ok('back to the starts of the file', await until(() => ats(['i3', 'i4', 'i5', 'i6']).join() === '0,500,800,1000'), ats(['i3', 'i4', 'i5', 'i6']).join())
 }
 
 // ============================================================ a clip of one's own, a saved curve and a bent path
@@ -391,7 +400,7 @@ t.match('export: one file', await s.status(), /^Exported one file/)
 // ============================================================ remembered, and what cannot be done
 await win.locator('.thumb').first().click(); await wait(200)
 t.equal('on Start the drawer says to pick a click', await win.locator('.tl-empty').count(), 1)
-await win.getByRole('button', { name: 'Close the timeline', exact: true }).click(); await wait(100)
+await tl.getByRole('button', { name: 'Close the timeline', exact: true }).click(); await wait(100)
 t.equal('closed with its own button', await win.locator('.timeline').count(), 0)
 await win.keyboard.press('t'); await wait(150)
 t.equal('on Start, T does not open it', await win.locator('.timeline').count(), 0)

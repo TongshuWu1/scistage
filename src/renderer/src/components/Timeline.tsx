@@ -49,7 +49,7 @@ function CurveGlyph({ ease, lib }: { ease: string; lib: MotionLib }): React.JSX.
 }
 
 type Drag =
-  | { kind: 'move'; ids: string[]; x: number; moved: boolean; delta: number; guide: number | null }
+  | { kind: 'move'; ids: string[]; x: number; moved: boolean; delta: number; guide: number | null; /** The block that was pressed, and whether Shift was down. */ id: string; shift: boolean }
   | { kind: 'length'; id: string; x: number; moved: boolean; ms: number; guide: number | null }
   | { kind: 'box'; x0: number; y0: number; x1: number; y1: number; moved: boolean }
   | { kind: 'head' }
@@ -94,7 +94,8 @@ export function Timeline(props: {
   const [clock, setClock] = useState(0)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [stagger, setStagger] = useState<{ gap: string; order: StaggerOrder } | null>(null)
-  const scroll = useRef<HTMLDivElement>(null)
+  // The scrolling part is another element when the drawer has nothing to show, so it is kept as state: the effects follow it.
+  const [scroll, setScroll] = useState<HTMLDivElement | null>(null)
   const lanes = useRef<HTMLDivElement>(null)
 
   // Only animations that are still there stay selected (after an undo, or on another click).
@@ -104,20 +105,20 @@ export function Timeline(props: {
   const trackWidth = Math.max(laneWidth, Math.ceil(total * 1.25 * scale))
 
   useLayoutEffect(() => {
-    const el = scroll.current
+    const el = scroll
     if (!el) return
     const measure = (): void => setWidth(el.clientWidth)
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [])
+  }, [scroll])
 
   // Ctrl + wheel zooms the ruler around the pointer. (React's wheel handler cannot stop the page from zooming too.)
   const zoomRef = useRef({ scale, setZoom })
   zoomRef.current = { scale, setZoom }
   useEffect(() => {
-    const el = scroll.current
+    const el = scroll
     if (!el) return
     const onWheel = (e: WheelEvent): void => {
       if (!e.ctrlKey && !e.metaKey) return
@@ -131,7 +132,7 @@ export function Timeline(props: {
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [])
+  }, [scroll])
 
   // While the click runs, the playhead follows a clock of its own; the slide's animations run by themselves.
   const run = moment?.run ? moment : null
@@ -168,11 +169,13 @@ export function Timeline(props: {
       if (e.key !== ' ' || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !keys.current.usable) return
       const el = document.activeElement
       if (el instanceof HTMLElement && (el.isContentEditable || el.matches('input, textarea, select, button, a, [role="tab"], [role="menuitem"], [role="radio"], [role="switch"]'))) return
+      // Before the editor's own keys: there, a key typed with a shape selected starts writing in it.
       e.preventDefault()
+      e.stopPropagation()
       keys.current.toggle()
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [])
 
   const length = (i: ClipUse): number => itemLength(i, deck)
@@ -234,7 +237,7 @@ export function Timeline(props: {
     }
     const ids = e.shiftKey ? (selected.includes(item.id) ? selected.filter((x) => x !== item.id) : [...selected, item.id]) : selected.includes(item.id) ? selected : [item.id]
     pick(ids)
-    if (!disabled && ids.includes(item.id)) setDrag({ kind: 'move', ids, x: e.clientX, moved: false, delta: 0, guide: null })
+    if (!disabled && ids.includes(item.id)) setDrag({ kind: 'move', ids, x: e.clientX, moved: false, delta: 0, guide: null, id: item.id, shift: e.shiftKey })
   }
   const onBlockMove = (e: React.PointerEvent, item: ClipUse): void => {
     if (!drag || (drag.kind !== 'move' && drag.kind !== 'length')) return
@@ -256,6 +259,9 @@ export function Timeline(props: {
     if (!drag) return
     if (drag.kind === 'move' && drag.moved && drag.delta !== 0) {
       change(drag.ids.flatMap((id) => (byId(id) ? [{ itemId: id, patch: { at: byId(id)!.at + drag.delta } }] : [])), drag.ids.length > 1 ? 'Move animations in time' : 'Move animation in time')
+    } else if (drag.kind === 'move' && !drag.moved && !drag.shift && drag.ids.length > 1) {
+      // A plain click on one of several selected blocks leaves only that one selected.
+      pick([drag.id])
     } else if (drag.kind === 'length' && drag.moved) {
       const item = byId(drag.id)
       if (item && (item.ms ?? clipDef(item.clip, deck)?.ms) !== drag.ms) change([{ itemId: drag.id, patch: { ms: drag.ms } }], 'Change animation length')
@@ -365,7 +371,7 @@ export function Timeline(props: {
           <Button className="tl-btn" disabled={disabled || timedPicked < 2} tooltip="Make the selected animations as long as the longest of them" onClick={sameLength}>
             Same length
           </Button>
-          {stagger && (
+          {stagger && several && (
             <form
               className="tl-stagger"
               role="group"
@@ -406,11 +412,11 @@ export function Timeline(props: {
         <IconButton label="Close the timeline" shortcut="T" icon={<X size={14} />} className="tl-btn" onClick={props.onClose} />
       </header>
       {click === 0 || items.length === 0 ? (
-        <div className="tl-empty" ref={scroll}>
+        <div className="tl-empty" ref={setScroll}>
           {click === 0 ? 'Pick a click under the slide to see what happens on it, and when.' : `Nothing happens on click ${click} yet. Draw something now and it appears on this click.`}
         </div>
       ) : (
-        <div className="tl-scroll" ref={scroll}>
+        <div className="tl-scroll" ref={setScroll}>
           <div className="tl-grid" style={{ width: NAMES + trackWidth }}>
             <div className="tl-corner">Object</div>
             <div className="tl-ruler">
