@@ -1,8 +1,14 @@
 // The RL release gate (first used for PR 35): import RL, step through the in-app slide show, export as one file
 // and as a folder, open both in Chromium and step through them, then compare every slide (percent of pixels):
 // one file vs folder, export vs show, export vs the original page. Also: no errors anywhere.
-// Not judged (compared and printed only): slide 29 (a video frame) and the demos that simulate with random
-// numbers on timers, which come out different on every run: 15, and since v0.23.20 (demos start on entry) 16 and 20.
+// Live slides are judged outside the demo: the canvas or video boxes (grown by 4 px) are left out of the
+// comparison, and the demo itself is checked on its own:
+//   random: 16 and 20 draw a random simulation when the page shows them (demos start on entry since v0.23.20).
+//           Must draw something, and draw something different in the one-file and the folder export (two loads).
+//   seeded: 15 computes its plot in steps with a fixed seed, so it must come out the same on every load: it is
+//           judged whole against the show and the folder export. Only the original page is compared outside it,
+//           because the importer's picture of the original catches it half computed ("Running 4 x 200 runs... 50%").
+//   video:  29 plays two videos. Each must show a picture and play (its time moves on within a second).
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,7 +23,8 @@ const out = process.env.SCISTAGE_GATE_OUT ?? mkdtempSync(join(tmpdir(), 'scistag
 for (const d of ['show', 'file', 'folder', 'orig']) mkdirSync(join(out, d), { recursive: true })
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const pad = (n) => String(n).padStart(2, '0')
-const NOT_JUDGED = new Set([15, 16, 20, 29])
+const LIVE = new Map([[15, 'seeded'], [16, 'random'], [20, 'random'], [29, 'video']])
+const live = {} // slide -> boxes of its canvases and videos, in slide units, from the one-file export
 const LIMIT = 0.5
 
 const s = await launchApp({ SCISTAGE_DEV_IMPORT: '1', SCISTAGE_EXPORT_LIMIT_MB: '0.001' }, { home: true })
@@ -83,6 +90,18 @@ for (const kind of ['file', 'folder']) {
     for (let k = 0; k <= sd.slides[i].beats.length; k++) {
       await page.mouse.move(1599, 899); await wait(2600)
       await page.screenshot({ path: join(out, kind, `s${pad(i + 1)}-${k}.png`) })
+      if (kind === 'file' && k === 0 && LIVE.has(i + 1)) {
+        live[i + 1] = await page.evaluate(() =>
+          [...document.querySelectorAll('canvas, video')]
+            .filter((e) => e.checkVisibility())
+            .map((e) => { const r = e.getBoundingClientRect(); return { video: e.tagName === 'VIDEO', x: r.x - 4, y: r.y - 4, width: r.width + 8, height: r.height + 8 } })
+            .filter((r) => r.width > 28 && r.height > 28 && r.x < 1600 && r.y < 900 && r.x + r.width > 0 && r.y + r.height > 0))
+        if (live[i + 1].some((r) => r.video)) {
+          const times = () => page.evaluate(() => [...document.querySelectorAll('video')].filter((e) => e.checkVisibility()).map((e) => e.currentTime))
+          const t0 = await times(); await wait(1000); const t1 = await times()
+          live[i + 1].filter((r) => r.video).forEach((r, n) => { r.played = Math.round(((t1[n] ?? 0) - (t0[n] ?? 0)) * 100) / 100 })
+        }
+      }
       await page.keyboard.press('ArrowRight'); await wait(300)
     }
   }
@@ -92,21 +111,43 @@ for (const kind of ['file', 'folder']) {
 
 // ---- compare ----
 const diff = await comparer(context)
-const bad = { folder: [], show: [], orig: [] }
 console.log('  slide  file~folder  file~show  file~original')
+const bad = { folder: [], show: [], orig: [], blank: [], still: [] }
 for (let i = 1; i <= sd.slides.length; i++) {
   const f = join(out, 'file', `s${pad(i)}-0.png`)
-  const row = { folder: await diff(f, join(out, 'folder', `s${pad(i)}-0.png`)), show: await diff(join(out, 'show', `s${pad(i)}-0.png`), f) }
+  const mask = live[i] ?? []
+  const kind = LIVE.get(i)
+  const whole = kind === 'seeded' ? [] : mask
+  const row = { folder: await diff(f, join(out, 'folder', `s${pad(i)}-0.png`), { mask: whole }), show: await diff(join(out, 'show', `s${pad(i)}-0.png`), f, { mask: whole }) }
   const o = join(out, 'orig', `slide-${pad(i)}.png`)
-  row.orig = existsSync(o) ? await diff(o, f) : null
-  console.log(`  ${pad(i)}     ${String(row.folder).padStart(6)} %   ${String(row.show).padStart(6)} %   ${String(row.orig).padStart(6)} %${NOT_JUDGED.has(i) ? '   (not judged)' : ''}`)
-  if (!NOT_JUDGED.has(i) && row.folder > LIMIT) bad.folder.push(i)
-  if (!NOT_JUDGED.has(i) && row.show > LIMIT) bad.show.push(i)
-  if (!NOT_JUDGED.has(i) && row.orig !== null && row.orig > LIMIT) bad.orig.push(i)
+  row.orig = existsSync(o) ? await diff(o, f, { mask }) : null
+  let note = ''
+  if (kind) {
+    if (!mask.length) bad.blank.push(i)
+    for (const box of mask) {
+      const filled = await diff.blank(f, box)
+      if (filled < 2) bad.blank.push(i)
+      let runs
+      if (box.video) { runs = box.played > 0.2; note += `  video: drawn ${filled} %, played ${box.played} s in 1 s` }
+      else {
+        const loads = await diff(f, join(out, 'folder', `s${pad(i)}-0.png`), { only: box })
+        runs = kind === 'seeded' ? loads === 0 : loads > 0.5
+        note += `  canvas: drawn ${filled} %, one file vs folder ${loads} %`
+      }
+      if (!runs) bad.still.push(i)
+    }
+    note = kind === 'seeded' ? `   seeded demo, judged whole (original: outside the demo);${note}` : `   judged outside the demo;${note}`
+  }
+  console.log(`  ${pad(i)}     ${String(row.folder).padStart(6)} %   ${String(row.show).padStart(6)} %   ${String(row.orig).padStart(6)} %${note}`)
+  if (row.folder > LIMIT) bad.folder.push(i)
+  if (row.show > LIMIT) bad.show.push(i)
+  if (row.orig !== null && row.orig > LIMIT) bad.orig.push(i)
 }
 await browser.close()
 c.equal('one file and folder look the same on every slide', bad.folder, [])
 c.equal('the export looks like the in-app show', bad.show, [])
 c.equal('the export looks like the original page', bad.orig, [])
+c.equal('every live demo draws something', [...new Set(bad.blank)], [])
+c.equal('every live demo runs (random: differs between loads; seeded: same on every load; video: plays)', [...new Set(bad.still)], [])
 console.log(`  pictures: ${out}`)
 c.finish()
