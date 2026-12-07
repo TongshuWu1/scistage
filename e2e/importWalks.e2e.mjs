@@ -1,16 +1,16 @@
 // Import speed (0.24): one walk through the deck instead of two (record the clicks, then capture).
 // Imports each deck both ways and checks the results are the same: slides, objects, steps, clicks.
 // In CI it runs on the fixture deck. With real decks (not in the repository) it runs on those too:
-//   SCISTAGE_WALK_DECKS=/path/robots-learning-slide.html:/path/b-artifact.html node e2e/run.mjs importWalks
+//   SCISTAGE_WALK_DECKS=/path/robots-learning-slide.html:/path/b-artifact.html (';' between paths on Windows) node e2e/run.mjs importWalks
 // Tony's RL deck: slide 15 is a canvas demo that runs its own random, timed simulation, so its poster and
 // its picture can differ by a few percent from run to run (a fixed Math.random does not help: it is timing).
 // That slide is left out of the pixel count; every other slide must look the same, apart from slide 29's video.
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { basename, extname, join } from 'node:path'
+import { basename, delimiter, extname, join } from 'node:path'
 import { checker, fixture, launchApp } from './helpers.mjs'
 
 const c = checker('import walks')
-const decks = [fixture(join('html', 'steps-deck.html')), ...(process.env.SCISTAGE_WALK_DECKS ?? '').split(':').filter(Boolean)]
+const decks = [fixture(join('html', 'steps-deck.html')), ...(process.env.SCISTAGE_WALK_DECKS ?? '').split(delimiter).filter(Boolean)]
 
 /** Import every deck once, with or without the old two walks, and sum up each result. */
 async function importAll(twoWalks) {
