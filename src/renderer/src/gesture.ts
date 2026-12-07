@@ -14,9 +14,12 @@ export function endGesture(): void {
   held = false
   first = false
 }
-/** Asked by `execute` for each change: must it join the step before it, even after a pause? */
-export function joinsGesture(): boolean {
-  if (!held) return false
-  if (first) return (first = false), false
-  return true
+/**
+ * Asked by `execute` for each change. 'first': the drag's first change, which begins a step of its own even
+ * right after another drag of the same value. 'later': it joins the step the drag began, even after a pause.
+ */
+export function gestureChange(): 'none' | 'first' | 'later' {
+  if (!held) return 'none'
+  if (first) return (first = false), 'first'
+  return 'later'
 }

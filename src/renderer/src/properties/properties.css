@@ -238,6 +238,44 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .prop-curve:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .prop-curve-name { margin-left: 4px; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
 
+/* The presentation's own curves in the picker, and the curve editor under it (spec A2, 3.3). */
+.prop-curve.mine { border-style: dashed; }
+.prop-curve.mine.on { border-style: solid; }
+.prop-curve-edit { margin-left: auto; height: 22px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--accent); font: 500 11px var(--font-ui); cursor: pointer; white-space: nowrap; }
+.prop-curve-more { width: 20px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-muted); font: 600 12px var(--font-ui); cursor: pointer; }
+.prop-curve-more:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.prop-curve-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.prop-curve-edit:hover:not(:disabled) { background: var(--bg-hover); }
+.prop-curve-edit:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.curve-editor { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; padding: 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-sunken); }
+.curve-starts { display: flex; flex-wrap: wrap; gap: 4px; }
+.curve-start { height: 20px; padding: 0 7px; border: 1px solid var(--border); border-radius: var(--r-pill); background: transparent; color: var(--text-muted); font: 500 10.5px var(--font-ui); cursor: pointer; }
+.curve-start:hover { background: var(--bg-hover); color: var(--text); }
+.curve-start[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--on-accent-soft); }
+.curve-start:focus-visible, .curve-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.curve-run { position: relative; height: 10px; margin: 0 18.2%; border-radius: 5px; background: var(--bg-surface); }
+.curve-dot { position: absolute; top: 0; left: 0; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--accent); animation: curve-run 1.8s infinite; }
+@keyframes curve-run { 0% { left: 0; } 65% { left: 100%; } 100% { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .curve-dot { animation: none; left: 100%; } }
+.curve-graph { display: block; width: 100%; height: auto; border-radius: var(--r-sm); background: var(--bg-app); touch-action: none; user-select: none; }
+.curve-unit { fill: var(--bg-surface); stroke: var(--border-control); stroke-width: 1; }
+.curve-even { stroke: var(--border); stroke-width: 1; stroke-dasharray: 3 3; }
+.curve-arm { stroke: var(--text-muted); stroke-width: 1; }
+.curve-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
+.curve-handle { fill: var(--accent); stroke: var(--bg-app); stroke-width: 2; cursor: grab; outline: none; }
+.curve-handle:focus-visible { stroke: var(--text); }
+.curve-text { min-width: 0; flex: 1; height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-surface); color: var(--text); font: 400 11px var(--font-code); outline: none; }
+.curve-editor > .curve-text { flex: none; }
+.curve-text:focus { border-color: var(--accent); }
+.curve-text.invalid { border-color: var(--danger); }
+.curve-problem { font-size: 11px; color: var(--danger); }
+.curve-note { font-size: 11px; line-height: 1.4; color: var(--text-muted); }
+.curve-actions { display: flex; gap: 6px; }
+.curve-btn { flex: 1; height: 24px; padding: 0 8px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--bg-surface); color: var(--text); font: 500 11.5px var(--font-ui); cursor: pointer; white-space: nowrap; }
+.curve-btn:hover:not(:disabled) { background: var(--bg-hover); }
+.curve-btn.primary { flex: none; border-color: transparent; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.curve-btn:disabled { opacity: .5; cursor: default; }
+
 /* Flow layouts (spec I5, look-mockups/flow-layout-i5.html). */
 .flow-own { flex: 1; min-width: 0; display: flex; gap: 6px; border-radius: var(--r-sm); }
 .flow-own > * { flex: 1; min-width: 0; }
