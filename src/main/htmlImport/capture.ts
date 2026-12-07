@@ -372,7 +372,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     await h.js(PAGE_SCRIPT)
     found = await h.js<{ how: string; n: number }>('window.__ss.find()')
     // Spec I 9: a SciStage export's elements as written, read before the deck's code or our walk changes anything.
-    const sourceElements = o.sourceText !== undefined ? await h.js<{ elements: Record<string, string> }>(`window.__ss.sourceElements(${JSON.stringify(o.sourceText)})`) : undefined
+    const sourceElements = o.sourceText !== undefined ? await h.js<{ elements: Record<string, string>; roots?: Record<string, string[]> }>(`window.__ss.sourceElements(${JSON.stringify(o.sourceText)})`) : undefined
     await h.js('window.__ss.prep()')
     await sleep(300)
     let source = await h.js<{ ok: boolean; error?: string }>(`window.__ss.readSource(${o.sourceText !== undefined ? JSON.stringify(o.sourceText) : ''})`)

@@ -99,6 +99,8 @@ const idsIn = (list: Component[], into = new Set<string>()): Set<string> => {
 export interface SourceElements {
   /** Each data-ss-id element of the page as written, as HTML text. */
   elements: Record<string, string>
+  /** Each slide root's classes as written in the page, by slide id. */
+  roots?: Record<string, string[]>
 }
 
 /**
@@ -199,7 +201,10 @@ export function mergeRoundTrip(old: Deck, fresh: Deck, page: ExportedPage, src: 
       return items.length > 0 ? [{ ...t, items }] : []
     })
     if (lost > 0) changes.notes.push(`Slide ${fi + 1}: ${lost} ${lost === 1 ? 'animation' : 'animations'} went with ${lost === 1 ? 'its object' : 'their objects'}.`)
-    const root = os.root && fs.root ? { ...os.root, html: withoutPlayerVars(fs.root.html) } : os.root
+    // The root as written still has the old classes: keep the old root (the read sees the classes the code set).
+    const written = src.roots?.[fs.id]
+    const sameClasses = !!written && !!os.root && [...written].sort().join(' ') === [...(os.root.html.classes ?? [])].sort().join(' ')
+    const root = os.root && fs.root && !sameClasses ? { ...os.root, html: withoutPlayerVars(fs.root.html) } : os.root
     return { ...os, ...(root ? { root } : {}), components, beats, ...(triggers ? { triggers } : {}) }
   })
 

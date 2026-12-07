@@ -444,8 +444,11 @@
     const doc = new DOMParser().parseFromString(text, 'text/html')
     const out = {}
     for (const e of doc.querySelectorAll('[data-ss-id]')) out[e.getAttribute('data-ss-id')] = e.outerHTML
-    const slides = [...doc.querySelectorAll('[data-ss-root][data-ss-slide]')].map((e) => e.getAttribute('data-ss-slide'))
-    return { elements: out, slides }
+    const rootEls = [...doc.querySelectorAll('[data-ss-root][data-ss-slide]')]
+    const slides = rootEls.map((e) => e.getAttribute('data-ss-slide'))
+    // Each slide root's classes as written: the deck's code may move a class (such as "on") while the page plays.
+    const roots = Object.fromEntries(rootEls.map((e) => [e.getAttribute('data-ss-slide'), [...e.classList]]))
+    return { elements: out, slides, roots }
   }
 
   ss.readSource = async (given) => {

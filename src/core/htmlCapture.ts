@@ -170,7 +170,7 @@ export interface CapturedDeck {
   /** Ids of the elements outside the slides and their frame chain, which the import leaves out (spec I 7.4: deck.codeStubs). */
   removedIds?: string[]
   /** Spec I 9, a page SciStage exported: each data-ss-id element as written in the page (before any script ran). */
-  sourceElements?: { elements: Record<string, string> }
+  sourceElements?: { elements: Record<string, string>; roots?: Record<string, string[]> }
   resources: CapturedResource[]
   report: ImportReport
 }
