@@ -6,8 +6,15 @@ import { Stage } from './Stage'
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const within = <T,>(p: Promise<T>, ms: number): Promise<T | void> => Promise.race([p, sleep(ms)])
 
+/** Every element matching the selector, also inside shadow roots (an HTML-deck slide draws in its own). */
+function deepAll<E extends Element>(selector: string, root: Document | ShadowRoot = document): E[] {
+  const out = [...root.querySelectorAll<E>(selector)]
+  for (const el of root.querySelectorAll('*')) if (el.shadowRoot) out.push(...deepAll<E>(selector, el.shadowRoot))
+  return out
+}
+
 /**
- * Resolves when what is on the page is fully drawn: fonts loaded, pictures decoded, and videos
+ * Resolves when what is on the page is fully drawn: fonts loaded, pictures (also CSS backgrounds) decoded, and videos
  * showing a frame. Timers, not animation frames: this window is never visible, and frames may not run.
  */
 async function settled(quick = false): Promise<void> {
@@ -15,9 +22,22 @@ async function settled(quick = false): Promise<void> {
   await within(document.fonts.ready, 10000)
   // Fonts used only by text that appeared just now start loading late: ask for all of them.
   await within(Promise.all([...document.fonts].map((f) => f.load().catch(() => undefined))), 10000)
-  await Promise.all([...document.images].map((img) => within(img.decode().catch(() => undefined), 10000)))
+  await Promise.all(deepAll<HTMLImageElement>('img').map((img) => within(img.decode().catch(() => undefined), 10000)))
+  // Pictures drawn as CSS backgrounds: a slide's background picture (slide or theme), and HTML-deck boxes.
+  const backgrounds = new Set<string>()
+  for (const el of deepAll<HTMLElement>('*')) {
+    const bg = getComputedStyle(el).backgroundImage
+    if (bg && bg !== 'none') for (const m of bg.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/g)) if (m[2]) backgrounds.add(m[2])
+  }
   await Promise.all(
-    [...document.querySelectorAll('video')].map((v) =>
+    [...backgrounds].map((src) => {
+      const img = new Image()
+      img.src = src
+      return within(img.decode().catch(() => undefined), 10000)
+    })
+  )
+  await Promise.all(
+    deepAll<HTMLVideoElement>('video').map((v) =>
       within(
         (async () => {
           // A video covered by its poster picture needs no frame of its own.

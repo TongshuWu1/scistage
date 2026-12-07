@@ -1,7 +1,7 @@
 /*
  * SciStage design tokens (spec V1). The app's own interface uses ONLY these names:
  * no colour values anywhere else in the interface's CSS or components.
- * The interface is dark, always: there is one set of colours.
+ * The interface is dark, always: there is one set of colours. Greys are neutral (R = G = B, spec V9).
  * The slide itself never uses them: it is drawn from the deck's theme (see deck.css).
  *
  * tests/tokens.test.ts reads this file and checks the contrast of the pairs below,
@@ -9,20 +9,24 @@
  */
 :root {
   color-scheme: dark;
-  --bg-app: #121417;
-  --bg-surface: #1b1e23;
-  --bg-sunken: #121417;
-  --bg-hover: #262b33;
-  --bg-active: #2c323b;
-  --border: #30353d;
-  --border-control: #6f7885;
-  --text: #e9ecf0;
-  --text-muted: #a2abb7;
-  --text-disabled: #6f7885;
-  --accent: #5aa7ff;
-  --on-accent: #08182c;
-  --accent-soft: #22344d;
-  --on-accent-soft: #cfe4ff;
+  --bg-app: #282828;
+  --bg-surface: #303030;
+  --bg-sunken: #1d1d1d;
+  --bg-hover: #3a3a3a;
+  --bg-active: #474747;
+  --border: #3d3d3d;
+  --border-control: #8a8a8a;
+  --text: #e6e6e6;
+  --text-muted: #a8a8a8;
+  --text-disabled: #8a8a8a;
+  /* One accent (spec V9), in two forms. --accent is a FILL (buttons, the selected row, the playhead flag)
+     with --on-accent text on it. --accent-text is for lines and text drawn on the dark panels
+     (links, tab underline, focus rings, outlines of interface parts). */
+  --accent: #4772b3;
+  --on-accent: #ffffff;
+  --accent-text: #82a8e0;
+  --accent-soft: #35486b;
+  --on-accent-soft: #e3ebf7;
   --danger: #ff8088;
   --success: #5fd08f;
   --warning: #f2b84b;
@@ -35,10 +39,10 @@
   --warning-soft: color-mix(in srgb, var(--warning) 14%, var(--bg-surface));
   --scrim: rgba(0, 0, 0, .55);
   /* The canvas around the slide (spec V8): a soft lift in the middle that fades to the edges. */
-  --canvas-center: #171a1f;
-  --canvas-edge: #111316;
+  --canvas-center: #232323;
+  --canvas-edge: #1a1a1a;
   --slide-ring: rgba(255, 255, 255, .08);
-  --selection: color-mix(in srgb, var(--accent) 85%, transparent);
+  --selection: color-mix(in srgb, var(--accent-text) 85%, transparent);
 }
 
 :root {
@@ -47,9 +51,9 @@
   --sp-3: 12px;
   --sp-4: 16px;
   --sp-6: 24px;
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 12px;
+  --r-sm: 4px;
+  --r-md: 5px;
+  --r-lg: 8px;
   --r-pill: 999px;
   --h-control: 28px;
   --h-bar-control: 32px;
@@ -69,9 +73,9 @@
   --step-text: #7a5200;
   --step-border: #e3c57a;
   /* Triggers (spec A3): the hand badge on clickable objects, the "Opens" chip, a click build shown open. */
-  --trigger-bg: #2a1f3a;
-  --trigger-border: #c792ea;
-  --trigger-text: #e6c8ff;
+  --trigger-bg: #39344a;
+  --trigger-border: #9d8cc4;
+  --trigger-text: #d2cbe6;
 }
 
 @media (prefers-reduced-motion: reduce) {

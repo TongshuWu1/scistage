@@ -16,6 +16,11 @@ const deck = JSON.parse(readFileSync(fixture('html-deck.scistage'), 'utf8'))
 const find = (list, id) => { for (const c of list) { if (c.id === id) return c; if (c.children) { const f = find(c.children, id); if (f) return f } } return null }
 const grid = find(deck.slides[1].components, 'grid-2')
 grid.html.style = { ...(grid.html.style ?? {}), transform: 'scale(0.5)', 'transform-origin': '0 0' }
+// The card is a click-trigger target, as the importer writes one (a button-like card that opens with a class, like
+// Tony's RL slide 7): its hand badge and trigger must not keep a plain drag from nudging it.
+const card = find(deck.slides[1].components, 'card-b')
+card.html.attrs = { ...(card.html.attrs ?? {}), role: 'button', tabindex: '0' }
+deck.slides[1].triggers = [{ id: 'card-b-clicked', on: { click: 'card-b' }, mode: 'toggle', items: [{ id: 'card-b-clicked-classes', target: 'card-b', clip: 'classes', at: 0, params: { add: 'open', remove: '' } }] }]
 writeFileSync(file, JSON.stringify(deck))
 
 const s = await launchApp({}, { library, home: true })
@@ -52,6 +57,7 @@ const [tx, ty] = node('card-b').html.style.translate.split(' ').map(parseFloat)
 t.ok('the value is in the card’s own space (screen distance / its scale)', Math.abs(tx - 50 / k) < 1 && Math.abs(ty - 20 / k) < 1, JSON.stringify({ tx, ty, k }))
 await win.locator('.props [role=tablist]').getByRole('tab', { name: 'Object', exact: true }).click()
 t.ok('Properties shows that local value', await until(async () => (await win.locator('.props [data-nudged]').innerText()) === `${Math.round(tx)}, ${Math.round(ty)}`))
+t.ok('the card is still the click trigger’s target, and still a button', read().slides[1].triggers?.[0]?.on.click === 'card-b' && node('card-b').html.attrs?.role === 'button')
 t.equal('no errors in the app', s.errors.filter((e) => !/Autofill|DevTools/.test(e)), [])
 await s.close()
 t.finish()

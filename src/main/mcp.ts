@@ -15,7 +15,8 @@ import { slideTitle } from './slideTitle'
 import { BUILT_IN_THEMES } from '../core/theme'
 import { checkSlide, describeProblems } from '../mcp/check'
 import guide from '../mcp/guide.md?raw'
-import { helloAccepted, LineReader, parseHelloMeta, parseRequest, PROTOCOL_VERSION, type ConnectionInfo, type Content, type DesktopInfo, type McpInfo, type McpState, type ToolAnswer } from '../mcp/protocol'
+import { guideFor, importedOnlyCommand, toolsFor, TOOLS_CHANGED, TOOLS_QUERY } from '../mcp/imported'
+import { BRIDGE_RELAY, bridgeVersion, helloAccepted, LineReader, parseHelloMeta, parseRequest, PROTOCOL_VERSION, type ConnectionInfo, type Content, type DesktopInfo, type McpInfo, type McpState, type ToolAnswer } from '../mcp/protocol'
 import { checkFile, decodeData, listMedia, realFolder, sameFolder } from '../mcp/media'
 import { importBytes, importFile, type ImportedAsset } from './assets'
 import {
@@ -110,8 +111,10 @@ export function setupMcp(o: {
   let error: string | null = null
   /** Claude Desktop connected since SciStage started, and how (spec M3). */
   let desktop: McpState['desktop'] = null
+  /** The Claude Desktop extension that last connected keeps its own old tool list (installed before the relay). */
+  let desktopOld = false
 
-  const state = (): McpState => ({ enabled: o.setting(), listening: server !== null, clients: trusted.size, stopped, error, desktop, keepInTray: o.keepInTray(), apps: [...kinds.values()] })
+  const state = (): McpState => ({ enabled: o.setting(), listening: server !== null, clients: trusted.size, stopped, error, desktop, desktopOld, keepInTray: o.keepInTray(), apps: [...kinds.values()] })
   const announce = (): void => {
     o.getMain()?.webContents.send('mcp:state', state())
     o.onChange()
@@ -148,7 +151,20 @@ export function setupMcp(o: {
     if (!snap || !snap.open) return NOTHING_OPEN
     const parsed = parseDeck(snap.deckJson)
     if (!parsed.ok) return `SciStage could not read its own presentation: ${parsed.error}`
+    noteKind(!!parsed.deck.styles)
     return { snap, deck: parsed.deck }
+  }
+  /** Whether the open deck is an imported HTML deck, as the bridges last saw it (they assume a deck made in SciStage). */
+  let importedOpen = false
+  /** Another kind of deck is open: the bridges list other tools now, so they are told to ask again. */
+  const noteKind = (imported: boolean): void => {
+    if (importedOpen !== imported) for (const sk of trusted) if (!sk.destroyed) sk.write(JSON.stringify({ event: TOOLS_CHANGED }) + '\n')
+    importedOpen = imported
+  }
+  /** Is an imported deck open? Asked of the page; a deck made in SciStage (or none) is the default. */
+  const importedNow = async (): Promise<boolean> => {
+    const r = await openDeck()
+    return typeof r !== 'string' && !!r.deck.styles
   }
   const slideIndexOf = (deck: Deck, args: Record<string, unknown>): number | string => {
     const id = args['slideId']
@@ -337,10 +353,16 @@ export function setupMcp(o: {
 
   async function handle(tool: string, args: Record<string, unknown>): Promise<Omit<ToolAnswer, 'id'>> {
     switch (tool) {
+      case TOOLS_QUERY: {
+        const imported = await importedNow()
+        return { content: [text(JSON.stringify(toolsFor(imported)))] }
+      }
       case 'get_guide':
-        return { content: [text(guide)] }
-      case 'list_commands':
-        return { content: [text(JSON.stringify(describeCommands()))] }
+        return { content: [text(guideFor(guide, await importedNow()))] }
+      case 'list_commands': {
+        const imported = await importedNow()
+        return { content: [text(JSON.stringify(describeCommands().filter((c) => imported || !importedOnlyCommand(c.id))))] }
+      }
       case 'get_deck': {
         const r = await openDeck()
         if (typeof r === 'string') return fail(r)
@@ -488,6 +510,9 @@ export function setupMcp(o: {
             // Connected through the extension: an entry SciStage put in the settings earlier would give Claude every
             // tool twice once Claude Desktop reads it, so SciStage takes its own entry out (only its own key).
             void dropSettingsEntry()
+            // An extension's bridge is a copy that SciStage updates don't replace; one from before the relay keeps its own tool list.
+            desktopOld = (meta.relay ?? 0) < BRIDGE_RELAY
+            if (desktopOld) log.warn(`AI connection: the Claude Desktop extension's bridge (${bridgeVersion(meta.client) ?? 'unknown version'}) is older than this SciStage's (${app.getVersion()}) and keeps its own tool list; drag the extension into Claude Desktop again to update it`)
           }
           send({ ok: true, protocol: PROTOCOL_VERSION, app: app.getVersion() })
           announce()

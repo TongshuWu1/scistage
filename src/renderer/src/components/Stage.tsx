@@ -893,8 +893,8 @@ export function Stage(props: {
           ['--sc-sans' as string]: resolveFont('sans', theme),
           ['--sc-mono' as string]: resolveFont('mono', theme),
           // The ring around a clickable object on hover and keyboard focus (spec A3). Inherited by an imported slide's page.
-          ['--ss-trigger-ring' as string]: 'var(--accent)',
-          ['--ss-trigger-glow' as string]: 'color-mix(in srgb, var(--accent) 25%, transparent)'
+          ['--ss-trigger-ring' as string]: 'var(--accent-text)',
+          ['--ss-trigger-glow' as string]: 'color-mix(in srgb, var(--accent-text) 25%, transparent)'
         }}
       >
         {props.live}

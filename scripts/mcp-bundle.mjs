@@ -25,6 +25,7 @@ const manifest = {
   manifest_version: '0.3',
   name: 'scistage',
   display_name: 'SciStage',
+  // The app's version, so each release's extension reads as newer than one installed from an earlier release.
   version: pkg.version,
   description: 'Let Claude edit the presentation open in SciStage while you watch: read slides, look at them, and change them with undo.',
   long_description:
@@ -40,6 +41,8 @@ const manifest = {
     mcp_config: { command: 'node', args: ['${__dirname}/server/scistage-mcp.js'], env: { SCISTAGE_MCP_ROUTE: 'claude-desktop-extension' } }
   },
   tools: TOOLS.map((t) => ({ name: t.name, description: t.description })),
+  // The bridge lists what the running app sends (thin bridge), so the list above is only what this version ships with.
+  tools_generated: true,
   keywords: ['presentation', 'slides', 'science', 'scistage'],
   compatibility: { platforms: ['win32', 'darwin'], runtimes: { node: '>=18.0.0' } }
 }

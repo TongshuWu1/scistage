@@ -2,11 +2,11 @@
 .step-strip { flex: none; display: flex; align-items: center; gap: 6px; height: 40px; margin: var(--sp-2) calc(-1 * var(--sp-6)) 0; padding: 0 14px; background: var(--bg-surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); min-width: 0; }
 .step-chips { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .step-chips > span { flex: none; display: inline-flex; }
-.step-chip { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 34px; height: 26px; padding: 0 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-muted); font: 500 12px var(--font-ui); font-variant-numeric: tabular-nums; cursor: pointer; }
+.step-chip { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 34px; height: 26px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); font: 500 12px var(--font-ui); font-variant-numeric: tabular-nums; cursor: pointer; }
 .step-chip[data-click="0"] { border-color: var(--border); }
 .step-chip:hover { background: var(--bg-hover); color: var(--text); }
-.step-chip.selected { background: var(--accent-soft); border-color: var(--accent); color: var(--on-accent-soft); }
-.step-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.step-chip.selected { background: var(--accent-soft); border-color: var(--accent-text); color: var(--on-accent-soft); }
+.step-chip:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .step-dots { display: inline-flex; align-items: center; gap: 2px; }
 .step-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .7; }
 .step-dots b { font-size: 9px; line-height: 1; font-weight: 700; opacity: .7; }
@@ -16,8 +16,8 @@
 
 /* While a click is being edited: a frame around the slide, with a label on its top-left corner. */
 .canvas-stage.at-click .stage-outer { overflow: clip; overflow-clip-margin: 34px; }
-.canvas-stage.at-click .stage { outline: calc(2px * var(--inv)) solid var(--accent); outline-offset: calc(6px * var(--inv)); }
-.stage > .click-label { position: absolute; left: calc(-8px * var(--inv)); bottom: calc(100% + 8px * var(--inv)); transform: scale(var(--inv)); transform-origin: left bottom; padding: 2px 8px; border-radius: 4px; background: var(--accent); color: var(--on-accent); font: 600 11px/1.5 var(--font-ui); white-space: nowrap; pointer-events: none; }
+.canvas-stage.at-click .stage { outline: calc(2px * var(--inv)) solid var(--accent-text); outline-offset: calc(6px * var(--inv)); }
+.stage > .click-label { position: absolute; left: calc(-8px * var(--inv)); bottom: calc(100% + 8px * var(--inv)); transform: scale(var(--inv)); transform-origin: left bottom; padding: 2px 8px; border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); font: 600 11px/1.5 var(--font-ui); white-space: nowrap; pointer-events: none; }
 
 /* Objects that are not on the slide at the click being edited: a dashed outline, and what is in them faint. */
 .comp.ghost { outline: calc(1.5px * var(--inv)) dashed var(--deck-placeholder); outline-offset: calc(2px * var(--inv)); }
@@ -27,11 +27,11 @@
    ghost), and a frame over its rectangle carries the dashed line and the badge. */
 .html-mark { position: absolute; pointer-events: none; }
 .html-mark.ghost { outline: calc(1.5px * var(--inv)) dashed var(--deck-placeholder); outline-offset: calc(2px * var(--inv)); }
-.html-mark.marked { outline: calc(2px * var(--inv)) solid var(--accent); outline-offset: calc(2px * var(--inv)); }
+.html-mark.marked { outline: calc(2px * var(--inv)) solid var(--accent-text); outline-offset: calc(2px * var(--inv)); }
 /* Objects that the click under the pointer animates. */
-.comp.marked { outline: calc(2px * var(--inv)) solid var(--accent); outline-offset: calc(2px * var(--inv)); }
+.comp.marked { outline: calc(2px * var(--inv)) solid var(--accent-text); outline-offset: calc(2px * var(--inv)); }
 /* The "show later clicks" eye is on by default, and says so in the accent colour. */
-.step-strip .step-eye.selected:not(:disabled) { color: var(--accent); }
+.step-strip .step-eye.selected:not(:disabled) { color: var(--accent-text); }
 
 /* Triggers (spec A3): the "Opens" chip before Start, and the slide framed in violet while a trigger is edited. */
 .step-chip.opens { border-color: var(--trigger-border); color: var(--trigger-text); background: var(--trigger-bg); }
@@ -46,6 +46,6 @@
 .stage > .mode-banner { display: inline-flex; align-items: center; gap: 8px; pointer-events: auto; font-variant-numeric: tabular-nums; max-width: calc(100% / var(--inv) + 16px); box-sizing: border-box; }
 .mode-banner .mode-name, .mode-banner .mode-back { flex: none; }
 .mode-banner .mode-says { font-weight: 500; opacity: .85; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mode-banner .mode-back { height: 16px; padding: 0 6px; border: 0; border-radius: 3px; background: var(--on-accent); color: var(--accent); font: 600 10.5px var(--font-ui); cursor: pointer; }
+.mode-banner .mode-back { height: 16px; padding: 0 6px; border: 0; border-radius: 3px; background: var(--on-accent); color: var(--accent-soft); font: 600 10.5px var(--font-ui); cursor: pointer; }
 .mode-banner .mode-back:focus-visible { outline: 2px solid var(--on-accent); outline-offset: 1px; }
 .canvas-stage.at-trigger .mode-banner .mode-back { background: var(--trigger-bg); color: var(--trigger-border); }
