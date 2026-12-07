@@ -192,9 +192,12 @@ function followSize(el: HTMLElement, shape: Component | null, sizing: Animation[
   const tick = (): void => {
     // The size the box has now. Once the animations are over or were ended early that is the size the slide
     // gives it, which may already be that of another click, so it is read here and not taken from `shape`.
+    // An element that was taken away (the show was closed halfway) or is not drawn has no size to read.
+    if (!el.isConnected) return
     const box = getComputedStyle(el)
-    draw(parseFloat(box.width), parseFloat(box.height))
-    if (el.isConnected && sizing.some((a) => a.playState === 'running' || a.playState === 'paused')) requestAnimationFrame(tick)
+    const [w, h] = [parseFloat(box.width), parseFloat(box.height)]
+    if (Number.isFinite(w) && Number.isFinite(h)) draw(w, h)
+    if (sizing.some((a) => a.playState === 'running' || a.playState === 'paused')) requestAnimationFrame(tick)
   }
   tick()
 }
