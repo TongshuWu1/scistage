@@ -34,7 +34,7 @@ import type { MediaActions, PropsCtx, TabId } from './properties/types'
 import { MiniToolbar } from './components/MiniToolbar'
 import { QuickWheel, type WheelColor, type WheelSlot } from './components/QuickWheel'
 import { captureVideoFrame, measureMedia } from './mediaTools'
-import { AiActivityDialog, AiChip, AiConnectDialog, useAi } from './ai/Ai'
+import { AiActivityDialog, AiChip, AiConnectDialog, AiConsentDialog, useAi } from './ai/Ai'
 import { activeEditor, commitActiveEditor, onEditorChange, peekActiveEditor, RichEditor, type Committed } from './components/RichEditor'
 import { HtmlTextEditor } from './html/HtmlTextEditor'
 import { clearMark } from '@core/richtext'
@@ -207,6 +207,7 @@ export function App(): React.JSX.Element {
     selectedIds,
     groupId: entered,
     busy: stageBusy || editingId !== null || croppingId !== null,
+    presenting: presenting !== null,
     goTo: (i, ids) => {
       setSlideIndex(i)
       setEnteredGroupId(null)
@@ -1654,12 +1655,16 @@ export function App(): React.JSX.Element {
     </Dialog>
   )
 
-  const aiDialogs =
-    aiDialog === 'connect' ? (
-      <AiConnectDialog onClose={() => setAiDialog(null)} onState={ai.setState} />
-    ) : aiDialog === 'activity' ? (
-      <AiActivityDialog ai={ai} onClose={() => setAiDialog(null)} />
-    ) : null
+  const aiDialogs = (
+    <>
+      {aiDialog === 'connect' ? (
+        <AiConnectDialog onClose={() => setAiDialog(null)} onState={ai.setState} />
+      ) : aiDialog === 'activity' ? (
+        <AiActivityDialog ai={ai} onClose={() => setAiDialog(null)} />
+      ) : null}
+      <AiConsentDialog ai={ai} />
+    </>
+  )
 
   if (starting) return <div className="app" />
 

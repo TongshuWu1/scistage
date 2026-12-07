@@ -2,13 +2,13 @@ import { app, nativeTheme } from 'electron'
 import { readFileSync } from 'node:fs'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
-import { aiAccessSetting, parseSettings, WINDOW_BACKGROUND } from '../core/appearance'
+import { aiAccessSetting, aiFoldersSetting, parseSettings, WINDOW_BACKGROUND } from '../core/appearance'
 
 /**
  * The app's settings (settings.json in the app's data folder) and its look. The interface is
  * dark, always, so the native menus, dialogs, the title bar and scrollbars are told to be dark too.
  */
-export function setupAppearance(): { background: () => string; miniToolbar: () => boolean; setMiniToolbar: (on: boolean) => void; aiAccess: () => boolean; setAiAccess: (on: boolean) => void } {
+export function setupAppearance(): { background: () => string; miniToolbar: () => boolean; setMiniToolbar: (on: boolean) => void; aiAccess: () => boolean; setAiAccess: (on: boolean) => void; aiFolders: () => string[]; setAiFolders: (folders: string[]) => void } {
   const file = join(app.getPath('userData'), 'settings.json')
   let text: string | null = null
   try {
@@ -18,6 +18,7 @@ export function setupAppearance(): { background: () => string; miniToolbar: () =
   }
   let mini = parseSettings(text).miniToolbar
   let ai = aiAccessSetting(text)
+  let folders = aiFoldersSetting(text)
   /** Change some settings in the file, keeping whatever else it holds. */
   const save = (patch: Record<string, unknown>): void =>
     void (async () => {
@@ -46,6 +47,11 @@ export function setupAppearance(): { background: () => string; miniToolbar: () =
     setAiAccess: (on) => {
       ai = on
       save({ aiAccess: on })
+    },
+    aiFolders: () => folders,
+    setAiFolders: (list) => {
+      folders = list
+      save({ aiFolders: list })
     }
   }
 }

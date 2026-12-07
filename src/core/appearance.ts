@@ -28,3 +28,14 @@ export function aiAccessSetting(text: string | null): boolean {
     return false
   }
 }
+
+/** Folders the person allowed Claude to take pictures and video from, always (spec M2). */
+export function aiFoldersSetting(text: string | null): string[] {
+  try {
+    const raw: unknown = text ? JSON.parse(text) : null
+    const list = raw && typeof raw === 'object' ? (raw as Record<string, unknown>)['aiFolders'] : null
+    return Array.isArray(list) ? list.filter((f): f is string => typeof f === 'string' && f !== '') : []
+  } catch {
+    return []
+  }
+}

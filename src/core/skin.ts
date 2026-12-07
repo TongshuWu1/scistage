@@ -73,6 +73,12 @@ export function sanitizeHtml(html: string, removed: Removed = {}): string {
   // is what makes it safe; this only keeps that report quiet.
   const quiet = html.replace(/<[a-zA-Z][^>]*>/g, (tag) => tag.replace(/([\s/"'])(on[a-zA-Z0-9_-]+\s*=)/gi, '$1data-sc-removed-$2'))
   const doc = new DOMParser().parseFromString(`<!doctype html><body>${quiet}`, 'text/html')
+  cleanTree(doc.body, removed)
+  return doc.body.innerHTML
+}
+
+/** Take out of a parsed tree, in place, everything a skin or a picture may not do. */
+function cleanTree(root: Element, removed: Removed): void {
   const walk = (el: Element): void => {
     for (const child of [...el.children]) {
       const tag = child.localName.toLowerCase()
@@ -115,8 +121,26 @@ export function sanitizeHtml(html: string, removed: Removed = {}): string {
       walk(child)
     }
   }
-  walk(doc.body)
-  return doc.body.innerHTML
+  walk(root)
+}
+
+/**
+ * Clean an SVG picture (spec M2): the same rules as a skin, so no scripts, no handlers and no outside
+ * addresses. Parsed as XML, as a picture file is read, and written back as XML. null if it is not an SVG.
+ */
+export function sanitizeSvg(svg: string, removed: Removed = {}): string | null {
+  // Handlers renamed before parsing, as for skins: a page with a Content Security Policy reports every handler it parses.
+  const quiet = svg.replace(/^\uFEFF/, '').replace(/<[a-zA-Z][^>]*>/g, (tag) => tag.replace(/([\s/"'])(on[a-zA-Z0-9_-]+\s*=)/gi, '$1data-sc-removed-$2'))
+  const doc = new DOMParser().parseFromString(quiet, 'image/svg+xml')
+  const root = doc.documentElement
+  if (!root || root.localName !== 'svg' || doc.getElementsByTagName('parsererror').length > 0) return null
+  // Handlers on the root itself, then everything inside it.
+  const holder = doc.createElementNS('http://www.w3.org/2000/svg', 'g')
+  holder.appendChild(root.cloneNode(true))
+  cleanTree(holder, removed)
+  const clean = holder.firstElementChild
+  if (!clean) return null
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clean)
 }
 
 /** A whole skin, cleaned, with what was taken out. */

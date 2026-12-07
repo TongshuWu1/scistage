@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Activity, Bot, Check, Copy, Square, Undo2 } from 'lucide-react'
+import { Activity, Bot, Check, Copy, Folder, Square, Undo2, X } from 'lucide-react'
 import { commit, undo, type History } from '@core/history'
 import { serializeDeck, type Deck } from '@core/schema'
+import { sanitizeSvg, type Removed } from '@core/skin'
+import { measureMedia } from '../mediaTools'
 import { batchLabel, changedObjects, runBatch, touchedSlides, type BatchCommand } from '../../../mcp/batch'
 import type { McpInfo, McpState } from '../../../mcp/protocol'
 import { Button, Chip, ContextMenu, Dialog, Icon, Toggle, type MenuItem } from '../ui'
@@ -28,6 +30,8 @@ export interface AiHost {
   groupId: string | null
   /** A text box is open, or something is being dragged on the slide. */
   busy: boolean
+  /** A slide show is running: Claude's questions to the person wait (spec M2). */
+  presenting: boolean
   goTo: (slideIndex: number, select: string[]) => void
 }
 
@@ -79,6 +83,9 @@ export function useAi(host: AiHost) {
   const mark = useRef<{ deck: Deck; owner: number | null } | null>(null)
   const editTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const nextKey = useRef(1)
+  /** "Claude wants to use a picture from your PC" (spec M2, 1.2), while it waits for the person. */
+  const [consent, setConsent] = useState<{ name: string; folder: string; answer: (a: 'once' | 'always' | 'no') => void } | null>(null)
+  const consentOpen = useRef(false)
 
   useEffect(() => {
     void window.scistage.mcpInfo().then(setState)
@@ -142,8 +149,37 @@ export function useAi(host: AiHost) {
             selectedIds: h.selectedIds,
             groupId: h.groupId,
             readOnly: h.readOnly,
-            viewing: h.viewingMessage
+            viewing: h.viewingMessage,
+            presenting: h.presenting
           })
+        }
+        if (kind === 'measure') {
+          const a = (args ?? {}) as { kind?: unknown; src?: unknown }
+          if (typeof a.src !== 'string') return reply(null)
+          return void measureMedia(a.kind === 'video' ? 'video' : 'image', a.src).then(reply)
+        }
+        if (kind === 'sanitizeSvg') {
+          const removed: Removed = {}
+          const svg = sanitizeSvg(String((args as { svg?: unknown } | null)?.svg ?? ''), removed)
+          return reply({ svg, removed })
+        }
+        if (kind === 'consent') {
+          const a = (args ?? {}) as { name?: unknown; folder?: unknown; ms?: unknown }
+          if (h.presenting) return reply('presenting')
+          if (consentOpen.current) return reply('busy')
+          consentOpen.current = true
+          let done = false
+          const finish = (v: string): void => {
+            if (done) return
+            done = true
+            clearTimeout(timer)
+            consentOpen.current = false
+            setConsent(null)
+            reply(v)
+          }
+          const timer = setTimeout(() => finish('timeout'), typeof a.ms === 'number' ? a.ms : 50_000)
+          setConsent({ name: String(a.name ?? ''), folder: String(a.folder ?? ''), answer: finish })
+          return
         }
         if (kind === 'run') return void run((args ?? {}) as { label?: unknown; commands?: unknown }).then(reply)
         if (kind === 'select') {
@@ -195,10 +231,44 @@ export function useAi(host: AiHost) {
     h.histRef.current = next
     h.setHist(next)
   }
-  return { state, setState, activity: activity.filter((e) => e.owner === h.histRef.current.owner), editing, follow, setFollow, canUndoLatest, undoLatest, canUndoAll, undoAll, ownChanges }
+  return { consent, state, setState, activity: activity.filter((e) => e.owner === h.histRef.current.owner), editing, follow, setFollow, canUndoLatest, undoLatest, canUndoAll, undoAll, ownChanges }
 }
 
 export type Ai = ReturnType<typeof useAi>
+
+// ---------------------------------------------------------------- "Claude wants to use a picture from your PC"
+
+/** Asked when Claude names a file in a folder the person has not allowed yet (spec M2, 1.2). Closing it is a no. */
+export function AiConsentDialog({ ai }: { ai: Ai }): React.JSX.Element | null {
+  const c = ai.consent
+  if (!c) return null
+  return (
+    <Dialog
+      title="Claude wants to use a picture from your PC"
+      onClose={() => c.answer('no')}
+      actions={
+        <>
+          <Button variant="primary" onClick={() => c.answer('once')}>
+            Allow this time
+          </Button>
+          <Button variant="outline" onClick={() => c.answer('always')}>
+            Always allow this folder
+          </Button>
+          <Button onClick={() => c.answer('no')}>Don’t allow</Button>
+        </>
+      }
+    >
+      <div className="ai-consent">
+        <p className="ai-file">{c.name}</p>
+        <p className="ai-folder">
+          <Icon of={Folder} size={14} />
+          <span>in {c.folder}</span>
+        </p>
+        <p className="ai-hint">SciStage copies the file into this presentation. Claude cannot see other files in the folder unless you choose “Always allow this folder”.</p>
+      </div>
+    </Dialog>
+  )
+}
 
 // ---------------------------------------------------------------- the chip in the title bar
 
@@ -328,7 +398,11 @@ export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onS
   const [info, setInfo] = useState<McpInfo | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
-  const refresh = (): void => void window.scistage.mcpInfo().then(setInfo)
+  const [folders, setFolders] = useState<string[]>([])
+  const refresh = (): void => {
+    void window.scistage.mcpInfo().then(setInfo)
+    void window.scistage.mcpFolders().then(setFolders)
+  }
   useEffect(refresh, [])
   const on = !!info?.enabled
   return (
@@ -355,7 +429,7 @@ export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onS
           Allow AI apps on this PC to edit my presentations
         </Toggle>
         <p className="ai-what">
-          Claude can read and change the presentation you have open, look at its slides, and start new presentations. It cannot open other files, use the internet through SciStage, or run code. Every change is one step you can undo.
+          Claude can read and change the presentation you have open, look at its slides, and start new presentations. It can copy a picture or video from your PC into the presentation only after you allow its folder. It cannot open other files, use the internet through SciStage, or run code. Every change is one step you can undo.
         </p>
         {info?.error && <p className="ai-error">{info.error}</p>}
         <section className={'ai-way' + (on ? '' : ' off')}>
@@ -390,6 +464,24 @@ export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onS
             </Button>
           </div>
         </section>
+        {folders.length > 0 && (
+          <section className="ai-way">
+            <h3>Folders Claude may always use</h3>
+            <ul className="ai-folders" aria-label="Folders Claude may always use">
+              {folders.map((f) => (
+                <li key={f}>
+                  <Icon of={Folder} size={14} />
+                  <span className="ai-folder-path" title={f}>
+                    {f}
+                  </span>
+                  <Button variant="outline" size={28} icon={<Icon of={X} />} onClick={() => void window.scistage.mcpRemoveFolder(f).then(setFolders)}>
+                    Remove
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {note && <p className="ai-note">{note}</p>}
         {!on && <p className="ai-hint">Turn on the switch above first. While it is off, no AI app can reach SciStage.</p>}
       </div>

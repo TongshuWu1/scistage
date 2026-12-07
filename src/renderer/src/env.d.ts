@@ -111,6 +111,8 @@ declare global {
       mcpReconnect(): Promise<McpState>
       mcpOpenBundle(): Promise<{ ok: true } | { ok: false; error: string }>
       mcpCopyCommand(): Promise<boolean>
+      mcpFolders(): Promise<string[]>
+      mcpRemoveFolder(folder: string): Promise<string[]>
       onMcpState(cb: (s: McpState) => void): () => void
       onMcpRequest(cb: (rid: number, kind: string, args: unknown) => void): () => void
       mcpReply(rid: number, value: unknown): void
