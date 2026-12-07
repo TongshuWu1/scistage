@@ -1,3 +1,4 @@
+import { keyOf } from '@core/shortcuts'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, BringToFront, Group, Lock, LockOpen, RotateCcw, RotateCw, SendToBack, Ungroup } from 'lucide-react'
 import type { PanelDef } from '../types'
 import { normalizeRotation } from '@core/schema'
@@ -51,7 +52,7 @@ export const transformPanel: PanelDef = {
   frozen: (ctx) => ctx.items.length > 0 && ctx.items.every((c) => c.locked),
   extra: (ctx) => {
     const all = ctx.items.every((c) => c.locked)
-    return <IconToggle icon={all ? Lock : LockOpen} on={all} title={all ? 'Unlock' : 'Lock'} shortcut="Ctrl+Shift+L" disabled={ctx.disabled} onClick={() => ctx.update(ctx.items, [{ path: 'locked', value: !all }], 'lock', all ? 'Unlock' : 'Lock')} />
+    return <IconToggle icon={all ? Lock : LockOpen} on={all} title={all ? 'Unlock' : 'Lock'} shortcut={keyOf('toggleLock')} disabled={ctx.disabled} onClick={() => ctx.update(ctx.items, [{ path: 'locked', value: !all }], 'lock', all ? 'Unlock' : 'Lock')} />
   },
   render: (ctx) => (
     <>
@@ -85,10 +86,10 @@ export const arrangePanel: PanelDef = {
         <ActionsField
           label="Stacking order"
           actions={[
-            { icon: SendToBack, title: 'Send to back', shortcut: 'Ctrl+Shift+[', onClick: () => ctx.act.reorder('back') },
-            { icon: ArrowDown, title: 'Send backward', shortcut: 'Ctrl+[', onClick: () => ctx.act.reorder('backward') },
-            { icon: ArrowUp, title: 'Bring forward', shortcut: 'Ctrl+]', onClick: () => ctx.act.reorder('forward') },
-            { icon: BringToFront, title: 'Bring to front', shortcut: 'Ctrl+Shift+]', onClick: () => ctx.act.reorder('front') }
+            { icon: SendToBack, title: 'Send to back', shortcut: keyOf('sendBack'), onClick: () => ctx.act.reorder('back') },
+            { icon: ArrowDown, title: 'Send backward', shortcut: keyOf('sendBackward'), onClick: () => ctx.act.reorder('backward') },
+            { icon: ArrowUp, title: 'Bring forward', shortcut: keyOf('bringForward'), onClick: () => ctx.act.reorder('forward') },
+            { icon: BringToFront, title: 'Bring to front', shortcut: keyOf('bringFront'), onClick: () => ctx.act.reorder('front') }
           ]}
         />
       </Row>

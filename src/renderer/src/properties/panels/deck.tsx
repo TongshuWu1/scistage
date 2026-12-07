@@ -104,7 +104,7 @@ function StylePic({ style, position, accent }: { style: ControlStyle; position: 
 /** "Controls while presenting": how the slide show controls look (spec C, section 5). */
 export const controlsPanel: PanelDef = {
   id: 'deck.controls',
-  tab: 'deck',
+  tab: 'show',
   title: 'Controls while presenting',
   render: (ctx) => {
     const c = ctx.deck.controls
@@ -167,21 +167,15 @@ export const controlsPanel: PanelDef = {
           />
         </Row>
         {fewSections && c.progress === 'sections' && <Hint>Progress by section needs at least 2 sections, so it counts slides for now. Add sections in the slide list.</Hint>}
-        <Row label="Count" keywords="controls slide count number 7 / 31">
-          <SwitchField label="Show the slide count" value={c.count} on="7 / 31" off="Hidden" disabled={none || custom} onChange={(count) => set({ count }, count ? 'Show slide count' : 'Hide slide count')} />
+        <Row label="Count" keywords="controls slide count number">
+          {/* The real numbers of this deck, so the preview reads like the slide show will. */}
+          <SwitchField label="Show the slide count" value={c.count} on={`${ctx.slideIndex + 1} / ${ctx.deck.slides.length}`} off="Hidden" disabled={none || custom} onChange={(count) => set({ count }, count ? 'Show slide count' : 'Hide slide count')} />
         </Row>
         <Row label="Section" keywords="controls section name">
           <SwitchField label="Show the section name" value={c.sectionName} on="Shown" off="Hidden" disabled={none || custom} onChange={(sectionName) => set({ sectionName }, sectionName ? 'Show section name' : 'Hide section name')} />
         </Row>
         <Row label="Color" keywords="controls accent color">
           <ColorField label="Controls color" value={c.color} disabled={none} onChange={(color) => set({ color }, 'Change controls color', 'deck:controls-color')} />
-        </Row>
-        <h4 className="prop-subhead">Buttons in the exported file</h4>
-        <Row label="Notes" keywords="controls speaker notes button export">
-          <SwitchField label="Notes button" value={c.buttons.notes} on="Shown" off="Hidden" disabled={none || custom} onChange={(notes) => set({ buttons: { notes } }, notes ? 'Show notes button' : 'Hide notes button')} />
-        </Row>
-        <Row label="Full screen" keywords="controls full screen button export">
-          <SwitchField label="Full screen button" value={c.buttons.fullscreen} on="Shown" off="Hidden" disabled={none || custom} onChange={(fullscreen) => set({ buttons: { fullscreen } }, fullscreen ? 'Show full screen button' : 'Hide full screen button')} />
         </Row>
         <Row label="" keywords="try present slide show preview">
           <RowButton icon={Play} title="Start the slide show from this slide (Shift+F5)" onClick={ctx.act.presentHere}>
@@ -193,9 +187,32 @@ export const controlsPanel: PanelDef = {
   }
 }
 
+/** Which buttons the exported HTML file shows (spec C), next to the controls on the Slide show tab. */
+export const exportButtonsPanel: PanelDef = {
+  id: 'deck.buttons',
+  tab: 'show',
+  title: 'Buttons in the exported file',
+  render: (ctx) => {
+    const c = ctx.deck.controls
+    const set = (patch: ControlsPatch, label: string): void => void ctx.execute('deck.set', { controls: patch }, { label })
+    const none = c.style === 'none'
+    const custom = c.style === 'custom'
+    return (
+      <>
+        <Row label="Notes" keywords="controls speaker notes button export">
+          <SwitchField label="Notes button" value={c.buttons.notes} on="Shown" off="Hidden" disabled={none || custom} onChange={(notes) => set({ buttons: { notes } }, notes ? 'Show notes button' : 'Hide notes button')} />
+        </Row>
+        <Row label="Full screen" keywords="controls full screen button export">
+          <SwitchField label="Full screen button" value={c.buttons.fullscreen} on="Shown" off="Hidden" disabled={none || custom} onChange={(fullscreen) => set({ buttons: { fullscreen } }, fullscreen ? 'Show full screen button' : 'Hide full screen button')} />
+        </Row>
+      </>
+    )
+  }
+}
+
 export const themePanel: PanelDef = {
   id: 'deck.theme',
-  tab: 'deck',
+  tab: 'theme',
   title: 'Theme',
   render: (ctx) => {
     const current = BUILT_IN_THEMES.find((t) => sameTheme(t, ctx.deck.theme))
@@ -217,7 +234,7 @@ export const themePanel: PanelDef = {
 
 export const customizeThemePanel: PanelDef = {
   id: 'deck.customize',
-  tab: 'deck',
+  tab: 'theme',
   title: 'Customize theme',
   defaultOpen: false,
   render: (ctx) => {

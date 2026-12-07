@@ -73,9 +73,9 @@ await win.locator('main.canvas').screenshot({ path: join(outputDir, 'controls-fo
 await flip('Footer on this slide')
 await until(() => read().slides[2].showFooter === true)
 
-// ---------- the Controls panel
-await tab('Presentation')
-const pick = async (style) => { await tab('Presentation'); await win.locator('.ctl-styles').getByRole('radio', { name: style, exact: true }).click(); await until(() => read().controls.style === style.toLowerCase()) }
+// ---------- the Controls panel, on the Slide show tab
+await tab('Slide show')
+const pick = async (style) => { await tab('Slide show'); await win.locator('.ctl-styles').getByRole('radio', { name: style, exact: true }).click(); await until(() => read().controls.style === style.toLowerCase()) }
 const panel = win.locator('.prop-panel', { hasText: 'Controls while presenting' })
 await panel.scrollIntoViewIfNeeded()
 await panel.screenshot({ path: join(outputDir, 'controls-panel.png') })
@@ -83,7 +83,7 @@ await win.screenshot({ path: join(outputDir, 'controls-app.png') })
 // The narrowest dock: every word in the panel still fits.
 await win.evaluate(() => localStorage.setItem('scistage.dock.width', '280'))
 await s.menu('presentCurrent'); await win.waitForSelector('.presenter .stage'); await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
-await tab('Presentation'); await panel.scrollIntoViewIfNeeded()
+await tab('Slide show'); await panel.scrollIntoViewIfNeeded()
 await panel.screenshot({ path: join(outputDir, 'controls-panel-280.png') })
 t.equal('panel at 280 px: no choice is cut off', await panel.locator('.prop-seg.words button, .ctl-tile').evaluateAll((bs) => bs.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent)), [])
 t.equal('panel: Minimal is the default', await win.locator('.ctl-styles').getByRole('radio', { name: 'Minimal', exact: true }).getAttribute('aria-checked'), 'true')

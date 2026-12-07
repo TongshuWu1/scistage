@@ -153,7 +153,7 @@ describe('object commands', () => {
     // Inside a group: the group grows around its children.
     const inside = ok('objects.add', { slideId: 'slide-1', groupId: 'g', objects: [{ type: 'shape', layout: { x: 300, y: 0, w: 100, h: 100 }, props: {} }] })
     expect(boundsOf(obj(inside.deck, 'g')).w).toBe(400)
-    refused('objects.add', { slideId: 'slide-1', objects: [{ type: 'shape' }] }, /Object 1 does not fit the format: layout/)
+    refused('objects.add', { slideId: 'slide-1', objects: [{ type: 'image', props: { src: 'assets/a.png' } }] }, /Object 1 does not fit the format: layout/)
     refused('objects.add', { slideId: 'slide-1', objects: [{ type: 'hologram' }] }, /type/)
     refused('objects.add', { slideId: 'slide-1', groupId: 'a', objects: [{ type: 'shape', layout: { x: 0, y: 0, w: 1, h: 1 }, props: {} }] }, /no group with the id "a"/)
   })
