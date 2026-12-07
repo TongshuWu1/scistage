@@ -182,7 +182,7 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
         <PropsUi.Provider value={ui}>
           <div className="props-panels" role="tabpanel" aria-label={TAB_LABELS[tab]}>
             {shown.map((p) => (
-              <PropPanel key={p.id} id={p.id} title={typeof p.title === 'function' ? p.title(ctx) : p.title} defaultOpen={p.defaultOpen} siblings={shown.map((s) => s.id)}>
+              <PropPanel key={p.id} id={p.id} title={typeof p.title === 'function' ? p.title(ctx) : p.title} defaultOpen={p.defaultOpen} siblings={shown.map((s) => s.id)} extra={p.extra?.(ctx)}>
                 {p.rows && <DataRows rows={p.rows} ctx={ctx} />}
                 {p.render?.(ctx)}
               </PropPanel>

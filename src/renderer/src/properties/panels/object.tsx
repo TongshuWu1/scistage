@@ -1,6 +1,31 @@
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, BringToFront, Group, SendToBack, Ungroup } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, BringToFront, Group, RotateCcw, RotateCw, SendToBack, Ungroup } from 'lucide-react'
 import type { PanelDef } from '../types'
-import { ActionsField, Hint, Row, RowButton } from '../widgets'
+import { normalizeRotation } from '@core/schema'
+import { sharedValue } from '@core/paths'
+import type { PropsCtx } from '../types'
+import { ActionsField, Hint, NumberField, Row, RowButton } from '../widgets'
+
+/** How far the objects are turned. Each turns around its own centre. Lines have no angle: they are turned by moving an end. */
+function RotationRow({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
+  const targets = ctx.items.flatMap((c) => (c.type === 'line' ? [] : [c]))
+  if (targets.length === 0) return null
+  const key = `${targets.map((c) => c.id).join(',')}:rotation`
+  const shared = sharedValue(targets, 'rotation')
+  const set = (value: number): void => ctx.update(targets, [{ path: 'rotation', value }], key)
+  const by = (d: number): void => ctx.replace(targets.map((c) => ({ ...c, rotation: normalizeRotation(c.rotation + d) })), `${key}:quarter`)
+  return (
+    <Row label="Rotation" keywords="rotate turn angle degrees tilt" menu={[{ label: 'Reset to default', disabled: ctx.disabled, onClick: () => set(0) }]}>
+      <NumberField label="Rotation" unit="°" value={shared.mixed ? null : (shared.value as number)} rules={{ step: 1, decimals: 1 }} onChange={set} />
+      <ActionsField
+        label="Quarter turns"
+        actions={[
+          { icon: RotateCcw, title: 'Rotate 90° left', onClick: () => by(-90) },
+          { icon: RotateCw, title: 'Rotate 90° right', onClick: () => by(90) }
+        ]}
+      />
+    </Row>
+  )
+}
 
 /** Where the object is and how big. Lines and groups have a box too, so the same rows serve every kind. */
 export const transformPanel: PanelDef = {
@@ -21,7 +46,7 @@ export const transformPanel: PanelDef = {
       rules: (targets) => ({ min: targets.some((c) => c.type === 'line') ? 1 : 20 })
     }
   ],
-  render: undefined
+  render: (ctx) => <RotationRow ctx={ctx} />
 }
 
 /** A note under Transform while working inside a group. */

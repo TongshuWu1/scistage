@@ -175,7 +175,10 @@ export const textBoxPanel: PanelDef = {
               { value: 'shrink', label: 'Shrink the text' },
               { value: 'grow', label: 'Resize the box to fit' }
             ]
-          }
+          },
+          // Room between the edge of the box and the text. Shapes start with some, text boxes with none.
+          { label: 'Padding', keywords: 'padding inset margin left right inner space', widget: 'vec2', paths: ['props.padding.l', 'props.padding.r'], inner: ['L', 'R'], rules: () => ({ min: 0, max: 400 }), resetTo: (c) => (c.type === 'shape' ? [20, 20] : [0, 0]) },
+          { label: '', keywords: 'padding inset margin top bottom inner space', widget: 'vec2', paths: ['props.padding.t', 'props.padding.b'], inner: ['T', 'B'], rules: () => ({ min: 0, max: 400 }), resetTo: (c) => (c.type === 'shape' ? [12, 12] : [0, 0]) }
         ]}
       />
       <Hint>Double-click the box to edit its text. Type $…$ for inline math.</Hint>

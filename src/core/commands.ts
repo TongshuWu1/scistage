@@ -178,7 +178,11 @@ export const commands = {
       groupId,
       ids,
       patch: z
-        .array(z.object({ path: z.string().describe('Such as "layout.x", "props.fill" or "props.stroke.width".'), value: z.unknown() }))
+        .array(z.object({ path: z
+            .string()
+            .describe(
+              'Such as "layout.x", "props.fill" or "props.stroke.width". Beside layout and props an object has: "rotation" (degrees, clockwise, around the centre of its box; the box itself stays upright; lines have none and are turned by moving an end), "locked" (the person locked this object to protect it: ask before moving, resizing or deleting it) and "hidden" (not drawn while editing only; it still shows in the slide show and in every export). "props.shadow" is null or { color, opacity 0-1, blur 0-200, x, y -200 to 200 } in slide pixels, on text, shapes, pictures, video and lines; set one part with "props.shadow.blur" and so on once there is a shadow. "props.padding.t|r|b|l" is the room between the box and its text, on text boxes and shapes.'
+            ), value: z.unknown() }))
         .min(1)
         .describe('Properties to set, on every object listed.')
     }),

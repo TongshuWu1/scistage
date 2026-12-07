@@ -273,13 +273,13 @@ export function SwitchField({ value, onChange, label, on = 'On', off = 'Off', di
 }
 
 /** A colour: swatch and name, opening the app's colour picker. `none` adds a "None" choice. */
-export function ColorField({ value, onChange, label, none, plainOnly, disabled: off }: { value: string | null; onChange: (v: string) => void; label: string; none?: { value: string; back: string }; plainOnly?: boolean; disabled?: boolean }): React.JSX.Element {
+export function ColorField({ value, onChange, label, none, first, plainOnly, disabled: off }: { value: string | null; onChange: (v: string) => void; label: string; none?: { value: string; back: string }; first?: { label: string; value: string }; plainOnly?: boolean; disabled?: boolean }): React.JSX.Element {
   const disabled = useDisabled(off)
   const theme = useTheme()
   const isNone = none !== undefined && value === none.value
-  const name = value === null ? 'Mixed' : isNone ? 'None' : colorLabel(value)
+  const name = value === null ? 'Mixed' : isNone ? 'None' : first && value === first.value ? first.label : colorLabel(value)
   return (
-    <ColorPicker className={'prop-field prop-color' + (disabled ? ' disabled' : '')} title={label} value={isNone ? null : value} disabled={disabled} plainOnly={plainOnly} onChange={onChange} onClear={none && !isNone ? () => onChange(none.value) : undefined}>
+    <ColorPicker className={'prop-field prop-color' + (disabled ? ' disabled' : '')} title={label} value={isNone ? null : value} disabled={disabled} plainOnly={plainOnly} first={first} onChange={onChange} onClear={none && !isNone ? () => onChange(none.value) : undefined}>
       <span className={'prop-swatch' + (isNone || value === null ? ' none' : '')} style={isNone || value === null ? undefined : { background: resolveColor(value, theme) }} />
       <span className={'prop-color-name' + (value === null ? ' mixed' : '')} title={name}>
         {name}

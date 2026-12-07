@@ -28,7 +28,12 @@ function text(id: string, value: string, x: number, y: number, w: number, h: num
     type: 'text',
     layout: { x, y, w, h },
     step: o.step ?? 0,
+    rotation: 0,
+    locked: false,
+    hidden: false,
     props: {
+      padding: { t: 0, r: 0, b: 0, l: 0 },
+      shadow: null,
       content: rich(value),
       valign: 'top',
       // Placeholders of a slide layout shrink their text rather than let it run out of the box.
@@ -76,6 +81,7 @@ export const sampleDeck: Deck = {
       id: 'slide-1',
       background: { kind: 'theme' },
       notes: '',
+      layout: null,
       components: [
         text('text-1', 'Dynamics of a drone–cable system', 160, 340, 1600, 150, { fontSize: 84, heading: true, align: 'center' }),
         text('text-2', 'Author Name · Institution', 160, 520, 1600, 80, { fontSize: 40, color: MUTED, align: 'center' }),
@@ -86,6 +92,7 @@ export const sampleDeck: Deck = {
       id: 'slide-2',
       background: { kind: 'theme' },
       notes: '',
+      layout: null,
       components: [
         text('text-4', 'Equation of motion', 120, 80, 1680, 110, { fontSize: 60, heading: true }),
         text('text-5', 'The system is modelled as a second-order mechanical system:', 120, 240, 1680, 70),
@@ -94,6 +101,9 @@ export const sampleDeck: Deck = {
           type: 'latex',
           layout: { x: 120, y: 360, w: 1680, h: 220 },
           step: 1,
+          rotation: 0,
+          locked: false,
+          hidden: false,
           props: { latex: 'M\\ddot{q} + C\\dot{q} + Kq = f', fontSize: 80, color: TEXT }
         },
         text('text-6', '- **M, C, K**: mass, damping and stiffness matrices\n- **q**: generalised coordinates\n- **f**: applied force', 120, 640, 1680, 260, { step: 2 })
@@ -103,6 +113,7 @@ export const sampleDeck: Deck = {
       id: 'slide-3',
       background: { kind: 'theme' },
       notes: '',
+      layout: null,
       components: [
         text('text-7', 'How to use this deck', 120, 80, 1680, 110, { fontSize: 60, heading: true }),
         text(
@@ -121,6 +132,6 @@ export const sampleDeck: Deck = {
 /** A new, empty project: one title slide. */
 export function blankDeck(): Deck {
   let n = 0
-  const slide: Slide = { id: 'slide-1', background: { kind: 'theme' }, notes: '', components: layoutComponents('title', (p) => `${p}-${++n}`) }
+  const slide: Slide = { id: 'slide-1', background: { kind: 'theme' }, notes: '', layout: null, components: layoutComponents('title', (p) => `${p}-${++n}`) }
   return { schemaVersion: SCHEMA_VERSION, title: 'Untitled presentation', canvas: { width: 1920, height: 1080 }, slideNumbers: true, theme: CLEAN_LIGHT, slides: [slide] }
 }

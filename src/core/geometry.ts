@@ -1,4 +1,4 @@
-import type { Component, Layout } from './schema'
+import { normalizeRotation, type Component, type Layout } from './schema'
 
 /** Which edges a resize handle moves, e.g. 'nw' = top-left corner, 'e' = right edge. */
 export type Handle = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
@@ -124,6 +124,120 @@ export function setBounds<T extends Component>(c: T, box: Layout): T {
     return { ...c, layout: { ...box }, children }
   }
   return { ...c, layout: { ...box } }
+}
+
+// ---- rotation -------------------------------------------------------------------
+// layout is always the upright box; an object turns clockwise around the centre of that box.
+
+const rad = (deg: number): number => (deg * Math.PI) / 180
+const round2 = (v: number): number => Math.round(v * 100) / 100
+
+/** How far an object is turned, in degrees. Lines have no rotation: they are turned by moving an end. */
+export const rotationOf = (c: Component): number => (c.type === 'line' ? 0 : c.rotation)
+
+/** The vector (x, y) turned clockwise by deg degrees (y points down, as on a slide). */
+export function turn(x: number, y: number, deg: number): [number, number] {
+  if (deg === 0) return [x, y]
+  const cos = Math.cos(rad(deg))
+  const sin = Math.sin(rad(deg))
+  return [x * cos - y * sin, x * sin + y * cos]
+}
+
+/** A movement on the slide, as seen from inside a frame turned by r degrees. */
+export function toLocal(dx: number, dy: number, r: number): { dx: number; dy: number } {
+  const [x, y] = turn(dx, dy, -r)
+  return { dx: x, dy: y }
+}
+
+/** The four corners of a box turned by r degrees around its centre: top-left, top-right, bottom-right, bottom-left. */
+export function cornersOf(box: Layout, r: number): [number, number][] {
+  const cx = box.x + box.w / 2
+  const cy = box.y + box.h / 2
+  return ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([sx, sy]) => {
+    const [x, y] = turn((sx * box.w) / 2, (sy * box.h) / 2, r)
+    return [cx + x, cy + y]
+  })
+}
+
+/**
+ * The upright box around the object as it is seen, turned. boundsOf stays the stored, unturned box.
+ * A group's box wraps its children (makeGroup and refitGroup keep it so), so turning that box covers them.
+ */
+export function visualBounds(c: Component): Layout {
+  const b = boundsOf(c)
+  const r = rotationOf(c)
+  if (r === 0) return b
+  const pts = cornersOf(b, r)
+  const xs = pts.map((p) => p[0])
+  const ys = pts.map((p) => p[1])
+  const x = Math.min(...xs)
+  const y = Math.min(...ys)
+  return { x: round2(x), y: round2(y), w: round2(Math.max(...xs) - x), h: round2(Math.max(...ys) - y) }
+}
+
+/** True when the object is turned, or is a group with anything turned inside. Such groups only resize in proportion. */
+export function hasRotation(c: Component): boolean {
+  return rotationOf(c) !== 0 || (c.type === 'group' && c.children.some(hasRotation))
+}
+
+/**
+ * resize() for a box turned by r degrees. (dx, dy) is the pointer movement on the slide.
+ * The handle opposite the dragged one stays where it is on the slide.
+ */
+export function resizeRotated(orig: Layout, r: number, handle: Handle, dx: number, dy: number, keepAspect = false): Layout {
+  if (r === 0) return resize(orig, handle, dx, dy, keepAspect)
+  const local = toLocal(dx, dy, r)
+  const next = resize(orig, handle, local.dx, local.dy, keepAspect)
+  // Where the fixed point sits in the box: 0 = left or top, 1 = right or bottom, 0.5 = the middle of that side.
+  const ax = handle.includes('e') ? 0 : handle.includes('w') ? 1 : 0.5
+  const ay = handle.includes('s') ? 0 : handle.includes('n') ? 1 : 0.5
+  const [fx, fy] = turn((ax - 0.5) * orig.w, (ay - 0.5) * orig.h, r)
+  const [nx, ny] = turn((ax - 0.5) * next.w, (ay - 0.5) * next.h, r)
+  const cx = orig.x + orig.w / 2 + fx - nx
+  const cy = orig.y + orig.h / 2 + fy - ny
+  return { x: round2(cx - next.w / 2), y: round2(cy - next.h / 2), w: next.w, h: next.h }
+}
+
+/**
+ * A child of a group as it sits outside the group: its centre is carried around the group's centre
+ * by the group's angle, and it takes that angle on top of its own. Nothing changes on screen.
+ */
+export function outOfGroup<T extends Component>(group: { layout: Layout; rotation: number }, child: T): T {
+  const g = group.layout
+  const r = group.rotation
+  if (r === 0) return moveBy(child, g.x, g.y)
+  const gx = g.x + g.w / 2
+  const gy = g.y + g.h / 2
+  /** A point inside the group, on the slide. */
+  const place = (x: number, y: number): [number, number] => {
+    const [tx, ty] = turn(x - g.w / 2, y - g.h / 2, r)
+    return [round2(gx + tx), round2(gy + ty)]
+  }
+  if (child.type === 'line') {
+    const [[x1, y1], [x2, y2]] = child.props.points
+    return { ...child, props: { ...child.props, points: [place(x1, y1), place(x2, y2)] } }
+  }
+  const l = child.layout
+  const [cx, cy] = place(l.x + l.w / 2, l.y + l.h / 2)
+  return { ...child, layout: { ...l, x: round2(cx - l.w / 2), y: round2(cy - l.h / 2) }, rotation: normalizeRotation(r + child.rotation) }
+}
+
+/** The opposite of outOfGroup: an object on the slide, as a child of the group. */
+export function intoGroup<T extends Component>(group: { layout: Layout; rotation: number }, c: T): T {
+  const g = group.layout
+  const r = group.rotation
+  if (r === 0) return moveBy(c, -g.x, -g.y)
+  const place = (x: number, y: number): [number, number] => {
+    const [tx, ty] = turn(x - (g.x + g.w / 2), y - (g.y + g.h / 2), -r)
+    return [round2(g.w / 2 + tx), round2(g.h / 2 + ty)]
+  }
+  if (c.type === 'line') {
+    const [[x1, y1], [x2, y2]] = c.props.points
+    return { ...c, props: { ...c.props, points: [place(x1, y1), place(x2, y2)] } }
+  }
+  const l = c.layout
+  const [cx, cy] = place(l.x + l.w / 2, l.y + l.h / 2)
+  return { ...c, layout: { ...l, x: round2(cx - l.w / 2), y: round2(cy - l.h / 2) }, rotation: normalizeRotation(c.rotation - r) }
 }
 
 /** True for pictures and video, and for groups that contain any: these keep their shape when resized by a corner. */

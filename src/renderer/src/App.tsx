@@ -5,10 +5,10 @@ import { blankDeck, type SlideLayout } from '@core/sample'
 import { retryDelayMs, UNTITLED, type OpenResult, type PresInfo } from '@core/library'
 import { next, prev, maxStep, type Position } from '@core/steps'
 import { commit, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
-import { boundsOf, moveBy, setBounds } from '@core/geometry'
+import { boundsOf, intoGroup, moveBy, outOfGroup, setBounds, turn } from '@core/geometry'
 import type { AlignMode } from '@core/arrange'
 import { runCommand, type CommandId, type CommandOutcome, type ParamsOf, type ResultOf } from '@core/commands'
-import { Component as ComponentSchema, SHAPES } from '@core/schema'
+import { Component as ComponentSchema, normalizeRotation, SHAPES } from '@core/schema'
 import { cropFromBox, fitInsideSlide, uncroppedFrame } from '@core/assets'
 import { COLOR_LABELS, THEME_COLORS, themeRef } from '@core/theme'
 import { setPath } from '@core/paths'
@@ -32,7 +32,7 @@ import { FormatBar } from './components/FormatBar'
 import { ContextMenu, type MenuItem, type QuickItem } from './ui'
 import { joinsGesture } from './gesture'
 import { UpdateBanner } from './components/UpdateBanner'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, ArrowUpRight, BoxSelect, BringToFront, Check, ChevronRight, Circle, CircleDot, ClipboardPaste, Copy, CopyPlus, Crop, Diamond, Group, Image, Layers, Lock, LoaderCircle, Maximize, Palette, Play, Replace, RotateCcw, Scissors, SendToBack, Shapes, Sigma, Sparkles, Slash, Square, SquareRoundCorner, Trash2, Triangle, Type, Ungroup, Video, type LucideIcon } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, ArrowUpRight, BoxSelect, BringToFront, Check, ChevronRight, Circle, CircleDot, ClipboardPaste, Copy, CopyPlus, Crop, Diamond, Group, Image, Layers, Lock, LoaderCircle, Maximize, Palette, Play, Replace, RotateCcw, RotateCw, Scissors, SendToBack, Shapes, Sigma, Sparkles, Slash, Square, SquareRoundCorner, Trash2, Triangle, Type, Ungroup, Video, type LucideIcon } from 'lucide-react'
 import { AppMark, Home } from './components/Home'
 import { SavedVersion, VersionsPanel, versionName } from './components/Versions'
 import type { VersionEntry } from '@core/versions'
@@ -52,7 +52,7 @@ function withText(c: Component, r: Committed): Component {
   if (c.type !== 'text' && c.type !== 'shape') return c
   const next = { ...c, props: { ...c.props, content: r.content, bold: r.bold, italic: r.italic } } as Component
   // "Resize box to fit text": the box becomes as tall as its text.
-  return c.type === 'text' && c.props.autofit === 'grow' && r.height > 0 ? setBounds(next, { ...boundsOf(c), h: Math.max(20, Math.ceil(r.height)) }) : next
+  return c.type === 'text' && c.props.autofit === 'grow' && r.height > 0 ? setBounds(next, { ...boundsOf(c), h: Math.max(20, Math.ceil(r.height + c.props.padding.t + c.props.padding.b)) }) : next
 }
 
 const MINI_KEY = 'scistage.miniToolbar'
@@ -139,7 +139,10 @@ export function App(): React.JSX.Element {
   // "Scope" is what the user is editing: the slide's objects, or the children of the group they double-clicked into.
   const enteredGroup = slide.components.find((c) => c.id === enteredGroupId && c.type === 'group')
   const entered = enteredGroup ? enteredGroup.id : null
-  const origin = enteredGroup ? { x: boundsOf(enteredGroup).x, y: boundsOf(enteredGroup).y } : { x: 0, y: 0 }
+  /** Objects of the scope given as they sit on the slide, and the other way round. They differ only inside a group. */
+  const scopeGroup = enteredGroup?.type === 'group' ? enteredGroup : null
+  const toSlide = (list: Component[]): Component[] => (scopeGroup ? list.map((c) => outOfGroup(scopeGroup, c)) : list)
+  const toScope = <T extends Component>(c: T): T => (scopeGroup ? intoGroup(scopeGroup, c) : c)
   const items = scopeItems(slide, entered)
   const selectedItems = items.filter((c) => selectedIds.includes(c.id))
   /** The one selected object, or null when none or several are selected. */
@@ -688,6 +691,13 @@ export function App(): React.JSX.Element {
     const crop = cropFromBox(frame, box)
     if (crop.l + crop.r >= 1 || crop.t + crop.b >= 1) return
     const layout = { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: Math.round(box.h) }
+    if (c.rotation !== 0) {
+      // A turned picture turns around the centre of its box. The kept part has another centre, so the box
+      // is placed such that this part stays where it is on the slide.
+      const [sx, sy] = turn(box.x + box.w / 2 - (c.layout.x + c.layout.w / 2), box.y + box.h / 2 - (c.layout.y + c.layout.h / 2), c.rotation)
+      layout.x = Math.round((c.layout.x + c.layout.w / 2 + sx - layout.w / 2) * 100) / 100
+      layout.y = Math.round((c.layout.y + c.layout.h / 2 + sy - layout.h / 2) * 100) / 100
+    }
     const same = layout.x === c.layout.x && layout.y === c.layout.y && layout.w === c.layout.w && layout.h === c.layout.h
     if (!same) changeItems([{ ...c, layout, props: { ...c.props, crop } }])
   }
@@ -739,7 +749,6 @@ export function App(): React.JSX.Element {
     if (selectedItems.length === 0) return
     if (execute('objects.delete', { ...scope, ids: selectedItems.map((c) => c.id) }).ok) setSelectedIds([])
   }
-  const toSlide = (list: Component[]): Component[] => list.map((c) => moveBy(c, origin.x, origin.y))
   const copySelected = (): void => {
     if (selectedItems.length === 0) return
     clipboard.current = toSlide(selectedItems)
@@ -749,7 +758,7 @@ export function App(): React.JSX.Element {
   /** Add copies of objects given in slide coordinates. They get new ids and are shifted together. */
   const paste = (sources: Component[] = clipboard.current): void => {
     if (sources.length === 0) return
-    const r = execute('objects.add', { ...scope, objects: sources.map((c) => moveBy(c, -origin.x, -origin.y)) }, { label: sources === clipboard.current ? 'Paste' : 'Duplicate' })
+    const r = execute('objects.add', { ...scope, objects: sources.map(toScope) }, { label: sources === clipboard.current ? 'Paste' : 'Duplicate' })
     if (r.ok) setSelectedIds(r.result.ids)
   }
   /** A picture or media file on the system clipboard comes first; otherwise the objects copied inside SciStage. */
@@ -845,7 +854,7 @@ export function App(): React.JSX.Element {
     setStatus(null)
     // The id here is only a stand-in so that the drawing can be checked and moved; the command gives the real one.
     const base = d.kind === 'shape' ? { id: 'new', type: 'shape', layout: d.box, props: { shape: d.shape, fill: themeRef('accent1'), color: themeRef('onAccent'), stroke: { color: themeRef('text'), width: 0 } } } : { id: 'new', type: 'line', props: { points: d.points, endCap: d.arrow ? 'arrow' : 'none', stroke: { color: themeRef('text') } } }
-    const comp = moveBy(ComponentSchema.parse(base), -origin.x, -origin.y)
+    const comp = toScope(ComponentSchema.parse(base))
     const r = execute('objects.add', { ...scope, objects: [comp], avoidOverlap: false }, { label: d.kind === 'shape' ? 'Draw shape' : d.arrow ? 'Draw arrow' : 'Draw line' })
     if (r.ok) setSelectedId(r.result.ids[0]!)
   }
@@ -1202,6 +1211,11 @@ export function App(): React.JSX.Element {
     { label: 'Delete', icon: mi(Trash2), shortcut: 'Del', danger: true, disabled: !hasObject, onClick: deleteSelected }
   ]
   /** The rows under it: what is special about this object first, so it is nearest the pointer. */
+  /** Turn each selected object around its own centre. One undo step. */
+  const rotateSelected = (to: (r: number) => number): void => {
+    const turnable = selectedItems.filter((c) => c.type !== 'line')
+    if (turnable.length > 0) execute('objects.replace', { ...scope, objects: turnable.map((c) => ({ ...c, rotation: normalizeRotation(to(c.rotation)) })) }, { label: 'Rotate' })
+  }
   const objectMenu = (hasObject: boolean): MenuItem[] =>
     hasObject
       ? [
@@ -1222,7 +1236,21 @@ export function App(): React.JSX.Element {
           ...(canGroup ? [{ label: 'Group', icon: mi(Group), shortcut: 'Ctrl+G', separatorBefore: true, onClick: groupSelected }] : []),
           ...(canUngroup ? [{ label: 'Ungroup', icon: mi(Ungroup), shortcut: 'Ctrl+Shift+G', separatorBefore: !canGroup, onClick: ungroupSelected }] : []),
           { label: 'Align', icon: mi(AlignStartVertical), separatorBefore: true, submenu: alignItems },
-          { label: 'Order', icon: mi(Layers), submenu: orderItems }
+          { label: 'Order', icon: mi(Layers), submenu: orderItems },
+          // Lines have no angle of their own: they are turned by moving an end.
+          ...(selectedItems.some((c) => c.type !== 'line')
+            ? [
+                {
+                  label: 'Rotate',
+                  icon: mi(RotateCw),
+                  submenu: [
+                    { label: 'Rotate 90° left', icon: mi(RotateCcw), onClick: () => rotateSelected((r) => r - 90) },
+                    { label: 'Rotate 90° right', icon: mi(RotateCw), onClick: () => rotateSelected((r) => r + 90) },
+                    { label: 'Reset rotation', disabled: selectedItems.every((c) => c.type === 'line' || c.rotation === 0), onClick: () => rotateSelected(() => 0) }
+                  ]
+                }
+              ]
+            : [])
         ]
       : [
           { label: 'Select all', icon: mi(BoxSelect), shortcut: 'Ctrl+A', onClick: selectAll },
@@ -1297,7 +1325,9 @@ export function App(): React.JSX.Element {
       setEditingId(null)
       setCroppingId(null)
     },
-    onChange: (changed) => changeItems(changed),
+    onChange: (changed, label) => {
+      if (changed.length > 0) execute('objects.replace', { ...scope, objects: changed }, label ? { label } : {})
+    },
     onDraw: draw,
     onStartEdit: (id) => startEdit(id),
     onCommitText: (id, r) => {

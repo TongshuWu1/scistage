@@ -1,7 +1,9 @@
-import { DEFAULT_SHAPE_FILL } from '@core/theme'
-import { SHAPES } from '@core/schema'
+import { DEFAULT_SHAPE_FILL, SHADOW_BLACK } from '@core/theme'
+import { SHADOW_PRESETS, SHAPES, shadowPresetOf, type Component, type Shadow, type ShadowPreset } from '@core/schema'
 import { CapArrow, CapDot, CapPlain, LineDash, LineDot, LineSolid } from '../icons'
-import type { PanelDef, RowDef } from '../types'
+import { DataRows } from '../rows'
+import type { PanelDef, PropsCtx, RowDef } from '../types'
+import { Row, SelectField, SwitchField } from '../widgets'
 
 export const SHAPE_NAMES: Record<(typeof SHAPES)[number], string> = { rect: 'Rectangle', roundRect: 'Rounded rectangle', ellipse: 'Ellipse', triangle: 'Triangle', diamond: 'Diamond', chevron: 'Chevron' }
 
@@ -85,4 +87,64 @@ export const cornersPanel: PanelDef = {
       applies: (c) => c.type !== 'shape' || c.props.shape === 'roundRect'
     }
   ]
+}
+
+// ---- shadow ----
+
+type WithShadow = Extract<Component, { props: { shadow: Shadow | null } }>
+const canShadow = (c: Component): c is WithShadow => c.type !== 'latex' && c.type !== 'group'
+const shadowKey = (targets: Component[], what: string): string => `${targets.map((c) => c.id).join(',')}:shadow.${what}`
+const PRESET_NAMES: Record<ShadowPreset, string> = { soft: 'Soft', lifted: 'Lifted', hard: 'Hard' }
+
+/** The switch in the header of the Shadow panel. On gives the Soft shadow, which is what the format starts a shadow with. */
+function ShadowSwitch({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
+  const targets = ctx.items.filter(canShadow)
+  const on = targets.filter((c) => c.props.shadow !== null).length
+  const value = on === 0 ? false : on === targets.length ? true : null
+  return <SwitchField label="Shadow" value={value} onChange={(v) => ctx.update(targets, [{ path: 'props.shadow', value: v ? {} : null }], shadowKey(targets, 'on'))} />
+}
+
+/** Soft, Lifted, Hard, or Custom once a number was changed by hand. Picking one sets the four numbers and keeps the colour. */
+function ShadowStyleRow({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
+  const targets = ctx.items.filter(canShadow).filter((c) => c.props.shadow !== null)
+  if (targets.length === 0) return null
+  const kinds = targets.map((c) => shadowPresetOf(c.props.shadow!) ?? 'custom')
+  const value = kinds.every((k) => k === kinds[0]) ? kinds[0]! : null
+  const pick = (k: string): void => {
+    if (!(k in SHADOW_PRESETS)) return
+    const p = SHADOW_PRESETS[k as ShadowPreset]
+    ctx.update(targets, (['x', 'y', 'blur', 'opacity'] as const).map((f) => ({ path: `props.shadow.${f}`, value: p[f] })), shadowKey(targets, 'style'))
+  }
+  return (
+    <Row label="Style" keywords="shadow preset soft lifted hard custom">
+      <SelectField
+        label="Shadow style"
+        value={value}
+        onChange={pick}
+        options={[...(Object.keys(SHADOW_PRESETS) as ShadowPreset[]).map((k) => ({ value: k as string, label: PRESET_NAMES[k] })), ...(value === 'custom' || value === null ? [{ value: 'custom', label: 'Custom' }] : [])]}
+      />
+    </Row>
+  )
+}
+
+const shadowRows: RowDef[] = [
+  { label: 'Color', keywords: 'shadow colour', widget: 'color', path: 'props.shadow.color', first: { label: 'Black', value: SHADOW_BLACK }, reset: SHADOW_BLACK },
+  { label: 'Opacity', keywords: 'shadow strength transparent', widget: 'slider', path: 'props.shadow.opacity', reset: SHADOW_PRESETS.soft.opacity },
+  { label: 'Blur', keywords: 'shadow soft sharp', widget: 'number', path: 'props.shadow.blur', rules: { min: 0, max: 200, step: 1 }, reset: SHADOW_PRESETS.soft.blur },
+  { label: 'Offset', keywords: 'shadow distance direction x y', widget: 'vec2', paths: ['props.shadow.x', 'props.shadow.y'], inner: ['X', 'Y'], rules: () => ({ min: -200, max: 200 }), resetTo: () => [SHADOW_PRESETS.soft.x, SHADOW_PRESETS.soft.y] }
+]
+
+/** A shadow behind text, shapes, pictures, video and lines. The rows show once it is switched on in the header. */
+export const shadowPanel: PanelDef = {
+  id: 'style.shadow',
+  tab: 'style',
+  title: 'Shadow',
+  kinds: ['text', 'shape', 'image', 'video', 'line'],
+  extra: (ctx) => <ShadowSwitch ctx={ctx} />,
+  render: (ctx) => (
+    <>
+      <ShadowStyleRow ctx={ctx} />
+      <DataRows ctx={ctx} rows={shadowRows} />
+    </>
+  )
 }

@@ -49,7 +49,26 @@ export function DataRow({ row, ctx }: { row: RowDef; ctx: PropsCtx }): React.JSX
     }
     const a = read<number>(targets, row.paths[0])
     const b = read<number>(targets, row.paths[1])
+    const resetTo = row.resetTo
     const menu: MenuItem[] = [
+      ...(resetTo
+        ? [
+            {
+              label: 'Reset to default',
+              disabled: ctx.disabled,
+              onClick: () =>
+                ctx.replace(
+                  targets.flatMap((c) => {
+                    const [x, y] = resetTo(c)
+                    const first = setPath(c, row.paths[0], x)
+                    const both = first && setPath(first, row.paths[1], y)
+                    return both ? [both] : []
+                  }),
+                  keyOf(targets, 'reset')
+                )
+            }
+          ]
+        : []),
       { label: 'Copy value', disabled: a == null || b == null, onClick: () => (copied = { value: [a, b] }) },
       {
         label: 'Paste value',
@@ -93,7 +112,7 @@ export function DataRow({ row, ctx }: { row: RowDef; ctx: PropsCtx }): React.JSX
     case 'color':
       return (
         <Row {...common}>
-          <ColorField label={row.label} value={value as string | null} none={row.none} onChange={set} />
+          <ColorField label={row.label} value={value as string | null} none={row.none} first={row.first} onChange={set} />
         </Row>
       )
     case 'segmented':

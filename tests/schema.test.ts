@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseDeck, serializeDeck } from '@core/schema'
+import { parseDeck, serializeDeck, type Component } from '@core/schema'
 import { blankDeck, sampleDeck } from '@core/sample'
 
 describe('deck format', () => {
@@ -49,9 +49,66 @@ describe('deck format', () => {
     if (!r.ok) expect(r.error).toMatch(/Not valid JSON/)
   })
 
-  it('rejects an unknown schema version', () => {
-    const r = parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 2 }))
-    expect(r.ok).toBe(false)
+  it('says so when the file comes from a newer SciStage', () => {
+    const r = parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 3 }))
+    expect(r).toEqual({ ok: false, error: 'This presentation was made with a newer SciStage (format 3). Update SciStage to open it.' })
+    expect(parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 0 })).ok).toBe(false)
+    expect(parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 'two' })).ok).toBe(false)
+  })
+
+  it('opens a format 1 file as format 2, with the new fields at their defaults', () => {
+    const old = {
+      schemaVersion: 1,
+      title: 'Format one',
+      slides: [
+        {
+          id: 's1',
+          components: [
+            { id: 't', type: 'text', layout: { x: 0, y: 0, w: 100, h: 50 }, props: {} },
+            { id: 's', type: 'shape', layout: { x: 0, y: 0, w: 100, h: 50 }, props: {} },
+            { id: 'l', type: 'line', props: { points: [[0, 0], [10, 10]] } },
+            { id: 'g', type: 'group', layout: { x: 0, y: 0, w: 10, h: 10 }, children: [{ id: 'e', type: 'latex', layout: { x: 0, y: 0, w: 10, h: 10 }, props: { latex: 'x' } }] }
+          ]
+        }
+      ]
+    }
+    const r = parseDeck(JSON.stringify(old))
+    if (!r.ok) throw new Error(r.error)
+    expect(r.deck.schemaVersion).toBe(2)
+    expect(r.deck.slides[0]!.layout).toBeNull()
+    const [t, sh, l, g] = r.deck.slides[0]!.components as [Component, Component, Component, Component]
+    expect(t).toMatchObject({ rotation: 0, locked: false, hidden: false, props: { padding: { t: 0, r: 0, b: 0, l: 0 }, shadow: null } })
+    expect('role' in t).toBe(false)
+    // Shapes keep the room their text always had.
+    expect(sh).toMatchObject({ rotation: 0, locked: false, hidden: false, props: { padding: { t: 12, r: 20, b: 12, l: 20 }, shadow: null } })
+    expect(l).toMatchObject({ locked: false, hidden: false, props: { shadow: null } })
+    expect('rotation' in l).toBe(false)
+    expect(g).toMatchObject({ rotation: 0, locked: false, hidden: false })
+    expect(g.type === 'group' && g.children[0]).toMatchObject({ rotation: 0, locked: false, hidden: false })
+    // What is written is format 2, and reads back the same.
+    const again = parseDeck(serializeDeck(r.deck))
+    expect(again.ok && again.deck).toEqual(r.deck)
+    expect(JSON.parse(serializeDeck(r.deck)).schemaVersion).toBe(2)
+  })
+
+  it('keeps the angle of a turned object between 0 and 360, to one decimal', () => {
+    const at = (rotation: number): number => {
+      const r = parseDeck(JSON.stringify({ schemaVersion: 2, slides: [{ id: 's1', components: [{ id: 's', type: 'shape', layout: { x: 0, y: 0, w: 100, h: 50 }, rotation, props: {} }] }] }))
+      if (!r.ok) throw new Error(r.error)
+      const c = r.deck.slides[0]!.components[0]!
+      return c.type === 'shape' ? c.rotation : NaN
+    }
+    expect([at(-90), at(360), at(12.345), at(725), at(359.96), at(-0.04), at(45)]).toEqual([270, 0, 12.3, 5, 0, 0, 45])
+  })
+
+  it('checks shadows and padding', () => {
+    const with_ = (props: unknown): boolean => parseDeck(JSON.stringify({ schemaVersion: 2, slides: [{ id: 's1', components: [{ id: 's', type: 'shape', layout: { x: 0, y: 0, w: 100, h: 50 }, props }] }] })).ok
+    expect(with_({ shadow: {} })).toBe(true)
+    expect(with_({ shadow: { color: 'theme:text', opacity: 0.5, blur: 0, x: -200, y: 200 } })).toBe(true)
+    expect(with_({ shadow: { blur: 201 } })).toBe(false)
+    expect(with_({ shadow: { opacity: 1.5 } })).toBe(false)
+    expect(with_({ padding: { t: 0, r: 0, b: 0, l: 401 } })).toBe(false)
+    expect(with_({ padding: { t: 1, r: 2, b: 3, l: 4 } })).toBe(true)
   })
 
   it('rejects unknown component types', () => {
@@ -95,7 +152,8 @@ describe('images and video', () => {
       crop: { l: 0, t: 0, r: 0, b: 0 },
       radius: 0,
       opacity: 1,
-      border: { color: '#1b1f24', width: 0 }
+      border: { color: '#1b1f24', width: 0 },
+      shadow: null
     })
   })
 
@@ -113,7 +171,8 @@ describe('images and video', () => {
       end: null,
       controls: 'hover',
       fit: 'contain',
-      radius: 0
+      radius: 0,
+      shadow: null
     })
   })
 

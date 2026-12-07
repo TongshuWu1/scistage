@@ -5,7 +5,7 @@ import { AssetRef, Background, FontChoice, Theme } from './theme'
 export { AssetRef }
 
 /** Current on-disk format version. Bump it and add a migration when the format changes. */
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 
 const id = z.string().min(1)
 
@@ -23,6 +23,48 @@ const step = z.number().int().min(0).default(0)
 /** What the user calls the object, shown in the Properties panel. Without one, the panel shows the kind ("Rectangle"). */
 const name = z.string().max(80).optional()
 
+/**
+ * How far the object is turned: degrees, clockwise, around the centre of its layout box. The layout
+ * itself stays the upright box. Any number is accepted and kept as 0 <= r < 360, to one decimal.
+ */
+export const normalizeRotation = (r: number): number => {
+  const n = Math.round((((r % 360) + 360) % 360) * 10) / 10
+  return n >= 360 ? 0 : n
+}
+const rotation = z.number().transform(normalizeRotation).default(0)
+/** Locked against moving, resizing and deleting by hand. A guard in the editor, not a permission: commands still change it. */
+const locked = z.boolean().default(false)
+/** Not drawn while editing, so what lies under it can be reached. It still shows in the slide show and in every export. */
+const hidden = z.boolean().default(false)
+/** A shadow behind the object, or null for none. The offset is in slide directions, also when the object is turned. */
+export const Shadow = z.object({
+  /** A CSS colour or a theme reference such as "theme:text". */
+  color: z.string().default('#000000'),
+  opacity: z.number().min(0).max(1).default(0.25),
+  blur: z.number().min(0).max(200).default(24),
+  x: z.number().min(-200).max(200).default(0),
+  y: z.number().min(-200).max(200).default(8)
+})
+const shadow = Shadow.nullable().default(null)
+/** The ready-made shadows of the Shadow panel. Soft is what a new shadow starts as (the defaults above). */
+export const SHADOW_PRESETS = {
+  soft: { x: 0, y: 8, blur: 24, opacity: 0.25 },
+  lifted: { x: 0, y: 18, blur: 40, opacity: 0.3 },
+  hard: { x: 6, y: 6, blur: 0, opacity: 0.35 }
+} as const
+export type ShadowPreset = keyof typeof SHADOW_PRESETS
+/** Which ready-made shadow these numbers are, or null for one the user tuned by hand. */
+export function shadowPresetOf(s: { x: number; y: number; blur: number; opacity: number }): ShadowPreset | null {
+  return (Object.keys(SHADOW_PRESETS) as ShadowPreset[]).find((k) => (['x', 'y', 'blur', 'opacity'] as const).every((f) => SHADOW_PRESETS[k][f] === s[f])) ?? null
+}
+/** Room between the edge of the box and its text, in slide pixels. */
+const paddingOf = (t: number, r: number, b: number, l: number) => {
+  const side = z.number().min(0).max(400)
+  return z.object({ t: side, r: side, b: side, l: side }).default({ t, r, b, l })
+}
+/** The ids of the slide layouts (see layouts in sample.ts). */
+export const SLIDE_LAYOUTS = ['title', 'content', 'two', 'section', 'titleOnly', 'blank'] as const
+
 const valign = z.enum(['top', 'middle', 'bottom'])
 
 export const TextComponent = z.object({
@@ -31,6 +73,11 @@ export const TextComponent = z.object({
   name,
   layout: Layout,
   step,
+  rotation,
+  locked,
+  hidden,
+  /** The part this box plays in its slide's layout, if it came from one. */
+  role: z.enum(['title', 'subtitle', 'body', 'body2']).optional(),
   // fontSize, bold, italic, font, color and align are the box's defaults; runs in content can override them.
   // Every colour in this file is a CSS colour or a theme reference such as "theme:accent1".
   props: z.preprocess(
@@ -45,7 +92,9 @@ export const TextComponent = z.object({
       align: z.enum(['left', 'center', 'right']).default('left'),
       valign: valign.default('top'),
       /** shrink = make the text smaller when it does not fit; grow = make the box as tall as the text. */
-      autofit: z.enum(['none', 'shrink', 'grow']).default('none')
+      autofit: z.enum(['none', 'shrink', 'grow']).default('none'),
+      padding: paddingOf(0, 0, 0, 0),
+      shadow
     })
   )
 })
@@ -56,6 +105,9 @@ export const LatexComponent = z.object({
   name,
   layout: Layout,
   step,
+  rotation,
+  locked,
+  hidden,
   props: z.object({
     latex: z.string(),
     fontSize: z.number().positive().default(48),
@@ -72,6 +124,9 @@ export const ImageComponent = z.object({
   name,
   layout: Layout,
   step,
+  rotation,
+  locked,
+  hidden,
   props: z.object({
     src: AssetRef,
     alt: z.string().default(''),
@@ -83,7 +138,8 @@ export const ImageComponent = z.object({
       .default({ l: 0, t: 0, r: 0, b: 0 }),
     radius: z.number().min(0).default(0),
     opacity: z.number().min(0).max(1).default(1),
-    border: z.object({ color: z.string(), width: z.number().min(0) }).default({ color: '#1b1f24', width: 0 })
+    border: z.object({ color: z.string(), width: z.number().min(0) }).default({ color: '#1b1f24', width: 0 }),
+    shadow
   })
 })
 
@@ -93,6 +149,9 @@ export const VideoComponent = z.object({
   name,
   layout: Layout,
   step,
+  rotation,
+  locked,
+  hidden,
   props: z.object({
     src: AssetRef,
     poster: AssetRef.optional(),
@@ -104,7 +163,8 @@ export const VideoComponent = z.object({
     end: z.number().min(0).nullable().default(null),
     controls: z.enum(['hover', 'always', 'none']).default('hover'),
     fit: fit.default('contain'),
-    radius: z.number().min(0).default(0)
+    radius: z.number().min(0).default(0),
+    shadow
   })
 })
 
@@ -126,6 +186,9 @@ export const ShapeComponent = z.object({
   name,
   layout: Layout,
   step,
+  rotation,
+  locked,
+  hidden,
   props: z.preprocess(migrateTextProps, z.object({
     shape: z.enum(SHAPES).default('rect'),
     fill: z.string().default('#dbe7fb'),
@@ -141,7 +204,10 @@ export const ShapeComponent = z.object({
     italic: z.boolean().default(false),
     font: FontChoice.default('sans'),
     color: z.string().default('#1b1f24'),
-    align: z.enum(['left', 'center', 'right']).default('center')
+    align: z.enum(['left', 'center', 'right']).default('center'),
+    // The room shapes always gave their text, now a setting.
+    padding: paddingOf(12, 20, 12, 20),
+    shadow
   }))
 })
 
@@ -154,11 +220,14 @@ export const LineComponent = z.object({
   type: z.literal('line'),
   name,
   step,
+  locked,
+  hidden,
   props: z.object({
     points: z.tuple([point, point]),
     stroke: strokeOf(4),
     startCap: cap.default('none'),
-    endCap: cap.default('none')
+    endCap: cap.default('none'),
+    shadow
   })
 })
 
@@ -172,6 +241,9 @@ export const GroupComponent = z.object({
   name,
   layout: Layout,
   step,
+  rotation,
+  locked,
+  hidden,
   get children() {
     return z.array(Component).min(1)
   }
@@ -192,6 +264,8 @@ export const Slide = z.object({
   background: Background.default({ kind: 'theme' }),
   /** Speaker notes: plain text, shown only to the presenter. */
   notes: z.string().default(''),
+  /** The layout the slide was made with or last changed to. Null for slides older than layouts. */
+  layout: z.enum(SLIDE_LAYOUTS).nullable().default(null),
   components: z.array(Component)
 })
 
@@ -217,6 +291,7 @@ export type VideoComponent = z.infer<typeof VideoComponent>
 export type ShapeComponent = z.infer<typeof ShapeComponent>
 export type LineComponent = z.infer<typeof LineComponent>
 export type GroupComponent = z.infer<typeof GroupComponent>
+export type Shadow = z.infer<typeof Shadow>
 export type Stroke = ShapeComponent['props']['stroke']
 export type Crop = ImageComponent['props']['crop']
 export type Slide = z.infer<typeof Slide>
@@ -236,6 +311,12 @@ export function parseDeck(text: string): ParseResult {
     raw = JSON.parse(text)
   } catch (e) {
     return { ok: false, error: `Not valid JSON: ${(e as Error).message}` }
+  }
+  // Older formats are brought up to date first. Format 1 to 2 changes nothing: every field that is new in 2 has a default.
+  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+    const v = (raw as Record<string, unknown>)['schemaVersion']
+    if (typeof v === 'number' && v > SCHEMA_VERSION) return { ok: false, error: `This presentation was made with a newer SciStage (format ${v}). Update SciStage to open it.` }
+    if (v === 1) raw = { ...raw, schemaVersion: SCHEMA_VERSION }
   }
   const result = Deck.safeParse(raw)
   if (!result.success) {

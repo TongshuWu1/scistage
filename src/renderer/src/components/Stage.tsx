@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import katex from 'katex'
-import { SHAPES, type Component, type Deck, type Layout, type Slide } from '@core/schema'
+import { normalizeRotation, SHAPES, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 import { isVisible } from '@core/steps'
-import { boundsOf, contains, HANDLES, hasMedia, intersects, moveBy, resize, setBounds, snapAngle, snapMove, unionBox, type Handle } from '@core/geometry'
+import { boundsOf, contains, HANDLES, hasMedia, hasRotation, intersects, moveBy, outOfGroup, resizeRotated, rotationOf, setBounds, snapAngle, snapMove, toLocal, unionBox, visualBounds, type Handle } from '@core/geometry'
 import { CropOverlay, ImageView, VideoView, type VideoMode } from './Media'
 import { LineView, ShapeView } from './Shapes'
 import { RichTextView } from './RichText'
@@ -28,7 +28,7 @@ export interface StageEditing {
   onSelect: (ids: string[]) => void
   onEnterGroup: (groupId: string | null, selectIds: string[]) => void
   /** Called once when a drag or resize ends, so it is one undo step. */
-  onChange: (changed: Component[]) => void
+  onChange: (changed: Component[], label?: string) => void
   onDraw: (drawn: Drawn) => void
   /** Double-click on anything that is not a group. */
   onStartEdit: (id: string) => void
@@ -48,8 +48,8 @@ export interface StageEditing {
 }
 
 interface Drag {
-  /** move = the whole selection; a handle = resize one object; p0/p1 = one end of a line. */
-  mode: 'move' | Handle | 'p0' | 'p1'
+  /** move = the whole selection; a handle = resize one object; p0/p1 = one end of a line; rotate = turn one object. */
+  mode: 'move' | Handle | 'p0' | 'p1' | 'rotate'
   startX: number
   startY: number
   origs: Component[]
@@ -57,7 +57,20 @@ interface Drag {
   moved: boolean
   guidesX: number[]
   guidesY: number[]
+  /** While rotating: the object's centre on the slide and the direction from it to the pointer at the start, in degrees. */
+  pivot?: { x: number; y: number; angle: number }
+  /** While rotating: the angle shown next to the pointer. */
+  label?: { x: number; y: number; text: string }
 }
+
+/** The CSS for an object's turn. A property of its own, so it does not fight with translate or scale. */
+const turned = (c: Component): React.CSSProperties => (rotationOf(c) === 0 ? {} : { rotate: `${rotationOf(c)}deg` })
+
+/** Which way each resize handle points, clockwise from straight up. */
+const HANDLE_ANGLE: Record<Handle, number> = { n: 0, ne: 45, e: 90, se: 135, s: 180, sw: 225, w: 270, nw: 315 }
+const RESIZE_CURSORS = ['ns-resize', 'nesw-resize', 'ew-resize', 'nwse-resize'] as const
+/** The resize cursor for a handle on an object turned by r degrees. */
+export const handleCursor = (h: Handle, r: number): string => RESIZE_CURSORS[(((Math.round((HANDLE_ANGLE[h] + r) / 45) % 4) + 4) % 4)]!
 
 interface Rubber {
   x0: number
@@ -112,6 +125,10 @@ export function Stage(props: {
   const found = editing?.enteredGroupId ? slide.components.find((c) => c.id === editing.enteredGroupId) : undefined
   const scope = found?.type === 'group' ? found : null
   const origin = scope ? { x: scope.layout.x, y: scope.layout.y } : { x: 0, y: 0 }
+  /** Inside a turned group everything is drawn and dragged in the group's own, turned frame. */
+  const scopeTurn = scope ? scope.rotation : 0
+  /** An object of the current scope as it sits on the slide. */
+  const onSlide = (c: Component): Component => (scope ? outOfGroup(scope, c) : c)
   const items = scope ? scope.children : slide.components
   const selectedIds = editing?.selectedIds ?? []
 
@@ -135,27 +152,53 @@ export function Stage(props: {
       else editing.onSelect([c.id])
     }
     e.currentTarget.setPointerCapture(e.pointerId)
-    setDrag({ mode, startX: e.clientX, startY: e.clientY, origs, cur: origs, moved: false, guidesX: [], guidesY: [] })
+    let pivot: Drag['pivot']
+    if (mode === 'rotate') {
+      const b = boundsOf(onSlide(c))
+      const p = slidePoint(e)
+      const x = b.x + b.w / 2
+      const y = b.y + b.h / 2
+      pivot = { x, y, angle: (Math.atan2(p.y - y, p.x - x) * 180) / Math.PI }
+    }
+    setDrag({ mode, startX: e.clientX, startY: e.clientY, origs, cur: origs, moved: false, guidesX: [], guidesY: [], pivot })
   }
 
   const move = (e: React.PointerEvent): void => {
     if (!drag) return
-    const dx = (e.clientX - drag.startX) / scale
-    const dy = (e.clientY - drag.startY) / scale
+    const sx = (e.clientX - drag.startX) / scale
+    const sy = (e.clientY - drag.startY) / scale
     // Ignore tiny movements so a plain click does not shift the object.
-    if (!drag.moved && Math.hypot(dx, dy) * scale < 3) return
+    if (!drag.moved && Math.hypot(sx, sy) * scale < 3) return
+    // The movement as the scope sees it: the same as on the slide unless the user is inside a turned group.
+    const { dx, dy } = toLocal(sx, sy, scopeTurn)
     const first = drag.origs[0]!
     if (drag.mode === 'move') {
-      // The selection moves as one box, which snaps to the slide and to the objects that are not moving.
-      const u = unionBox(drag.origs.map(boundsOf))
-      const raw = { x: Math.round(u.x + origin.x + dx), y: Math.round(u.y + origin.y + dy), w: u.w, h: u.h }
+      const mx = Math.round(dx)
+      const my = Math.round(dy)
+      // Hold Alt to move freely without snapping. Inside a turned group the guides would not line up with anything, so there are none.
+      if (e.altKey || scopeTurn !== 0) {
+        setDrag({ ...drag, moved: true, cur: drag.origs.map((o) => moveBy(o, mx, my)), guidesX: [], guidesY: [] })
+        return
+      }
+      // The selection moves as one box (the box you see, also for turned objects), which snaps to the slide and to the objects that are not moving.
+      const u = unionBox(drag.origs.map(visualBounds))
+      const raw = { x: u.x + origin.x + mx, y: u.y + origin.y + my, w: u.w, h: u.h }
       const ids = drag.origs.map((o) => o.id)
-      const others = items.filter((c) => !ids.includes(c.id)).map((c) => ({ ...boundsOf(c), x: boundsOf(c).x + origin.x, y: boundsOf(c).y + origin.y }))
-      // Hold Alt to move freely without snapping.
-      const snapped = e.altKey ? { layout: raw, guidesX: [], guidesY: [] } : snapMove(raw, others, deck.canvas, 8 / scale)
-      const mx = snapped.layout.x - (u.x + origin.x)
-      const my = snapped.layout.y - (u.y + origin.y)
-      setDrag({ ...drag, moved: true, cur: drag.origs.map((o) => moveBy(o, mx, my)), guidesX: snapped.guidesX, guidesY: snapped.guidesY })
+      const others = items.filter((c) => !ids.includes(c.id)).map((c) => ({ ...visualBounds(c), x: visualBounds(c).x + origin.x, y: visualBounds(c).y + origin.y }))
+      const snapped = snapMove(raw, others, deck.canvas, 8 / scale)
+      // Only a direction that snapped takes the snapped position, so that an unsnapped move stays on whole pixels.
+      const tx = snapped.guidesX.length > 0 ? Math.round((snapped.layout.x - (u.x + origin.x)) * 100) / 100 : mx
+      const ty = snapped.guidesY.length > 0 ? Math.round((snapped.layout.y - (u.y + origin.y)) * 100) / 100 : my
+      setDrag({ ...drag, moved: true, cur: drag.origs.map((o) => moveBy(o, tx, ty)), guidesX: snapped.guidesX, guidesY: snapped.guidesY })
+    } else if (drag.mode === 'rotate') {
+      if (first.type === 'line' || !drag.pivot) return
+      const p = slidePoint(e)
+      const raw = first.rotation + (Math.atan2(p.y - drag.pivot.y, p.x - drag.pivot.x) * 180) / Math.PI - drag.pivot.angle
+      let r = normalizeRotation(Math.round(raw))
+      // Shift turns in steps of 15 degrees. Otherwise the angle sticks to upright and the quarter turns; Alt turns sticking off.
+      if (e.shiftKey) r = normalizeRotation(Math.round(raw / 15) * 15)
+      else if (!e.altKey) for (const t of [0, 90, 180, 270, 360]) if (Math.abs(r - t) <= 3) r = t % 360
+      setDrag({ ...drag, moved: true, cur: [{ ...first, rotation: r }], guidesX: [], guidesY: [], label: { x: p.x, y: p.y, text: `${r}°` } })
     } else if (drag.mode === 'p0' || drag.mode === 'p1') {
       if (first.type !== 'line') return
       const i = drag.mode === 'p0' ? 0 : 1
@@ -167,16 +210,19 @@ export function Stage(props: {
       setDrag({ ...drag, moved: true, cur: [{ ...first, props: { ...first.props, points } }] })
     } else {
       // Pictures and video keep their shape unless Shift is held; for everything else Shift keeps it.
-      const keep = hasMedia(first) ? !e.shiftKey : e.shiftKey
-      setDrag({ ...drag, moved: true, cur: [setBounds(first, resize(boundsOf(first), drag.mode, dx, dy, keep))], guidesX: [], guidesY: [] })
+      // A group with anything turned in it always keeps its shape: stretching it one way would skew what is inside.
+      const keep = proportionalOnly(first) ? true : hasMedia(first) ? !e.shiftKey : e.shiftKey
+      setDrag({ ...drag, moved: true, cur: [setBounds(first, resizeRotated(boundsOf(first), rotationOf(first), drag.mode, dx, dy, keep))], guidesX: [], guidesY: [] })
     }
   }
 
   const end = (): void => {
     if (!drag) return
-    if (drag.moved) editing?.onChange(drag.cur)
+    if (drag.moved) editing?.onChange(drag.cur, drag.mode === 'rotate' ? 'Rotate' : undefined)
     setDrag(null)
   }
+
+  const proportionalOnly = (c: Component): boolean => c.type === 'group' && hasRotation(c)
 
   /** The object as it should be drawn right now: mid-drag if it is being dragged. */
   const live = (c: Component): Component => drag?.cur.find((d) => d.id === c.id) ?? c
@@ -197,7 +243,7 @@ export function Stage(props: {
         key={c.id}
         data-id={c.id}
         className={`comp editable type-${c.type}` + (drag?.mode === 'move' && drag.moved && drag.cur.some((d) => d.id === c.id) ? ' dragging' : '')}
-        style={{ left: l.x, top: l.y, width: l.w, height: l.h }}
+        style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c) }}
         onPointerDown={(e) => !isEditingText && begin(e, orig, 'move')}
         onPointerMove={move}
         onPointerUp={end}
@@ -207,7 +253,7 @@ export function Stage(props: {
           if (c.type === 'group' && !scope) {
             // Double-click goes into the group and picks the child under the pointer.
             const p = slidePoint(e)
-            const hit = [...c.children].reverse().find((k) => contains(boundsOf(k), p.x - c.layout.x, p.y - c.layout.y))
+            const hit = [...c.children].reverse().find((k) => contains(visualBounds(outOfGroup(c, k)), p.x, p.y))
             editing.onEnterGroup(c.id, hit ? [hit.id] : [])
           } else if (c.type !== 'group') editing.onStartEdit(c.id)
         }}
@@ -220,9 +266,12 @@ export function Stage(props: {
         {isEditingText && c.type === 'text' ? (
           <editing.Editor content={c.props.content} box={c.props} theme={theme} seed={editing.editingSeed} shrink={c.props.autofit === 'shrink'} onCommit={commit} />
         ) : isEditingText && c.type === 'shape' ? (
-          <ShapeView c={c} editor={<editing.Editor content={c.props.content} box={c.props} theme={theme} seed={editing.editingSeed} shrink={false} onCommit={commit} />} />
+          <>
+            <ShadowLayer c={c} turn={scopeTurn + rotationOf(c)} />
+            <ShapeView c={c} editor={<editing.Editor content={c.props.content} box={c.props} theme={theme} seed={editing.editingSeed} shrink={false} onCommit={commit} />} />
+          </>
         ) : (
-          <Node c={c} showPlaceholder videoMode={videoMode(c)} onPreviewEnd={editing.onPreviewEnd} />
+          <Node c={c} turn={scopeTurn + rotationOf(c)} showPlaceholder videoMode={videoMode(c)} onPreviewEnd={editing.onPreviewEnd} />
         )}
         {c.step > 0 && !scope && <span className="step-badge" title={`Appears on click ${c.step}`}>{c.step}</span>}
       </div>
@@ -233,8 +282,8 @@ export function Stage(props: {
   const still = (c: Component, extra = ''): React.JSX.Element => {
     const l = boundsOf(c)
     return (
-      <div key={c.id} className={`comp type-${c.type}${extra}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h }}>
-        <Node c={c} showPlaceholder={false} videoMode={videoMode(c)} />
+      <div key={c.id} className={`comp type-${c.type}${extra}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c) }}>
+        <Node c={c} turn={rotationOf(c)} showPlaceholder={false} videoMode={videoMode(c)} />
       </div>
     )
   }
@@ -269,8 +318,8 @@ export function Stage(props: {
       else editing.onSelect([])
       return
     }
-    const local = { ...box, x: box.x - origin.x, y: box.y - origin.y }
-    const hit = items.filter((c) => intersects(boundsOf(c), local)).map((c) => c.id)
+    // What the box touches is judged by the boxes you see on the slide, also for turned objects.
+    const hit = items.filter((c) => intersects(visualBounds(onSlide(c)), box)).map((c) => c.id)
     editing.onSelect(marquee.shift ? [...new Set([...selectedIds, ...hit])] : hit)
   }
 
@@ -333,7 +382,7 @@ export function Stage(props: {
             // Inside a group: its children are editable, and the rest of the slide is faded and inert.
             if (c.id !== scope.id) return still(c, ' outside-group')
             return (
-              <div key={c.id} className="comp entered-group" style={{ left: scope.layout.x, top: scope.layout.y, width: scope.layout.w, height: scope.layout.h }}>
+              <div key={c.id} className="comp entered-group" style={{ left: scope.layout.x, top: scope.layout.y, width: scope.layout.w, height: scope.layout.h, ...turned(scope) }}>
                 {scope.children.map(interactive)}
               </div>
             )
@@ -344,17 +393,21 @@ export function Stage(props: {
         {deck.slideNumbers && <div className="slide-number">{number}</div>}
 
         {editing && (
-          <div className="overlay" style={{ left: origin.x, top: origin.y }}>
+          <div className="overlay" style={scope && scopeTurn !== 0 ? { left: origin.x, top: origin.y, width: scope.layout.w, height: scope.layout.h, ...turned(scope) } : { left: origin.x, top: origin.y }}>
             {scope && <div className="group-frame" style={{ left: 0, top: 0, width: scope.layout.w, height: scope.layout.h }} />}
 
             {cropping?.type === 'image' && (
-              <CropOverlay
-                key={cropping.id}
-                c={cropping}
-                scale={scale}
-                onApply={(box, frame) => editing.onCropApply(cropping.id, box, frame)}
-                onCancel={editing.onCropCancel}
-              />
+              // A turned picture is cropped in its own frame: the whole crop view turns around the picture's centre.
+              <div className="crop-turn" style={{ transformOrigin: `${cropping.layout.x + cropping.layout.w / 2}px ${cropping.layout.y + cropping.layout.h / 2}px`, ...turned(cropping) }}>
+                <CropOverlay
+                  key={cropping.id}
+                  c={cropping}
+                  scale={scale}
+                  turn={scopeTurn + cropping.rotation}
+                  onApply={(box, frame) => editing.onCropApply(cropping.id, box, frame)}
+                  onCancel={editing.onCropCancel}
+                />
+              </div>
             )}
 
             {selected.map((c) => {
@@ -362,14 +415,16 @@ export function Stage(props: {
               const b = boundsOf(c)
               // A single line shows only its two end handles; a box around it would just be clutter.
               if (c.type === 'line' && single) return null
-              return <div key={c.id} className={'selection' + (selected.length > 1 ? ' multi' : '')} style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />
+              return <div key={c.id} className={'selection' + (selected.length > 1 ? ' multi' : '')} style={{ left: b.x, top: b.y, width: b.w, height: b.h, ...turned(c) }} />
             })}
 
             {single && single.type !== 'line' && (
-              <div className="selection handles" style={{ left: boundsOf(single).x, top: boundsOf(single).y, width: boundsOf(single).w, height: boundsOf(single).h }}>
-                {HANDLES.map((h) => (
-                  <span key={h} className={`handle h-${h}`} onPointerDown={(e) => begin(e, orig(single.id), h)} {...dragHandlers} />
+              <div className="selection handles" style={{ left: boundsOf(single).x, top: boundsOf(single).y, width: boundsOf(single).w, height: boundsOf(single).h, ...turned(single) }}>
+                {/* A group with something turned in it has corner handles only: it resizes in proportion. */}
+                {HANDLES.filter((h) => h.length === 2 || !proportionalOnly(single)).map((h) => (
+                  <span key={h} className={`handle h-${h}`} style={{ cursor: handleCursor(h, scopeTurn + rotationOf(single)) }} onPointerDown={(e) => begin(e, orig(single.id), h)} {...dragHandlers} />
                 ))}
+                <span className="handle rotate-handle" title="Rotate (Shift: 15° steps)" data-testid="rotate-handle" onPointerDown={(e) => begin(e, orig(single.id), 'rotate')} {...dragHandlers} />
               </div>
             )}
 
@@ -383,6 +438,12 @@ export function Stage(props: {
                   {...dragHandlers}
                 />
               ))}
+          </div>
+        )}
+
+        {drag?.label && (
+          <div className="angle-label" style={{ left: drag.label.x, top: drag.label.y }}>
+            {drag.label.text}
           </div>
         )}
 
@@ -418,7 +479,52 @@ export function Stage(props: {
 }
 
 /** Draws one object. Groups draw their children, so this is also what thumbnails and the slide show use. */
-function Node({ c, showPlaceholder, videoMode, onPreviewEnd }: { c: Component; showPlaceholder: boolean; videoMode: VideoMode; onPreviewEnd?: () => void }): React.JSX.Element {
+function Node(props: { c: Component; turn: number; showPlaceholder: boolean; videoMode: VideoMode; onPreviewEnd?: () => void }): React.JSX.Element {
+  return (
+    <>
+      <ShadowLayer c={props.c} turn={props.turn} />
+      <Body {...props} />
+    </>
+  )
+}
+
+/**
+ * The shadow of an object: its outline in the shadow colour, blurred and shifted, drawn behind it.
+ * It is a layer of its own on purpose. A filter on the object itself would turn its text into a
+ * picture in PDF export, and text-shadow writes every word twice. This layer always has a filter,
+ * so it is the only part that becomes a picture.
+ * turn = how far the object is turned on the slide: the shadow falls in slide directions, so the offset is turned back.
+ */
+function ShadowLayer({ c, turn }: { c: Component; turn: number }): React.JSX.Element | null {
+  const theme = useTheme()
+  if (c.type === 'latex' || c.type === 'group' || !c.props.shadow) return null
+  const s = c.props.shadow
+  const color = resolveColor(s.color, theme)
+  const o = toLocal(s.x, s.y, turn)
+  const body = (): React.JSX.Element => {
+    switch (c.type) {
+      case 'text':
+        return <RichTextView content={c.props.content} box={c.props} shrink={c.props.autofit === 'shrink'} />
+      case 'shape':
+        // Without a fill, only the outline and the text cast a shadow.
+        return <ShapeView c={{ ...c, props: { ...c.props, fill: hasFill(c.props.fill) ? color : c.props.fill, stroke: { ...c.props.stroke, color } } }} />
+      case 'line':
+        return <LineView c={{ ...c, props: { ...c.props, stroke: { ...c.props.stroke, color } } }} />
+      case 'image':
+      case 'video':
+        return <div style={{ width: '100%', height: '100%', borderRadius: c.props.radius, background: color }} />
+    }
+  }
+  return (
+    <div className="shadow-layer" aria-hidden="true" style={{ filter: `blur(${s.blur / 2}px)`, opacity: s.opacity, translate: `${o.dx}px ${o.dy}px`, ['--shadow-ink' as string]: color }}>
+      {body()}
+    </div>
+  )
+}
+
+const hasFill = (fill: string): boolean => fill !== 'none' && fill !== 'transparent'
+
+function Body({ c, turn, showPlaceholder, videoMode, onPreviewEnd }: { c: Component; turn: number; showPlaceholder: boolean; videoMode: VideoMode; onPreviewEnd?: () => void }): React.JSX.Element {
   const theme = useTheme()
   switch (c.type) {
     case 'text':
@@ -453,8 +559,8 @@ function Node({ c, showPlaceholder, videoMode, onPreviewEnd }: { c: Component; s
           {c.children.map((k) => {
             const l = boundsOf(k)
             return (
-              <div key={k.id} className={`comp type-${k.type}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h }}>
-                <Node c={k} showPlaceholder={false} videoMode={videoMode === 'preview' ? 'still' : videoMode} />
+              <div key={k.id} className={`comp type-${k.type}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(k) }}>
+                <Node c={k} turn={turn + rotationOf(k)} showPlaceholder={false} videoMode={videoMode === 'preview' ? 'still' : videoMode} />
               </div>
             )
           })}

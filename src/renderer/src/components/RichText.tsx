@@ -13,6 +13,14 @@ export interface TextBox {
   color: string
   align: 'left' | 'center' | 'right'
   valign: 'top' | 'middle' | 'bottom'
+  /** Room between the edge of the box and the text, in slide pixels. */
+  padding?: { t: number; r: number; b: number; l: number }
+}
+
+/** The CSS padding of a text area. The display and the editor use the same one. */
+export const paddingCss = (box: TextBox): string | undefined => {
+  const p = box.padding
+  return p && (p.t || p.r || p.b || p.l) ? `${p.t}px ${p.r}px ${p.b}px ${p.l}px` : undefined
 }
 
 const JUSTIFY = { top: 'flex-start', middle: 'center', bottom: 'flex-end' } as const
@@ -107,7 +115,10 @@ export function fitText(box: HTMLElement | null, enabled: boolean): void {
   if (!enabled) return set('1')
   let scale = 1
   set('1')
-  while (rt.scrollHeight > box.clientHeight + 1 && scale > 0.25) {
+  // The room for the text is the box without its padding.
+  const cs = getComputedStyle(box)
+  const room = box.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0)
+  while (rt.scrollHeight > room + 1 && scale > 0.25) {
     scale *= 0.94
     set(scale.toFixed(3))
   }
@@ -122,7 +133,7 @@ export function RichTextView(props: { content: RichText; box: TextBox; shrink?: 
   const numbers = listNumbers(content)
   const showPlaceholder = placeholder !== undefined && isEmpty(content)
   return (
-    <div className="rt-box" ref={ref} style={{ justifyContent: JUSTIFY[box.valign] }}>
+    <div className="rt-box" ref={ref} style={{ justifyContent: JUSTIFY[box.valign], padding: paddingCss(box) }}>
       <div className={'rt' + (showPlaceholder ? ' rt-placeholder' : '')} style={cssToReact(styleString(rootStyle(box, theme)))}>
         {showPlaceholder ? (
           <p>{placeholder}</p>

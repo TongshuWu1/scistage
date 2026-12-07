@@ -42,12 +42,16 @@ input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid
 .props-panels::-webkit-scrollbar-thumb { border-radius: 3px; background: transparent; }
 .props-panels:hover::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text-muted) 55%, transparent); }
 .props-none { margin: var(--sp-4) var(--sp-3); font-size: 12px; line-height: 1.45; color: var(--text-muted); }
-.props-panels:has(.prop-panel .prop-row, .prop-panel .prop-free) > .props-none { display: none; }
+.props-panels:has(.prop-panel .prop-row, .prop-panel .prop-free, .prop-panel .prop-panel-extra) > .props-none { display: none; }
 
 /* ---- a panel: 36 px header, rows 8 px apart, a line under it ---- */
 .prop-panel { border-bottom: 1px solid var(--border); }
 /* Nothing in it applies, or the search hides every row: the panel is not shown at all. */
-.prop-panel:not(:has(.prop-row, .prop-free)) { display: none; }
+.prop-panel:not(:has(.prop-row, .prop-free, .prop-panel-extra)) { display: none; }
+.prop-panel-extra { flex: none; display: flex; align-items: center; }
+.prop-panel-extra .prop-switch { min-height: 0; }
+/* A panel that is only its header (a shadow that is switched off) needs no room below it. */
+.prop-panel-body:empty { padding: 0; }
 .prop-panel-head { display: flex; align-items: center; padding-right: var(--sp-2); }
 .prop-panel-title { flex: 1; display: flex; align-items: center; justify-content: flex-start; gap: 6px; height: 36px; padding: 0 var(--sp-1) 0 10px; border: 0; border-radius: 0; background: transparent; color: var(--text); font: 600 13px var(--font-ui); text-align: left; cursor: pointer; user-select: none; }
 .prop-panel-title svg { flex: none; color: var(--text-muted); transition: rotate var(--t-panel); }

@@ -1,5 +1,6 @@
 import { useContext, useSyncExternalStore, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
+import { matchesQuery } from '@core/library'
 import { PropsUi } from './widgets'
 
 /**
@@ -55,7 +56,8 @@ export function PropPanel({ id, title, defaultOpen = true, siblings = [], extra,
           <ChevronDown size={14} strokeWidth={1.75} aria-hidden />
           {title}
         </button>
-        {extra}
+        {/* While searching, the header item shows only when the panel itself is what was searched for. */}
+        {extra && (query.trim() === '' || matchesQuery(title, query)) && <span className="prop-panel-extra">{extra}</span>}
       </div>
       {/* The body stays in the page while folded, so that folding can be animated; `inert` keeps it out of reach. */}
       <div className="prop-panel-fold" inert={!open}>

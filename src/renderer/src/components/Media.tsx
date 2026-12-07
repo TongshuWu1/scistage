@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Crop, ImageComponent, Layout, VideoComponent } from '@core/schema'
 import { clampBoxToFrame, uncroppedFrame } from '@core/assets'
-import { HANDLES, resize, type Handle } from '@core/geometry'
+import { HANDLES, resize, toLocal, type Handle } from '@core/geometry'
 import { resolveColor } from '@core/theme'
 import { useAssetUrl, useTheme } from './Theme'
 
@@ -155,6 +155,8 @@ export function VideoView({ c, mode, onPreviewEnd }: { c: VideoComponent; mode: 
 export function CropOverlay(props: {
   c: ImageComponent
   scale: number
+  /** How far the picture is turned on the slide, in degrees. The crop box is dragged in the picture's own frame. */
+  turn?: number
   onApply: (box: Layout, frame: Layout) => void
   onCancel: () => void
 }): React.JSX.Element {
@@ -198,8 +200,7 @@ export function CropOverlay(props: {
   const move = (e: React.PointerEvent): void => {
     const d = drag.current
     if (!d) return
-    const dx = (e.clientX - d.x) / scale
-    const dy = (e.clientY - d.y) / scale
+    const { dx, dy } = toLocal((e.clientX - d.x) / scale, (e.clientY - d.y) / scale, props.turn ?? 0)
     if (d.mode === 'move') {
       const x = Math.min(Math.max(d.orig.x + dx, frame.x), frame.x + frame.w - d.orig.w)
       const y = Math.min(Math.max(d.orig.y + dy, frame.y), frame.y + frame.h - d.orig.h)

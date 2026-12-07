@@ -49,13 +49,15 @@ export function ColorPicker(props: {
   disabled?: boolean
   /** Only plain colours, no theme references. Used when editing the theme itself. */
   plainOnly?: boolean
+  /** A plain colour offered before the theme colours, e.g. Black for shadows. */
+  first?: { label: string; value: string }
   /** Adds a "None" button, e.g. to remove a highlight. */
   onClear?: () => void
   /** Custom button content (toolbar). Without it the button shows a swatch and the colour's name. */
   children?: React.ReactNode
   className?: string
 }): React.JSX.Element {
-  const { value, onChange, title, disabled = false, plainOnly = false, onClear, children, className } = props
+  const { value, onChange, title, disabled = false, plainOnly = false, first, onClear, children, className } = props
   const theme = useTheme()
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState({ left: 0, top: 0 })
@@ -161,6 +163,7 @@ export function ColorPicker(props: {
             <>
               <div className="color-heading">Theme colors</div>
               <div className="swatches">
+                {first && <button type="button" className={'swatch-btn' + (value === first.value ? ' on' : '')} title={first.label} aria-label={first.label} style={{ background: first.value }} {...keep} onClick={() => pick(first.value)} />}
                 {THEME_COLORS.map((n) => (
                   <button
                     key={n}

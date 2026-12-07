@@ -59,12 +59,15 @@ export function setLayout(deck: Deck, slideId: string, compId: string, layout: L
 /** A new text box or equation as Insert makes it, without an id yet. */
 export function starterObject(type: 'text' | 'latex'): Omit<TextComponent, 'id'> | Omit<LatexComponent, 'id'> {
   return type === 'latex'
-    ? { type: 'latex', layout: { x: 460, y: 440, w: 1000, h: 200 }, step: 0, props: { latex: 'E = mc^2', fontSize: 72, color: themeRef('text') } }
+    ? { type: 'latex', layout: { x: 460, y: 440, w: 1000, h: 200 }, step: 0, rotation: 0, locked: false, hidden: false, props: { latex: 'E = mc^2', fontSize: 72, color: themeRef('text') } }
     : {
         type: 'text',
         layout: { x: 460, y: 480, w: 1000, h: 120 },
         step: 0,
-        props: { content: [], fontSize: 40, bold: false, italic: false, font: 'sans', color: themeRef('text'), align: 'left', valign: 'top', autofit: 'none' }
+        rotation: 0,
+        locked: false,
+        hidden: false,
+        props: { content: [], fontSize: 40, bold: false, italic: false, font: 'sans', color: themeRef('text'), align: 'left', valign: 'top', autofit: 'none', padding: { t: 0, r: 0, b: 0, l: 0 }, shadow: null }
       }
 }
 
@@ -200,7 +203,7 @@ export function reorderComponent(deck: Deck, slideId: string, compId: string, to
 
 export function addSlide(deck: Deck, afterIndex: number, layout: SlideLayout = 'content'): { deck: Deck; index: number } {
   const make = idMaker(deck)
-  const slide: Slide = { id: make('slide'), background: { kind: 'theme' }, notes: '', components: layoutComponents(layout, make) }
+  const slide: Slide = { id: make('slide'), background: { kind: 'theme' }, notes: '', layout: null, components: layoutComponents(layout, make) }
   const slides = [...deck.slides]
   slides.splice(afterIndex + 1, 0, slide)
   return { deck: { ...deck, slides }, index: afterIndex + 1 }

@@ -145,6 +145,10 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .h-sw { left: 0; top: 100%; cursor: nesw-resize; }
 .h-w { left: 0; top: 50%; cursor: ew-resize; }
 .handle.line-handle { cursor: crosshair; }
+.handle.rotate-handle { left: 50%; top: calc(-24px * var(--inv)); cursor: var(--cursor-rotate); }
+.handle.rotate-handle::before { content: ''; position: absolute; left: 50%; top: 100%; width: calc(1.5px * var(--inv)); height: calc(15px * var(--inv)); margin-left: calc(-0.75px * var(--inv)); background: var(--accent); pointer-events: none; }
+.angle-label { position: absolute; z-index: 3; translate: calc(16px * var(--inv)) calc(16px * var(--inv)); scale: var(--inv); transform-origin: 0 0; padding: 2px 7px; border-radius: 4px; background: var(--ink); color: var(--halo); font: 600 12px/1.4 system-ui, 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.crop-turn { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .guide { position: absolute; background: var(--guide); pointer-events: none; }
 .guide-v { top: 0; bottom: 0; width: calc(1px * var(--inv)); }
 .guide-h { left: 0; right: 0; height: calc(1px * var(--inv)); }

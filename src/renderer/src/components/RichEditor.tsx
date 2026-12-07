@@ -20,7 +20,7 @@ import {
   type RichText
 } from '@core/richtext'
 import { CLEAN_LIGHT, FontChoice, type Theme } from '@core/theme'
-import { fitText, justifyOf, paragraphAttrs, rootStyle, runStyle, styleString, type TextBox } from './RichText'
+import { fitText, justifyOf, paddingCss, paragraphAttrs, rootStyle, runStyle, styleString, type TextBox } from './RichText'
 
 // ---- the editor's document: our paragraphs and runs, nothing else ----------------
 
@@ -424,7 +424,7 @@ export function RichEditor(props: { content: RichText; box: TextBox; theme: Them
   }, [])
 
   return (
-    <div className="rt-box" ref={boxRef} style={{ justifyContent: justifyOf(box.valign) }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+    <div className="rt-box" ref={boxRef} style={{ justifyContent: justifyOf(box.valign), padding: paddingCss(box) }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
       <div className="rt-mount" ref={mount} />
     </div>
   )

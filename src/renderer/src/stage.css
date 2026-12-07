@@ -22,13 +22,19 @@
 /* ---- shapes, lines, groups ---- */
 .shape { position: relative; width: 100%; height: 100%; }
 .shape svg { position: absolute; inset: 0; display: block; overflow: visible; }
-.shape-text { position: absolute; inset: 0; padding: 12px 20px; }
+.shape-text { position: absolute; inset: 0; }
 .shape-text-inner { white-space: pre-wrap; overflow-wrap: break-word; }
 .comp.type-line { pointer-events: none; }
 .comp.type-line .line { position: absolute; left: 0; top: 0; display: block; }
 
+/* ---- shadows: a copy of the object in the shadow colour, behind it. Never clickable, never read out. ---- */
+.shadow-layer { position: absolute; inset: 0; pointer-events: none; user-select: none; }
+.shadow-layer * { pointer-events: none !important; }
+.shadow-layer .rt, .shadow-layer .rt * { color: var(--shadow-ink) !important; background-color: transparent !important; border-color: var(--shadow-ink) !important; }
+.shadow-layer + * { position: relative; }
+
 /* ---- rich text: one block of rules for both the display and the in-box editor ---- */
-.rt-box { width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.rt-box { width: 100%; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; }
 .rt-mount { display: contents; }
 .rt { width: 100%; flex: none; line-height: 1.3; white-space: pre-wrap; overflow-wrap: break-word; outline: none; }
 .rt p { margin: 0; position: relative; padding-left: calc(var(--lvl, 0) * 1.5em); }

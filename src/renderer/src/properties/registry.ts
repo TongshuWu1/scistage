@@ -5,7 +5,7 @@ import { equationPanel } from './panels/equation'
 import { imagePanel, videoPanel } from './panels/media'
 import { arrangePanel, insideGroupPanel, transformPanel, visibilityPanel } from './panels/object'
 import { slideBackgroundPanel, slideNotesPanel } from './panels/slide'
-import { borderPanel, cornersPanel, endsPanel, fillPanel, outlinePanel, shapePanel } from './panels/style'
+import { borderPanel, cornersPanel, endsPanel, fillPanel, outlinePanel, shadowPanel, shapePanel } from './panels/style'
 import { fontPanel, paragraphPanel, textBoxPanel } from './panels/text'
 
 /**
@@ -24,6 +24,7 @@ export const PANELS: PanelDef[] = [
   endsPanel,
   borderPanel,
   cornersPanel,
+  shadowPanel,
   fontPanel,
   paragraphPanel,
   textBoxPanel,

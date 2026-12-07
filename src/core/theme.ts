@@ -258,3 +258,5 @@ export const BLANK_HEX = '#ffffff'
 export const EXAMPLE_HEX = '#1f2328'
 /** The fill a shape gets back when "No fill" is switched off. */
 export const DEFAULT_SHAPE_FILL = '#dbe7fb'
+/** The colour shadows start with, offered first in the shadow colour picker. */
+export const SHADOW_BLACK = '#000000'
