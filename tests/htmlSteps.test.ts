@@ -201,7 +201,7 @@ describe('mapCapturedDeck with recorded presses', () => {
     expect(list).toMatchObject({ type: 'text', props: { reveal: 'paragraphs' } })
     expect(callout!.html?.classes).toEqual(['callout', 'fragment', 'highlight-red'])
     expect(summary(s)).toEqual([[`${list!.id}:fade-in`], [], [], [`${callout!.id}:classes {"add":"visible","remove":""}`]])
-    expect(report.clicks).toEqual({ beats: 4, animations: 2, left: ['Slide 1, the list “one two three”: its items came in with different effects; all now use the first item’s.'] })
+    expect(report.clicks).toEqual({ beats: 4, animations: 2, interactions: [], left: ['Slide 1, the list “one two three”: its items came in with different effects; all now use the first item’s.'] })
     expect(report.notMapped).toContain(report.clicks.left[0])
   })
 
@@ -286,5 +286,16 @@ describe('clicks on objects of an imported slide', () => {
     expect(summary(s).map((b) => b.map((x) => x.split(':')[1]!.split(' ')[0]))).toEqual([['fade-in'], ['classes']])
     expect(motionProblem(s)).toBeNull()
     expect(deck.schemaVersion).toBe(SCHEMA_VERSION)
+  })
+})
+
+describe('click interactions (recorded for A3 triggers)', () => {
+  it('are named in the report as kept for later', () => {
+    const slide = slideOf([el('div', 'card', el('b', undefined, 'robot dog'), el('p', 'ans', 'It learns to fall'))], [])
+    slide.clicks = [{ path: '0', diff: step({ classes: [{ path: '0', added: ['open'], removed: [] }], shown: ['0/1'] }), toggles: true }]
+    const { report, deck } = mapCapturedDeck(deckOf(slide))
+    expect(report.clicks.interactions).toEqual(['Slide 1, the <div> “robot dog It learns to fall”: adds the class open, shows more (and back on a second click) when clicked; kept for later, when clicks on objects come.'])
+    expect(report.notMapped).toContain(report.clicks.interactions[0])
+    expect(deck.slides[0]!.beats).toEqual([])
   })
 })

@@ -49,6 +49,8 @@ try {
   c.ok('the class that showed it is recorded', second[0].classes.some((x) => x.added.includes('shown')), JSON.stringify(second[0].classes))
   const pillRan = second[2].ran?.['2']
   c.ok('the transition that showed the pill is recorded (spec I4)', pillRan && pillRan.props.includes('opacity') && pillRan.props.includes('transform') && Math.round(pillRan.ms) === 400, JSON.stringify(second[2].ran))
+  c.equal('clicking the pill was recorded, as a toggle', (d.slides[1].clicks ?? []).map((k) => [k.path, k.diff.classes.map((x) => x.added).flat(), k.toggles]), [['2', ['picked'], true]])
+  c.equal('no other slide has click interactions', d.slides.filter((s, i) => i !== 1 && s.clicks).length, 0)
   c.match('with where it rose from', pillRan?.from?.transform ?? '', /translateY\(20px\)|matrix\(1, 0, 0, 1, 0, 20\)/)
 
   // ---- what is on the slides ----
@@ -122,6 +124,8 @@ try {
   ])
   c.equal('the pill rises with the deck’s own timing', [sd.slides[1].beats[2].items[0].ms, sd.slides[1].beats[2].items[0].ease], [400, 'slowDown'])
   c.equal('the pill keeps the classes it has while it shows', pill.html.classes, ['pill', 'later', 'shown'])
+  const mappingNow = JSON.parse(readFileSync(doneFile, 'utf8'))
+  c.match('the report keeps the click on the pill for later', mappingNow.mapping.clicks.interactions.join('\n'), /Slide 2, the paragraph “All three shown”: adds the class picked \(and back on a second click\) when clicked; kept for later/)
   c.equal('the picture points at the copy', sd.slides[2].components[1].props.src, 'assets/mark.svg')
   c.ok('the canvas keeps its poster', existsSync(join(out, sd.slides[3].components[1].props.poster)), sd.slides[3].components[1].props.poster)
   c.equal('what code made stays HTML (with its classes)', sd.slides[0].components[2].html.classes, ['by-code'])

@@ -66,6 +66,8 @@
     if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') next()
     if (e.key === 'ArrowLeft' || e.key === 'PageUp') prev()
   })
+  // Something that changes when clicked (spec I4 records it for click triggers, kept for later).
+  document.querySelector('.pill').addEventListener('click', (e) => e.currentTarget.classList.toggle('picked'))
   // An element no one wrote in the HTML: the capture must mark it as made by code.
   const badge = document.createElement('p')
   badge.className = 'by-code'

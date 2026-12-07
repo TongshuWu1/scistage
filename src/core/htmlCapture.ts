@@ -52,6 +52,16 @@ export interface StepDiff {
   ran?: Record<string, TransitionRan>
 }
 
+/** What clicking one element did, at the slide's last step. */
+export interface ClickInteraction {
+  /** The element that listens for clicks. */
+  path: string
+  /** What changed when it was clicked once. */
+  diff: StepDiff
+  /** A second click put everything back (a toggle). */
+  toggles: boolean
+}
+
 /** The CSS transitions one element ran on a press, taken together. */
 export interface TransitionRan {
   /** The properties that moved, such as ["opacity", "transform"]. */
@@ -98,6 +108,11 @@ export interface CapturedSlide {
   frame: number
   /** The recorded steps, in order. Empty for a slide without steps. Null if they could not be recorded. */
   steps: StepDiff[] | null
+  /**
+   * Elements that change when clicked (spec I 8: the RL card that opens), found by their click listeners
+   * and clicked once at the last step. Kept for A3 click triggers. Absent in older captures.
+   */
+  clicks?: ClickInteraction[]
   elements: CapturedElement[]
   /** Speaker notes found on the slide (reveal aside.notes, data-notes, .notes, .note), as plain text. */
   notes: string

@@ -312,6 +312,25 @@
     })
 
   /**
+   * Spec I4, click interactions (recorded now, turned into A3 triggers later). pathIn names an element
+   * the capture found a click listener on; poke clicks it without the click bubbling, so a deck that
+   * moves on when the page is clicked does not move.
+   */
+  ss.pathIn = (i, el) => {
+    const slide = ss.els[i]
+    if (!slide || !(el instanceof Element) || !slide.contains(el)) return null
+    return el === slide ? '' : pathOf(slide, el)
+  }
+  ss.poke = (i, path) => {
+    const slide = ss.els[i]
+    if (!slide) return false
+    let el = slide
+    if (path !== '') for (const k of path.split('/')) { el = el && el.children[+k]; if (!el) return false }
+    el.dispatchEvent(new MouseEvent('click', { bubbles: false, cancelable: true, view: window }))
+    return true
+  }
+
+  /**
    * For the screenshot only: hide what is fixed on the window outside slide i (counters, progress bars,
    * key hints), which an import turns into SciStage's own controls. showChrome() puts it back.
    */
