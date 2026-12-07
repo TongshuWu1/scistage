@@ -66,6 +66,13 @@ export function runStyle(r: { color?: unknown; size?: unknown; font?: unknown; h
 
 export const mathHtml = (latex: string): string => katex.renderToString(latex, { throwOnError: false, trust: false, output: 'html' })
 
+/** A CSS property name as React spells it: font-size → fontSize, -webkit-x → WebkitX; custom properties stay. */
+export const reactKey = (k: string): string =>
+  k.startsWith('--') ? k : k.replace(/^-(webkit|moz|ms)-/, (_, v: string) => (v === 'ms' ? 'ms-' : v.charAt(0).toUpperCase() + v.slice(1) + '-')).replace(/-([a-z])/g, (_, c: string) => c.toUpperCase())
+
+/** Inline style by CSS property name, for React. */
+export const reactStyle = (style: Record<string, string>): React.CSSProperties => Object.fromEntries(Object.entries(style).map(([k, v]) => [reactKey(k), v])) as React.CSSProperties
+
 const cssToReact = (css: string): React.CSSProperties =>
   Object.fromEntries(
     css
@@ -73,12 +80,11 @@ const cssToReact = (css: string): React.CSSProperties =>
       .filter(Boolean)
       .map((d) => {
         const i = d.indexOf(': ')
-        const k = d.slice(0, i)
-        return [k.startsWith('--') ? k : k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()), d.slice(i + 2)]
+        return [reactKey(d.slice(0, i)), d.slice(i + 2)]
       })
   ) as React.CSSProperties
 
-function RunView({ r, theme }: { r: Run; theme: Theme }): React.JSX.Element {
+export function RunView({ r, theme }: { r: Run; theme: Theme }): React.JSX.Element {
   const style = runStyle(r, theme)
   if (isMath(r)) return <span className="rt-math" style={style ? cssToReact(style) : undefined} dangerouslySetInnerHTML={{ __html: mathHtml(r.math) }} />
   // Nesting order matches what the editor produces, innermost first.
@@ -98,6 +104,15 @@ function RunView({ r, theme }: { r: Run; theme: Theme }): React.JSX.Element {
   if (r.underline) el = <u>{el}</u>
   if (r.italic) el = <em>{el}</em>
   if (r.bold) el = <strong>{el}</strong>
+  // A styled span from an HTML deck is the outermost element, so the deck's CSS sees it as the original did.
+  if (r.span) {
+    const Tag = r.span.tag as 'span'
+    el = (
+      <Tag className={r.span.classes?.join(' ') || undefined} id={r.span.id} style={r.span.style ? reactStyle(r.span.style) : undefined}>
+        {el}
+      </Tag>
+    )
+  }
   return <>{el}</>
 }
 

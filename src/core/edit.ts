@@ -33,7 +33,7 @@ function mapSlide(deck: Deck, slideId: string, fn: (s: Slide) => Slide): Deck {
   return { ...deck, slides: deck.slides.map((s) => (s.id === slideId ? fn(s) : s)) }
 }
 
-const PREFIX: Record<Component['type'], string> = { text: 'text', latex: 'eq', image: 'image', video: 'video', shape: 'shape', line: 'line', group: 'group' }
+const PREFIX: Record<Component['type'], string> = { text: 'text', latex: 'eq', image: 'image', video: 'video', shape: 'shape', line: 'line', group: 'group', html: 'html', vector: 'vector', table: 'table', canvas: 'canvas' }
 export const prefixOf = (c: { type: Component['type'] }): string => PREFIX[c.type]
 
 /** Move a position diagonally until it is not exactly on top of an existing object. */
@@ -278,6 +278,8 @@ export function replaceAsset(deck: Deck, from: string, to: string): { deck: Deck
   const swap = (src: string): string => (src === from ? (count++, to) : src)
   const walk = (c: Component): Component => {
     if (c.type === 'image') return c.props.src === from ? { ...c, props: { ...c.props, src: swap(c.props.src) } } : c
+    if (c.type === 'html') return c.props.poster === from ? { ...c, props: { ...c.props, poster: swap(c.props.poster) } } : c
+    if (c.type === 'canvas') return c.props.poster === from ? { ...c, props: { ...c.props, poster: swap(c.props.poster) } } : c
     if (c.type === 'video') {
       if (c.props.src !== from && c.props.poster !== from) return c
       return { ...c, props: { ...c.props, src: swap(c.props.src), ...(c.props.poster !== undefined ? { poster: swap(c.props.poster) } : {}) } }
@@ -298,7 +300,7 @@ export function replaceAsset(deck: Deck, from: string, to: string): { deck: Deck
 export function slidesUsing(deck: Deck, srcs: string[]): number[] {
   const wanted = new Set(srcs)
   const uses = (c: Component): boolean =>
-    c.type === 'image' ? wanted.has(c.props.src) : c.type === 'video' ? wanted.has(c.props.src) || (c.props.poster !== undefined && wanted.has(c.props.poster)) : c.type === 'group' ? c.children.some(uses) : false
+    c.type === 'image' ? wanted.has(c.props.src) : c.type === 'video' ? wanted.has(c.props.src) || (c.props.poster !== undefined && wanted.has(c.props.poster)) : c.type === 'html' || c.type === 'canvas' ? c.props.poster !== undefined && wanted.has(c.props.poster) : c.type === 'group' ? c.children.some(uses) : false
   const bgUses = (b: { kind: string; src?: string }): boolean => b.kind === 'image' && b.src !== undefined && wanted.has(b.src)
   return deck.slides.flatMap((s, i) => (bgUses(s.background) || s.components.some(uses) || (bgUses(deck.theme.background) && s.background.kind === 'theme') ? [i] : []))
 }

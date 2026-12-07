@@ -1,4 +1,5 @@
 import { MIME, extensionOf } from './assets'
+import { mapUrls } from './css'
 import type { Component, Deck } from './schema'
 import { serializeDeck } from './schema'
 import type { Background } from './theme'
@@ -34,12 +35,24 @@ export function deckAssets(deck: Deck): string[] {
     else if (c.type === 'video') {
       found.add(c.props.src)
       if (c.props.poster) found.add(c.props.poster)
+    } else if (c.type === 'html' || c.type === 'canvas') {
+      // Spec I: the picture of a canvas or of a part that needs code (an iframe).
+      if (c.props.poster) found.add(c.props.poster)
     } else if (c.type === 'group') c.children.forEach(walk)
   }
   fromBackground(deck.theme.background)
   for (const s of deck.slides) {
     fromBackground(s.background)
     s.components.forEach(walk)
+  }
+  // Spec I: the deck's own fonts, and the files its stylesheet points at (background pictures, masks).
+  for (const f of deck.fonts ?? []) found.add(f.file)
+  for (const css of [deck.styles?.css, deck.styles?.docCss]) {
+    if (!css) continue
+    mapUrls(css, (u) => {
+      if (/^assets\/[A-Za-z0-9._-]+$/.test(u)) found.add(u)
+      return u
+    })
   }
   return [...found]
 }
@@ -67,7 +80,7 @@ const DATA_MARK = '<!--scistage:data-->'
  * A page that may run its own inline code and show what is embedded in it, and nothing
  * else: no request to any server is allowed. Used for the single-file export.
  */
-export const SINGLE_FILE_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:"
+export const SINGLE_FILE_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:"
 
 const assetOpen = (src: string): string => `<script type="application/octet-stream" data-asset="${escapeHtml(src)}" data-mime="${escapeHtml(mimeOf(src))}">`
 const ASSET_CLOSE = '</script>\n    '
