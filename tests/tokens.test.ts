@@ -35,6 +35,8 @@ const TEXT_PAIRS: [string, string][] = [
   ['--text-muted', '--bg-sunken'],
   ['--text-muted', '--bg-hover'],
   ['--text-muted', '--bg-app'],
+  // Hints on the canvas around the slide (spec V8), at its lightest point.
+  ['--text-muted', '--canvas-center'],
   ['--on-accent', '--accent'],
   ['--accent', '--bg-surface'],
   ['--on-accent-soft', '--accent-soft'],
@@ -48,14 +50,17 @@ const OUTLINE_PAIRS: [string, string][] = [
   ['--border-control', '--bg-surface'],
   ['--border-control', '--bg-sunken'],
   ['--text-disabled', '--bg-surface'],
-  ['--accent', '--bg-app']
+  ['--accent', '--bg-app'],
+  // A selection that pokes past the slide must still show on the canvas.
+  ['--accent', '--canvas-center'],
+  ['--accent', '--canvas-edge']
 ]
 
 describe('colour tokens', () => {
   const t = tokens()
 
   it('defines every colour token', () => {
-    for (const name of ['--bg-app', '--bg-surface', '--bg-sunken', '--bg-hover', '--bg-active', '--border', '--border-control', '--text', '--text-muted', '--text-disabled', '--accent', '--on-accent', '--accent-soft', '--on-accent-soft', '--danger', '--success', '--warning']) {
+    for (const name of ['--bg-app', '--bg-surface', '--bg-sunken', '--bg-hover', '--bg-active', '--border', '--border-control', '--text', '--text-muted', '--text-disabled', '--accent', '--on-accent', '--accent-soft', '--on-accent-soft', '--danger', '--success', '--warning', '--canvas-center', '--canvas-edge']) {
       expect(t[name], name).toMatch(/^#[0-9a-f]{6}$/)
     }
   })
@@ -66,6 +71,17 @@ describe('colour tokens', () => {
 
   it.each(OUTLINE_PAIRS)('%s on %s is visible (3:1)', (fg, bg) => {
     expect(contrast(t[fg]!, t[bg]!)).toBeGreaterThanOrEqual(3)
+  })
+})
+
+describe('canvas', () => {
+  it('lifts in the middle: the centre is lighter than the edge (spec V8)', () => {
+    const t = tokens()
+    expect(luminance(t['--canvas-center']!)).toBeGreaterThan(luminance(t['--canvas-edge']!))
+  })
+  it('keeps the slide ring and selection as tokens, not colour values in app.css', () => {
+    expect(css).toMatch(/--slide-ring:\s*rgba\(255, 255, 255, \.08\)/)
+    expect(css).toMatch(/--selection:\s*color-mix\(in srgb, var\(--accent\) 85%, transparent\)/)
   })
 })
 
