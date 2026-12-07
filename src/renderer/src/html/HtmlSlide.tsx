@@ -31,6 +31,10 @@ export interface HtmlDrawState {
   step: number | null
   /** The objects of the slide that are not on it at that click (they come later, or have left). They keep their room. */
   hidden?: string[]
+  /** How far a click has moved an object from its saved place. An object in the page flow is shifted by it (translate); a free one sits at its x/y anyway. */
+  offsets?: Record<string, { x: number; y: number }>
+  /** Text shown one paragraph per click: how many of its paragraphs are there. The others keep their room. */
+  paragraphs?: Record<string, number>
   /** Drawn in the editor: objects hidden while editing are not shown, animations can be paused. */
   editing: boolean
   /** Videos play (the slide show) or show a still. */
@@ -73,6 +77,8 @@ export function HtmlSlide(props: {
   /** Pause CSS animations (View > Pause Animations while editing). */
   paused?: boolean
   hostRef?: (el: HTMLDivElement | null) => void
+  /** Called once the slide's elements are in the shadow root (one step after the host itself is drawn). */
+  onDrawn?: () => void
   hostProps?: React.HTMLAttributes<HTMLDivElement>
 }): React.JSX.Element {
   const { deck, slide, state } = props
@@ -83,6 +89,11 @@ export function HtmlSlide(props: {
     const h = host.current
     if (h) setShadow(h.shadowRoot ?? h.attachShadow({ mode: 'open' }))
   }, [])
+
+  const onDrawn = props.onDrawn
+  useLayoutEffect(() => {
+    if (shadow) onDrawn?.()
+  }, [shadow, onDrawn])
 
   useDocCss(deck, assetUrl)
   const deckCss = useMemo(() => withAssetUrls(deck.styles?.css ?? '', assetUrl), [deck.styles?.css, assetUrl])
@@ -165,6 +176,8 @@ function placement(c: Component, parent: Arrange, state: HtmlDrawState): { style
     Object.assign(style, { position: 'absolute', left: c.layout.x, top: c.layout.y, width: c.layout.w, height: c.layout.h })
     attrs['data-ss-free'] = ''
   }
+  const moved = parent === 'flow' ? state.offsets?.[c.id] : undefined
+  if (moved) style.translate = `${moved.x}px ${moved.y}px`
   if (c.type !== 'line' && c.rotation !== 0) style.rotate = `${c.rotation}deg`
   // Hidden keeps its space, as fragments do, so the rest of a flow layout does not move.
   const notYet = state.hidden?.includes(c.id) ?? false
@@ -183,7 +196,7 @@ function Obj({ c, parent }: { c: Component; parent: Arrange }): React.JSX.Elemen
       if (state.editingId === c.id && state.renderEditor) return <EditingText c={c} tag={tag} props={p} render={state.renderEditor} />
       return (
         <Element tag={tag} props={p}>
-          <TextContent content={c.props.content} tag={tag} />
+          <TextContent content={c.props.content} tag={tag} shown={state.paragraphs?.[c.id] ?? c.props.content.length} />
         </Element>
       )
     case 'latex':
@@ -245,9 +258,9 @@ function Runs({ p }: { p: Paragraph }): React.JSX.Element {
 }
 
 /** A paragraph that has its own element (li.done, p.lead). */
-function ParaElement({ p, tag, children }: { p: Paragraph; tag: string; children?: React.ReactNode }): React.JSX.Element {
+function ParaElement({ p, tag, mark, children }: { p: Paragraph; tag: string; mark?: Record<string, string>; children?: React.ReactNode }): React.JSX.Element {
   return (
-    <Element tag={p.html?.tag ?? tag} props={identityProps(p.html)}>
+    <Element tag={p.html?.tag ?? tag} props={{ ...identityProps(p.html), ...mark }}>
       <Runs p={p} />
       {children}
     </Element>
@@ -259,14 +272,22 @@ function ParaElement({ p, tag, children }: { p: Paragraph; tag: string; children
  * - in ul/ol, each paragraph is an li (its classes kept), deeper levels as nested lists;
  * - in pre, paragraphs are lines;
  * - otherwise paragraphs with their own element are drawn as it, the others are joined by line breaks.
+ *
+ * `shown` is given for a text object of its own: each paragraph then carries its number (the animations find
+ * it by that), and the paragraphs from `shown` on are hidden in place.
  */
-export function TextContent({ content, tag }: { content: RichText; tag: string }): React.JSX.Element {
-  if (tag === 'ul' || tag === 'ol') return <ListItems paras={content} level={0} listTag={tag} />
+export function TextContent({ content, tag, shown }: { content: RichText; tag: string; shown?: number }): React.JSX.Element {
+  const mark = (p: Paragraph): Record<string, string> | undefined => {
+    if (shown === undefined) return undefined
+    const i = content.indexOf(p)
+    return { 'data-ss-para': String(i), ...(i >= shown ? { 'data-ss-hidden': '' } : {}) }
+  }
+  if (tag === 'ul' || tag === 'ol') return <ListItems paras={content} level={0} listTag={tag} mark={mark} />
   if (tag === 'pre') {
     return (
       <>
         {content.map((p, i) => (
-          <span key={i}>
+          <span key={i} {...mark(p)}>
             {i > 0 && '\n'}
             <Runs p={p} />
           </span>
@@ -278,9 +299,9 @@ export function TextContent({ content, tag }: { content: RichText; tag: string }
     <>
       {content.map((p, i) =>
         p.html ? (
-          <ParaElement key={i} p={p} tag="p" />
+          <ParaElement key={i} p={p} tag="p" mark={mark(p)} />
         ) : (
-          <span key={i} style={{ display: 'contents' }}>
+          <span key={i} style={{ display: 'contents' }} {...mark(p)}>
             {i > 0 && !content[i - 1]!.html && <br />}
             <Runs p={p} />
           </span>
@@ -291,7 +312,7 @@ export function TextContent({ content, tag }: { content: RichText; tag: string }
 }
 
 /** List items from the paragraphs at this level; a deeper paragraph starts a list inside the item before it. */
-function ListItems({ paras, level, listTag }: { paras: Paragraph[]; level: number; listTag: string }): React.JSX.Element {
+function ListItems({ paras, level, listTag, mark }: { paras: Paragraph[]; level: number; listTag: string; mark: (p: Paragraph) => Record<string, string> | undefined }): React.JSX.Element {
   const items: { p: Paragraph; deeper: Paragraph[] }[] = []
   for (const p of paras) {
     if (p.level > level && items.length > 0) items.at(-1)!.deeper.push(p)
@@ -300,10 +321,10 @@ function ListItems({ paras, level, listTag }: { paras: Paragraph[]; level: numbe
   return (
     <>
       {items.map(({ p, deeper }, i) => (
-        <ParaElement key={i} p={p} tag="li">
+        <ParaElement key={i} p={p} tag="li" mark={mark(p)}>
           {deeper.length > 0 && (
             <Element tag={listTag} props={{}}>
-              <ListItems paras={deeper} level={level + 1} listTag={listTag} />
+              <ListItems paras={deeper} level={level + 1} listTag={listTag} mark={mark} />
             </Element>
           )}
         </ParaElement>
