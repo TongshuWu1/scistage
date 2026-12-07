@@ -42,7 +42,7 @@ describe('never overwrite what Claude has not seen', () => {
     const d1 = run(d0, [setText('a', 'was 12 % with the baseline')])
     // Claude rewrites "a" from its old read.
     const stale = staleChanges(seen, d1, run(d1, [setText('a', 'was 12 %, smaller')]))
-    expect(stale).toEqual([{ slideId: 's1', ids: ['a'], unseen: [], notes: false }])
+    expect(stale).toEqual([{ slideId: 's1', ids: ['a'], unseen: [], notes: false, motion: false }])
     const text = staleText(d1, stale)
     expect(text).toMatch(/^Nothing was changed/)
     expect(text).toContain('- Slide 1 (s1): a changed since you read it.')
@@ -80,11 +80,11 @@ describe('never overwrite what Claude has not seen', () => {
     const seen: Seen = new Map()
     const d0 = start()
     expect(staleChanges(seen, d0, run(d0, [moveTo('c', 300, 's2')]))).toEqual([])
-    expect(staleChanges(seen, d0, run(d0, [setText('c', 'x', 's2')]))).toEqual([{ slideId: 's2', ids: ['c'], unseen: ['c'], notes: false }])
-    expect(staleChanges(seen, d0, run(d0, [{ id: 'objects.delete', params: { slideId: 's2', ids: ['c'] } }]))).toEqual([{ slideId: 's2', ids: ['c'], unseen: ['c'], notes: false }])
+    expect(staleChanges(seen, d0, run(d0, [setText('c', 'x', 's2')]))).toEqual([{ slideId: 's2', ids: ['c'], unseen: ['c'], notes: false, motion: false }])
+    expect(staleChanges(seen, d0, run(d0, [{ id: 'objects.delete', params: { slideId: 's2', ids: ['c'] } }]))).toEqual([{ slideId: 's2', ids: ['c'], unseen: ['c'], notes: false, motion: false }])
     // Deleting a slide deletes what is on it.
     const gone = staleChanges(seen, d0, run(d0, [{ id: 'slides.delete', params: { slideId: 's2' } }]))
-    expect(gone).toEqual([{ slideId: 's2', ids: ['c'], unseen: ['c'], notes: false }])
+    expect(gone).toEqual([{ slideId: 's2', ids: ['c'], unseen: ['c'], notes: false, motion: false }])
     expect(staleText(d0, gone)).toContain('c not read yet')
     // A move does not make it seen: Claude still does not know what it holds.
     const d1 = run(d0, [moveTo('c', 300, 's2')])
@@ -97,7 +97,7 @@ describe('never overwrite what Claude has not seen', () => {
     const d0 = start()
     noteSeen(seen, d0, ['s1'])
     const d1 = run(d0, [moveTo('a', 150)])
-    expect(staleChanges(seen, d1, run(d1, [moveTo('a', 200)]))).toEqual([{ slideId: 's1', ids: ['a'], unseen: [], notes: false }])
+    expect(staleChanges(seen, d1, run(d1, [moveTo('a', 200)]))).toEqual([{ slideId: 's1', ids: ['a'], unseen: [], notes: false, motion: false }])
   })
 
   it('speaker notes the person typed are kept like objects', () => {
@@ -105,13 +105,41 @@ describe('never overwrite what Claude has not seen', () => {
     const d0 = start()
     const notes = (text: string): BatchCommand => ({ id: 'slides.set', params: { slideId: 's1', notes: text } })
     // Not read, and not empty: refused.
-    expect(staleChanges(seen, d0, run(d0, [notes('new')]))).toEqual([{ slideId: 's1', ids: [], unseen: [], notes: true }])
+    expect(staleChanges(seen, d0, run(d0, [notes('new')]))).toEqual([{ slideId: 's1', ids: [], unseen: [], notes: true, motion: false }])
     // Empty notes on a slide never read may be written.
     expect(staleChanges(seen, d0, run(d0, [{ id: 'slides.set', params: { slideId: 's2', notes: 'fine' } }]))).toEqual([])
     noteSeen(seen, d0, ['s1'])
     expect(staleChanges(seen, d0, run(d0, [notes('new')]))).toEqual([])
     const d1 = run(d0, [notes('typed by the person')])
-    expect(staleChanges(seen, d1, run(d1, [notes('Claude')]))).toEqual([{ slideId: 's1', ids: [], unseen: [], notes: true }])
+    expect(staleChanges(seen, d1, run(d1, [notes('Claude')]))).toEqual([{ slideId: 's1', ids: [], unseen: [], notes: true, motion: false }])
+  })
+
+  it('click steps and triggers made by hand are kept like notes', () => {
+    const seen: Seen = new Map()
+    const d0 = start()
+    noteSeen(seen, d0, ['s1'])
+    // The person makes "b" appear on a new click, by hand.
+    const d1 = run(d0, [{ id: 'motion.appearOn', params: { slideId: 's1', ids: ['b'], click: 1 } }])
+    expect(d1.slides[0]!.beats).toHaveLength(1)
+    // Claude, from its old read, adds its own click for "a": that would change the steps it has not seen.
+    const stale = staleChanges(seen, d1, run(d1, [{ id: 'motion.appearOn', params: { slideId: 's1', ids: ['a'], click: 1 } }]))
+    expect(stale).toEqual([{ slideId: 's1', ids: [], unseen: [], notes: false, motion: true }])
+    const text = staleText(d1, stale)
+    expect(text).toContain('the click steps or triggers changed since you read them')
+    expect(text).toContain('"beats":[')
+    // Shown, it may go ahead.
+    noteShown(seen, d1, stale)
+    expect(staleChanges(seen, d1, run(d1, [{ id: 'motion.appearOn', params: { slideId: 's1', ids: ['a'], click: 2 } }]))).toEqual([])
+    // A slide never read: steps may be added while it has none, not once it has some.
+    const fresh: Seen = new Map()
+    expect(staleChanges(fresh, d0, run(d0, [{ id: 'motion.appearOn', params: { slideId: 's2', ids: ['c'], click: 1 } }]))).toEqual([])
+    expect(staleChanges(fresh, d1, run(d1, [{ id: 'slides.delete', params: { slideId: 's1' } }]))[0]!.motion).toBe(true)
+    // Claude's own steps need no read in between.
+    const own: Seen = new Map()
+    noteSeen(own, d0, ['s1'])
+    const d2 = run(d0, [{ id: 'motion.appearOn', params: { slideId: 's1', ids: ['a'], click: 1 } }])
+    noteOwn(own, d0, d2)
+    expect(staleChanges(own, d2, run(d2, [{ id: 'motion.appearOn', params: { slideId: 's1', ids: ['b'], click: 2 } }]))).toEqual([])
   })
 
   it('compares by value when the deck was read again from its file (no false refusals)', () => {
