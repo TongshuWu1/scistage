@@ -311,8 +311,13 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
       opts.post({ type: 'ss:click', button: 'right' })
     })
   }
-  // Deck code has run when the page has loaded: then the host can show the first slide.
-  on('load', () => opts.post({ type: 'ss:ready', slides: roots().length }))
+  // The host shows the first slide once the deck's code has run. On SciStage's page the player runs it during its
+  // boot and says so with ss:code-ran (docs/export-load-order.md); on any other page, it has run at load.
+  const ready = (): void => opts.post({ type: 'ss:ready', slides: roots().length })
+  on('ss:code-ran', ready)
+  on('load', () => {
+    if (!doc.getElementById('ss-player')) ready()
+  })
 
   return { goto, blocked: () => ({ ...counts }) }
 }

@@ -176,6 +176,16 @@ export class PageShow {
     this.drawn.set(slide.id, now)
   }
 
+  // The deck's code hears where the show is (ss:enter, ss:leave, window.scistage). The page boots the code
+  // before the first position (docs/export-load-order.md), so it is there to hear the first slide too.
+  private tellCode(to: ShowAt): void {
+    try {
+      ;(window as unknown as Record<string, DeckRuntime | undefined>)[PAGE_RUNTIME]?.goto(to.slide, to.step)
+    } catch (err) {
+      console.warn('Deck code:', err)
+    }
+  }
+
   /** Go to a slide and click. A single click forward on the same slide plays; anything else is there at once. */
   go(to: ShowAt): void {
     const slide = this.deck.slides[to.slide]
@@ -195,11 +205,7 @@ export class PageShow {
     document.documentElement.dataset['ssSlide'] = String(to.slide + 1)
     document.documentElement.dataset['ssStep'] = String(to.step)
     // The deck's code hears where the show is (ss:enter, ss:leave, window.scistage), as in the app's slide show.
-    try {
-      ;(window as unknown as Record<string, DeckRuntime | undefined>)[PAGE_RUNTIME]?.goto(to.slide, to.step)
-    } catch (err) {
-      console.warn('Deck code:', err)
-    }
+    this.tellCode(to)
     if (!slide) return
     const root = this.rootOf(slide)
     const animate = !!from && !changedSlide && to.step === from.step + 1 && !this.reduced()
