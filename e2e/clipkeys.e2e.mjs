@@ -332,6 +332,8 @@ await chip(2).click(); await wait(200)
   // Each use sets the knob for itself, in the Animation tab.
   await win.getByRole('tab', { name: 'Animation', exact: true }).click(); await wait(150)
   await win.getByRole('button', { name: 'Show the details of Agent, Hop copy' }).click(); await wait(150)
+  const effect = win.getByLabel('Effect of Agent', { exact: true })
+  t.equal('the Effect list names the animation of one\'s own, and offers the presentation\'s own ones of that kind under "My animations"', [await effect.evaluate((x) => x.selectedOptions[0].textContent), await effect.locator('optgroup[label="My animations"] option').allInnerTexts()], ['Hop copy', ['Hop', 'Hop copy']])
   const height = win.getByLabel('Height of Agent', { exact: true })
   t.equal('the Animation tab shows the knob for this use, with what it starts as', await height.inputValue(), '60')
   await height.fill('90'); await height.press('Enter')

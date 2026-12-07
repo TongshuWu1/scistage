@@ -15,6 +15,11 @@ import { ChoiceField, ColorField, CurveField, Hint, NumberField, Row, RowButton,
 // the motion commands: the rules (one entrance, entrance before exit) live in core/motion.ts.
 
 const clipsOf = (kind: ClipKind): ClipDef[] => CLIPS.filter((c) => c.kind === kind && !c.importOnly)
+/** The effects of a kind for a list: the built-in ones, then the presentation's own under "My animations". */
+const effectsOf = (kind: ClipKind, lib: MotionLib): { value: string; label: string; group?: string }[] => [
+  ...clipsOf(kind).map((c) => ({ value: c.id, label: c.name })),
+  ...lib.clips.filter((c) => c.kind === kind).map((c) => ({ value: c.id, label: c.name, group: 'My animations' }))
+]
 const seconds = (ms: number): number => Math.round(ms) / 1000
 const TIME = { min: 0, max: 60, step: 0.1, decimals: 2 }
 
@@ -119,7 +124,7 @@ export const objectMotionPanel: PanelDef = {
         {enter && (
           <>
             <Row label="Effect" keywords="enter animation fade fly zoom wipe draw how it appears">
-              <SelectField label="Effect" value={enter.clip} options={clipsOf('enter').map((c) => ({ value: c.id, label: c.name }))} onChange={(v) => setClip(ctx, enter, v)} />
+              <SelectField label="Effect" value={enter.clip} options={effectsOf('enter', ctx.deck)} onChange={(v) => setClip(ctx, enter, v)} />
             </Row>
             <Knobs ctx={ctx} item={enter} />
           </>
@@ -135,7 +140,7 @@ export const objectMotionPanel: PanelDef = {
         {exit && (
           <>
             <Row label="Leaves with" keywords="exit animation fade fly zoom how it leaves effect">
-              <SelectField label="Leaves with" value={exit.clip} options={clipsOf('exit').map((c) => ({ value: c.id, label: c.name }))} onChange={(v) => setClip(ctx, exit, v)} />
+              <SelectField label="Leaves with" value={exit.clip} options={effectsOf('exit', ctx.deck)} onChange={(v) => setClip(ctx, exit, v)} />
             </Row>
             <Knobs ctx={ctx} item={exit} prefix="Leaving: " />
           </>
@@ -147,7 +152,7 @@ export const objectMotionPanel: PanelDef = {
         ) : (
           <>
             <Row label={`On click ${click}`} keywords="emphasis pulse flash spin shake attention add animation">
-              <SelectField label={`Emphasis on click ${click}`} value={emphasis} options={[{ value: 'none', label: 'No emphasis' }, ...clipsOf('emphasis').map((c) => ({ value: c.id, label: c.name }))]} onChange={setEmphasis} />
+              <SelectField label={`Emphasis on click ${click}`} value={emphasis} options={[{ value: 'none', label: 'No emphasis' }, ...effectsOf('emphasis', ctx.deck)]} onChange={setEmphasis} />
             </Row>
             {!imported && <Hint>To change it on click {click}, move, resize or recolor it now. It will animate there on this click.</Hint>}
             {imported && !inFlow && <Hint>To change it on click {click}, move or resize it now. It will animate there on this click.</Hint>}
@@ -504,7 +509,7 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
                   <Hint>{changeHint}</Hint>
                 ) : (
                   <Row label="Effect" keywords="clip animation kind">
-                    <SelectField label={`Effect of ${name}`} value={item.clip} options={clipsOf(def.kind).map((x) => ({ value: x.id, label: x.name }))} onChange={(v) => ops.patch(item, { clip: v, params: null, ms: null, ease: null }, 'clip')} />
+                    <SelectField label={`Effect of ${name}`} value={item.clip} options={effectsOf(def.kind, ctx.deck)} onChange={(v) => ops.patch(item, { clip: v, params: null, ms: null, ease: null }, 'clip')} />
                   </Row>
                 )}
                 <Knobs ctx={ctx} item={item} of={` of ${name}`} onPatch={ops.patch} />
