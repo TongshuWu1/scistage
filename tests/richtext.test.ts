@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseDeck, serializeDeck } from '@core/schema'
 import {
+  boxWeight,
   clearMark,
   everyRunHas,
   fromDoc,
@@ -207,5 +208,16 @@ describe('paste clean-up', () => {
   it('treats Word-style bold given as a font weight as bold, and <br> as a new paragraph', () => {
     const body = el('BODY', [el('P', [el('SPAN', [t('heavy')], {}, { fontWeight: '700' }), el('BR', []), t('next')])])
     expect(fromPastedDom(body)).toEqual([p([{ text: 'heavy', bold: true }]), p([{ text: 'next' }])])
+  })
+})
+
+describe('a text box weight (one rule for bold and weight)', () => {
+  it('not bold: the weight, else regular; bold: at least 700, or the weight if heavier', () => {
+    expect(boxWeight({ bold: false })).toBe(400)
+    expect(boxWeight({ bold: true })).toBe(700)
+    expect(boxWeight({ bold: false, weight: 600 })).toBe(600)
+    expect(boxWeight({ bold: true, weight: 600 })).toBe(700)
+    expect(boxWeight({ bold: true, weight: 800 })).toBe(800)
+    expect(boxWeight({ bold: false, weight: 300 })).toBe(300)
   })
 })

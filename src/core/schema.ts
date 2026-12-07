@@ -205,7 +205,8 @@ export const ShapeComponent = z.object({
   props: z.preprocess(migrateTextProps, z.object({
     shape: z.enum(SHAPES).default('rect'),
     fill: z.string().default('#dbe7fb'),
-    stroke: strokeOf(2),
+    /** null = no outline: stored as width 0, which is what "no outline" is everywhere else. */
+    stroke: z.preprocess((v) => (v === null ? { width: 0 } : v), strokeOf(2)),
     /** Corner radius, used by roundRect. */
     radius: z.number().min(0).default(24),
     opacity: z.number().min(0).max(1).default(1),

@@ -113,6 +113,15 @@ export function setParagraphs(content: RichText, patch: Partial<Pick<Paragraph, 
   })
 }
 
+/**
+ * The one rule for a text box's weight, wherever it is drawn (editor, thumbnails, show, PDF, export, a flow
+ * layout): not bold = the weight, else regular (400); bold = at least 700, or the weight if it is heavier.
+ * So `weight: 600` gives a semibold title, and Bold always reads as bold.
+ */
+export function boxWeight(box: { bold: boolean; weight?: number }): number {
+  return box.bold ? Math.max(700, box.weight ?? 700) : (box.weight ?? 400)
+}
+
 /** True when every text run has the mark (and there is some text). Used to fold "all bold" into the box setting. */
 export function everyRunHas(content: RichText, key: 'bold' | 'italic'): boolean {
   const texts = content.flatMap((p) => p.runs).filter((r): r is TextRun => !isMath(r) && r.text !== '')

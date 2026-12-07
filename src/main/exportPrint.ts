@@ -36,6 +36,8 @@ const READY_TIMEOUT_MS = 60_000
 export interface SlideLook {
   png: Buffer | null
   overflow: string[]
+  /** Where each text's words end, in slide pixels from the top (not the box: a tall box may hold three lines). */
+  textBottom: Record<string, number>
 }
 
 /**
@@ -53,6 +55,22 @@ const OVERFLOW_SCRIPT = `(() => {
     if (rt.scrollHeight > room + 1) out.add(owner.getAttribute('data-id'))
   }
   return [...out]
+})()`
+
+/** Run there too: where the words of each text end, in slide pixels from the top of the page (scale 1). */
+const TEXT_BOTTOM_SCRIPT = `(() => {
+  const out = {}
+  for (const page of document.querySelectorAll('.print-page')) {
+    if (page.offsetParent === null && getComputedStyle(page).display === 'none') continue
+    const top = page.getBoundingClientRect().top
+    for (const rt of page.querySelectorAll('.rt-box .rt')) {
+      const owner = rt.closest('[data-id]')
+      if (!owner || !rt.textContent.trim()) continue
+      const id = owner.getAttribute('data-id')
+      out[id] = Math.max(out[id] ?? 0, Math.round(rt.getBoundingClientRect().bottom - top))
+    }
+  }
+  return out
 })()`
 
 export interface PrintExport {
@@ -332,6 +350,7 @@ export function setupPrintExport(): PrintExport {
           win.webContents.send('print:show', page)
           await ready(page)
           const overflow = (await win.webContents.executeJavaScript(OVERFLOW_SCRIPT)) as string[]
+          const textBottom = (await win.webContents.executeJavaScript(TEXT_BOTTOM_SCRIPT)) as Record<string, number>
           let png: Buffer | null = null
           if (w.width !== null) {
             const shot = (await win.webContents.debugger.sendCommand('Page.captureScreenshot', {
@@ -342,7 +361,7 @@ export function setupPrintExport(): PrintExport {
             png = Buffer.from(shot.data, 'base64')
             if (nativeImage.createFromBuffer(png).getSize().width === 0) throw new Error('the slide could not be captured')
           }
-          out.push({ png, overflow })
+          out.push({ png, overflow, textBottom })
         }
         return out
       })
