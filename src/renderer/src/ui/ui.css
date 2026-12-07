@@ -20,13 +20,13 @@
 .ui-btn.danger:disabled { color: var(--text-disabled); }
 .ui-btn.selected, .ui-btn[aria-pressed=true] { background: var(--bg-active); color: var(--on-accent-soft); }
 .ui-btn.icon-only { width: var(--h-control); padding: 0; border-radius: var(--r-sm); }
-.ui-btn.icon-only.size-32 { width: var(--h-bar-control); border-radius: 7px; }
+.ui-btn.icon-only.size-32 { width: var(--h-bar-control); border-radius: var(--r-md); }
 
 /* ---- Field (text and number), Select ---- */
 .ui-field-wrap { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .ui-field { display: flex; align-items: center; gap: 6px; height: var(--h-control); padding: 0 var(--sp-2); border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); min-width: 0; transition: border-color var(--t-fast); }
 .ui-field:hover:not(.disabled) { border-color: var(--text-muted); }
-.ui-field:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ui-field:focus-within { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .ui-field .ui-field-label, .ui-field .ui-field-unit { flex: none; font-size: 11px; font-weight: 500; color: var(--text-muted); }
 .ui-field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: inherit; font: 500 12px var(--font-ui); font-variant-numeric: tabular-nums; }
 .ui-field input[type=number] { appearance: textfield; }
@@ -40,7 +40,7 @@
 
 /* ---- Segmented ---- */
 .ui-segmented { display: inline-flex; height: var(--h-control); padding: 2px; gap: 2px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--bg-sunken); }
-.ui-segmented button { height: 100%; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; color: var(--text-muted); font: 500 12px var(--font-ui); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
+.ui-segmented button { height: 100%; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); font: 500 12px var(--font-ui); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
 .ui-segmented button:hover:not(:disabled):not([aria-checked=true]) { background: var(--bg-hover); color: var(--text); }
 .ui-segmented button[aria-checked=true] { background: var(--accent-soft); color: var(--on-accent-soft); font-weight: 600; }
 .ui-segmented button:disabled { color: var(--text-disabled); cursor: default; }
@@ -48,10 +48,10 @@
 /* ---- Toggle and Checkbox ---- */
 .ui-check, .ui-toggle { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--h-compact); font: 400 12px var(--font-ui); color: var(--text); cursor: pointer; }
 .ui-check input, .ui-toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
-.ui-check .box { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1px solid var(--border-control); border-radius: 4px; background: var(--bg-sunken); color: transparent; transition: background var(--t-fast), border-color var(--t-fast); }
+.ui-check .box { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--bg-sunken); color: transparent; transition: background var(--t-fast), border-color var(--t-fast); }
 .ui-check:hover input:not(:disabled) + .box { border-color: var(--text-muted); }
 .ui-check input:checked + .box { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.ui-check input:focus-visible + .box, .ui-toggle input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ui-check input:focus-visible + .box, .ui-toggle input:focus-visible + .track { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .ui-check input:disabled ~ *, .ui-toggle input:disabled ~ * { color: var(--text-disabled); cursor: default; }
 .ui-check input:disabled + .box { border-color: var(--border); }
 .ui-check input:disabled:checked + .box { background: var(--text-disabled); border-color: var(--text-disabled); color: var(--bg-surface); }
@@ -71,7 +71,7 @@
 .ui-slider .ui-slider-value { font-variant-numeric: tabular-nums; }
 .ui-slider input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
 .ui-slider:hover:not(.disabled) { border-color: var(--text-muted); }
-.ui-slider:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ui-slider:focus-within { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .ui-slider.disabled { color: var(--text-disabled); }
 .ui-slider.disabled .fill { background: var(--bg-hover); }
 .ui-slider.disabled .ui-slider-label { color: var(--text-disabled); }
@@ -79,16 +79,16 @@
 
 /* ---- Tabs: workspace pills and the vertical icon rail ---- */
 .ui-tabs { display: flex; gap: var(--sp-1); }
-.ui-tabs button { height: 30px; padding: 0 14px; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); font: 500 13px var(--font-ui); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
+.ui-tabs button { height: 30px; padding: 0 14px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-muted); font: 500 13px var(--font-ui); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
 .ui-tabs button:hover:not(:disabled):not([aria-selected=true]) { background: var(--bg-hover); color: var(--text); }
 .ui-tabs button[aria-selected=true] { background: var(--bg-active); color: var(--text); font-weight: 600; }
 .ui-tabs button:disabled { color: var(--text-disabled); cursor: default; }
 .ui-tabrail { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); width: 44px; padding-top: 10px; }
-.ui-tabrail button { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
+.ui-tabrail button { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-muted); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
 .ui-tabrail button:hover:not(:disabled):not([aria-selected=true]) { background: var(--bg-hover); color: var(--text); }
 .ui-tabrail button[aria-selected=true] { position: relative; background: var(--accent-soft); color: var(--on-accent-soft); }
 /* The selected tab: a 2 px accent bar at the rail's edge (spec V8). The button sits 6 px in from it. */
-.ui-tabrail button[aria-selected=true]::before { content: ''; position: absolute; left: -6px; top: 6px; bottom: 6px; width: 2px; border-radius: 0 2px 2px 0; background: var(--accent); }
+.ui-tabrail button[aria-selected=true]::before { content: ''; position: absolute; left: -6px; top: 6px; bottom: 6px; width: 2px; border-radius: 0 2px 2px 0; background: var(--accent-text); }
 .ui-tabrail button:disabled { color: var(--text-disabled); cursor: default; }
 
 /* ---- Panel: a collapsible section ---- */
@@ -121,7 +121,7 @@
 .ui-menu-quick button { flex: 1; display: flex; align-items: center; justify-content: center; height: 32px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); cursor: pointer; transition: background var(--t-fast); }
 .ui-menu-quick button:hover:not(:disabled) { background: var(--bg-hover); }
 .ui-menu-quick button:active:not(:disabled) { background: var(--bg-active); }
-.ui-menu-quick button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ui-menu-quick button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 .ui-menu-quick button.danger { color: var(--danger); }
 .ui-menu-quick button:disabled { color: var(--text-disabled); cursor: default; }
 .ui-submenu { position: absolute; left: calc(100% + 2px); top: calc(-1 * var(--sp-1) - 1px); z-index: 1; }
@@ -165,9 +165,9 @@
 .ui-chip.success svg { color: var(--success); }
 .ui-chip.warning svg { color: var(--warning); }
 .ui-chip.danger { color: var(--danger); }
-.ui-swatch { flex: none; width: 22px; height: 22px; padding: 0; border: 1px solid var(--border-control); border-radius: 5px; cursor: pointer; transition: scale var(--t-fast); }
+.ui-swatch { flex: none; width: 22px; height: 22px; padding: 0; border: 1px solid var(--border-control); border-radius: var(--r-md); cursor: pointer; transition: scale var(--t-fast); }
 .ui-swatch:hover:not(:disabled) { scale: 1.12; }
-.ui-swatch.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ui-swatch.selected { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .ui-swatch:disabled { opacity: .4; cursor: default; }
 .ui-steppill { min-width: 34px; height: 26px; padding: 0 10px; border: 1px solid var(--border-control); border-radius: var(--r-pill); background: var(--bg-surface); color: var(--text); font: 600 12px var(--font-ui); cursor: pointer; transition: background var(--t-fast), border-color var(--t-fast); }
 .ui-steppill:hover:not(:disabled):not(.selected) { background: var(--bg-hover); }
@@ -176,11 +176,11 @@
 .ui-thumb { display: flex; gap: var(--sp-2); align-items: flex-start; cursor: pointer; }
 .ui-thumb .num { width: 16px; padding-top: 2px; text-align: right; font: 500 11px var(--font-ui); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .ui-thumb.selected .num { color: var(--text); font-weight: 600; }
-.ui-thumb .thumb-frame { flex: 1; aspect-ratio: 16 / 9; border-radius: 5px; overflow: hidden; background: var(--deck-paper); box-shadow: 0 0 0 1px var(--border); transition: box-shadow var(--t-fast); }
+.ui-thumb .thumb-frame { flex: 1; aspect-ratio: 16 / 9; border-radius: var(--r-md); overflow: hidden; background: var(--deck-paper); box-shadow: 0 0 0 1px var(--border); transition: box-shadow var(--t-fast); }
 .ui-thumb:hover .thumb-frame { box-shadow: 0 0 0 1px var(--border-control); }
-.ui-thumb.selected .thumb-frame { box-shadow: 0 0 0 2px var(--accent); }
+.ui-thumb.selected .thumb-frame { box-shadow: 0 0 0 2px var(--accent-text); }
 .ui-thumb:focus-visible { outline: none; }
-.ui-thumb:focus-visible .thumb-frame { outline: 2px solid var(--accent); outline-offset: 3px; }
+.ui-thumb:focus-visible .thumb-frame { outline: 2px solid var(--accent-text); outline-offset: 3px; }
 
 /* Reduced motion (spec V8): the interface stops moving. The slide keeps its own look, so the stage is left out. */
 @media (prefers-reduced-motion: reduce) {

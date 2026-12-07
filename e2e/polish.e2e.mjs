@@ -42,7 +42,7 @@ t.equal('first run: the welcome', await win.locator('.home-first h2').innerText(
 }
 const tile = await box('[data-start="blank"] .home-thumb')
 t.equal('tiles are 280 × 158', [Math.round(tile.width), Math.round(tile.height)], [280, 158])
-t.equal('tile corners: 12 px', await win.locator('[data-start="blank"] .home-thumb').evaluate((e) => getComputedStyle(e).borderRadius), '12px')
+t.equal('tile corners: 8 px (--r-lg, spec V9)', await win.locator('[data-start="blank"] .home-thumb').evaluate((e) => getComputedStyle(e).borderRadius), '8px')
 t.equal('blank tile: a 32 px plus', await win.locator('[data-start="blank"] .home-thumb svg').evaluate((e) => e.getAttribute('width')), '32')
 t.match('wordmark: 15 px Space Grotesk', await win.locator('.home-brand .wordmark').evaluate((e) => `${getComputedStyle(e).fontSize} ${getComputedStyle(e).fontFamily}`), /^15px .*Space Grotesk/)
 await win.evaluate(() => document.fonts.ready); await wait(300)
@@ -62,7 +62,7 @@ const recentTile = await box('section[aria-label="Recent"] .home-thumb')
 t.equal('recents: the same 280 × 158 tile', [Math.round(recentTile.width), Math.round(recentTile.height)], [280, 158])
 await win.waitForSelector('section[aria-label="Recent"] .home-thumb img', { timeout: 8000 }).catch(() => {})
 await win.locator('section[aria-label="Recent"] .home-card').first().hover(); await wait(250)
-t.equal('hover: the border turns accent', await win.locator('section[aria-label="Recent"] .home-thumb').first().evaluate((e) => getComputedStyle(e).borderColor), await win.evaluate(() => { const d = document.createElement('div'); d.style.color = 'var(--accent)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c }))
+t.equal('hover: the border turns accent (the line form, --accent-text)', await win.locator('section[aria-label="Recent"] .home-thumb').first().evaluate((e) => getComputedStyle(e).borderColor), await win.evaluate(() => { const d = document.createElement('div'); d.style.color = 'var(--accent-text)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c }))
 await shot('home-recents')
 
 // ---------- the editor: 8 tabs, each opens its own panels
