@@ -79,3 +79,5 @@
 .stage .comp[data-trigger]:hover, .stage .comp[data-trigger]:focus-visible { outline: calc(2px * var(--inv, 1)) solid var(--ss-trigger-ring); outline-offset: calc(4px * var(--inv, 1)); box-shadow: 0 0 calc(14px * var(--inv, 1)) calc(6px * var(--inv, 1)) var(--ss-trigger-glow); }
 /* Objects a trigger brings in wait hidden; the trigger's animation shows them. */
 .stage .comp.trigger-waiting { visibility: hidden; }
+/* The same ring over an imported slide's object: an element of its own, so the deck's element is never styled. */
+.stage .trigger-ring { position: absolute; pointer-events: none; z-index: 1; margin: calc(-4px * var(--inv, 1)); padding: calc(4px * var(--inv, 1)); box-sizing: content-box; border-radius: var(--ring-radius, 0); outline: calc(2px * var(--inv, 1)) solid var(--ss-trigger-ring); box-shadow: 0 0 calc(14px * var(--inv, 1)) calc(6px * var(--inv, 1)) var(--ss-trigger-glow); }

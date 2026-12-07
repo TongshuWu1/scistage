@@ -45,7 +45,7 @@ export function fixCss(deck: Deck): string {
 [data-ss-hidden] { visibility: hidden !important; }
 [data-ss-waiting] { visibility: hidden; }
 [data-ss-trigger] { cursor: pointer; }
-[data-ss-trigger]:hover, [data-ss-trigger]:focus-visible { outline: 2px solid var(--ss-trigger-ring) !important; outline-offset: 4px !important; }
+[data-ss-trigger]:focus { outline: none; }
 [data-ss-ghost] { opacity: .25 !important; }
 .ss-paused, .ss-paused * { animation-play-state: paused !important; }`
 }

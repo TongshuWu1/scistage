@@ -1,10 +1,10 @@
 // Triggers in the slide show (spec A3): an object the presenter clicks opens and closes a card or
 // plays again, without moving the show on; the slide's open trigger loops while the slide is shown.
 // Checked in the animations the page really runs and in the step the show is at.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checker, launchApp, outputDir } from './helpers.mjs'
+import { checker, fixture, launchApp, outputDir } from './helpers.mjs'
 
 const t = checker('triggers')
 const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
@@ -50,9 +50,15 @@ const { win } = s
 await win.waitForSelector('.thumb')
 const cdp = await win.context().newCDPSession(win)
 /** A screenshot at twice the pixels, straight from Chromium. */
-const shot = async (name, b = { x: 0, y: 0, width: 1440, height: 880 }) => {
-  const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...b, scale: 2 } })
+const shot = async (name) => {
+  // The window at a fixed 1440 x 880, at twice the pixels. (Going full screen under Xvfb gives the window the
+  // screen's size while Playwright's viewport still says 1440 x 880, which leaves a grey strip in a plain capture.)
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 880, deviceScaleFactor: 2, mobile: false })
+  await win.waitForTimeout(150)
+  const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' })
   writeFileSync(join(outputDir, `a3-${name}.png`), Buffer.from(data, 'base64'))
+  await cdp.send('Emulation.clearDeviceMetricsOverride')
+  await win.setViewportSize({ width: 1440, height: 880 })
 }
 
 const comp = (id) => win.locator(`.presenter .stage > .comp[data-id="${id}"]`)
@@ -157,4 +163,31 @@ await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { st
 
 t.equal('no errors', s.errors, [])
 await s.close()
+
+// ============================================================ an imported HTML slide: the page draws the object
+const htmlDeck = JSON.parse(readFileSync(fixture('html-deck.scistage'), 'utf8'))
+htmlDeck.slides[0].triggers = [{ id: 't-title', on: { click: 'title-1' }, mode: 'replay', items: [{ id: 'p1', target: 'title-1', clip: 'pulse' }] }]
+const hdir = join(library, 'HTML deck')
+mkdirSync(join(hdir, 'assets'), { recursive: true })
+const hfile = join(hdir, 'HTML deck.scistage')
+writeFileSync(hfile, JSON.stringify(htmlDeck))
+const h = await launchApp({}, { library, home: true, args: [hfile] })
+await h.win.waitForSelector('.thumb')
+await h.menu('present'); await h.win.waitForSelector('.presenter .stage .html-host')
+const title = h.win.locator('.presenter [data-ss-id="title-1"]')
+await title.waitFor()
+t.equal('page: the clickable element is marked for the keyboard', await title.evaluate((e) => [e.hasAttribute('data-ss-trigger'), e.tabIndex, e.getAttribute('role')]), [true, 0, 'button'])
+const ownOutline = await title.evaluate((e) => getComputedStyle(e).outlineStyle)
+await title.hover(); await h.win.waitForTimeout(100)
+const ringBox = await h.win.locator('.presenter .trigger-ring').boundingBox()
+const elBox = await title.boundingBox()
+t.ok('page hover: a ring is drawn over the page, 4 px around the element', ringBox && Math.abs(ringBox.x - (elBox.x - 4)) <= 1.5 && Math.abs(ringBox.width - (elBox.width + 8)) <= 1.5, JSON.stringify([ringBox, elBox]))
+t.equal("page hover: the deck's own element is not styled", await title.evaluate((e) => getComputedStyle(e).outlineStyle), ownOutline)
+await title.click(); await h.win.waitForTimeout(80)
+t.equal('page click: the show stays on the slide', await h.win.locator('.presenter').evaluate((p) => [Number(p.dataset.slide), Number(p.dataset.step)]), [1, 0])
+t.ok('page click: the title pulses', await h.win.evaluate(() => document.querySelector('.presenter .html-host').shadowRoot.getAnimations().length > 0))
+await h.win.mouse.move(2, 2); await h.win.waitForTimeout(80)
+t.equal('page: the ring goes when the pointer leaves', await h.win.locator('.presenter .trigger-ring').count(), 0)
+t.equal('page: no errors', h.errors, [])
+await h.close()
 t.finish()

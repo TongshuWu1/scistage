@@ -278,6 +278,21 @@ export function Stage(props: {
     }
     return null
   }
+  /**
+   * The ring around a clickable object of an imported slide's page, under the pointer or with keyboard focus.
+   * Drawn over the page, never on the deck's own element, so the deck's shadow and outline stay its own.
+   */
+  const [pageRing, setPageRing] = useState<{ x: number; y: number; w: number; h: number; r: string } | null>(null)
+  const ringFor = (e: React.SyntheticEvent): void => {
+    if (!pageMode || !interactiveTriggers) return
+    const el = e.nativeEvent.composedPath().find((n): n is Element => n instanceof Element && n.hasAttribute('data-ss-trigger'))
+    const stageEl = stageRef.current
+    if (!el || !stageEl) return setPageRing(null)
+    const a = el.getBoundingClientRect()
+    const b = stageEl.getBoundingClientRect()
+    const k = width / b.width
+    setPageRing({ x: (a.left - b.left) * k, y: (a.top - b.top) * k, w: a.width * k, h: a.height * k, r: getComputedStyle(el).borderRadius })
+  }
   // Objects of an imported slide are drawn by the page: mark the clickable ones there.
   useLayoutEffect(() => {
     const root = htmlHost?.shadowRoot
@@ -681,6 +696,10 @@ export function Stage(props: {
               }
             : undefined
         }
+        onPointerOver={pageMode && interactiveTriggers && clickIds.length > 0 ? ringFor : undefined}
+        onPointerLeave={pageRing ? () => setPageRing(null) : undefined}
+        onFocusCapture={pageMode && interactiveTriggers && clickIds.length > 0 ? ringFor : undefined}
+        onBlurCapture={pageRing ? () => setPageRing(null) : undefined}
         onKeyDownCapture={
           interactiveTriggers && clickIds.length > 0
             ? (e) => {
@@ -735,6 +754,9 @@ export function Stage(props: {
                 : undefined
             }}
           />
+        )}
+        {pageRing && interactiveTriggers && (
+          <div className="trigger-ring" aria-hidden="true" style={{ left: pageRing.x, top: pageRing.y, width: pageRing.w, height: pageRing.h, ['--ring-radius' as string]: /^[\d.]+px$/.test(pageRing.r) ? `calc(${pageRing.r} + 4px * var(--inv, 1))` : pageRing.r }} />
         )}
         {drawnList.map((c) => {
           if (htmlMode && drawnAsHtml(c)) return null
