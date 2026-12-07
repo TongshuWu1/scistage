@@ -249,7 +249,8 @@ const isEmptyConfig = (text: string): boolean => {
 
 /**
  * Remove SciStage from every file that has it. The backup stays. A file SciStage created (it has no backup) that
- * would be left empty is deleted instead, so Remove leaves Claude Desktop's folders as they were. Returns the files changed.
+ * would be left empty is deleted instead, so Remove leaves Claude Desktop's folders as they were. The backup made at
+ * the first write stays. Returns the files where the entry is checked to be gone.
  */
 export async function removeFromConfigs(paths: string[], f: Files): Promise<string[]> {
   const changed: string[] = []
@@ -258,6 +259,8 @@ export async function removeFromConfigs(paths: string[], f: Files): Promise<stri
     if (next === null) continue
     if (!f.exists(p + BACKUP_SUFFIX) && isEmptyConfig(next)) await f.remove(p)
     else await f.write(p, next)
+    // Checked like a write: the entry must really be gone.
+    if (hasEntry(await f.read(p))) continue
     changed.push(p)
   }
   return changed

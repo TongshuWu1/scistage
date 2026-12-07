@@ -92,6 +92,10 @@ describe('writing the settings files', () => {
     expect((await addToConfigs(['/c.json'], entry, racing)).ok).toBe(true)
     expect(JSON.parse(f.all['/c.json']!)).toEqual({ theirs: 1, mcpServers: { scistage: entry } })
   })
+  it('a removal that does not stick is not reported as done', async () => {
+    const f = memFiles({ '/c.json': JSON.stringify({ theme: 1, mcpServers: { scistage: entry } }), '/c.json.scistage-backup': '{}' })
+    expect(await removeFromConfigs(['/c.json'], { ...f, write: async () => {} })).toEqual([])
+  })
   it('a write that does not stick is reported, not called done', async () => {
     const f = memFiles({})
     const lost: Files = { ...f, write: async () => {} }
