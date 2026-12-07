@@ -1,13 +1,13 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, Link2, Pause, Play, Repeat, X, type LucideIcon } from 'lucide-react'
-import { bezierOf, clipDef, EASES, type ClipTrack, type EaseId, type MotionLib, type TrackProp, type Value } from '@core/clips'
+import { bezierOf, clipDef, EASES, type ClipParam, type ClipTrack, type EaseId, type MotionLib, type TrackProp, type Value } from '@core/clips'
 import { isLockedKey, usesInWords, usesOfClip } from '@core/clipEdit'
 import { beatLength, itemLength, objectAt, type StaggerOrder } from '@core/motion'
 import type { ClipUse, Component, Deck, Slide } from '@core/schema'
 import { clipMoment, clipTitle, fitHeight, fitScale, inSeconds, isTimed, keyRoom, LANE_NAMES, lanesOf, ROW_PX as ROW, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '@core/timeline'
 import { Button, ContextMenu, Field, IconButton, Select, type MenuItem } from '../ui'
 import { CURVE_PATHS, type MyCurves } from '../properties/widgets'
-import { KeyPanel } from './KeyPanel'
+import { KeyPanel, KnobsPanel } from './KeyPanel'
 import './timeline.css'
 
 const HEIGHT_KEY = 'scistage.timelineHeight'
@@ -35,6 +35,8 @@ export interface Moment {
 export type ClipEdit =
   | { op: 'set'; prop: TrackProp; t: number; value?: Value; ease?: string | null; when?: { param: string; is: string } }
   | { op: 'remove'; prop: TrackProp; t: number; when?: { param: string; is: string } }
+  /** The clip's knobs, all of them. */
+  | { op: 'params'; params: ClipParam[] }
 
 /** A key in the open clip: its lane and its moment. */
 interface KeyAt {
@@ -128,6 +130,8 @@ export function Timeline(props: {
   // The animation whose clip is open: its row has grown into lanes, one per property the clip animates.
   const { openId, onOpen: setOpenId } = props
   const [keySel, setKeySel] = useState<KeyAt | null>(null)
+  /** The list of the open clip's knobs is shown where the selected key's panel goes. */
+  const [knobsOpen, setKnobsOpen] = useState(false)
   const [keyDrag, setKeyDrag] = useState<(KeyAt & { x: number; span: number; to: number; moved: boolean }) | null>(null)
   /** The key that was copied (Ctrl+C on a key): pasted into a lane of the same property. */
   const copied = useRef<{ prop: TrackProp; v: Value; ease?: string } | null>(null)
@@ -135,7 +139,7 @@ export function Timeline(props: {
   const openDef = open ? clipDef(open.clip, deck) : undefined
   const openLanes = open && openDef ? lanesOf(openDef, open) : null
   // With a key selected the drawer is at least high enough for the key's panel (value, curve to the next key).
-  const height = dragged ?? Math.max(fitHeight(items.length + (open ? Math.max(1, openLanes?.length ?? 0) : 0), room), open && keySel ? KEY_PANEL_H : 0)
+  const height = dragged ?? Math.max(fitHeight(items.length + (open ? Math.max(1, openLanes?.length ?? 0) : 0), room), open && (keySel || knobsOpen) ? KEY_PANEL_H : 0)
   const setHeight = setDragged
   const resize = useRef<{ y: number; h: number } | null>(null)
   const [picked, setPicked] = useState<string[]>([])
@@ -538,6 +542,11 @@ export function Timeline(props: {
             </button>
             <span className="tl-crumb-name">› {clipTitle(open, deck)}</span>
             {openDef.custom ? <span className="tl-crumb-uses">{usesInWords(usesOfClip(deck, open.clip))}</span> : <span className="tl-crumb-uses">Built in</span>}
+            {openDef.tracks !== 'auto' && !openDef.importOnly && (
+              <Button className="tl-btn" selected={knobsOpen && !keySel} aria-expanded={knobsOpen && !keySel} tooltip="Knobs: values of this animation that can be set for each use, such as a height or a color" onClick={() => (keySel ? (setKeySel(null), setKnobsOpen(true)) : setKnobsOpen(!knobsOpen))}>
+                Knobs{openDef.params.length > 0 ? ` · ${openDef.params.length}` : ''}
+              </Button>
+            )}
             {openDef.custom && usesOfClip(deck, open.clip).length > 1 && !disabled && (
               <Button className="tl-btn" tooltip="Give this animation its own copy, so that changes here leave the others as they are" onClick={() => props.onSeparate(open.id)}>
                 Make separate copy
@@ -545,7 +554,8 @@ export function Timeline(props: {
             )}
           </span>
         )}
-        <span className="tl-tools">
+        {/* The tools for several blocks make room for the open clip's own (its uses, Knobs, Make separate copy). */}
+        <span className="tl-tools" hidden={open !== null && open !== undefined}>
           <Button className="tl-btn" disabled={!several} tooltip="Start the selected animations one after the other" aria-expanded={stagger !== null} onClick={() => setStagger(stagger ? null : { gap: '100', order: 'build' })}>
             Stagger
           </Button>
@@ -719,6 +729,9 @@ export function Timeline(props: {
             </div>
           </div>
         </div>
+        {!(selTrack && selIndex >= 0) && knobsOpen && open && openDef && openDef.tracks !== 'auto' && (
+          <KnobsPanel def={openDef} disabled={disabled} onEdit={(edits, label) => props.onClipEdit(open.id, edits, label)} onClose={() => setKnobsOpen(false)} />
+        )}
         {selTrack && selIndex >= 0 && open && openDef && (
           <KeyPanel item={open} def={openDef} track={selTrack} index={selIndex} lib={deck} disabled={disabled} curves={props.curves} onEdit={(edits, label) => props.onClipEdit(open.id, edits, label)} />
         )}

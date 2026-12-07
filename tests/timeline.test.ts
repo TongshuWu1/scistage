@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { clipDef, NO_LIB, type ClipTrack } from '../src/core/clips'
-import { amountOf, clipMoment, recordedValue, clipTitle, fitHeight, fitScale, formOf, formsFor, inSeconds, isTimed, keyRoom, lanesOf, valueOfForm, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '../src/core/timeline'
+import { amountOf, clipMoment, recordedValue, clipTitle, fitHeight, fitScale, formOf, formsFor, inSeconds, knobOf, knobsFor, knobValue, newKnob, usesOfKnob, isTimed, keyRoom, lanesOf, valueOfForm, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '../src/core/timeline'
 import type { ClipUse } from '../src/core/schema'
+import { keyframesFor } from '../src/core/motion'
 
 const use = (clip: string, extra: Partial<ClipUse> = {}): ClipUse => ({ id: 'i1', target: 'a', clip, at: 0, ...extra })
 
@@ -198,5 +199,46 @@ describe('recording at the playhead writes relative values', () => {
     expect(clipMoment(700, 200, 1000)).toBe(0.5)
     expect(clipMoment(333, 0, 1000)).toBe(0.33)
     expect([clipMoment(200, 200, 1000), clipMoment(1200, 200, 1000), clipMoment(100, 200, 1000), clipMoment(1500, 200, 1000), clipMoment(0, 0, 0)]).toEqual([null, null, null, null, null])
+  })
+})
+
+describe('knobs of a clip of one\'s own', () => {
+  const hop = { id: 'c-emphasis-1', name: 'Hop', kind: 'emphasis' as const, ms: 600, ease: 'smooth', custom: true as const, params: [{ name: 'amount', label: 'Height', type: 'number' as const, default: 40 }, { name: 'color', label: 'Glow', type: 'color' as const, default: '#ff0000' }], tracks: [
+    { prop: 'y' as const, keys: [{ t: 0, v: '$from' as const }, { t: 0.5, v: { $from: true as const, add: { $param: 'amount' }, times: -1 } }, { t: 1, v: '$from' as const }] },
+    { prop: 'fill' as const, keys: [{ t: 0, v: '$from' as const }, { t: 0.5, v: { $param: 'color' } }, { t: 1, v: '$from' as const }] }
+  ] }
+  it('reads how a value follows a knob', () => {
+    expect(knobOf({ $from: true, add: { $param: 'amount' }, times: -1 }, 'y')).toEqual({ name: 'amount', form: 'fromAdd', times: -1 })
+    expect(knobOf({ $to: true, add: { $param: 'amount' } }, 'x')).toEqual({ name: 'amount', form: 'toAdd', times: 1 })
+    expect(knobOf({ $param: 'color' }, 'fill')).toEqual({ name: 'color', form: 'color', times: 1 })
+    expect(knobOf({ $param: 'amount' }, 'opacity')).toEqual({ name: 'amount', form: 'number', times: 1 })
+    for (const v of ['$from', 12, { $from: true as const, add: 40 }, { $mix: 0.5, add: 3 }, { $from: true as const, scale: 2 }]) expect(knobOf(v, 'x')).toBeNull()
+  })
+  it('writes a value that follows a knob, and reads it back the same', () => {
+    expect(knobValue({ name: 'amount', form: 'fromAdd', times: -1 })).toEqual({ $from: true, add: { $param: 'amount' }, times: -1 })
+    expect(knobValue({ name: 'amount', form: 'toAdd', times: 1 })).toEqual({ $to: true, add: { $param: 'amount' } })
+    expect(knobValue({ name: 'color', form: 'color', times: 1 })).toEqual({ $param: 'color' })
+    for (const use of [{ name: 'a', form: 'fromAdd' as const, times: 2 }, { name: 'a', form: 'toAdd' as const, times: 1 }, { name: 'a', form: 'number' as const, times: 1 }]) expect(knobOf(knobValue(use), 'x')).toEqual(use)
+  })
+  it('offers number knobs to numbers and offsets, colour knobs to colours, none to the rest', () => {
+    expect(knobsFor(hop, 'fromAdd').map((p) => p.name)).toEqual(['amount'])
+    expect(knobsFor(hop, 'number').map((p) => p.name)).toEqual(['amount'])
+    expect(knobsFor(hop, 'color').map((p) => p.name)).toEqual(['color'])
+    for (const f of ['from', 'to', 'mix', 'scale'] as const) expect(knobsFor(hop, f)).toEqual([])
+  })
+  it('a new knob gets a name no other knob of the clip has', () => {
+    expect(newKnob({ ...hop, params: [] }, 'number')).toEqual({ name: 'amount', label: 'Amount', type: 'number', default: 40 })
+    expect(newKnob(hop, 'number')).toMatchObject({ name: 'amount-2', label: 'Amount 2' })
+    expect(newKnob(hop, 'color')).toMatchObject({ name: 'color-2', label: 'Color 2', type: 'color' })
+  })
+  it('counts the keys that follow a knob', () => {
+    expect([usesOfKnob(hop, 'amount'), usesOfKnob(hop, 'color'), usesOfKnob(hop, 'none')]).toEqual([1, 1, 0])
+  })
+  it('a clip whose keys follow knobs plays with the knob of each use', () => {
+    const box = { id: 'box', type: 'shape' as const, layout: { x: 100, y: 300, w: 200, h: 100 }, props: { shape: 'rect' as const, fill: '#112233' } }
+    const lib = { clips: [hop], eases: [] }
+    const anims = keyframesFor({ id: 'i', target: 'box', clip: hop.id, at: 0, params: { amount: 90 } }, hop, box as never, box as never, lib)
+    expect(anims.find((a) => a.css === 'top')!.keyframes.map((k) => k.value)).toEqual(['300px', '210px', '300px'])
+    expect(anims.find((a) => a.css === 'fill')!.keyframes[1]!.value).toBe('#ff0000')
   })
 })

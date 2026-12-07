@@ -95,3 +95,18 @@
 .record-frame .handle { border-color: var(--danger); }
 .record-frame.moving { background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .rec-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--on-accent); }
+
+/* ---- Knobs of the open clip (spec A2, 3.4): in the selected key's place. ---- */
+.tl-kp-title .tl-kp-close, .timeline .tl-kp-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); cursor: pointer; }
+.tl-kp-title .tl-kp-close { margin-left: auto; }
+.tl-kp-title .tl-kp-close:hover, .timeline .tl-kp-icon:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.timeline .tl-kp-icon:disabled { opacity: 0.4; cursor: default; }
+.tl-knob { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid var(--border); }
+.tl-knob .tl-kp-row > :first-child { flex: 1; min-width: 0; }
+.tl-knob .tl-kp-row > .tl-kp-label { flex: none; }
+.tl-knob .tl-kp-row > :last-child { flex: none; }
+.tl-knob .tl-kp-row > .tl-kp-label + * { flex: 1; }
+.tl-knob-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-knob-type { flex: none; font-size: 11px; color: var(--text-muted); }
+.tl-knob-add { display: flex; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.tl-tools[hidden] { display: none; }

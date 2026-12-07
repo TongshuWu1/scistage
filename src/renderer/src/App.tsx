@@ -1304,6 +1304,11 @@ export function App(): React.JSX.Element {
   /** Changes to the keys of one of the presentation's own animations, as one undo step (the same key joins them). */
   const editClip = (clipId: string, edits: ClipEdit[], label: string, key: string): void => {
     for (const e of edits) {
+      if (e.op === 'params') {
+        // Typing a knob's name is one undo step: the same key within a second.
+        if (!execute('clips.update', { clipId, patch: { params: e.params } }, { key: `knobs:${clipId}`, label }).ok) break
+        continue
+      }
       const where = { clipId, prop: e.prop, t: e.t, ...(e.when ? { when: e.when } : {}) }
       const r = e.op === 'remove' ? execute('clips.removeKey', where, { key, label }) : execute('clips.setKey', { ...where, ...(e.value !== undefined ? { value: e.value } : {}), ...(e.ease !== undefined ? { ease: e.ease } : {}) }, { key, label })
       if (!r.ok) break
