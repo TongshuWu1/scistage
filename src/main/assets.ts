@@ -111,40 +111,46 @@ export function registerAssetScheme(): void {
  * and nothing else. Range requests are supported so that video can seek.
  */
 export function handleAssetProtocol(): void {
-  protocol.handle('asset', async (request) => {
-    const name = assetNameFromUrlPath(new URL(request.url).pathname)
-    if (!name || !assetDir) return new Response('Not found', { status: 404 })
-    const file = join(assetDir, name)
-    let size: number
-    try {
-      const st = await fs.stat(file)
-      if (!st.isFile()) return new Response('Not found', { status: 404 })
-      size = st.size
-    } catch {
-      return new Response('Not found', { status: 404 })
-    }
-    const headers = new Headers({
-      'Content-Type': MIME[extensionOf(name)] ?? 'application/octet-stream',
-      'Accept-Ranges': 'bytes',
-      // Only this app can reach the asset: scheme at all; this lets its own pages read pixels from its own files.
-      'Access-Control-Allow-Origin': '*',
-      'Cache-Control': 'no-cache',
-      // SVG files are only ever shown through <img>, which never runs their scripts; this is a second lock.
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
-      'X-Content-Type-Options': 'nosniff'
-    })
-    const rangeHeader = request.headers.get('Range')
-    const range = parseRange(rangeHeader, size)
-    if (rangeHeader && !range) {
-      headers.set('Content-Range', `bytes */${size}`)
-      return new Response(null, { status: 416, headers })
-    }
-    const start = range?.start ?? 0
-    const end = range?.end ?? size - 1
-    headers.set('Content-Length', String(size === 0 ? 0 : end - start + 1))
-    if (range) headers.set('Content-Range', `bytes ${start}-${end}/${size}`)
-    if (size === 0) return new Response(null, { status: 200, headers })
-    const body = Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream
-    return new Response(body, { status: range ? 206 : 200, headers })
+  protocol.handle('asset', (request) => assetResponse(request, assetDir))
+}
+
+/**
+ * The answer to one asset: request, from the given assets folder. Also used by windows of their own
+ * session that draw a deck which is not the open one (the HTML import's check against the original).
+ */
+export async function assetResponse(request: Request, dir: string | null): Promise<Response> {
+  const name = assetNameFromUrlPath(new URL(request.url).pathname)
+  if (!name || !dir) return new Response('Not found', { status: 404 })
+  const file = join(dir, name)
+  let size: number
+  try {
+    const st = await fs.stat(file)
+    if (!st.isFile()) return new Response('Not found', { status: 404 })
+    size = st.size
+  } catch {
+    return new Response('Not found', { status: 404 })
+  }
+  const headers = new Headers({
+    'Content-Type': MIME[extensionOf(name)] ?? 'application/octet-stream',
+    'Accept-Ranges': 'bytes',
+    // Only this app can reach the asset: scheme at all; this lets its own pages read pixels from its own files.
+    'Access-Control-Allow-Origin': '*',
+    'Cache-Control': 'no-cache',
+    // SVG files are only ever shown through <img>, which never runs their scripts; this is a second lock.
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+    'X-Content-Type-Options': 'nosniff'
   })
+  const rangeHeader = request.headers.get('Range')
+  const range = parseRange(rangeHeader, size)
+  if (rangeHeader && !range) {
+    headers.set('Content-Range', `bytes */${size}`)
+    return new Response(null, { status: 416, headers })
+  }
+  const start = range?.start ?? 0
+  const end = range?.end ?? size - 1
+  headers.set('Content-Length', String(size === 0 ? 0 : end - start + 1))
+  if (range) headers.set('Content-Range', `bytes ${start}-${end}/${size}`)
+  if (size === 0) return new Response(null, { status: 200, headers })
+  const body = Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream
+  return new Response(body, { status: range ? 206 : 200, headers })
 }
