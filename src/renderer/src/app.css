@@ -145,6 +145,7 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .hand-badge svg { width: calc(13px * var(--inv)); height: calc(13px * var(--inv)); }
 .comp.has-trigger > .step-badge { top: calc(26px * var(--inv)); }
 .thumb .hand-badge { display: none; }
+.hand-badge.editor { pointer-events: auto; cursor: default; }
 .comp.type-line > .step-badge { right: auto; left: 50%; top: 50%; translate: -50% calc(-100% - 8px * var(--inv)); }
 /* The accent outline has a thin white halo, so it shows on a slide of any colour. */
 .selection { position: absolute; outline: calc(1.5px * var(--inv)) solid var(--selection); box-shadow: 0 0 0 calc(2.5px * var(--inv)) color-mix(in srgb, var(--halo) 70%, transparent); pointer-events: none; }

@@ -161,6 +161,54 @@ await shot('hover-dark')
 t.equal('next slide: no loop is left running', (await win.evaluate(() => document.getAnimations().filter((a) => a.effect.getTiming().iterations === Infinity).length)), 0)
 await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
 
+// ============================================================ the editor (spec A3 section 3)
+const read = () => JSON.parse(readFileSync(file, 'utf8'))
+const trigOf = (id) => read().slides[0].triggers.find((x) => x.id === id || x.on.click === id || (id === 'open' && x.on.open))
+const field = (label) => win.getByLabel(label, { exact: true })
+const panel = (title) => win.locator('.prop-panel', { hasText: title })
+const estage = () => win.locator('main.canvas .stage').first()
+const at = async (x, y) => { const b = await estage().boundingBox(); return [b.x + (x / 1920) * b.width, b.y + (y / 1080) * b.height] }
+await win.locator('.thumb').first().click(); await win.waitForTimeout(150)
+t.equal('editor: the slide has a hand badge on each clickable object', await win.locator('main.canvas .stage > .comp > .hand-badge').evaluateAll((els) => els.map((e) => e.parentElement.dataset.id)), ['card', 'reward'])
+t.equal('editor: the strip has the Opens chip before Start, looping', await win.locator('.step-chip').evaluateAll((els) => els.map((e) => e.textContent.trim())), ['⟳Opens', 'Start', '1'])
+
+await win.mouse.click(...(await at(400, 150))); await win.waitForTimeout(150)
+await win.getByRole('tab', { name: 'Animation', exact: true }).click(); await win.waitForTimeout(150)
+t.equal('card selected: When clicked says Opens and closes', await field('When clicked in the show').inputValue(), 'toggle')
+t.equal('card selected: its build list', (await panel('When Q-table card is clicked').locator('.ord-name').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ')), ['Rounded rectangle · Fade in', 'Q-table card · Change'])
+
+// Show as: Open
+await panel('When Q-table card is clicked').getByRole('radio', { name: 'Open' }).click(); await win.waitForTimeout(150)
+t.equal('shown open: the slide is framed in violet and labelled', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.click-label').innerText()], [1, 'Q-table card clicked · shown open'])
+t.equal('shown open: the card is drawn as it is once clicked', await win.locator('main.canvas .stage > .comp[data-id="card"]').evaluate((e) => e.style.height), '340px')
+await shot('editor-shown-open')
+// A move while shown open becomes part of opening, not of the card itself.
+await win.mouse.click(...(await at(400, 150))); await win.waitForTimeout(100)
+await win.keyboard.press('Shift+ArrowRight'); await win.waitForTimeout(200)
+t.ok('shown open: a nudge is recorded into the trigger', await until(() => { const c = trigOf('card').items.find((i) => i.target === 'card'); return c.set['layout.x'] > 100 && c.set['layout.h'] === 340 && read().slides[0].components[0].layout.x === 100 }))
+await win.keyboard.press('Escape'); await win.keyboard.press('Escape'); await win.waitForTimeout(150)
+t.equal('Esc: the trigger is shown closed again', await win.locator('.canvas-stage.at-trigger').count(), 0)
+
+// Add another object to the card's list
+await win.mouse.click(...(await at(1200, 200))); await win.waitForTimeout(150)
+await win.getByRole('button', { name: 'Add to: When Q-table card is clicked' }).click()
+t.ok('Add to: the reward pulses when the card is clicked', await until(() => trigOf('card').items.some((i) => i.target === 'reward' && i.clip === 'pulse')))
+t.equal('Reward selected: When clicked says Plays each time', await field('When clicked in the show').inputValue(), 'replay')
+await field('When clicked in the show').selectOption('none')
+t.ok('When clicked: Nothing removes its trigger', await until(() => !read().slides[0].triggers.some((x) => x.on.click === 'reward')))
+
+// The Opens chip and "When the slide opens"
+await win.locator('.step-chip.opens').click(); await win.waitForTimeout(150)
+t.equal('Opens: the panel and the loop', [await panel('When the slide opens').count() > 0, await field('Loop').inputValue()], [true, 'forever'])
+t.equal('Opens: Play plays when the slide opens', await win.locator('.step-play').innerText(), 'Play “when the slide opens”')
+await field('Loop').selectOption('times')
+t.ok('Loop: N times saves 2', await until(() => trigOf('open').loop === 2))
+await shot('editor-opens')
+await win.locator('.step-play').click(); await win.waitForTimeout(100)
+t.ok('Play: the loop plays in the editor', await win.evaluate(() => document.getAnimations().some((a) => a.effect.target.closest('[data-id]')?.dataset.id === 'spinner')))
+await win.locator('.step-chip[data-click="0"]').click(); await win.waitForTimeout(100)
+t.equal('Start: picking another chip stops it', await win.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest?.('[data-id]')?.dataset.id === 'spinner').length), 0)
+
 t.equal('no errors', s.errors, [])
 await s.close()
 

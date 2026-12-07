@@ -21,7 +21,7 @@
 
 /* Objects that are not on the slide at the click being edited: a dashed outline, and what is in them faint. */
 .comp.ghost { outline: calc(1.5px * var(--inv)) dashed var(--deck-placeholder); outline-offset: calc(2px * var(--inv)); }
-.comp.ghost > :not(.step-badge) { opacity: .25; }
+.comp.ghost > :not(.step-badge, .hand-badge) { opacity: .25; }
 /* The same marks on the objects of an imported HTML slide: the page draws the object (faint when it is a
    ghost), and a frame over its rectangle carries the dashed line and the badge. */
 .html-mark { position: absolute; pointer-events: none; }
@@ -31,3 +31,11 @@
 .comp.marked { outline: calc(2px * var(--inv)) solid var(--accent); outline-offset: calc(2px * var(--inv)); }
 /* The "show later clicks" eye is on by default, and says so in the accent colour. */
 .step-strip .step-eye.selected:not(:disabled) { color: var(--accent); }
+
+/* Triggers (spec A3): the "Opens" chip before Start, and the slide framed in violet while a trigger is edited. */
+.step-chip.opens { border-color: var(--trigger-border); color: var(--trigger-text); background: var(--trigger-bg); }
+.step-chip.opens.empty { border-style: dashed; background: transparent; color: var(--text-muted); border-color: var(--border); }
+.step-chip.opens.selected { border-style: solid; background: var(--trigger-bg); border-color: var(--trigger-border); color: var(--trigger-text); box-shadow: 0 0 0 1px var(--trigger-border); }
+.canvas-stage.at-trigger .stage-outer { overflow: clip; overflow-clip-margin: 34px; }
+.canvas-stage.at-trigger .stage { outline: calc(2px * var(--inv)) solid var(--trigger-border); outline-offset: calc(6px * var(--inv)); }
+.canvas-stage.at-trigger .stage > .click-label { background: var(--trigger-border); color: var(--trigger-bg); }

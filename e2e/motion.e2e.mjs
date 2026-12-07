@@ -5,10 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { checker, launchApp, launchBrowser, outputDir, root } from './helpers.mjs'
-
-/** The format the app writes now (src/core/schema.ts), so this test needs no change when it goes up. */
-const FORMAT = Number(readFileSync(join(root, 'src', 'core', 'schema.ts'), 'utf8').match(/SCHEMA_VERSION = (\d+)/)[1])
+import { checker, FORMAT, launchApp, launchBrowser, outputDir } from './helpers.mjs'
 
 const t = checker('motion')
 const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
