@@ -168,11 +168,8 @@ export const objectMotionPanel: PanelDef = {
 
 // ---- triggers (spec A3) ------------------------------------------------------------------------
 
-/** A name for an object in a panel title or a button: its own name, or what it is. */
-const nameOf = (ctx: PropsCtx, id: string): string => {
-  const c = ctx.slide.components.find((x) => x.id === id)
-  return c ? (c.name ?? ctx.kind(c).label) : id
-}
+/** A name for an object in a panel title or a button, the same as its row in the build list: its own name, its first words, or what it is. */
+const nameOf = (ctx: PropsCtx, id: string): string => rowLabel(ctx.slide.components.find((x) => x.id === id), id, (c) => ctx.kind(c).label)
 
 /** "When clicked" (in the show): nothing, opens and closes, or plays each time. */
 function WhenClicked({ ctx, one }: { ctx: PropsCtx; one: Component }): React.JSX.Element {

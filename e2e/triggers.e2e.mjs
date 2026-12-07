@@ -248,6 +248,7 @@ t.equal('Start: picking another chip stops it', await win.evaluate(() => documen
   await win.locator('.step-chip[data-click="0"]').click(); await win.waitForTimeout(100)
   await win.mouse.click(...(await at(400, 150))); await win.waitForTimeout(200)
   t.equal('timeline, the card selected: it shows what plays when the card is clicked', [await summary(), await blocks(), await win.locator('.tl-loops').count()], ['When Q-table card is clicked · 3 animations · 0.50 s', ['c1 Fade in', 'c2 Change', `${trigOf('card').items[2].id} Pulse`], 0])
+  t.equal('with the drawer on the card\'s trigger, the slide is framed and labelled as that trigger', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.click-label').innerText()], [1, 'When Q-table card is clicked'])
   await win.locator('.tl-block[data-item="c1"]').dblclick(); await win.waitForTimeout(200)
   t.equal('a block of it opens into its lanes, and the drawer stays on the trigger', [await laneNames(), await summary()], [['Opacity'], 'When Q-table card is clicked · 3 animations · 0.50 s'])
   await shot('timeline-clicked-lanes')
@@ -258,7 +259,7 @@ t.equal('Start: picking another chip stops it', await win.evaluate(() => documen
   // It starts with a pulse; take that away.
   await win.locator('.ord .ord-more').last().click(); await win.waitForTimeout(150)
   await win.getByRole('button', { name: 'Remove this animation' }).click(); await win.waitForTimeout(250)
-  t.ok('an empty trigger: the drawer says so, and where to add to it', /^When .+ is clicked · 0 animations/.test(await summary()) && /^Nothing plays when .+ is clicked yet\. Add an animation for it in the Animation tab\.$/.test(await win.locator('.tl-empty').innerText()), JSON.stringify([await summary(), await win.locator('.tl-empty').innerText().catch(() => null)]))
+  t.equal('an empty trigger: the drawer says so, and where to add to it. The object has no name, so it goes by its first words, the same in the drawer, over the slide and in the panel', [await summary(), await win.locator('.tl-empty').innerText(), await win.locator('.click-label').innerText(), await panel('When Comes on click 1 is clicked').count() > 0], ['When Comes on click 1 is clicked · 0 animations · 0.00 s', 'Nothing plays when Comes on click 1 is clicked yet. Add an animation for it in the Animation tab.', 'When Comes on click 1 is clicked', true])
   await win.mouse.move(700, 400); await win.waitForTimeout(200)
   await shot('timeline-empty')
   await field('When clicked in the show').selectOption('none'); await win.waitForTimeout(150)

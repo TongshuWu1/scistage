@@ -34,6 +34,7 @@ import { SkinDialog } from './components/SkinDialog'
 import { AudienceView, CodeNotice, PresenterView, useCodeFrame, usePresentKeys } from './components/Present'
 import { Stage, type Box, type Drawn, type StageEditing, type Tool } from './components/Stage'
 import { Dock, storedDockWidth, type DockTab } from './properties/Dock'
+import { rowLabel } from './properties/panels/animation'
 import { kindOf, Properties } from './properties/Properties'
 import { ObjectsList } from './components/ObjectsList'
 import type { MediaActions, PropsCtx, TabId, TriggerView } from './properties/types'
@@ -271,6 +272,9 @@ export function App(): React.JSX.Element {
   }, [ownTrigger, realSlide.id])
   /** A click trigger shown closed: what only it brings in is not on the slide yet, so it is drawn as a ghost (spec A3). */
   const closedTrigger = trigView?.kind === 'click' && !trigView.open ? clickTrigger(realSlide, trigView.objectId) : null
+  // With the timeline open on an object's click trigger (shown closed) at Start, the slide is framed and labelled
+  // as that trigger, so it is clear what the drawer edits. On a click, the click's own frame stays: edits on the slide go there.
+  const closedInDrawer = closedTrigger && timelineOpen && editStep === 0 ? closedTrigger : null
   /** What the timeline drawer shows instead of the click: the trigger picked under the slide or in the Animation tab. */
   const drawerTrigger = trigView ? (trigView.kind === 'open' ? openTrigger(realSlide) : clickTrigger(realSlide, trigView.objectId)) : null
   /** The animations in the drawer: the trigger's, or the click's. */
@@ -1826,11 +1830,8 @@ export function App(): React.JSX.Element {
     // A click chip leaves the Opens chip; a click trigger shown open closes.
     setTrig((t) => (t && t.kind === 'click' ? { ...t, open: false } : null))
   }
-  /** An object's name for the trigger labels: its own name, or what it is. */
-  const triggerName = (id: string): string => {
-    const c = realSlide.components.find((x) => x.id === id)
-    return c ? (c.name ?? kindOf(c).label) : id
-  }
+  /** An object's name for the trigger labels, the same as its row in the build list and the timeline: its own name, its first words, or what it is. */
+  const triggerName = (id: string): string => rowLabel(realSlide.components.find((x) => x.id === id), id, (c) => kindOf(c).label)
   /** The "Opens" chip: the slide's open trigger is edited and played (spec A3 3.3). */
   const pickOpens = (): void => {
     pickClick(0)
@@ -1928,7 +1929,9 @@ export function App(): React.JSX.Element {
       ? `☝ ${triggerName(shownOpen.on.click)} clicked · shown open`
       : trigView?.kind === 'open'
         ? 'When the slide opens'
-        : editStep > 0
+        : closedInDrawer
+          ? `When ${triggerName(closedInDrawer.on.click)} is clicked`
+          : editStep > 0
           ? `Click ${editStep} · changes happen on this click`
           : undefined,
     markIds:
@@ -2340,7 +2343,7 @@ export function App(): React.JSX.Element {
               <FormatBar comps={selectedItems} slides={deck.slides.map((x) => x.id)} onChange={(changed, key) => changeItems(changed, key)} />
             </div>
           )}
-          <div className={'canvas-stage' + (shownOpen || trigView?.kind === 'open' ? ' at-trigger' : editStep > 0 ? ' at-click' : '')}>
+          <div className={'canvas-stage' + (shownOpen || trigView?.kind === 'open' || closedInDrawer ? ' at-trigger' : editStep > 0 ? ' at-click' : '')}>
             {held ? (
               <Stage key={`held:${editStep}:${heldRev.current.n}`} deck={deck} slide={realSlide} number={index + 1} step={editStep}
                 fromStep={editStep - 1}
