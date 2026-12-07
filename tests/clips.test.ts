@@ -106,6 +106,19 @@ describe('curves', () => {
     expect(error(d, 'eases.save', { name: 'Bad', bezier: [1.5, 0, 0, 1] })).toContain('between 0 and 1')
     expect(error(d, 'motion.update', { slideId: 's', itemId: 'i1', patch: { ease: 'e-99' } })).toContain('no curve')
   })
+
+  it('renames a saved curve; the animations that use it keep it, and two curves cannot share a name', () => {
+    let d = run(deckOf(), 'eases.save', { name: 'Snap', bezier: [0.2, 0, 0, 1] })
+    d = run(d, 'eases.save', { name: 'Hop', bezier: [0.3, 1.4, 0.6, 1] })
+    const [snap, hop] = d.eases
+    d = run(d, 'eases.rename', { easeId: snap!.id, name: '  Quick  ' })
+    expect(d.eases.map((e) => [e.id, e.name])).toEqual([[snap!.id, 'Quick'], [hop!.id, 'Hop']])
+    expect(d.eases[0]!.bezier).toEqual([0.2, 0, 0, 1])
+    expect(error(d, 'eases.rename', { easeId: hop!.id, name: 'Quick' })).toContain('already called "Quick"')
+    expect(error(d, 'eases.rename', { easeId: 'e-99', name: 'X' })).toContain('no saved curve')
+    expect(error(d, 'eases.rename', { easeId: hop!.id, name: '   ' })).toContain('needs a name')
+    expect(run(d, 'eases.rename', { easeId: hop!.id, name: 'Hop' })).toBe(d)
+  })
 })
 
 describe('the new kinds of key values', () => {

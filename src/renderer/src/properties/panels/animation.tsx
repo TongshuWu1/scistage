@@ -4,6 +4,7 @@ import { CLIPS, clipDef, paramOf, type ClipDef, type ClipKind, type EaseId, type
 import { appearsOn, clickCount, delayFor, drawnByPage, isVisibleAt, itemLength, leavesOn, startsOf } from '@core/motion'
 import type { ClipUse, Component } from '@core/schema'
 import { clipTitle as clipName } from '@core/timeline'
+import { usesOfEase } from '@core/clipEdit'
 import { Icon, Tooltip } from '../../ui'
 import type { PanelDef, PropsCtx } from '../types'
 import { ColorField, CurveField, Hint, NumberField, Row, RowButton, SelectField } from '../widgets'
@@ -283,9 +284,14 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
                         value={item.ease ?? def.ease}
                         lib={ctx.deck}
                         onChange={(v) => patchItem(ctx, item, { ease: v }, 'ease')}
-                        onSave={(curveName, bezier) => {
-                          const r = ctx.execute('eases.save', { name: curveName, bezier }, { label: 'Save curve' })
-                          return r.ok ? r.result.easeId : null
+                        mine={{
+                          save: (curveName, bezier) => {
+                            const r = ctx.execute('eases.save', { name: curveName, bezier }, { label: 'Save curve' })
+                            return r.ok ? r.result.easeId : null
+                          },
+                          rename: (easeId, curveName) => ctx.execute('eases.rename', { easeId, name: curveName }).ok,
+                          remove: (easeId) => void ctx.execute('eases.remove', { easeId }),
+                          uses: (easeId) => usesOfEase(ctx.deck, easeId)
                         }}
                       />
                     </div>

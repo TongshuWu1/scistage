@@ -131,7 +131,7 @@ export function MotionPaths(props: {
 
   return (
     <>
-      <svg className="motion-paths" aria-hidden="true">
+      <svg className={'motion-paths' + (drag?.moved ? ' dragging' : '')} aria-hidden="true">
         {trails.map(({ item, saved, trail }) => {
           const on = props.selectedIds.includes(item.target)
           const [c1, c2, a, b] = [mid(trail, trail.c1), mid(trail, trail.c2), mid(trail, trail.start), mid(trail, trail.end)]

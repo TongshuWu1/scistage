@@ -12,3 +12,5 @@
 .motion-path .mp-handle { fill: var(--accent); stroke: var(--bg-surface); stroke-width: calc(2px * var(--inv)); r: calc(6px * var(--inv)); pointer-events: all; cursor: move; }
 .motion-path .mp-handle:hover { fill: var(--on-accent-soft); }
 .motion-path .mp-ghost { fill: none; stroke: var(--text-muted); stroke-width: calc(1.5px * var(--inv)); stroke-dasharray: calc(4px * var(--inv)) calc(4px * var(--inv)); }
+/* While the line or a handle is dragged, the small bar over the selection is out of the way. */
+body:has(.motion-paths.dragging) .mini-toolbar { visibility: hidden; }

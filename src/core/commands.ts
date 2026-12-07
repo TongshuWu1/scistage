@@ -679,6 +679,19 @@ export const commands = {
     }
   }),
 
+  'eases.rename': define({
+    title: 'Rename curve',
+    params: z.object({ easeId: id, name: z.string().min(1).max(80) }),
+    run(deck, p) {
+      const old = deck.eases.find((e) => e.id === p.easeId) ?? fail(`This presentation has no saved curve with the id "${p.easeId}".`)
+      const name = p.name.trim()
+      if (name === '') fail('A curve needs a name.')
+      if (name === old.name) return { deck, result: null }
+      if (deck.eases.some((e) => e !== old && e.name === name)) fail(`Another curve is already called "${name}".`)
+      return { deck: { ...deck, eases: deck.eases.map((e) => (e === old ? { ...e, name } : e)) }, result: null }
+    }
+  }),
+
   'eases.remove': define({
     title: 'Delete curve',
     params: z.object({ easeId: id }),

@@ -1,18 +1,22 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useRef, useState } from 'react'
 import { bezierOf, EASES, easeCss, type EaseId, type MotionLib } from '@core/clips'
 import { beginGesture, endGesture } from '../../gesture'
 
 type Bezier = [number, number, number, number]
 
 // The graph: time runs to the right from 0 to 1, progress goes up from -0.5 to 1.5, so that a curve
-// can dip below its start (anticipation) and rise past its end (overshoot).
-const W = 228
-const H = 228
-const PAD = 14
+// can dip below its start (anticipation) and rise past its end (overshoot). The square from 0 to 1 is
+// lighter than what lies beyond it, with equal room above and below. These are the drawing's own units:
+// it is drawn as wide as the panel allows. The square is narrower than the drawing, because one as wide as
+// the panel would make the graph twice as high as it is wide, and the editor would not fit a small window.
+const SIDE = 140
+const PAD_X = 40
+const PAD_Y = 14
+const W = SIDE + 2 * PAD_X
+const H = 2 * SIDE + 2 * PAD_Y
 const [Y_MIN, Y_MAX] = [-0.5, 1.5]
-const px = (t: number): number => PAD + t * (W - 2 * PAD)
-const py = (v: number): number => H - PAD - ((v - Y_MIN) / (Y_MAX - Y_MIN)) * (H - 2 * PAD)
+const px = (t: number): number => PAD_X + t * SIDE
+const py = (v: number): number => PAD_Y + (Y_MAX - v) * SIDE
 const round = (v: number): number => Math.round(v * 100) / 100
 
 /** The presets that are one cubic curve, and so can be the start of one's own. Bounce and Jump at the end are not. */
@@ -27,15 +31,13 @@ export function startBezier(ease: string, lib: MotionLib): Bezier {
 /**
  * The curve editor (spec A2, 3.3): a graph with two round handles, the presets to start from, a dot that
  * shows the curve as movement, the curve as text (it can be pasted), and "Save as" for My curves.
- * Every change is the animation's new curve at once; one drag is one undo step. It floats over the window
- * and stays open while one plays the click, until Done, Close or Esc.
+ * Every change is the animation's new curve at once; one drag is one undo step. It opens in the panel under
+ * the row of curves and stays open while one plays the click, until Done, Close or Esc.
  */
 export function CurveEditor(props: {
   value: string
   lib: MotionLib
   label: string
-  /** The row of curves it belongs to: the editor floats beside the panel at that height, 260 px wide, inside the window. */
-  anchor: HTMLElement
   onChange: (ease: string) => void
   /** Keep the curve under a name in the presentation. Gives the saved curve's id, or null when it could not be saved. */
   onSave: (name: string, bezier: Bezier) => string | null
@@ -47,26 +49,20 @@ export function CurveEditor(props: {
   const [text, setText] = useState<string | null>(null)
   const [name, setName] = useState<string | null>(null)
   const svg = useRef<SVGSVGElement>(null)
-  const box = useRef<HTMLDivElement>(null)
-  const [place, setPlace] = useState<{ left: number; top: number } | null>(null)
-  useLayoutEffect(() => {
-    const el = box.current!
-    const row = props.anchor.getBoundingClientRect()
-    // Beside the panel, level with the row of curves, so that the row and the rest of the panel stay in view.
-    const panel = props.anchor.closest('.dock')?.getBoundingClientRect()
-    const beside = (panel?.left ?? row.left) - el.offsetWidth - 8
-    const left = Math.max(8, Math.min(window.innerWidth - el.offsetWidth - 8, beside))
-    const top = Math.max(8, Math.min(window.innerHeight - el.offsetHeight - 8, row.top + row.height / 2 - el.offsetHeight / 2))
-    setPlace({ left, top })
-    el.querySelector<SVGElement>('.curve-handle')?.focus({ preventScroll: true })
-  }, [props.anchor])
+  // Opened by hand, so the keys go to it: arrows move the first handle, Esc closes.
+  // It is higher than the room under most rows, so the panel scrolls until all of it shows.
+  useEffect(() => {
+    svg.current?.closest('.curve-editor')?.scrollIntoView({ block: 'nearest' })
+    svg.current?.querySelector<SVGElement>('.curve-handle')?.focus({ preventScroll: true })
+  }, [])
   const dragging = useRef<0 | 1 | null>(null)
   const set = (next: Bezier): void => props.onChange(bezierText(next))
 
   const at = (e: React.PointerEvent): [number, number] => {
     const r = svg.current!.getBoundingClientRect()
-    const t = (e.clientX - r.left - PAD) / (W - 2 * PAD)
-    const v = Y_MIN + ((H - PAD - (e.clientY - r.top)) / (H - 2 * PAD)) * (Y_MAX - Y_MIN)
+    const k = W / r.width
+    const t = ((e.clientX - r.left) * k - PAD_X) / SIDE
+    const v = Y_MAX - ((e.clientY - r.top) * k - PAD_Y) / SIDE
     return [round(Math.max(0, Math.min(1, t))), round(Math.max(Y_MIN, Math.min(Y_MAX, v)))]
   }
   const handle = (i: 0 | 1): React.JSX.Element => {
@@ -120,13 +116,11 @@ export function CurveEditor(props: {
   }
   const css = `cubic-bezier(${b.join(',')})`
 
-  return createPortal(
+  return (
     <div
-      ref={box}
       className="curve-editor"
       role="group"
       aria-label={props.label}
-      style={place ? { left: place.left, top: place.top } : { left: 0, top: 0, visibility: 'hidden' }}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return
         e.stopPropagation()
@@ -144,7 +138,7 @@ export function CurveEditor(props: {
       <div className="curve-run" aria-hidden="true">
         <span key={css} className="curve-dot" style={{ animationTimingFunction: css }} />
       </div>
-      <svg ref={svg} className="curve-graph" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="The curve: time runs to the right, progress goes up">
+      <svg ref={svg} className="curve-graph" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="The curve: time runs to the right, progress goes up">
         <rect className="curve-unit" x={px(0)} y={py(1)} width={px(1) - px(0)} height={py(0) - py(1)} />
         <line className="curve-even" x1={px(0)} y1={py(0)} x2={px(1)} y2={py(1)} />
         <line className="curve-arm" x1={px(0)} y1={py(0)} x2={px(b[0])} y2={py(b[1])} />
@@ -198,7 +192,6 @@ export function CurveEditor(props: {
         </form>
       )}
       {name !== null && lib.eases.some((e) => e.name === name.trim()) && <div className="curve-note">A curve with this name exists: saving changes it everywhere it is used.</div>}
-    </div>,
-    document.body
+    </div>
   )
 }

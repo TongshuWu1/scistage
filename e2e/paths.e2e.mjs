@@ -101,6 +101,15 @@ await win.keyboard.press('Control+y'); await until(() => item('p1').path !== und
   const onLine = await win.locator('.motion-path[data-path="p1"] .mp-line').evaluate((e) => { const p = e.getPointAtLength(e.getTotalLength() * 0.5); return [p.x, p.y] })
   await drag(onLine, [onLine[0], onLine[1] + 100])
   t.ok('drag the bent line down by 100: both handles go 0.1 to the right of travel', await until(() => { const p = item('p1').path; return near(p.c1[1], before.c1[1] - 0.1, 0.01) && near(p.c2[1], before.c2[1] - 0.1, 0.01) && near(p.c1[0], before.c1[0], 0.01) }), JSON.stringify(item('p1').path))
+  // The small bar over the selection keeps off the way and its handles.
+  const clear = () => win.evaluate(() => {
+    const bar = document.querySelector('.mini-toolbar')?.getBoundingClientRect()
+    if (!bar || getComputedStyle(document.querySelector('.mini-toolbar')).visibility === 'hidden') return 'no bar'
+    const parts = [...document.querySelectorAll('.motion-path.on :is(.mp-dot, .mp-end, .mp-handle)')].map((e) => e.getBoundingClientRect())
+    return parts.length > 0 && parts.every((r) => r.right <= bar.left || r.left >= bar.right || r.bottom <= bar.top || r.top >= bar.bottom)
+  })
+  await wait(200)
+  t.equal('the mini toolbar does not lie on the way or its handles', await clear(), true)
   await win.screenshot({ path: join(outputDir, 'a2b-path-bent.png') })
 }
 // Dragging the object itself still moves the object, also where the line runs under it.
