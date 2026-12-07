@@ -110,7 +110,27 @@
 .ui-menu [role=menuitem].danger, .ui-menu [role=menuitem].danger .ui-menu-icon { color: var(--danger); }
 .ui-menu [role=menuitem]:disabled, .ui-menu [role=menuitem]:disabled .ui-menu-icon, .ui-menu [role=menuitem]:disabled kbd { color: var(--text-disabled); cursor: default; }
 .ui-menu .menu-sep { height: 1px; margin: var(--sp-1) 0; background: var(--border); }
+.ui-menu .ui-menu-row { position: relative; }
+.ui-menu [role=menuitem] .ui-menu-more { flex: none; margin: 0 -2px 0 var(--sp-2); color: var(--text-muted); }
+.ui-menu [role=menuitem] kbd + .ui-menu-more { margin-left: var(--sp-1); }
+/* The quick row: the commands used most, as icons (cut, copy, paste, duplicate, delete). */
+.ui-menu-quick { display: flex; gap: 2px; margin-bottom: var(--sp-1); padding-bottom: var(--sp-1); border-bottom: 1px solid var(--border); }
+.ui-menu-quick > * { flex: 1; display: flex; }
+.ui-menu-quick button { flex: 1; display: flex; align-items: center; justify-content: center; height: 32px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); cursor: pointer; transition: background var(--t-fast); }
+.ui-menu-quick button:hover:not(:disabled) { background: var(--bg-hover); }
+.ui-menu-quick button:active:not(:disabled) { background: var(--bg-active); }
+.ui-menu-quick button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ui-menu-quick button.danger { color: var(--danger); }
+.ui-menu-quick button:disabled { color: var(--text-disabled); cursor: default; }
+.ui-submenu { position: absolute; left: calc(100% + 2px); top: calc(-1 * var(--sp-1) - 1px); z-index: 1; }
+.ui-submenu.flip { left: auto; right: calc(100% + 2px); }
+.ui-menu-row:has(> .menu-sep) > .ui-submenu { top: var(--sp-1); }
+.ui-menu-footer { margin-top: var(--sp-1); padding: 6px var(--sp-2) var(--sp-1); border-top: 1px solid var(--border); font-size: 11px; color: var(--text-muted); }
 .context-menu { position: fixed; z-index: 100; }
+/* A menu grows out of the corner it was opened from. */
+.context-menu > .ui-menu, .ui-submenu > .ui-menu { transform-origin: top left; animation: ui-menu-in var(--t-fast); }
+@keyframes ui-menu-in { from { opacity: 0; scale: .96; } }
+@media (prefers-reduced-motion: reduce) { .context-menu > .ui-menu, .ui-submenu > .ui-menu { animation: none; } }
 
 /* ---- Tooltip ---- */
 .ui-tooltip { position: fixed; z-index: 300; display: flex; align-items: center; gap: var(--sp-2); max-width: 320px; padding: 5px var(--sp-2); border-radius: var(--r-sm); background: var(--text); color: var(--bg-surface); font: 500 12px/1.35 var(--font-ui); box-shadow: var(--shadow-pop); pointer-events: none; }

@@ -161,7 +161,15 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .swatch-btn:hover { scale: 1.12; }
 .swatch-btn.on { outline: 2px solid var(--accent); outline-offset: 1px; }
 .color-custom { display: flex; align-items: center; gap: 6px; }
-.color-custom input[type=color] { flex: none; width: 34px; height: var(--h-control); padding: 0; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--bg-sunken); cursor: pointer; }
+.color-custom .swatch { flex: none; width: var(--h-control); height: var(--h-control); border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border-control); }
+.color-eyedropper { flex: none; display: flex; align-items: center; justify-content: center; width: var(--h-control); height: var(--h-control); padding: 0; }
+/* The colour wheel. Its gradients are the colours themselves, not interface colours, so they are not tokens. */
+.color-wheel { position: relative; align-self: center; margin: 2px 0; touch-action: none; }
+.color-ring { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); mask: radial-gradient(closest-side, transparent calc(100% - var(--ring) - 0.5px), black calc(100% - var(--ring) + 0.5px)); cursor: crosshair; }
+.color-square { position: absolute; left: 50%; top: 50%; translate: -50% -50%; border-radius: 4px; background-image: linear-gradient(to top, black, transparent), linear-gradient(to right, white, transparent); box-shadow: 0 0 0 1px var(--border-control); cursor: crosshair; }
+.color-ring:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
+.color-square:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.color-knob { position: absolute; width: 14px; height: 14px; translate: -50% -50%; border: 2px solid var(--halo); border-radius: 50%; box-shadow: 0 0 0 1px var(--border-control), 0 1px 3px color-mix(in srgb, var(--ink) 40%, transparent); pointer-events: none; }
 .color-custom input[type=text] { flex: 1; min-width: 0; height: var(--h-control); padding: var(--sp-1) 6px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--bg-sunken); font: 12px var(--font-code); }
 
 /* ---- Design panel: theme cards preview deck themes, so their insides use deck colours ---- */

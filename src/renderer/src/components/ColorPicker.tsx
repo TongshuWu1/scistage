@@ -1,6 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { BLANK_HEX, COLOR_LABELS, EXAMPLE_HEX, THEME_COLORS, colorLabel, resolveColor, themeColorName, themeRef } from '@core/theme'
+import { COLOR_LABELS, EXAMPLE_HEX, THEME_COLORS, colorLabel, resolveColor, themeColorName, themeRef } from '@core/theme'
+import { Pipette } from 'lucide-react'
 import { useTheme } from './Theme'
+import { ColorWheel } from './ColorWheel'
+
+/** Chromium's eyedropper. It is asked for at run time, because not every system offers it. */
+declare global {
+  interface Window {
+    EyeDropper?: new () => { open(): Promise<{ sRGBHex: string }> }
+  }
+}
+const canPickFromScreen = typeof window !== 'undefined' && typeof window.EyeDropper === 'function'
 
 // ---- recently used colours: remembered on this computer, not in the project -----
 
@@ -105,6 +115,17 @@ export function ColorPicker(props: {
     custom.current = v
     onChange(v)
   }
+  /** The eyedropper: click anywhere on the screen to take that colour. Cancelling it changes nothing. */
+  const fromScreen = async (): Promise<void> => {
+    try {
+      const picked = (await new window.EyeDropper!().open()).sRGBHex.toLowerCase()
+      if (!isHex(picked)) return
+      setHexText(picked)
+      pickCustom(picked)
+    } catch {
+      // Esc was pressed, or the system has no eyedropper after all.
+    }
+  }
   // Buttons must not take the keyboard focus away from text being edited.
   const keep = { onMouseDown: (e: React.MouseEvent) => e.preventDefault() }
   const recent = open ? readRecent() : []
@@ -167,16 +188,15 @@ export function ColorPicker(props: {
             </>
           )}
           <div className="color-heading">Any color</div>
+          <ColorWheel
+            value={shown && isHex(shown) ? shown : null}
+            onChange={(hex) => {
+              setHexText(hex)
+              pickCustom(hex)
+            }}
+          />
           <div className="color-custom">
-            <input
-              type="color"
-              aria-label="Choose any color"
-              value={shown && isHex(shown) ? shown : BLANK_HEX}
-              onChange={(e) => {
-                setHexText(e.target.value)
-                pickCustom(e.target.value)
-              }}
-            />
+            <span className="swatch" style={{ background: shown ?? 'transparent' }} />
             <input
               type="text"
               aria-label="Color code"
@@ -194,6 +214,11 @@ export function ColorPicker(props: {
                 if (e.key === 'Enter') close()
               }}
             />
+            {canPickFromScreen && (
+              <button type="button" className="color-eyedropper" title="Pick a color from the screen" aria-label="Pick a color from the screen" {...keep} onClick={() => void fromScreen()}>
+                <Pipette size={15} strokeWidth={1.75} aria-hidden />
+              </button>
+            )}
             {onClear && (
               <button
                 type="button"

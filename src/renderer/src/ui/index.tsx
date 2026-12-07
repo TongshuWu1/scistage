@@ -5,7 +5,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight } from 'lucide-react'
 import './ui.css'
 
 const cx = (...parts: (string | false | null | undefined)[]): string => parts.filter(Boolean).join(' ')
@@ -251,31 +251,59 @@ export interface MenuItem {
   disabled?: boolean
   danger?: boolean
   separatorBefore?: boolean
+  /** Left out for a row that only opens a submenu. */
+  onClick?: () => void
+  /** More commands that open beside this row, on hover or with the Right arrow. */
+  submenu?: MenuItem[]
+}
+
+/** A button of the quick row at the top of a menu: an icon with a tooltip. */
+export interface QuickItem {
+  label: string
+  icon: ReactNode
+  shortcut?: string
+  disabled?: boolean
+  danger?: boolean
   onClick: () => void
 }
 
 /**
  * A list of commands. Arrow keys move, Home and End jump, Enter or Space runs, and typing a
- * letter jumps to the next command that starts with it. Closing is up to the caller (onClose
- * is called after a command ran, and on Escape).
+ * letter jumps to the next command that starts with it. A row with a submenu opens it on hover,
+ * Right arrow or Enter; Left arrow or Escape closes it again. `quick` is a row of icon buttons
+ * above the list (Up from the first row reaches it). Closing is up to the caller: onClose is
+ * called after a command ran, and on Escape.
  */
-export function Menu({ items, onClose, className, style, autoFocus = true }: { items: MenuItem[]; onClose: () => void; className?: string; style?: React.CSSProperties; autoFocus?: boolean }): React.JSX.Element {
+export function Menu({ items, quick, footer, onClose, onBack, className, style, autoFocus = true, startAt = -1 }: { items: MenuItem[]; quick?: QuickItem[]; footer?: ReactNode; onClose: () => void; /** A submenu was left with the Left arrow or Escape. */ onBack?: () => void; className?: string; style?: React.CSSProperties; autoFocus?: boolean; startAt?: number }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
-  const [active, setActive] = useState(-1)
+  const [active, setActive] = useState(startAt)
+  /** The row whose submenu is open, and whether the keyboard opened it (then its first row is marked). */
+  const [open, setOpen] = useState<{ i: number; keys: boolean } | null>(null)
+  const [flip, setFlip] = useState(false)
+  const sub = useRef<HTMLDivElement>(null)
   const anyIcon = items.some((i) => i.icon)
   useEffect(() => {
     if (autoFocus) ref.current?.focus({ preventScroll: true })
   }, [autoFocus])
+  // A submenu opens to the right, or to the left when the window ends there.
+  useLayoutEffect(() => {
+    setFlip(false)
+    const el = sub.current
+    if (el && el.getBoundingClientRect().right > window.innerWidth - 4) setFlip(true)
+  }, [open?.i])
   const move = (from: number, dir: 1 | -1): void => {
     for (let n = 1; n <= items.length; n++) {
       const i = (((from + dir * n) % items.length) + items.length) % items.length
-      if (!items[i]!.disabled) return setActive(i)
+      if (!items[i]!.disabled) return (setActive(i), setOpen(null))
     }
   }
-  const run = (it: MenuItem): void => {
+  const run = (it: MenuItem, i: number, keys: boolean): void => {
+    if (it.submenu) return setOpen({ i, keys })
     onClose()
-    it.onClick()
+    it.onClick?.()
   }
+  const quickButtons = (): HTMLButtonElement[] => [...(ref.current?.querySelectorAll<HTMLButtonElement>(':scope > .ui-menu-quick button:not(:disabled)') ?? [])]
+  const firstRow = items.findIndex((i) => !i.disabled)
   return (
     <div
       ref={ref}
@@ -285,18 +313,33 @@ export function Menu({ items, onClose, className, style, autoFocus = true }: { i
       style={style}
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
-        if (e.key === 'ArrowDown') move(active, 1)
-        else if (e.key === 'ArrowUp') move(active < 0 ? 0 : active, -1)
-        else if (e.key === 'Home') move(-1, 1)
+        const inQuick = e.target instanceof HTMLElement && e.target.closest('.ui-menu-quick') !== null && e.target.closest('.ui-menu') === ref.current
+        if (inQuick) {
+          const all = quickButtons()
+          const at = all.indexOf(e.target as HTMLButtonElement)
+          if (e.key === 'ArrowRight') all[(at + 1) % all.length]?.focus()
+          else if (e.key === 'ArrowLeft') all[(at - 1 + all.length) % all.length]?.focus()
+          else if (e.key === 'ArrowDown') (ref.current?.focus(), move(-1, 1))
+          else if (e.key === 'Escape') onClose()
+          else return
+        } else if (e.key === 'ArrowDown') move(active, 1)
+        else if (e.key === 'ArrowUp') {
+          // Up from the first row goes to the quick row.
+          if (quick && quickButtons().length > 0 && active <= firstRow) (setActive(-1), setOpen(null), quickButtons()[0]!.focus())
+          else move(active < 0 ? 0 : active, -1)
+        } else if (e.key === 'Home') move(-1, 1)
         else if (e.key === 'End') move(items.length, -1)
-        else if (e.key === 'Escape') onClose()
-        else if ((e.key === 'Enter' || e.key === ' ') && active >= 0 && !items[active]!.disabled) run(items[active]!)
-        else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        else if (e.key === 'Escape') (onBack ?? onClose)()
+        else if (e.key === 'ArrowLeft' && onBack) onBack()
+        else if (e.key === 'ArrowRight' && active >= 0 && items[active]!.submenu && !items[active]!.disabled) setOpen({ i: active, keys: true })
+        else if ((e.key === 'Enter' || e.key === ' ') && active >= 0 && !items[active]!.disabled) run(items[active]!, active, true)
+        else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.altKey && !e.metaKey) {
           const k = e.key.toLowerCase()
           for (let n = 1; n <= items.length; n++) {
             const i = (Math.max(active, -1) + n) % items.length
             if (!items[i]!.disabled && items[i]!.label.toLowerCase().startsWith(k)) {
               setActive(i)
+              setOpen(null)
               break
             }
           }
@@ -305,22 +348,71 @@ export function Menu({ items, onClose, className, style, autoFocus = true }: { i
         e.stopPropagation()
       }}
     >
+      {quick && quick.length > 0 && (
+        <div className="ui-menu-quick" role="group" aria-label="Quick actions">
+          {quick.map((q) => (
+            <Tooltip key={q.label} text={q.label} shortcut={q.shortcut}>
+              <button
+                type="button"
+                className={cx(q.danger && 'danger')}
+                aria-label={q.label}
+                disabled={q.disabled}
+                onClick={() => {
+                  onClose()
+                  q.onClick()
+                }}
+              >
+                {q.icon}
+              </button>
+            </Tooltip>
+          ))}
+        </div>
+      )}
       {items.map((it, i) => (
-        <div key={it.label} role="none">
+        <div key={it.label} role="none" className="ui-menu-row">
           {it.separatorBefore && <div className="menu-sep" role="separator" />}
-          <button type="button" role="menuitem" tabIndex={-1} className={cx(it.danger && 'danger', i === active && 'active')} disabled={it.disabled} onPointerMove={() => !it.disabled && active !== i && setActive(i)} onClick={() => run(it)}>
+          <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            aria-haspopup={it.submenu ? 'menu' : undefined}
+            aria-expanded={it.submenu ? open?.i === i : undefined}
+            className={cx(it.danger && 'danger', (i === active || open?.i === i) && 'active')}
+            disabled={it.disabled}
+            onPointerMove={() => {
+              if (it.disabled) return
+              if (active !== i) setActive(i)
+              if (it.submenu ? open?.i !== i : open !== null) setOpen(it.submenu ? { i, keys: false } : null)
+            }}
+            onClick={() => run(it, i, false)}
+          >
             {anyIcon && <span className="ui-menu-icon">{it.icon}</span>}
             <span className="ui-menu-label">{it.label}</span>
             {it.shortcut && <kbd>{it.shortcut}</kbd>}
+            {it.submenu && <ChevronRight className="ui-menu-more" size={14} strokeWidth={1.75} aria-hidden />}
           </button>
+          {it.submenu && open?.i === i && (
+            <div ref={sub} className={cx('ui-submenu', flip && 'flip')}>
+              <Menu
+                items={it.submenu}
+                startAt={open.keys ? it.submenu.findIndex((x) => !x.disabled) : -1}
+                onClose={onClose}
+                onBack={() => {
+                  setOpen(null)
+                  ref.current?.focus({ preventScroll: true })
+                }}
+              />
+            </div>
+          )}
         </div>
       ))}
+      {footer && <div className="ui-menu-footer">{footer}</div>}
     </div>
   )
 }
 
 /** A menu at a point of the window (right-click, or under a toolbar button). Closes on a click elsewhere, Escape, or when the window loses focus. */
-export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose: () => void }): React.JSX.Element {
+export function ContextMenu({ x, y, items, quick, footer, onClose }: { x: number; y: number; items: MenuItem[]; quick?: QuickItem[]; footer?: ReactNode; onClose: () => void }): React.JSX.Element {
   const [pos, setPos] = useState({ left: x, top: y })
   const wrap = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -351,7 +443,7 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
   }, [x, y, items.length])
   return (
     <div ref={wrap} className="context-menu" style={pos}>
-      <Menu items={items} onClose={onClose} />
+      <Menu items={items} quick={quick} footer={footer} onClose={onClose} />
     </div>
   )
 }

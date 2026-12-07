@@ -6,6 +6,7 @@ import { colorLabel, resolveColor } from '@core/theme'
 import { ColorPicker } from '../../components/ColorPicker'
 import { useTheme } from '../../components/Theme'
 import { ContextMenu, Icon, Tooltip, type MenuItem } from '../../ui'
+import { beginGesture, endGesture } from '../../gesture'
 
 /**
  * The widgets of the Properties dock. Every panel is built from these, so every row has the same
@@ -108,6 +109,7 @@ export function NumberField(props: {
         e.preventDefault()
         e.currentTarget.setPointerCapture(e.pointerId)
         drag.current = { x: e.clientX, start: current, moved: false }
+        beginGesture()
       }}
       onPointerMove={(e) => {
         const d = drag.current
@@ -121,12 +123,13 @@ export function NumberField(props: {
       onPointerUp={(e) => {
         const d = drag.current
         drag.current = null
+        endGesture()
         if (!d) return
         e.currentTarget.releasePointerCapture(e.pointerId)
         // A press without a drag is a click: start typing.
         if (!d.moved) input.current?.focus()
       }}
-      onPointerCancel={() => (drag.current = null)}
+      onPointerCancel={() => ((drag.current = null), endGesture())}
       onClick={(e) => {
         // The label would pass a click on to the input; pressing is handled above.
         if (text === null && current !== null) e.preventDefault()

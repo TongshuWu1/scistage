@@ -25,9 +25,10 @@ import { captureVideoFrame, measureMedia } from './mediaTools'
 import { activeEditor, commitActiveEditor, onEditorChange, peekActiveEditor, RichEditor, type Committed } from './components/RichEditor'
 import { clearMark } from '@core/richtext'
 import { FormatBar } from './components/FormatBar'
-import { ContextMenu, type MenuItem } from './components/ContextMenu'
+import { ContextMenu, type MenuItem, type QuickItem } from './ui'
+import { joinsGesture } from './gesture'
 import { UpdateBanner } from './components/UpdateBanner'
-import { Check, CircleDot, Lock, LoaderCircle, Palette } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, ArrowUpRight, BoxSelect, BringToFront, Check, ChevronRight, Circle, CircleDot, ClipboardPaste, Copy, CopyPlus, Crop, Diamond, Group, Image, Layers, Lock, LoaderCircle, Maximize, Palette, Play, Replace, RotateCcw, Scissors, SendToBack, Shapes, Sigma, Slash, Square, SquareRoundCorner, Trash2, Triangle, Type, Ungroup, Video, type LucideIcon } from 'lucide-react'
 import { AppMark, Home } from './components/Home'
 import { SavedVersion, VersionsPanel, versionName } from './components/Versions'
 import type { VersionEntry } from '@core/versions'
@@ -49,6 +50,10 @@ function withText(c: Component, r: Committed): Component {
   // "Resize box to fit text": the box becomes as tall as its text.
   return c.type === 'text' && c.props.autofit === 'grow' && r.height > 0 ? setBounds(next, { ...boundsOf(c), h: Math.max(20, Math.ceil(r.height)) }) : next
 }
+
+/** How often the quick wheel was used on this computer. The right-click list stops pointing to it after three times. */
+const WHEEL_KEY = 'scistage.wheel.uses'
+const wheelUses = (): number => Number(localStorage.getItem(WHEEL_KEY)) || 0
 
 export function App(): React.JSX.Element {
   // The window shows either the Home screen or one presentation. Until one is opened, `hist` holds an empty deck that is never shown.
@@ -142,7 +147,11 @@ export function App(): React.JSX.Element {
       return r
     }
     // Kept in the ref at once, so that a second command in the same moment builds on this one.
-    const next = commit(histRef.current, r.deck, opts.key ?? null, Date.now(), opts.label ?? r.title)
+    // Inside one drag (a number, the colour wheel) changes join the step the drag began, even after a pause.
+    const key = opts.key ?? null
+    const joins = joinsGesture()
+    const now = joins && key !== null && key === histRef.current.lastKey ? histRef.current.lastTime : Date.now()
+    const next = commit(histRef.current, r.deck, key, now, opts.label ?? r.title)
     histRef.current = next
     setHist(next)
     return r
@@ -1034,6 +1043,13 @@ export function App(): React.JSX.Element {
       if (isTextField(document.activeElement)) return
 
       const handled = ((): boolean => {
+        // The Menu key and Shift+F10 open the right-click list for the selection (or for the slide).
+        if (k === 'ContextMenu' || (e.shiftKey && k === 'F10')) {
+          const sel = document.querySelector('main.canvas .overlay .selection')?.getBoundingClientRect()
+          const box = sel ?? document.querySelector('main.canvas .stage')?.getBoundingClientRect()
+          if (box) setMenu({ x: Math.round(box.left + Math.min(24, box.width / 2)), y: Math.round(box.top + Math.min(24, box.height / 2)), kind: sel ? 'object' : 'canvas' })
+          return true
+        }
         if (ctrl && k === 'z') return e.shiftKey ? (run.redo(), true) : (run.undo(), true)
         if (ctrl && k === 'y') return run.redo(), true
         if (ctrl && k === 'c') return run.copy(), true
@@ -1102,63 +1118,75 @@ export function App(): React.JSX.Element {
 
   // ---- editor --------------------------------------------------------------
 
-  const objectMenu = (hasObject: boolean): MenuItem[] => [
-    { label: 'Cut', shortcut: 'Ctrl+X', disabled: !hasObject, onClick: actions.cut },
-    { label: 'Copy', shortcut: 'Ctrl+C', disabled: !hasObject, onClick: actions.copy },
-    { label: 'Paste', shortcut: 'Ctrl+V', onClick: () => void pasteAny() },
-    { label: 'Duplicate', shortcut: 'Ctrl+D', disabled: !hasObject, onClick: actions.duplicate },
-    ...(selected?.type === 'image' && hasObject
+  const n = selectedItems.length
+  const mi = (of: LucideIcon): React.JSX.Element => <Icon of={of} size={16} />
+  const alignItems: MenuItem[] = [
+    { label: n === 1 ? 'Align left on slide' : 'Align left', icon: mi(AlignStartVertical), disabled: n === 0, onClick: actions.alignLeft },
+    { label: n === 1 ? 'Align center on slide' : 'Align center', icon: mi(AlignCenterVertical), disabled: n === 0, onClick: actions.alignCenter },
+    { label: n === 1 ? 'Align right on slide' : 'Align right', icon: mi(AlignEndVertical), disabled: n === 0, onClick: actions.alignRight },
+    { label: n === 1 ? 'Align top on slide' : 'Align top', icon: mi(AlignStartHorizontal), separatorBefore: true, disabled: n === 0, onClick: actions.alignTop },
+    { label: n === 1 ? 'Align middle on slide' : 'Align middle', icon: mi(AlignCenterHorizontal), disabled: n === 0, onClick: actions.alignMiddle },
+    { label: n === 1 ? 'Align bottom on slide' : 'Align bottom', icon: mi(AlignEndHorizontal), disabled: n === 0, onClick: actions.alignBottom },
+    { label: 'Distribute horizontally', icon: mi(AlignHorizontalDistributeCenter), separatorBefore: true, disabled: n < 3, onClick: actions.distributeH },
+    { label: 'Distribute vertically', icon: mi(AlignVerticalDistributeCenter), disabled: n < 3, onClick: actions.distributeV }
+  ]
+  const orderItems: MenuItem[] = [
+    { label: 'Bring to front', icon: mi(BringToFront), shortcut: 'Ctrl+Shift+]', onClick: () => reorder('front') },
+    { label: 'Bring forward', icon: mi(ArrowUp), shortcut: 'Ctrl+]', onClick: () => reorder('forward') },
+    { label: 'Send backward', icon: mi(ArrowDown), shortcut: 'Ctrl+[', onClick: () => reorder('backward') },
+    { label: 'Send to back', icon: mi(SendToBack), shortcut: 'Ctrl+Shift+[', onClick: () => reorder('back') }
+  ]
+  const SHAPE_LABELS: Record<(typeof SHAPES)[number], string> = { rect: 'Rectangle', roundRect: 'Rounded rectangle', ellipse: 'Ellipse', triangle: 'Triangle', diamond: 'Diamond', chevron: 'Chevron' }
+  const SHAPE_ICONS: Record<(typeof SHAPES)[number], LucideIcon> = { rect: Square, roundRect: SquareRoundCorner, ellipse: Circle, triangle: Triangle, diamond: Diamond, chevron: ChevronRight }
+  const shapesMenu: MenuItem[] = SHAPES.map((shape) => ({ label: SHAPE_LABELS[shape], icon: mi(SHAPE_ICONS[shape]), onClick: () => pickTool({ kind: 'shape', shape }) }))
+
+  /** The icon row at the top of the right-click list. The buttons keep their places; those that cannot be used are greyed. */
+  const quickRow = (hasObject: boolean): QuickItem[] => [
+    { label: 'Cut', icon: mi(Scissors), shortcut: 'Ctrl+X', disabled: !hasObject, onClick: actions.cut },
+    { label: 'Copy', icon: mi(Copy), shortcut: 'Ctrl+C', disabled: !hasObject, onClick: actions.copy },
+    { label: 'Paste', icon: mi(ClipboardPaste), shortcut: 'Ctrl+V', onClick: () => void pasteAny() },
+    { label: 'Duplicate', icon: mi(CopyPlus), shortcut: 'Ctrl+D', disabled: !hasObject, onClick: actions.duplicate },
+    { label: 'Delete', icon: mi(Trash2), shortcut: 'Del', danger: true, disabled: !hasObject, onClick: deleteSelected }
+  ]
+  /** The rows under it: what is special about this object first, so it is nearest the pointer. */
+  const objectMenu = (hasObject: boolean): MenuItem[] =>
+    hasObject
       ? [
-          { label: 'Crop', separatorBefore: true, onClick: mediaActions.startCrop },
-          { label: 'Replace image…', onClick: mediaActions.replace },
-          { label: 'Reset crop', onClick: mediaActions.resetCrop },
-          { label: 'Reset size', onClick: mediaActions.resetSize }
-        ]
-      : selected?.type === 'video' && hasObject
-        ? [
-            { label: mediaActions.previewing ? 'Stop preview' : 'Play preview', separatorBefore: true, onClick: mediaActions.togglePreview },
-            { label: 'Replace video…', onClick: mediaActions.replace }
-          ]
-        : []),
-    ...(hasObject
-      ? [
-          { label: 'Group', shortcut: 'Ctrl+G', separatorBefore: true, disabled: !canGroup, onClick: groupSelected },
-          { label: 'Ungroup', shortcut: 'Ctrl+Shift+G', disabled: !canUngroup, onClick: ungroupSelected },
-          { label: 'Align and distribute…', onClick: () => setMenu((m) => (m ? { x: m.x, y: m.y, kind: 'arrange' } : m)) },
-          { label: 'Bring to front', shortcut: 'Ctrl+Shift+]', separatorBefore: true, onClick: () => reorder('front') },
-          { label: 'Bring forward', shortcut: 'Ctrl+]', onClick: () => reorder('forward') },
-          { label: 'Send backward', shortcut: 'Ctrl+[', onClick: () => reorder('backward') },
-          { label: 'Send to back', shortcut: 'Ctrl+Shift+[', onClick: () => reorder('back') },
-          { label: 'Delete', shortcut: 'Del', danger: true, separatorBefore: true, onClick: deleteSelected }
+          ...(selected?.type === 'image'
+            ? [
+                { label: 'Crop', icon: mi(Crop), onClick: mediaActions.startCrop },
+                { label: 'Replace image…', icon: mi(Replace), onClick: mediaActions.replace },
+                { label: 'Reset crop', icon: mi(RotateCcw), onClick: mediaActions.resetCrop },
+                { label: 'Reset size', icon: mi(Maximize), onClick: mediaActions.resetSize }
+              ]
+            : selected?.type === 'video'
+              ? [
+                  { label: mediaActions.previewing ? 'Stop preview' : 'Play preview', icon: mi(mediaActions.previewing ? Square : Play), onClick: mediaActions.togglePreview },
+                  { label: 'Replace video…', icon: mi(Replace), onClick: mediaActions.replace }
+                ]
+              : []),
+          { label: 'Group', icon: mi(Group), shortcut: 'Ctrl+G', separatorBefore: selected?.type === 'image' || selected?.type === 'video', disabled: !canGroup, onClick: groupSelected },
+          { label: 'Ungroup', icon: mi(Ungroup), shortcut: 'Ctrl+Shift+G', disabled: !canUngroup, onClick: ungroupSelected },
+          { label: 'Align', icon: mi(AlignStartVertical), separatorBefore: true, submenu: alignItems },
+          { label: 'Order', icon: mi(Layers), submenu: orderItems }
         ]
       : [
-          { label: 'Select all', shortcut: 'Ctrl+A', separatorBefore: true, onClick: selectAll },
-          { label: 'Add text box', separatorBefore: true, onClick: () => insert('text') },
-          { label: 'Add equation', onClick: () => insert('latex') },
-          { label: 'Add image…', onClick: actions.addImage },
-          { label: 'Add video…', onClick: actions.addVideo },
-          { label: 'Add shape…', onClick: () => setMenu((m) => (m ? { x: m.x, y: m.y, kind: 'shapes' } : m)) },
-          { label: 'Add line', onClick: actions.addLine },
-          { label: 'Add arrow', onClick: actions.addArrow }
-        ])
-  ]
+          { label: 'Select all', icon: mi(BoxSelect), shortcut: 'Ctrl+A', onClick: selectAll },
+          { label: 'Add text box', icon: mi(Type), separatorBefore: true, onClick: () => insert('text') },
+          { label: 'Add equation', icon: mi(Sigma), onClick: () => insert('latex') },
+          { label: 'Add image…', icon: mi(Image), onClick: actions.addImage },
+          { label: 'Add video…', icon: mi(Video), onClick: actions.addVideo },
+          { label: 'Add shape', icon: mi(Shapes), submenu: shapesMenu },
+          { label: 'Add line', icon: mi(Slash), onClick: actions.addLine },
+          { label: 'Add arrow', icon: mi(ArrowUpRight), onClick: actions.addArrow }
+        ]
 
-  const n = selectedItems.length
+  /** The toolbar's Arrange button: the same commands in one list. */
   const arrangeMenu: MenuItem[] = [
-    { label: n === 1 ? 'Align left on slide' : 'Align left', disabled: n === 0, onClick: actions.alignLeft },
-    { label: n === 1 ? 'Align center on slide' : 'Align center', disabled: n === 0, onClick: actions.alignCenter },
-    { label: n === 1 ? 'Align right on slide' : 'Align right', disabled: n === 0, onClick: actions.alignRight },
-    { label: n === 1 ? 'Align top on slide' : 'Align top', separatorBefore: true, disabled: n === 0, onClick: actions.alignTop },
-    { label: n === 1 ? 'Align middle on slide' : 'Align middle', disabled: n === 0, onClick: actions.alignMiddle },
-    { label: n === 1 ? 'Align bottom on slide' : 'Align bottom', disabled: n === 0, onClick: actions.alignBottom },
-    { label: 'Distribute horizontally', separatorBefore: true, disabled: n < 3, onClick: actions.distributeH },
-    { label: 'Distribute vertically', disabled: n < 3, onClick: actions.distributeV },
-    { label: 'Group', shortcut: 'Ctrl+G', separatorBefore: true, disabled: !canGroup, onClick: groupSelected },
-    { label: 'Ungroup', shortcut: 'Ctrl+Shift+G', disabled: !canUngroup, onClick: ungroupSelected }
+    ...alignItems,
+    { label: 'Group', icon: mi(Group), shortcut: 'Ctrl+G', separatorBefore: true, disabled: !canGroup, onClick: groupSelected },
+    { label: 'Ungroup', icon: mi(Ungroup), shortcut: 'Ctrl+Shift+G', disabled: !canUngroup, onClick: ungroupSelected }
   ]
-
-  const SHAPE_LABELS: Record<(typeof SHAPES)[number], string> = { rect: 'Rectangle', roundRect: 'Rounded rectangle', ellipse: 'Ellipse', triangle: 'Triangle', diamond: 'Diamond', chevron: 'Chevron' }
-  const shapesMenu: MenuItem[] = SHAPES.map((shape) => ({ label: SHAPE_LABELS[shape], onClick: () => pickTool({ kind: 'shape', shape }) }))
 
   const slideMenu = (i: number): MenuItem[] => [
     { label: 'New slide', shortcut: 'Ctrl+M', onClick: () => insertSlide() },
@@ -1589,6 +1617,8 @@ export function App(): React.JSX.Element {
                     ? shapesMenu
                     : objectMenu(menu.kind === 'object' && selectedItems.length > 0)
           }
+          quick={menu.kind === 'object' || menu.kind === 'canvas' ? quickRow(menu.kind === 'object' && selectedItems.length > 0) : undefined}
+          footer={(menu.kind === 'object' || menu.kind === 'canvas') && wheelUses() < 3 ? 'Tip: hold right-click and drag for the quick wheel' : undefined}
           onClose={closeMenu}
         />
       )}
