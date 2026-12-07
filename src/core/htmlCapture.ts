@@ -48,6 +48,22 @@ export interface StepDiff {
   classes: { path: string; added: string[]; removed: string[] }[]
   /** Moved or resized by more than 2 px. Only the outermost is listed. */
   moved: string[]
+  /** The CSS transitions that started on the press, by element path (spec I 8: how an element came in). Absent in older captures. */
+  ran?: Record<string, TransitionRan>
+}
+
+/** The CSS transitions one element ran on a press, taken together. */
+export interface TransitionRan {
+  /** The properties that moved, such as ["opacity", "transform"]. */
+  props: string[]
+  /** The longest duration and its delay, in milliseconds. */
+  ms: number
+  delay: number
+  /** The CSS timing function of the longest one ("ease", "cubic-bezier(…)"). */
+  ease: string
+  /** Start and end values of opacity, transform and translate, as CSS text. */
+  from: { opacity?: string; transform?: string; translate?: string }
+  to: { opacity?: string; transform?: string; translate?: string }
 }
 
 /**

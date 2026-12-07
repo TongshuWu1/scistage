@@ -1,0 +1,195 @@
+import { describe, expect, it } from 'vitest'
+import { easeOf, enterChoice, exitChoice, stepsToBeats, translateOf, type StepPlace } from '../src/core/htmlSteps'
+import { mapCapturedDeck } from '../src/core/htmlImport'
+import type { CapturedDeck, CapturedElementNode, CapturedSlide, StepDiff, TransitionRan } from '../src/core/htmlCapture'
+
+// ---- small builders -------------------------------------------------------------------
+
+type Spec = { tag: string; cls?: string; kids?: (Spec | string)[] }
+const el = (tag: string, cls?: string, ...kids: (Spec | string)[]): Spec => ({ tag, ...(cls ? { cls } : {}), kids })
+
+/** A captured slide from specs, its elements laid out in a column, display by tag. */
+function slideOf(kids: (Spec | string)[], steps: StepDiff[]): CapturedSlide {
+  const elements: CapturedSlide['elements'] = []
+  const build = (s: Spec, path: string): CapturedElementNode => {
+    let i = 0
+    const children = (s.kids ?? []).map((k) => (typeof k === 'string' ? k : build(k, path === '' ? String(i++) : `${path}/${i++}`)))
+    const inline = s.tag === 'span' || s.tag === 'b'
+    elements.push({ path, tag: s.tag, display: inline ? 'inline' : s.tag === 'li' ? 'list-item' : 'block', position: 'static', visibility: 'visible', opacity: 1, fontSize: 20, fontWeight: 400, color: 'rgb(0, 0, 0)', x: 0, y: 40 * elements.length, w: 600, h: 30 })
+    return { tag: s.tag, path, attrs: s.cls ? { class: s.cls } : {}, children }
+  }
+  const tree = build({ tag: 'section', cls: 'slide', kids }, '')
+  return { index: 0, html: '', tree, tag: 'section', display: 'block', box: { x: 0, y: 0, w: 1600, h: 900 }, frame: 0, steps, elements, notes: '', screenshot: '', posters: [] }
+}
+const step = (d: Partial<StepDiff>): StepDiff => ({ shown: [], hidden: [], classes: [], moved: [], ...d })
+function deckOf(slide: CapturedSlide, how = 'generic:SECTION.slide'): CapturedDeck {
+  return {
+    format: 'scistage-captured-deck', version: 1,
+    source: { file: 'deck.html', title: 'Steps', how, driven: 'Space' },
+    size: { width: 1600, height: 900 }, responsive: true, rem: 16,
+    frames: [[{ tag: 'html', classes: [], attrs: {} }, { tag: 'body', classes: [], attrs: {} }]],
+    slides: [slide], css: { slide: '', doc: '' }, scripts: [], resources: [],
+    report: { slides: 1, steps: slide.steps?.length ?? 0, slidesWithoutSteps: [], elements: 0, madeByCode: 0, canvases: 0, videos: 0, iframes: 0, resources: { copied: 0, failed: [] }, stylesheets: { read: 0, fetched: [], failed: [] }, scripts: 0, notes: 0, pageErrors: [], seconds: 0 }
+  } as CapturedDeck
+}
+const ran = (props: string[], from: TransitionRan['from'] = {}, to: TransitionRan['to'] = {}, ms = 400, ease = 'ease-out'): TransitionRan => ({ props, ms, delay: 0, ease, from, to })
+const summary = (s: { beats: { items: { target: string; clip: string; params?: unknown }[] }[] }): string[][] => s.beats.map((b) => b.items.map((i) => `${i.target}:${i.clip}${i.params ? ' ' + JSON.stringify(i.params) : ''}`))
+
+// ---- pieces ---------------------------------------------------------------------------
+
+describe('easeOf', () => {
+  it('maps CSS keywords and curves to the nearest SciStage ease', () => {
+    expect(easeOf('linear')).toBe('linear')
+    expect(easeOf('ease')).toBe('smooth')
+    expect(easeOf('ease-in-out')).toBe('smooth')
+    expect(easeOf('ease-out')).toBe('slowDown')
+    expect(easeOf('ease-in')).toBe('speedUp')
+    expect(easeOf('cubic-bezier(0.34, 1.56, 0.64, 1)')).toBe('overshoot')
+    expect(easeOf('cubic-bezier(0.2, 0.8, 0.2, 1)')).toBe('slowDown')
+    expect(easeOf('cubic-bezier(0.7, 0, 0.84, 0)')).toBe('speedUp')
+    expect(easeOf('steps(4, end)')).toBe('hold')
+    expect(easeOf('nonsense')).toBeUndefined()
+    expect(easeOf(undefined)).toBeUndefined()
+  })
+})
+
+describe('translateOf', () => {
+  it('reads the offset of translate functions and matrices', () => {
+    expect(translateOf('translateY(40px)')).toEqual({ x: 0, y: 40 })
+    expect(translateOf('translate(-30px, 0px) scale(1)')).toEqual({ x: -30, y: 0 })
+    expect(translateOf('matrix(1, 0, 0, 1, 0, 24)')).toEqual({ x: 0, y: 24 })
+    expect(translateOf('none')).toBeNull()
+    expect(translateOf('scale(0.5)')).toBeNull()
+    expect(translateOf('translateX(10%)')).toBeNull()
+  })
+})
+
+describe('enterChoice and exitChoice', () => {
+  it('turns reveal fragment styles into rise, fade and zoom', () => {
+    expect(enterChoice(['fragment', 'fade-up'], undefined, true)).toEqual({ clip: 'fly-in', params: { direction: 'bottom', distance: 40 } })
+    expect(enterChoice(['fragment'], undefined, true)).toEqual({ clip: 'fade-in' })
+    expect(enterChoice(['fragment', 'grow'], undefined, true)).toEqual({ clip: 'zoom-in' })
+    expect(exitChoice(['fragment', 'fade-out'], undefined, true)).toEqual({ clip: 'fade-out' })
+  })
+  it('reads the CSS transition that ran: opacity is fade, opacity and a move is rise, anything else is appear', () => {
+    expect(enterChoice(['pill'], ran(['opacity']), false)).toEqual({ clip: 'fade-in', ms: 400, ease: 'slowDown' })
+    expect(enterChoice([], ran(['opacity', 'transform'], { transform: 'translateY(24px)' }), false)).toEqual({ clip: 'fly-in', params: { direction: 'bottom', distance: 24 }, ms: 400, ease: 'slowDown' })
+    expect(enterChoice([], ran(['opacity', 'transform'], { transform: 'matrix(1, 0, 0, 1, -50, 0)' }), false).params).toEqual({ direction: 'left', distance: 50 })
+    expect(enterChoice([], ran(['background-color']), false)).toEqual({ clip: 'appear' })
+    expect(enterChoice([], ran(['opacity', 'transform'], { transform: 'scale(0.8)' }), false)).toEqual({ clip: 'appear' })
+    expect(enterChoice(['fragment'], undefined, false)).toEqual({ clip: 'appear' })
+    expect(exitChoice([], ran(['opacity', 'transform'], {}, { transform: 'translateY(-30px)' }), false).params).toEqual({ direction: 'top', distance: 30 })
+    expect(exitChoice([], undefined, false)).toEqual({ clip: 'disappear' })
+  })
+})
+
+// ---- whole slides -----------------------------------------------------------------------
+
+describe('stepsToBeats', () => {
+  const places = (entries: [string, StepPlace][]): Map<string, StepPlace> => new Map(entries)
+
+  it('makes one beat per press, with enter and exit clips on objects at any depth', () => {
+    const slide = slideOf([el('h2', undefined, 'T'), el('div', 'row', el('div', 'card a', 'A'), el('div', 'card b', 'B'))], [
+      step({ shown: ['1/0'], ran: { '1/0': ran(['opacity']) } }),
+      step({ shown: ['1/1'], hidden: ['0'] })
+    ])
+    const p = places([['0', { kind: 'object', id: 'h', classes: [] }], ['1', { kind: 'object', id: 'row', classes: ['row'] }], ['1/0', { kind: 'object', id: 'a', classes: ['card', 'a'] }], ['1/1', { kind: 'object', id: 'b', classes: ['card', 'b'] }]])
+    const r = stepsToBeats(slide, 'slide-1', p, false)
+    expect(r.beats.map((b) => b.id)).toEqual(['slide-1-click-1', 'slide-1-click-2'])
+    expect(summary(r)).toEqual([['a:fade-in'], ['b:appear', 'h:disappear']])
+    expect(r.beats[0]!.items[0]).toMatchObject({ ms: 400, ease: 'slowDown', at: 0 })
+    expect(r.left).toEqual({})
+  })
+
+  it('folds the class change that shows an element into its enter clip, and keeps its shown classes', () => {
+    const slide = slideOf([el('p', 'later shown', 'x')], [step({ shown: ['0'], classes: [{ path: '0', added: ['shown'], removed: [] }] })])
+    const r = stepsToBeats(slide, 's', places([['0', { kind: 'object', id: 'p', classes: ['later', 'shown'] }]]), false)
+    expect(summary(r)).toEqual([['p:appear']])
+    expect(r.classes.has('p')).toBe(false)
+  })
+
+  it('keeps the classes an element had before the press that hides it', () => {
+    const slide = slideOf([el('p', 'note gone', 'x')], [step({ hidden: ['0'], classes: [{ path: '0', added: ['gone'], removed: [] }] })])
+    const r = stepsToBeats(slide, 's', places([['0', { kind: 'object', id: 'p', classes: ['note', 'gone'] }]]), false)
+    expect(summary(r)).toEqual([['p:disappear']])
+    expect(r.classes.get('p')).toEqual(['note'])
+  })
+
+  it('turns other class changes into classes clips and starts the object without them', () => {
+    const slide = slideOf([el('div', 'box on big', 'x')], [
+      step({ classes: [{ path: '0', added: ['on'], removed: ['off'] }] }),
+      step({ classes: [{ path: '0', added: ['big'], removed: [] }] })
+    ])
+    const r = stepsToBeats(slide, 's', places([['0', { kind: 'object', id: 'box', classes: ['box', 'on', 'big'] }]]), false)
+    expect(summary(r)).toEqual([['box:classes {"add":"on","remove":"off"}'], ['box:classes {"add":"big","remove":""}']])
+    expect(r.classes.get('box')).toEqual(['box', 'off'])
+  })
+
+  it('makes a list whose items come in one per press show its paragraphs one by one', () => {
+    const slide = slideOf([el('ul', undefined, el('li', undefined, '1'), el('li', undefined, '2'), el('li', undefined, '3'))], [step({ shown: ['0/0'] }), step({ shown: ['0/1'] }), step({ shown: ['0/2'] })])
+    const p = places([['0', { kind: 'object', id: 'list', classes: [] }], ...[0, 1, 2].map((index): [string, StepPlace] => [`0/${index}`, { kind: 'paragraph', owner: 'list', index, of: 3 }])])
+    const r = stepsToBeats(slide, 's', p, false)
+    expect(summary(r)).toEqual([['list:appear'], [], []])
+    expect([...r.oneByOne]).toEqual(['list'])
+  })
+
+  it('leaves out, and counts, what it cannot show', () => {
+    const slide = slideOf([el('p', undefined, 'a ', el('span', 'hl', 'b')), el('ul', undefined, el('li', undefined, '1'), el('li', undefined, '2'))], [
+      step({ shown: ['0/0'], moved: ['1'] }),
+      step({ shown: ['1/1'] }),
+      step({ shown: ['1/0'] })
+    ])
+    const p = places([['0', { kind: 'object', id: 'p', classes: [] }], ['1', { kind: 'object', id: 'list', classes: [] }], ['1/0', { kind: 'paragraph', owner: 'list', index: 0, of: 2 }], ['1/1', { kind: 'paragraph', owner: 'list', index: 1, of: 2 }]])
+    const r = stepsToBeats(slide, 's', p, false)
+    expect(summary(r)).toEqual([[], [], []])
+    expect(r.left).toEqual({
+      'a change inside a text box or HTML block (it shows as at the end)': 1,
+      'list items that come in out of order or not all one by one (the list shows whole from the start)': 2,
+      'things that moved on a press (in a flow layout they follow what appears)': 1
+    })
+  })
+
+  it('leaves alone an element that shows and hides more than once', () => {
+    const slide = slideOf([el('p', undefined, 'x')], [step({ shown: ['0'] }), step({ hidden: ['0'] }), step({ shown: ['0'] })])
+    const r = stepsToBeats(slide, 's', places([['0', { kind: 'object', id: 'p', classes: [] }]]), false)
+    expect(summary(r)).toEqual([[], [], []])
+    expect(Object.values(r.left)).toEqual([1])
+  })
+
+  it('has no beats for a slide without steps', () => {
+    expect(stepsToBeats(slideOf([el('p', undefined, 'x')], []), 's', new Map(), false).beats).toEqual([])
+    expect(stepsToBeats({ ...slideOf([], []), steps: null }, 's', new Map(), false).beats).toEqual([])
+  })
+})
+
+describe('mapCapturedDeck with recorded presses', () => {
+  it('maps a reveal slide: fragments one by one, a highlight as a class change, bookkeeping classes dropped', () => {
+    // As captured from design/html-study/samples/a-reveal (slide 2).
+    const slide = slideOf([
+      el('h2', undefined, 'Fragments'),
+      el('ul', undefined, el('li', 'fragment visible', 'one'), el('li', 'fragment visible', 'two'), el('li', 'fragment fade-up visible', 'three')),
+      el('div', 'callout fragment highlight-red visible current-fragment', el('b', undefined, 'Note'))
+    ], [
+      step({ shown: ['1/0'], classes: [{ path: '1/0', added: ['visible', 'current-fragment'], removed: [] }] }),
+      step({ shown: ['1/1'], classes: [{ path: '1/0', added: [], removed: ['current-fragment'] }, { path: '1/1', added: ['visible', 'current-fragment'], removed: [] }] }),
+      step({ shown: ['1/2'], classes: [{ path: '1/1', added: [], removed: ['current-fragment'] }, { path: '1/2', added: ['visible', 'current-fragment'], removed: [] }] }),
+      step({ classes: [{ path: '1/2', added: [], removed: ['current-fragment'] }, { path: '2', added: ['visible', 'current-fragment'], removed: [] }] })
+    ])
+    const { deck, report } = mapCapturedDeck(deckOf(slide, 'reveal.js'))
+    const s = deck.slides[0]!
+    const [, list, callout] = s.components
+    expect(list).toMatchObject({ type: 'text', props: { reveal: 'paragraphs' } })
+    expect(callout!.html?.classes).toEqual(['callout', 'fragment', 'highlight-red'])
+    expect(summary(s)).toEqual([[`${list!.id}:fade-in`], [], [], [`${callout!.id}:classes {"add":"visible","remove":""}`]])
+    expect(report.clicks).toEqual({ beats: 4, animations: 2, left: { 'list items that came in with different effects (all now use the first item’s)': 1 } })
+  })
+
+  it('maps a generic deck and says nothing is left out when everything fits', () => {
+    const slide = slideOf([el('h2', undefined, 'T'), el('p', 'pill later shown', 'Later')], [step({ shown: ['1'], classes: [{ path: '1', added: ['shown'], removed: [] }], ran: { '1': ran(['opacity', 'transform'], { transform: 'translateY(20px)' }) } })])
+    const { deck, report } = mapCapturedDeck(deckOf(slide))
+    const pill = deck.slides[0]!.components[1]!
+    expect(pill.html?.classes).toEqual(['pill', 'later', 'shown'])
+    expect(summary(deck.slides[0]!)).toEqual([[`${pill.id}:fly-in {"direction":"bottom","distance":20}`]])
+    expect(report.notMapped.some((x) => /click/i.test(x))).toBe(false)
+  })
+})

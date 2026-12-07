@@ -13,6 +13,7 @@ import { CLEAN_LIGHT } from './theme'
 import { DEFAULT_CONTROLS, DEFAULT_FOOTER } from './controls'
 import { parseCss } from './css'
 import type { CapturedDeck, CapturedElement, CapturedElementNode, CapturedNode, CapturedSlide } from './htmlCapture'
+import { stepsToBeats, type StepPlace } from './htmlSteps'
 
 // ---- the report -------------------------------------------------------------------
 
@@ -30,6 +31,8 @@ export interface MappingReport {
   sections: string[]
   /** What 6.4 says to map and this importer leaves for later, with a reason. */
   notMapped: string[]
+  /** The recorded presses of Next as clicks (spec I 8): how many clicks and animations, and what was left out, by reason. */
+  clicks: { beats: number; animations: number; left: Record<string, number> }
 }
 
 // ---- small pieces -------------------------------------------------------------------
@@ -146,6 +149,8 @@ interface Ctx {
   report: MappingReport
   /** Mark tags that SciStage draws as another tag (b as strong) and that the deck's CSS styles by name. */
   styledTags: Set<string>
+  /** What each element path became, for turning the recorded presses into clicks (htmlSteps.ts). */
+  places: Map<string, StepPlace>
 }
 
 /** SciStage draws these marks with another element (RunView: strong, em, s). */
@@ -253,7 +258,9 @@ const originOf = (ctx: Ctx, n: CapturedElementNode): { x: number; y: number } =>
 }
 
 function base(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: number }, tag = n.tag): { id: string; layout: { x: number; y: number; w: number; h: number }; html: HtmlIdentity } {
-  return { id: ctx.next(), layout: box(ctx, n, parent), html: identityOf(n, tag) }
+  const b = { id: ctx.next(), layout: box(ctx, n, parent), html: identityOf(n, tag) }
+  ctx.places.set(n.path, { kind: 'object', id: b.id, classes: b.html.classes ?? [] })
+  return b
 }
 
 function htmlBlock(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: number }, why: string, poster?: string): Component {
@@ -268,6 +275,8 @@ function htmlBlock(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: num
     return { ...b, html: tidyIdentity({ ...own, attrs: { ...(own.attrs ?? {}), 'data-ss-kept': n.tag } }), type: 'html', props: { code: '', poster } } as Component
   }
   const html = VOID.has(n.tag) || n.tag === 'svg' ? tidyIdentity({ tag: 'div', attrs: { 'data-ss-kept': n.tag } }) : b.html
+  // Kept whole inside a box: its classes are in the code, not on the object, so class changes cannot be shown.
+  if (html !== b.html) ctx.places.set(n.path, { kind: 'object', id: b.id, classes: [], fixedClasses: true })
   return { ...b, html, type: 'html', props: { code } } as Component
 }
 
@@ -290,6 +299,7 @@ function textObject(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: nu
 /** A list (ul/ol) as text with list paragraphs, the li classes kept. */
 function listObject(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: number }): Component {
   const paras: Paragraph[] = []
+  const itemPaths: string[] = []
   const list = n.tag === 'ol' ? 'number' : 'bullet'
   const items = (l: CapturedElementNode, level: number): void => {
     for (const c of l.children) {
@@ -306,12 +316,15 @@ function listObject(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: nu
       if (runs.length > 1) throw new Fallback('a line break inside a list item')
       const id = identityOf(c, 'li')
       paras.push({ type: 'p', list, level: Math.min(4, level), runs: runs[0]?.runs ?? [], ...(Object.keys(id).length > 1 ? { html: id } : {}) })
+      itemPaths.push(c.path)
       if (level >= 4 && nested.length > 0) throw new Fallback('a list nested too deep')
       for (const k of nested) items(k, level + 1)
     }
   }
   items(n, 0)
-  return textObject(ctx, n, parent, paras)
+  const text = textObject(ctx, n, parent, paras)
+  itemPaths.forEach((p, index) => ctx.places.set(p, { kind: 'paragraph', owner: text.id, index, of: itemPaths.length }))
+  return text
 }
 
 function tableObject(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: number }): Component {
@@ -514,20 +527,37 @@ function sectionsOf(d: CapturedDeck): (string | undefined)[] {
   return names
 }
 
+/** An object (and the objects inside it) with the classes it keeps and its one-by-one setting from the recorded presses. */
+function withStepState(c: Component, classes: Map<string, string[]>, oneByOne: Set<string>): Component {
+  let out = c
+  const keep = classes.get(c.id)
+  if (keep && out.html) out = { ...out, html: tidyIdentity({ ...out.html, classes: keep }) } as Component
+  if (oneByOne.has(c.id) && out.type === 'text') out = { ...out, props: { ...out.props, reveal: 'paragraphs' } } as Component
+  if (out.type === 'group') out = { ...out, children: out.children.map((k) => withStepState(k, classes, oneByOne)) } as Component
+  return out
+}
+
 const shortName = (s: string): string => (s.length > 80 ? s.slice(0, 79) + '…' : s)
 
 /** Turn a captured deck into a format 5 deck. Throws only if the result fails the model, which would be a bug here. */
 export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingReport } {
-  const report: MappingReport = { objects: {}, editable: 0, keptAsHtml: 0, htmlBecause: {}, madeByCode: 0, sections: [], notMapped: [] }
+  const report: MappingReport = { objects: {}, editable: 0, keptAsHtml: 0, htmlBecause: {}, madeByCode: 0, sections: [], notMapped: [], clicks: { beats: 0, animations: 0, left: {} } }
+  const reveal = d.source.how.startsWith('reveal')
   const frames = d.frames.map((chain, i) => ({ id: `f${i + 1}`, chain: chain.map((f) => identityOf({ tag: f.tag, attrs: { ...f.attrs, ...(f.classes.length ? { class: f.classes.join(' ') } : {}), ...(f.id ? { id: f.id } : {}), ...(f.style ? { style: f.style } : {}) } })) }))
   const sections = sectionsOf(d)
   const styledTags = styledMarkTags(d.css.slide)
   let footerSeen = false
   const slides: Slide[] = d.slides.map((s, i) => {
     let n = 0
-    const ctx: Ctx = { slide: s, byPath: new Map(s.elements.map((e) => [e.path, e])), next: () => `s${i + 1}-${++n}`, report, styledTags }
+    const ctx: Ctx = { slide: s, byPath: new Map(s.elements.map((e) => [e.path, e])), next: () => `s${i + 1}-${++n}`, report, styledTags, places: new Map() }
     const tree = s.tree
-    const components = tree ? elementsOf(tree).map((k) => classify(ctx, k, { x: 0, y: 0 })).filter((c): c is Component => c !== null) : []
+    let components = tree ? elementsOf(tree).map((k) => classify(ctx, k, { x: 0, y: 0 })).filter((c): c is Component => c !== null) : []
+    // The presses of Next become clicks (spec I 8).
+    const steps = stepsToBeats(s, `slide-${i + 1}`, ctx.places, reveal)
+    if (steps.classes.size > 0 || steps.oneByOne.size > 0) components = components.map((c) => withStepState(c, steps.classes, steps.oneByOne))
+    report.clicks.beats += steps.beats.length
+    report.clicks.animations += steps.beats.reduce((k, b) => k + b.items.length, 0)
+    for (const [why, k] of Object.entries(steps.left)) report.clicks.left[why] = (report.clicks.left[why] ?? 0) + k
     const bg = tree?.attrs['data-background-color']
     if (tree?.attrs['data-background-image']) report.notMapped.push(`Slide ${i + 1}: a reveal background picture (data-background-image) is not brought in yet.`)
     if (tree && elementsOf(tree).some((k) => hasClass(k, 'foot') || hasClass(k, 'footer'))) footerSeen = true
@@ -547,12 +577,14 @@ export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingR
         ...(/^[a-z-]+( [a-z-]+)?$/.test(s.display) ? { display: s.display } : {})
       },
       frame: frames[s.frame]?.id ?? 'f1',
-      components
+      components,
+      beats: steps.beats
     } as Slide
   })
   if (footerSeen) report.notMapped.push('The deck draws its own footer on each slide; it is kept as it is on every slide, not turned into the SciStage footer yet.')
   report.notMapped.push('Navigation bars, counters and progress bars outside the slides are not brought in: the deck gets SciStage’s own controls.')
-  if (d.slides.some((s) => s.steps && s.steps.length > 0)) report.notMapped.push('Clicks (build-ups) are recorded in the capture but not turned into animations yet (spec I4, after A1).')
+  const left = Object.entries(report.clicks.left)
+  if (left.length > 0) report.notMapped.push(`Some changes on clicks were left out: ${left.map(([why, k]) => `${k} × ${why}`).join('; ')}.`)
 
   // Count what came out.
   const count = (c: Component): void => {
