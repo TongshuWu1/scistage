@@ -69,6 +69,20 @@ describe('deck runtime: frame stubs', () => {
     expect(document.querySelectorAll('#prev')).toHaveLength(1)
     expect(messages.filter((m) => m.type === 'ss:error')).toEqual([])
   })
+  it("answers the same lookup written as a selector, $('#id'), and only for a bare id", () => {
+    // A window of its own: the runtimes the other tests installed are still wrapped around this page.
+    const win = new HappyWindow()
+    win.document.body.innerHTML = '<section data-ss-root><p>One</p></section>'
+    deckRuntime(win as unknown as Window & typeof globalThis, { post: () => undefined, listen: false, stubs: ['parts', 'bar'] })
+    const doc = win.document
+    const q = doc.querySelector('#parts')
+    expect(q?.hasAttribute('data-ss-stub')).toBe(true)
+    expect(doc.querySelector(' #parts ')).toBe(q)
+    expect(doc.getElementById('parts')).toBe(q)
+    expect(doc.querySelector('div#bar')).toBeNull()
+    expect(doc.querySelector('#chart')).toBeNull()
+    expect(doc.querySelectorAll('[data-ss-stub]')).toHaveLength(1)
+  })
   it('never stubs an id the page has', () => {
     expect(document.getElementById('stage')?.hasAttribute('data-ss-stub')).toBe(false)
     expect(document.querySelectorAll('#stage')).toHaveLength(1)

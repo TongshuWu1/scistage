@@ -8,7 +8,8 @@
  *   or body (and their on… properties) are kept but never called. Listeners on elements inside slides work,
  *   so a demo's buttons and sliders work. Mouse and pointer moves and up/down stay too: sliders drag with them.
  * - Frame stubs (spike finding 6): a hidden placeholder for an id the import removed from the frame
- *   (#prev, #progress…: deck.codeStubs), made when the deck's code looks it up and the page has none, so the
+ *   (#prev, #progress…: deck.codeStubs), made when the deck's code looks it up (getElementById, or
+ *   querySelector('#id')) and the page has none, so the
  *   code runs without errors. Nothing is invented for other ids, so `if (getElementById('x'))` stays honest;
  *   a missing id the code asks for is reported once.
  * - Keys, wheel turns and clicker presses inside the frame are passed to the app, which owns navigation:
@@ -150,8 +151,9 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
       holder = doc.createElement('ss-stubs')
       holder.setAttribute('hidden', '')
       holder.style.display = 'none'
-      ;(doc.body ?? doc.documentElement).appendChild(holder)
     }
+    // Back in the page if code replaced what held it, so each id gets one placeholder that lookups find again.
+    if (!holder.isConnected) (doc.body ?? doc.documentElement).appendChild(holder)
     const el = doc.createElement('div')
     el.id = id
     el.setAttribute('data-ss-stub', '')
@@ -171,6 +173,14 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
     }
     return null
   }
+  // The same lookup written as a selector: $('#parts') is document.querySelector('#parts').
+  const query = doc.querySelector.bind(doc) as (s: string) => Element | null
+  doc.querySelector = ((sel: string): Element | null => {
+    const el = query(sel)
+    if (el || typeof sel !== 'string') return el
+    const m = /^\s*#([A-Za-z_][\w-]*)\s*$/.exec(sel)
+    return m && stubIds.has(m[1]!) ? stub(m[1]!) : null
+  }) as typeof doc.querySelector
 
   // ---- lifecycle
   const roots = (): HTMLElement[] => Array.from(doc.querySelectorAll<HTMLElement>('[data-ss-root]'))
