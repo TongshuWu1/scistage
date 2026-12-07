@@ -216,6 +216,31 @@ t.ok('Play: the loop plays in the editor', await win.evaluate(() => document.get
 await win.locator('.step-chip[data-click="0"]').click(); await win.waitForTimeout(100)
 t.equal('Start: picking another chip stops it', await win.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest?.('[data-id]')?.dataset.id === 'spinner').length), 0)
 
+// An "If clicked" left with nothing in it is not kept (cleanup C1.2).
+{
+  const undoLabel = () => win.evaluate(() => [...document.querySelectorAll('button')].find((b) => /^Undo/.test(b.getAttribute('aria-label') ?? ''))?.getAttribute('aria-label') ?? '')
+  const before = await undoLabel()
+  await win.mouse.click(...(await at(1200, 200))); await win.waitForTimeout(150)
+  await field('When clicked in the show').selectOption('toggle')
+  t.ok('Reward: Opens and closes makes a trigger with nothing edited into it yet', await until(() => trigOf('reward')?.mode === 'toggle'))
+  await win.mouse.click(...(await at(1000, 1000))); await win.waitForTimeout(300)
+  t.ok('select nothing: the empty "If clicked" is gone', await until(() => !(read().slides[0].triggers ?? []).some((x) => x.on.click === 'reward')), JSON.stringify(read().slides[0].triggers))
+  t.equal('and its step with it: undo is where it was before', await undoLabel(), before)
+  await win.keyboard.press('Control+y'); await win.waitForTimeout(300)
+  t.ok('Redo brings nothing back', !(read().slides[0].triggers ?? []).some((x) => x.on.click === 'reward') && (await undoLabel()) === before)
+  // Removing the last animation of an "If clicked" removes it, in the same step.
+  await win.mouse.click(...(await at(1200, 200))); await win.waitForTimeout(150)
+  await field('When clicked in the show').selectOption('replay')
+  t.ok('Plays each time: it pulses', await until(() => trigOf('reward')?.items.length === 1))
+  await win.locator('.ord .ord-more').last().click(); await win.waitForTimeout(150)
+  await win.getByRole('button', { name: 'Remove this animation' }).click(); await win.waitForTimeout(250)
+  t.ok('remove its only animation: the trigger is gone from the file', await until(() => !(read().slides[0].triggers ?? []).some((x) => x.on.click === 'reward')), JSON.stringify(read().slides[0].triggers))
+  t.equal('If clicked is back to Nothing, no empty panel', [await field('When clicked in the show').inputValue(), await panel('When Reward is clicked').count()], ['none', 0])
+  await win.keyboard.press('Control+z')
+  t.ok('one undo step brings the pulse back', await until(() => trigOf('reward')?.items.length === 1))
+  await field('When clicked in the show').selectOption('none'); await win.waitForTimeout(150)
+}
+
 t.equal('no errors', s.errors, [])
 await s.close()
 
