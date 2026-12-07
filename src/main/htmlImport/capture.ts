@@ -232,6 +232,27 @@ async function clickInteractions(h: Hidden, i: number, states: () => Promise<Ele
   return out
 }
 
+/** Whether any slide has an element (not a button, link, form field or medium) with a click handler of its own. */
+async function hasClickHandlers(h: Hidden, slides: number): Promise<boolean> {
+  try {
+    await h.cdp('DOM.getDocument', { depth: 0 })
+    for (let i = 0; i < slides; i++) {
+      const slide = (await h.cdp('Runtime.evaluate', { expression: `window.__ss.els[${i}]` })) as { result: { objectId?: string } }
+      if (!slide.result.objectId) continue
+      const found = (await h.cdp('DOMDebugger.getEventListeners', { objectId: slide.result.objectId, depth: -1 })) as { listeners: { type: string; backendNodeId?: number }[] }
+      for (const backendNodeId of new Set(found.listeners.filter((l) => l.type === 'click' && l.backendNodeId).map((l) => l.backendNodeId!))) {
+        const node = (await h.cdp('DOM.resolveNode', { backendNodeId })) as { object: { objectId?: string } }
+        if (!node.object.objectId) continue
+        const r = (await h.cdp('Runtime.callFunctionOn', { objectId: node.object.objectId, functionDeclaration: `function () { return !${JSON.stringify([...NOT_POKED])}.includes(this.tagName) && !!window.__ss.pathIn(${i}, this) }`, returnByValue: true })) as { result: { value?: boolean } }
+        if (r.result.value) return true
+      }
+    }
+  } catch {
+    // Only a hint for the dialog: without it the pill is left out.
+  }
+  return false
+}
+
 interface PageSlide {
   index: number
   tag: string
@@ -767,6 +788,8 @@ export type ProbeResult =
       how: string
       /** Elements that look like build-ups (fragments, steps): the deck probably has clicks. */
       clicks: boolean
+      /** Something on a slide (not a button, link or form field) has a click handler: it may open or change when clicked. */
+      pressable: boolean
       canvases: number
       videos: number
       /** The slides follow the window, so a design size has to be picked. */
@@ -797,6 +820,7 @@ export async function probeHtmlDeck(file: string, signal?: AbortSignal): Promise
     if (found.n === 0) return { ok: false, error: 'No slides could be found in this file. It may not be a slide deck.' }
     const info = await h.js<{ title: string }>('window.__ss.info()')
     const kinds = await h.js<{ canvases: number; videos: number; clicks: boolean }>('window.__ss.probe()')
+    const pressable = await hasClickHandlers(h, found.n)
     const atDesign = await h.js<{ framework: { width: number; height: number } | null; layout: { width: number; height: number } }>('window.__ss.size()')
     const sizeAt = async (w: { width: number; height: number }): Promise<void> => {
       await h!.cdp('Emulation.setDeviceMetricsOverride', { width: w.width, height: w.height, deviceScaleFactor: 1, mobile: false })
@@ -818,7 +842,7 @@ export async function probeHtmlDeck(file: string, signal?: AbortSignal): Promise
         previews.push({ width: d.width, height: d.height, png, overflow })
       }
     }
-    return { ok: true, title: info.title || '', slides: found.n, how: foundHow(found.how), clicks: kinds.clicks, canvases: kinds.canvases, videos: kinds.videos, responsive, size, previews }
+    return { ok: true, title: info.title || '', slides: found.n, how: foundHow(found.how), clicks: kinds.clicks, pressable, canvases: kinds.canvases, videos: kinds.videos, responsive, size, previews }
   } catch (err) {
     return { ok: false, error: signal?.aborted ? CANCELED : (err as Error).message }
   } finally {
