@@ -56,13 +56,14 @@ const PLACEMENT = { position: null, left: null, top: null, margin: null } as con
 function intoFlow(c: Component, theme: Theme): Component {
   if (c.html) return c.html.style?.['position'] === 'absolute' ? withIdentity(c, { ...c.html, style: patchStyle(c.html.style, PLACEMENT) }) : c
   if (c.type === 'shape' || c.type === 'line') return fail('Shapes and lines are drawn by SciStage on top of the slide, so they cannot go into a flow layout.')
-  const style: Record<string, string> = { width: px(c.layout.w), 'box-sizing': 'border-box' }
+  // Text fills the width the layout gives it and grows with its words; anything else keeps its box.
+  const style: Record<string, string> = c.type === 'text' ? {} : { width: px(c.layout.w), height: px(c.layout.h), 'box-sizing': 'border-box' }
   if (c.type === 'text') {
     const t = c.props
     Object.assign(style, { 'font-size': px(t.fontSize), color: resolveColor(t.color, theme), 'text-align': t.align })
     if (t.weight !== undefined || t.bold) style['font-weight'] = String(t.weight ?? 700)
     if (t.italic) style['font-style'] = 'italic'
-  } else style['height'] = px(c.layout.h)
+  }
   return { ...c, html: { tag: DEFAULT_TAG[c.type] ?? 'div', style } } as Component
 }
 

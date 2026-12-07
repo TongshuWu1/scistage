@@ -1,5 +1,6 @@
 import { findInTree, flowKind, type FlowKind } from '@core/html'
 import type { Component, Slide } from '@core/schema'
+import { editedElement } from './computed'
 
 /**
  * Where a dragged object would go in a flow layout (spec I 4): the flow group (or flow slide) under the
@@ -179,4 +180,19 @@ export function kindLabel(t: Pick<DropTarget, 'kind' | 'columns' | 'parent'>): s
   const name = { row: 'Row', column: 'Column', grid: 'Grid', stack: 'Stack' }[t.kind]
   const what = t.parent === null ? 'Slide' : name
   return t.kind === 'grid' ? `${what === 'Slide' ? 'Slide · grid' : what} · ${t.columns} column${t.columns === 1 ? '' : 's'}` : t.parent === null ? `Slide · ${name.toLowerCase()}` : name
+}
+
+/**
+ * The flow layout under the middle of one of SciStage's own objects on an imported slide, and its place
+ * there, for "Add to this group". Null when the slide is not drawn here or nothing is under it.
+ */
+export function flowTargetUnder(slide: Slide, c: Component): { parent: string | null; index: number } | null {
+  const rootEl = editedElement(':root')
+  const sh = rootEl?.getRootNode()
+  const comp = document.querySelector(`main.canvas .comp[data-id="${CSS.escape(c.id)}"]`)
+  if (!rootEl || !(sh instanceof ShadowRoot) || !comp) return null
+  const r = comp.getBoundingClientRect()
+  const scale = rootEl.offsetWidth > 0 ? rootEl.getBoundingClientRect().width / rootEl.offsetWidth : 1
+  const t = dropTargetAt(sh, slide, r.left + r.width / 2, r.top + r.height / 2, c.id, scale)
+  return t ? { parent: t.parent, index: t.index } : null
 }

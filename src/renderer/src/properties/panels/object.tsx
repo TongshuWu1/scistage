@@ -1,3 +1,4 @@
+import { placedByHtml } from './flow'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, BringToFront, Group, Lock, LockOpen, RotateCcw, RotateCw, SendToBack, Ungroup } from 'lucide-react'
 import type { PanelDef } from '../types'
 import { normalizeRotation } from '@core/schema'
@@ -33,7 +34,8 @@ export const transformPanel: PanelDef = {
   id: 'object.transform',
   tab: 'object',
   title: 'Transform',
-  when: (ctx) => ctx.items.length > 0,
+  // An object a flow layout places (or one placed freely in it) has Size and Placement instead.
+  when: (ctx) => ctx.items.length > 0 && !ctx.items.every((c) => placedByHtml(ctx.slide, c)),
   rows: [
     { label: 'Position', keywords: 'x y left top move', widget: 'vec2', paths: ['layout.x', 'layout.y'], inner: ['X', 'Y'] },
     {

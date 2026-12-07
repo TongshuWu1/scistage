@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { Code, Columns3, Pilcrow, RotateCcw, Rows3, Square } from 'lucide-react'
+import { RotateCcw } from 'lucide-react'
 import type { Component } from '@core/schema'
 import { styleText } from '@core/html'
 import type { PanelDef, PropsCtx } from '../types'
-import { ActionsField, Hint, Row, RowButton, SelectField, TextField } from '../widgets'
+import { ActionsField, Hint, Row, TextField } from '../widgets'
 import { isOverride, useComputed } from '../../html/computed'
 
 /**
@@ -151,50 +151,6 @@ export const htmlElementPanel: PanelDef = {
     )
   }
 }
-
-/** How a flow group places what is in it, and how a child sits in its flow. Read-only in I1: the Layout panel comes with I5. */
-export const flowPanel: PanelDef = {
-  id: 'object.flow',
-  tab: 'object',
-  title: 'Layout',
-  when: (ctx) => only(ctx) !== null && (only(ctx)!.type === 'group' || ctx.slide.root?.arrange === 'flow'),
-  // A component of its own: `render` is called from inside the panel, and these rows use hooks.
-  render: (ctx) => <FlowRows ctx={ctx} />
-}
-
-function FlowRows({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
-  const c = only(ctx)
-  const computed = useComputed(c?.id ?? null, ['display', 'flex-direction', 'gap', 'grid-template-columns'], `${JSON.stringify(c?.html)}|${ctx.deck.styles?.css.length ?? 0}`)
-  if (!c) return null
-  const group = c.type === 'group' ? c : null
-  const display = computed['display'] ?? ''
-  const kind = display.includes('grid') ? 'Grid' : display.includes('flex') ? (computed['flex-direction']?.startsWith('column') ? 'Column' : 'Row') : 'Stack'
-  const free = c.html?.style?.['position'] === 'absolute'
-  const setArrange = (arrange: 'free' | 'flow'): void => {
-    const box = c.type === 'line' ? null : c.layout
-    ctx.execute('objects.setArrange', { slideId: ctx.slide.id, id: c.id, arrange, ...(arrange === 'free' && box ? { at: box } : {}) }, { label: arrange === 'free' ? 'Place freely' : 'Put back in flow' })
-  }
-  return (
-    <>
-      {group?.props?.arrange === 'flow' && (
-        <Row label="Layout" keywords="flow arrangement row column grid auto gap">
-          <SelectField label="Layout" value={kind} options={[{ value: kind, label: kind }]} disabled onChange={() => undefined} />
-          <ActionsField label="Gap" actions={[{ icon: kind === 'Column' ? Rows3 : kind === 'Stack' ? Pilcrow : Columns3, title: `${kind}${computed['gap'] && computed['gap'] !== 'normal' ? `, gap ${computed['gap']}` : ''}`, onClick: () => undefined, disabled: true }]} />
-        </Row>
-      )}
-      {group && group.props?.arrange !== 'flow' && <Hint>A free group: what is in it sits where it was put.</Hint>}
-      {c.type !== 'line' && (
-        <Row label="Placement" keywords="free flow absolute position">
-          <RowButton icon={free ? Square : Code} onClick={() => setArrange(free ? 'flow' : 'free')} disabled={ctx.disabled} title={free ? 'Let the layout place it again' : 'Keep it where it is now, outside the layout'}>
-            {free ? 'Put back in the layout' : 'Place freely'}
-          </RowButton>
-        </Row>
-      )}
-      {group?.props?.arrange === 'flow' && <Hint>The presentation's own layout places these elements.</Hint>}
-    </>
-  )
-}
-
 
 /** The code of an html block or a vector graphic, edited as code (spec I 3.5). */
 export const htmlCodePanel: PanelDef = {

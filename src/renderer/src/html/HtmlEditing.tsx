@@ -264,6 +264,8 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
       const now = siblings.findIndex((k) => k.id === c.id)
       if (target.parent === parentNow && target.index === now) return
       run('objects.moveInFlow', { slideId: slide.id, id: c.id, parent: target.parent, index: target.index }, 'Move in layout')
+      // Moved into another group: the selection goes with it.
+      if (target.parent !== parentNow) latest.current.editing.onEnterGroup(target.parent, [c.id])
     }
 
     const key = (e: KeyboardEvent): void => {
@@ -275,6 +277,12 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
     }
 
     const down = (e: PointerEvent): void => {
+      if (e.button === 2) {
+        // The right button selects what it is on (at this level) before the list opens, as on the stage.
+        const p = pickAt(idsAt(e), latest.current.level)
+        if (p.kind === 'hit' && !latest.current.editing.selectedIds.includes(p.id)) latest.current.editing.onSelect([p.id])
+        return
+      }
       if (e.button !== 0) return
       const { editing, level, slide } = latest.current
       // While words are edited, presses in the text belong to the editor.

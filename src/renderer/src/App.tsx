@@ -37,12 +37,16 @@ import { captureVideoFrame, measureMedia } from './mediaTools'
 import { AiActivityDialog, AiChip, AiConnectDialog, useAi } from './ai/Ai'
 import { activeEditor, commitActiveEditor, onEditorChange, peekActiveEditor, RichEditor, type Committed } from './components/RichEditor'
 import { HtmlTextEditor } from './html/HtmlTextEditor'
+import { isHtmlSlide } from './html/HtmlSlide'
+import { editedElement } from './html/computed'
+import { boxInBlock, flowTargetUnder } from './html/flowDrag'
+import { flowParentOf, isPlaced } from './properties/panels/flow'
 import { clearMark } from '@core/richtext'
 import { FormatBar } from './components/FormatBar'
 import { ContextMenu, type MenuItem, type QuickItem } from './ui'
 import { joinsGesture } from './gesture'
 import { UpdateBanner } from './components/UpdateBanner'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, ArrowUpRight, BoxSelect, BringToFront, Check, ChevronDown, ChevronRight, Circle, CircleDot, ClipboardPaste, Copy, CopyPlus, Crop, Diamond, Group, Image, Eye, EyeOff, Layers, Lock, LockOpen, LoaderCircle, Maximize, Palette, Play, Replace, RotateCcw, RotateCw, Scissors, SendToBack, Shapes, Sigma, Sparkles, Slash, Square, SquareRoundCorner, Trash2, Triangle, Type, Ungroup, Video, type LucideIcon } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowRightLeft, ArrowUp, ArrowUpRight, BoxSelect, BringToFront, Check, ChevronDown, ChevronRight, Circle, CircleDot, ClipboardPaste, Copy, CopyPlus, Crop, Diamond, Group, Image, Eye, EyeOff, Layers, Lock, LockOpen, LoaderCircle, Maximize, Palette, Play, Replace, RotateCcw, RotateCw, Scissors, SendToBack, Shapes, Sigma, Sparkles, Slash, Square, SquareRoundCorner, Trash2, Triangle, Type, Ungroup, Video, type LucideIcon } from 'lucide-react'
 import { AppMark, Home } from './components/Home'
 import { SavedVersion, VersionsPanel, versionName } from './components/Versions'
 import type { VersionEntry } from '@core/versions'
@@ -1344,7 +1348,9 @@ export function App(): React.JSX.Element {
       if (e.target.closest('[contenteditable=true]')) return
       const id = e.target.closest<HTMLElement>('.comp.editable')?.dataset['id'] ?? null
       if (id && !rightLive.current.selectedIds.includes(id)) setSelectedIds([id])
-      const p = { x: e.clientX, y: e.clientY, onObject: id !== null, wheel: false }
+      // On an imported slide the objects are in a shadow root: its editing layer selects the one pressed.
+      const onHtml = e.target.closest('.html-host') !== null && e.composedPath().some((n) => n instanceof Element && n.hasAttribute('data-ss-id'))
+      const p = { x: e.clientX, y: e.clientY, onObject: id !== null || onHtml, wheel: false }
       rightPress.current = p
       // Holding still opens the wheel too: a drag is hard to discover. A plain click is over long before.
       if (p.onObject && rightLive.current.canWheel) {
@@ -1437,6 +1443,25 @@ export function App(): React.JSX.Element {
     const turnable = selectedItems.filter((c) => c.type !== 'line')
     if (turnable.length > 0) execute('objects.replace', { ...scope, objects: turnable.map((c) => ({ ...c, rotation: normalizeRotation(to(c.rotation)) })) }, { label: 'Rotate' })
   }
+  /** Spec I5: on an imported slide, taking an object out of its flow layout, or putting one into it. */
+  const flowMenu = (): MenuItem[] => {
+    if (!selected || !isHtmlSlide(deck, slide) || selected.type === 'line' || selected.type === 'shape') return []
+    const c = selected
+    if (c.html && isPlaced(c)) return [{ label: 'Put back in flow', icon: mi(ArrowRightLeft), separatorBefore: true, onClick: () => execute('objects.setArrange', { slideId: slide.id, id: c.id, arrange: 'flow' }, { label: 'Put back in flow' }) }]
+    if (c.html && flowParentOf(slide, c)) return [{ label: 'Place freely', icon: mi(ArrowRightLeft), separatorBefore: true, onClick: () => placeFreely(c) }]
+    // A free object (SciStage's own, on the slide itself): into the flow group under its middle.
+    const into = c.html ? null : flowTargetUnder(slide, c)
+    return into ? [{ label: into.parent === null ? 'Add to the slide’s layout' : 'Add to this group', icon: mi(ArrowRightLeft), separatorBefore: true, onClick: () => {
+            // The selection follows it into the group it went into.
+            if (execute('objects.moveInFlow', { slideId: slide.id, id: c.id, parent: into.parent, index: into.index }, { label: 'Add to layout' }).ok) editing.onEnterGroup(into.parent, [c.id])
+          } }] : []
+  }
+  const placeFreely = (c: Component): void => {
+    const el = editedElement(c.id)
+    const sc = el && el.offsetWidth > 0 ? el.getBoundingClientRect().width / el.offsetWidth : 1
+    const at = el ? boxInBlock(el, sc) : null
+    execute('objects.setArrange', { slideId: slide.id, id: c.id, arrange: 'free', ...(at ? { at } : {}) }, { label: 'Place freely' })
+  }
   const objectMenu = (hasObject: boolean): MenuItem[] =>
     hasObject
       ? [
@@ -1453,6 +1478,7 @@ export function App(): React.JSX.Element {
                   { label: 'Replace video…', icon: mi(Replace), onClick: mediaActions.replace }
                 ]
               : []),
+          ...flowMenu(),
           // Group and Ungroup are listed only when they can be used, to keep the list short.
           ...(canGroup ? [{ label: 'Group', icon: mi(Group), shortcut: 'Ctrl+G', separatorBefore: true, onClick: groupSelected }] : []),
           ...(canUngroup ? [{ label: 'Ungroup', icon: mi(Ungroup), shortcut: 'Ctrl+Shift+G', separatorBefore: !canGroup, onClick: ungroupSelected }] : []),
