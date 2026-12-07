@@ -563,7 +563,8 @@ export function App(): React.JSX.Element {
       // If that ever fails, the export falls back to the earlier player rather than failing.
       let slides: { id: string; markup: string; hashes: Record<string, string> }[] | undefined
       try {
-        slides = deck.styles ? deck.slides.map((s) => staticSlide(deck, s)) : undefined
+        // Decks made in SciStage too: the main process uses them only when the readable page is switched on for them (N1).
+        slides = deck.slides.map((s) => staticSlide(deck, s))
       } catch (e) {
         console.warn('static slide markup failed; exporting with the earlier player', e)
       }

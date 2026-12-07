@@ -67,24 +67,34 @@ function pointAtEmbeddedFiles(): Map<string, string> {
     if (name) urls.set(name, toBlobUrl(el.textContent ?? '', el.dataset['mime'] ?? 'application/octet-stream'))
     el.textContent = ''
   }
-  // Files a one-file export wrote straight into the markup, as data: URLs that carry their name.
-  for (const el of document.querySelectorAll('[src^="data:"], [poster^="data:"], [data-ss-poster^="data:"]')) {
-    for (const a of ['src', 'poster', 'data-ss-poster']) {
-      const m = /^data:[^;,]*;name=([^;,]+);base64,/.exec(el.getAttribute(a) ?? '')
-      if (m) urls.set(decodeURIComponent(m[1]!), el.getAttribute(a)!)
+  // Files a one-file export wrote straight into the markup, as data: URLs that carry their name: in the page, and
+  // in the layers of SciStage's own objects (their declarative shadow roots), which the live drawing reuses (N1).
+  const roots: ParentNode[] = [document, ...[...document.querySelectorAll('ss-layer')].flatMap((l) => (l.shadowRoot ? [l.shadowRoot] : []))]
+  const NAMED = /^data:[^;,]*;name=([^;,]+);base64,/
+  for (const root of roots) {
+    for (const el of root.querySelectorAll('[src^="data:"], [poster^="data:"], [data-ss-poster^="data:"]')) {
+      for (const a of ['src', 'poster', 'data-ss-poster']) {
+        const m = NAMED.exec(el.getAttribute(a) ?? '')
+        if (m) urls.set(decodeURIComponent(m[1]!), el.getAttribute(a)!)
+      }
+    }
+    for (const el of root.querySelectorAll<HTMLElement>('[style*="data:"]')) {
+      for (const m of (el.getAttribute('style') ?? '').matchAll(/url\(\s*(?:&quot;|["'])?(data:[^;,]*;name=([^;,]+);base64,[^"')&]+)/g)) urls.set(decodeURIComponent(m[2]!), m[1]!)
     }
   }
   if (urls.size === 0) return urls
   const swap = (v: string): string => urls.get(v) ?? v
   const inCss = (css: string): string => css.replace(/url\(\s*(["']?)(assets\/[^"')]+)\1\s*\)/g, (all, _q: string, src: string) => (urls.has(src) ? `url("${urls.get(src)!}")` : all))
-  for (const el of document.querySelectorAll<HTMLElement>('[src^="assets/"], [poster^="assets/"], [data-ss-poster^="assets/"], [href^="assets/"]')) {
-    for (const a of ['src', 'poster', 'data-ss-poster', 'href']) {
-      const v = el.getAttribute(a)
-      if (v?.startsWith('assets/')) el.setAttribute(a, swap(v))
+  for (const root of roots) {
+    for (const el of root.querySelectorAll<HTMLElement>('[src^="assets/"], [poster^="assets/"], [data-ss-poster^="assets/"], [href^="assets/"]')) {
+      for (const a of ['src', 'poster', 'data-ss-poster', 'href']) {
+        const v = el.getAttribute(a)
+        if (v?.startsWith('assets/')) el.setAttribute(a, swap(v))
+      }
     }
+    for (const el of root.querySelectorAll<HTMLElement>('[style*="assets/"]')) el.setAttribute('style', inCss(el.getAttribute('style') ?? ''))
+    for (const el of root.querySelectorAll('style')) if (el.textContent?.includes('assets/')) el.textContent = inCss(el.textContent)
   }
-  for (const el of document.querySelectorAll<HTMLElement>('[style*="assets/"]')) el.setAttribute('style', inCss(el.getAttribute('style') ?? ''))
-  for (const el of document.querySelectorAll('style')) if (el.textContent?.includes('assets/')) el.textContent = inCss(el.textContent)
   return urls
 }
 

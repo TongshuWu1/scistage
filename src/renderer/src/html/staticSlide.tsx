@@ -5,7 +5,7 @@ import { isMath } from '@core/richtext'
 import type { Component } from '@core/schema'
 import { drawnByPage, stateAt } from '@core/motion'
 import { enteringByTrigger } from '@core/triggers'
-import { resolveColor, resolveFont } from '@core/theme'
+import { backgroundCss, resolveColor, resolveFont } from '@core/theme'
 import { StillObject } from '../components/Stage'
 import tokensCss from '../theme/tokens.css?inline'
 import deckCss from '../theme/deck.css?inline'
@@ -31,7 +31,8 @@ export function staticSlideMarkup(deck: Deck, slide: Slide, assetUrl: (src: stri
             <SlideBody slide={slide} rootAttrs={{ 'data-ss-slide': slide.id }} />
           ) : (
             // A slide without a root of its own gets one the size of the slide, so the player can show it alone.
-            <div data-ss-root="" data-ss-slide={slide.id} style={{ ['--ss-x' as string]: '0px', ['--ss-y' as string]: '0px', ['--ss-w' as string]: `${deck.canvas.width}px`, ['--ss-h' as string]: `${deck.canvas.height}px` }}>
+            // Its background is the slide's own (or the theme's), as the stage paints it: a deck made in SciStage has no stylesheet (N1).
+            <div data-ss-root="" data-ss-slide={slide.id} style={{ ['--ss-x' as string]: '0px', ['--ss-y' as string]: '0px', ['--ss-w' as string]: `${deck.canvas.width}px`, ['--ss-h' as string]: `${deck.canvas.height}px`, background: backgroundCss(slide.background, deck.theme, assetUrl) }}>
               <SlideBody slide={slide} />
             </div>
           )}

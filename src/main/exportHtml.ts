@@ -236,6 +236,9 @@ async function writeDocFolder(dir: string, deck: Deck, found: Found[], slides: S
 }
 
 /** File > Export > Single HTML File… */
+/** Decks made in SciStage are exported as a readable page too (N1). Off until it matches the earlier player. */
+export const nativePage = (): boolean => process.env['SCISTAGE_NATIVE_PAGE'] === '1'
+
 export function setupHtmlExport(): void {
   ipcMain.handle('export:html', async (e, deckJson: unknown, slidesRaw?: unknown): Promise<ExportResult> => {
     const win = BrowserWindow.fromWebContents(e.sender)
@@ -245,7 +248,8 @@ export function setupHtmlExport(): void {
     const deck = parsed.deck
     // An imported HTML deck comes with its slides drawn as markup: its page is the deck itself.
     // An imported deck is exported as its own readable page (spec I 9); without the slides' markup, the earlier player.
-    const slides = isSlideMarkup(slidesRaw) && deck.styles ? slidesRaw : null
+    // A deck made in SciStage goes through the same page only with SCISTAGE_NATIVE_PAGE=1 (N1, being checked against the earlier player).
+    const slides = isSlideMarkup(slidesRaw) && (deck.styles || nativePage()) ? slidesRaw : null
     try {
       const { found, missing } = await findAssets(deck)
       // base64 makes embedded files a third larger; the player and fonts add about 2 MB.
