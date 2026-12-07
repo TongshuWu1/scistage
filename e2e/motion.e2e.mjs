@@ -285,14 +285,14 @@ const playLoop = async (page, name) => {
   t.equal(`${name}, start: the label is there, the boxes and arrows are not`, await shownOf(page), ['label'])
 
   await key('ArrowRight'); await stepIs(1)
-  t.equal(`${name}, click 1: Agent fades in`, await running(), [['agent', 'opacity']])
+  t.equal(`${name}, click 1: Agent fades in (and is hidden until it starts)`, await running(), [['agent', 'opacity'], ['agent', 'visibility']])
   await freeze(250)
   const o = Number(await styleOf(page, 'agent', 'opacity'))
   t.ok(`${name}, click 1: half-way it is half there`, o > 0.05 && o < 0.95, String(o))
   await finish()
 
   await key('ArrowRight'); await stepIs(2)
-  t.equal(`${name}, click 2: Environment flies in`, await running(), [['env', 'left'], ['env', 'opacity']])
+  t.equal(`${name}, click 2: Environment flies in`, await running(), [['env', 'left'], ['env', 'opacity'], ['env', 'visibility']])
   await freeze(200)
   const x = parseFloat(await styleOf(page, 'env', 'left'))
   t.ok(`${name}, click 2: it comes from the right`, x > 1220 && x < 1520, String(x))
@@ -320,7 +320,7 @@ const playLoop = async (page, name) => {
   t.equal(`${name}, click 4: and back to its own colour`, await page.locator('.presenter .stage > .comp[data-id="label"] .rt').evaluate((e) => getComputedStyle(e).color), 'rgb(68, 85, 102)')
 
   await key('ArrowRight'); await stepIs(5)
-  t.equal(`${name}, click 5: Agent moves and recolours, Environment fades out`, await running(), [['agent', 'fill'], ['agent', 'top'], ['env', 'opacity']])
+  t.equal(`${name}, click 5: Agent moves and recolours, Environment fades out`, await running(), [['agent', 'fill'], ['agent', 'top'], ['env', 'opacity'], ['env', 'visibility']])
   t.ok(`${name}, click 5: Environment is still drawn while it leaves`, (await shownOf(page)).includes('env'))
   t.ok(`${name}, click 5: then it is gone, and Agent is up`, await until(async () => !(await shownOf(page)).includes('env') && (await styleOf(page, 'agent', 'top')) === '200px', 2000))
   // The last hundredths of a move already read as 200px, so give the animations a moment to end.
@@ -339,8 +339,17 @@ const playLoop = async (page, name) => {
   // The list on the next slide: four paragraphs, four clicks.
   await key('ArrowRight'); await until(async () => (await stepOf(page)).join() === '2,0')
   const lines = async () => ((await shownOf(page)).includes('list') ? (await page.locator('.presenter .stage > .comp[data-id="list"]').innerText()).split('\n').filter((l) => l.trim() !== '').length : 0)
+  // Paragraphs that are there and not hidden, read by computed style (innerText skips a box hidden at its first frame).
+  const drawnParagraphs = () => page.evaluate(() => [...document.querySelectorAll('.presenter .stage > .comp[data-id="list"] .rt > *')].filter((e) => getComputedStyle(e).visibility !== 'hidden').length)
   const seen = [await lines()]
-  for (let n = 1; n <= 4; n++) { await key('ArrowRight'); await until(async () => (await stepOf(page)).join() === `2,${n}`); seen.push(await lines()) }
+  const early = []
+  for (let n = 1; n <= 4; n++) {
+    await key('ArrowRight'); await until(async () => (await stepOf(page)).join() === `2,${n}`)
+    // Right after the click: nothing past this click's paragraph is drawn yet.
+    early.push((await drawnParagraphs()) <= n)
+    await finish(); seen.push(await lines())
+  }
+  t.equal(`${name}, one by one: right after each click no later paragraph shows`, early, [true, true, true, true])
   t.equal(`${name}, one by one: a paragraph more on each of four clicks`, seen, [0, 1, 2, 3, 4])
   await key('ArrowRight'); await page.waitForTimeout(200)
   t.equal(`${name}, one by one: the fifth click has nowhere to go`, (await stepOf(page)).join(), '2,4')
@@ -390,8 +399,11 @@ t.equal('format 3: opens, with the steps as three clicks', await win.locator('.s
 t.equal('format 3: badges as before', await win.locator('main.canvas .comp .step-badge').evaluateAll((els) => els.map((e) => e.textContent.trim())), ['1', '3', '1'])
 await s.menu('present'); await win.waitForSelector('.presenter .stage')
 const old = [await shownOf(win)]
-for (let n = 1; n <= 3; n++) { await win.keyboard.press('ArrowRight'); await until(async () => (await stepOf(win))[1] === n); old.push(await shownOf(win)); if ((await animsOf(win)).length > 0) old.push('animated') }
+const frames = []
+for (let n = 1; n <= 3; n++) { await win.keyboard.press('ArrowRight'); await until(async () => (await stepOf(win))[1] === n); old.push(await shownOf(win)); const now = await animsOf(win); if (now.length > 0) old.push('animated'); frames.push(now.filter((a) => a.props.includes('visibility')).length) }
 t.equal('format 3: presents exactly as before, click by click', old, [['a'], ['a', 'b', 'd'], ['a', 'b', 'd'], ['a', 'b', 'c', 'd']])
+// C3.1 rule: an Appear right on the click, with no length, has nothing to hide in between, so no visibility frame plays.
+t.equal('format 3: steps that appear on the click play no visibility frame', frames, [0, 0, 0])
 await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
 // The first change saves it in the current format.
 await win.locator('.step-add').click()
