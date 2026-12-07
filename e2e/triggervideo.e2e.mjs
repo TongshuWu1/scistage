@@ -3,7 +3,8 @@
 import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checker, fixture, FORMAT, launchApp } from './helpers.mjs'
+import { pathToFileURL } from 'node:url'
+import { checker, fixture, FORMAT, launchApp, launchBrowser } from './helpers.mjs'
 
 const t = checker('trigger video')
 const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
@@ -31,27 +32,50 @@ writeFileSync(file, JSON.stringify(deck))
 const s = await launchApp({}, { library, home: true, args: [file] })
 const { win } = s
 await win.waitForSelector('.thumb')
-await s.menu('present'); await win.waitForSelector('.presenter .stage .comp[data-id="vid"] video', { state: 'attached' })
-const video = () => win.locator('.presenter .stage .comp[data-id="vid"] video').evaluate((v) => ({ paused: v.paused, time: v.currentTime, ready: v.readyState }))
-await win.waitForFunction(() => (document.querySelector('.presenter .stage .comp[data-id="vid"] video')?.readyState ?? 0) >= 1)
-await win.waitForTimeout(700)
-const before = await video()
-t.equal('before the click: the video waits, paused at its start', [before.paused, before.time], [true, 0])
+/** The checks, on a page that shows the deck: the app's show or the exported file. */
+const run = async (page, name) => {
+  const sel = '.presenter .stage .comp[data-id="vid"] video'
+  const video = () => page.locator(sel).evaluate((v) => ({ paused: v.paused, time: v.currentTime }))
+  const plays = () => page.waitForFunction((sel) => { const v = document.querySelector(sel); return v && !v.paused && v.currentTime > 0 }, sel, { timeout: 3000 }).then(() => true, () => false)
+  await page.waitForSelector(sel, { state: 'attached' })
+  await page.waitForFunction((sel) => (document.querySelector(sel)?.readyState ?? 0) >= 1, sel)
+  await page.waitForTimeout(700)
+  const before = await video()
+  t.equal(`${name}, before the click: the video waits, paused at its start`, [before.paused, before.time], [true, 0])
+  await page.locator('.presenter .stage > .comp[data-id="btn"]').click()
+  await page.waitForTimeout(300)
+  t.equal(`${name}, during its 0.8 s entrance: still paused`, (await video()).paused, true)
+  t.ok(`${name}, after its entrance: it plays`, await plays())
+  await page.locator('.presenter .stage > .comp[data-id="btn"]').click()
+  await page.waitForTimeout(200)
+  t.equal(`${name}, closing the trigger stops it`, (await video()).paused, true)
+  await page.waitForTimeout(1200)
+  await page.locator('.presenter .stage > .comp[data-id="btn"]').click()
+  await page.waitForTimeout(300)
+  const again = await video()
+  t.equal(`${name}, opened again: from its start, paused during the entrance`, [again.paused, again.time], [true, 0])
+  t.ok(`${name}, and then it plays again`, await plays())
+}
 
-await win.locator('.presenter .stage > .comp[data-id="btn"]').click()
-await win.waitForTimeout(300)
-t.equal('during its 0.8 s entrance: still paused', (await video()).paused, true)
-t.ok('after its entrance: it plays', await win.waitForFunction(() => { const v = document.querySelector('.presenter .stage .comp[data-id="vid"] video'); return v && !v.paused && v.currentTime > 0 }, null, { timeout: 3000 }).then(() => true, () => false))
+await s.menu('present'); await win.waitForSelector('.presenter .stage')
+await run(win, 'show')
+await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
 
-await win.locator('.presenter .stage > .comp[data-id="btn"]').click()
-await win.waitForTimeout(200)
-t.equal('closing the trigger stops it', (await video()).paused, true)
-await win.waitForTimeout(1200)
-await win.locator('.presenter .stage > .comp[data-id="btn"]').click()
-await win.waitForTimeout(300)
-const again = await video()
-t.equal('opened again: from its start, paused during the entrance', [again.paused, again.time], [true, 0])
-t.ok('and then it plays again', await win.waitForFunction(() => { const v = document.querySelector('.presenter .stage .comp[data-id="vid"] video'); return v && !v.paused }, null, { timeout: 3000 }).then(() => true, () => false))
+// The exported file draws its slides with the same stage, so it waits the same way.
+const html = join(mkdtempSync(join(tmpdir(), 'scistage-trigger-video-')), 'video.html')
+await s.stubSave(html); await s.menu('exportHtml')
+await win.waitForFunction(() => /Exported|Could not/.test(document.querySelector('.status')?.textContent ?? ''), null, { timeout: 30000 }).catch(() => undefined)
+t.match('export: done', await s.status(), /^Exported/)
+{
+  const { browser, context } = await launchBrowser()
+  const page = await context.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto(pathToFileURL(html).href); await page.waitForSelector('.presenter .stage')
+  await run(page, 'exported file')
+  t.equal('exported file: no errors', errors, [])
+  await browser.close()
+}
 t.equal('no errors', s.errors, [])
 await s.close()
 t.finish()
