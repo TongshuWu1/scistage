@@ -249,7 +249,14 @@ export function App(): React.JSX.Element {
     // realSlide changes with every edit; only a new selection or another slide picks the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownTrigger, realSlide.id])
-  const ghostIds = useMemo(() => (editStep > 0 ? realSlide.components.filter((c) => !isVisibleAt(realSlide, c.id, editStep)).map((c) => c.id) : []), [realSlide, editStep])
+  /** A click trigger shown closed: what only it brings in is not on the slide yet, so it is drawn as a ghost (spec A3). */
+  const closedTrigger = trigView?.kind === 'click' && !trigView.open ? clickTrigger(realSlide, trigView.objectId) : null
+  const ghostIds = useMemo(() => {
+    const later = editStep > 0 ? realSlide.components.filter((c) => !isVisibleAt(realSlide, c.id, editStep)).map((c) => c.id) : []
+    if (!closedTrigger) return later
+    const waiting = closedTrigger.items.filter((i) => clipKind(i.clip) === 'enter' && appearsOn(realSlide, i.target) === 0).map((i) => i.target)
+    return [...new Set([...later, ...waiting])]
+  }, [realSlide, editStep, closedTrigger])
   // A click played as a preview ends by itself. (Hooks stay up here: further down the slide show returns early.)
   const playingNow = playingClick && playingClick.slideId === realSlide.id && playingClick.click <= clickCount(realSlide) ? playingClick : null
   const playLength = playingNow ? beatLength(realSlide, playingNow.click) : 0
@@ -1796,7 +1803,7 @@ export function App(): React.JSX.Element {
     ghostIds,
     hideGhosts,
     clickLabel: shownOpen
-      ? `${triggerName(shownOpen.on.click)} clicked · shown open`
+      ? `☝ ${triggerName(shownOpen.on.click)} clicked · shown open`
       : trigView?.kind === 'open'
         ? 'When the slide opens'
         : editStep > 0
@@ -2229,7 +2236,7 @@ export function App(): React.JSX.Element {
             hideGhosts={hideGhosts}
             onPick={pickClick}
             // The Opens chip shows once the slide has something that plays as it opens, or while one is being made.
-            opens={openTrigger(realSlide) || trigView?.kind === 'open' ? { selected: trigView?.kind === 'open', count: openTrigger(realSlide)?.items.length ?? 0, loops: (openTrigger(realSlide)?.loop ?? false) !== false } : undefined}
+            opens={openTrigger(realSlide) || trigView?.kind === 'open' ? { selected: trigView?.kind === 'open', count: openTrigger(realSlide)?.items.length ?? 0, loop: openTrigger(realSlide)?.loop ?? false } : undefined}
             onPickOpens={pickOpens}
             play={
               trigView?.kind === 'open'

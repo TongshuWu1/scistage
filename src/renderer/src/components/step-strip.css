@@ -21,7 +21,8 @@
 
 /* Objects that are not on the slide at the click being edited: a dashed outline, and what is in them faint. */
 .comp.ghost { outline: calc(1.5px * var(--inv)) dashed var(--deck-placeholder); outline-offset: calc(2px * var(--inv)); }
-.comp.ghost > :not(.step-badge, .hand-badge) { opacity: .25; }
+/* A filter, not opacity: a shape sets its own opacity inline, which would win over this rule. */
+.comp.ghost > :not(.step-badge, .hand-badge) { filter: opacity(.25); }
 /* The same marks on the objects of an imported HTML slide: the page draws the object (faint when it is a
    ghost), and a frame over its rectangle carries the dashed line and the badge. */
 .html-mark { position: absolute; pointer-events: none; }

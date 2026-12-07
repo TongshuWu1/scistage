@@ -143,7 +143,7 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 /* A line's box often ends on another object, where the badge would look like that object's. It sits at the middle of the line, above it. */
 .hand-badge { position: absolute; right: calc(100% + 6px * var(--inv)); top: 0; width: calc(20px * var(--inv)); height: calc(20px * var(--inv)); display: grid; place-items: center; background: var(--trigger-bg); color: var(--trigger-text); border: calc(1px * var(--inv)) solid var(--trigger-border); border-radius: calc(6px * var(--inv)); pointer-events: none; }
 .hand-badge svg { width: calc(13px * var(--inv)); height: calc(13px * var(--inv)); }
-.comp.has-trigger > .step-badge { top: calc(26px * var(--inv)); }
+.comp.has-trigger > .step-badge, .html-mark.has-trigger > .step-badge { top: calc(26px * var(--inv)); }
 .thumb .hand-badge { display: none; }
 .hand-badge.editor { pointer-events: auto; cursor: default; }
 .comp.type-line > .step-badge { right: auto; left: 50%; top: 50%; translate: -50% calc(-100% - 8px * var(--inv)); }

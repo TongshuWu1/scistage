@@ -367,6 +367,27 @@ export const openTriggerPanel: PanelDef = {
   }
 }
 
+/** The first words of an object's text, for naming an object that has no name ("Only the square you…"). */
+function firstWords(c: Component | undefined, max = 24): string | null {
+  if (!c || !('props' in c)) return null
+  const content = (c.props as { content?: unknown }).content
+  if (!Array.isArray(content)) return null
+  const text = content
+    .flatMap((p) => (p && typeof p === 'object' && Array.isArray((p as { runs?: unknown }).runs) ? [(p as { runs: { text?: string }[] }).runs.map((r) => r.text ?? '').join('')] : []))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!text) return null
+  if (text.length <= max) return text
+  const cut = text.slice(0, max)
+  return `${cut.slice(0, cut.lastIndexOf(' ') > 8 ? cut.lastIndexOf(' ') : max)}…`
+}
+
+/** What a row of a build list calls its object: its name, its first words, or what it is (spec A3, as I4's rows). */
+function clipLabel(ctx: PropsCtx, c: Component | undefined, id: string): string {
+  return c?.name ?? firstWords(c) ?? (c ? ctx.kind(c).label : id)
+}
+
 /** The text at the right of a row: how long it takes, or when it starts after the click. */
 const timeOf = (item: ClipUse): string => (item.at > 0 ? `+${seconds(item.at).toFixed(2)}` : `${seconds(itemLength(item)).toFixed(2)} s`)
 
@@ -415,7 +436,7 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
         const c = objectOf(item)
         const def = clipDef(item.clip)
         const kind = c ? ctx.kind(c) : null
-        const name = c?.name ?? kind?.label ?? item.target
+        const name = clipLabel(ctx, c, item.target)
         const isOpen = open === item.id
         const starts = startsOf(beat, index)
         const timed = !!def && (def.tracks === 'auto' || def.tracks.length > 0)
@@ -453,8 +474,14 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
               {/* Only the object's name shortens: the effect and the time are what the row is for. */}
               <button type="button" className="ord-name" title={`${name} · ${clipName(item)}, ${timeOf(item)}. Click to select ${name}.`} onClick={() => ctx.select([item.target])}>
                 {kind && <Icon of={kind.icon} size={13} />}
-                <span className="ord-obj">{name}</span>
-                <span className="ord-clip"> · {clipName(item)}</span>
+                {/* Two lines: the object, and what it does in muted text. The " · " is for screen readers and copying. */}
+                <span className="ord-lines">
+                  <span className="ord-obj">{name}</span>
+                  <span className="ord-clip">
+                    <span className="ord-sep"> · </span>
+                    {clipName(item)}
+                  </span>
+                </span>
               </button>
               <span className="ord-time">{timeOf(item)}</span>
               <button type="button" className="ord-more" aria-expanded={isOpen} aria-label={`${isOpen ? 'Hide' : 'Show'} the details of ${name}, ${clipName(item)}`} onClick={() => setOpen(isOpen ? null : item.id)}>

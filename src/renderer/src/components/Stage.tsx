@@ -145,7 +145,8 @@ export function HandBadge(): React.JSX.Element {
   )
 }
 
-function HandIcon(): React.JSX.Element {
+/** The hand drawn in the badge. */
+export function HandIcon(): React.JSX.Element {
   return (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M22 14a8 8 0 0 1-8 8" />

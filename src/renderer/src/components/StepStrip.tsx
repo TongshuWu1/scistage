@@ -23,7 +23,7 @@ export function StepStrip(props: {
   onHover: (step: number | null) => void
   onMenu: (step: number, at: { x: number; y: number }) => void
   /** The slide's open trigger (spec A3): the "Opens" chip before Start. */
-  opens?: { selected: boolean; count: number; loops: boolean }
+  opens?: { selected: boolean; count: number; /** false = plays once, true = loops, a number = plays that many times. */ loop: boolean | number }
   onPickOpens?: () => void
   /** What the Play button plays instead of the selected click (a trigger). */
   play?: { label: string; disabled: boolean; onPlay: () => void }
@@ -68,7 +68,7 @@ export function StepStrip(props: {
     <div className="step-strip" role="tablist" aria-label="Clicks of this slide">
       <div className="step-chips">
         {props.opens && (
-          <Tooltip text={props.opens.count === 0 ? 'When the slide opens: nothing yet. Pick this, then add objects to it.' : `When the slide opens: ${props.opens.count} animation${props.opens.count === 1 ? '' : 's'}${props.opens.loops ? ', looping' : ''}`}>
+          <Tooltip text={props.opens.count === 0 ? 'When the slide opens: nothing yet. Pick this, then add objects to it.' : `When the slide opens: ${props.opens.count} animation${props.opens.count === 1 ? '' : 's'}, ${props.opens.loop === true ? 'loops' : props.opens.loop === false || props.opens.loop === 1 ? 'plays once' : `plays ${props.opens.loop} times`}`}>
             <button
               type="button"
               role="tab"
@@ -78,7 +78,7 @@ export function StepStrip(props: {
               className={'step-chip opens' + (props.opens.selected ? ' selected' : '') + (props.opens.count === 0 ? ' empty' : '')}
               onClick={props.onPickOpens}
             >
-              {props.opens.loops && <span aria-hidden="true">⟳</span>}
+              {props.opens.loop !== false && props.opens.loop !== 1 && <span aria-hidden="true">⟳</span>}
               Opens
             </button>
           </Tooltip>

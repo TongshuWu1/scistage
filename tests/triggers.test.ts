@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { runCommand, runCommandInTrigger } from '@core/commands'
 import { stateAt } from '@core/motion'
-import { parseDeck, serializeDeck, type Deck, type Slide } from '@core/schema'
+import { parseDeck, SCHEMA_VERSION, serializeDeck, type Deck, type Slide } from '@core/schema'
 import { clickables, dropTriggerOrphans, enteringByTrigger, LOOP_REFUSED, stateWithTrigger, triggerEnds, triggerProblem } from '@core/triggers'
 
 // Spec A3: triggers. What plays when the slide opens, and when an object is clicked in the show.
@@ -40,6 +40,11 @@ const error = (d: Deck, id: string, p: Record<string, unknown>): string => {
 }
 
 describe('the trigger model', () => {
+  it('a format 6 file opens in the current format, with no triggers', () => {
+    const d = deckWith()
+    expect(d.schemaVersion).toBe(SCHEMA_VERSION)
+    expect(d.slides[0]!.triggers).toBeUndefined()
+  })
   it('reads and writes triggers without losing anything', () => {
     const d = deckWith({
       triggers: [
