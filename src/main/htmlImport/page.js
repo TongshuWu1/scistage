@@ -419,9 +419,27 @@
   ss.scripts = () =>
     [...document.querySelectorAll('script')].map((s) => ({
       src: s.src || null,
+      id: s.id || null,
       type: s.getAttribute('type') || '',
       text: s.src ? null : (s.textContent || '').slice(0, 200000)
     }))
+
+  /**
+   * Ids of the elements the import leaves out: outside every slide and not on the frame chain around them
+   * (nav buttons, a progress bar, a counter). The deck's code may still look them up, so the player gives
+   * it hidden placeholders for these ids (spec I 7.4, deck.codeStubs). Read after the deck's scripts ran,
+   * so ids its scripts made are in the list too; the player only fills in an id when the page has none.
+   */
+  ss.removedIds = () => {
+    const ids = new Set()
+    for (const el of document.body.querySelectorAll('[id]')) {
+      if (!el.id || el.localName === 'script' || el.localName === 'style' || el.localName === 'template') continue
+      if (ss.els.some((s) => s === el || s.contains(el) || el.contains(s))) continue
+      ids.add(el.id)
+      if (ids.size >= 500) break
+    }
+    return [...ids]
+  }
 
   // ---- step 4: capture one slide ----
 

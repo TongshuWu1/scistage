@@ -7,9 +7,10 @@
  * - SciStage owns navigation. Key, wheel, touch and click listeners that deck code adds to window, document
  *   or body (and their on… properties) are kept but never called. Listeners on elements inside slides work,
  *   so a demo's buttons and sliders work. Mouse and pointer moves and up/down stay too: sliders drag with them.
- * - Frame stubs (spike finding 6): hidden placeholders for the ids the import removed from the frame
- *   (#prev, #progress…: deck.codeStubs), so the deck's code runs without errors. Nothing is invented for other
- *   ids, so `if (getElementById('x'))` stays honest; a missing id the code asks for is reported once.
+ * - Frame stubs (spike finding 6): a hidden placeholder for an id the import removed from the frame
+ *   (#prev, #progress…: deck.codeStubs), made when the deck's code looks it up and the page has none, so the
+ *   code runs without errors. Nothing is invented for other ids, so `if (getElementById('x'))` stays honest;
+ *   a missing id the code asks for is reported once.
  * - Keys, wheel turns and clicker presses inside the frame are passed to the app, which owns navigation:
  *   a focused frame would otherwise keep them. Typing in a field of a demo stays in the field. A click that
  *   no demo control took is passed on too, so a click moves the show forward as on any other slide.
@@ -139,28 +140,36 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
     })
   }
 
-  // ---- frame stubs: only the ids the import removed from the frame
-  const holder = doc.createElement('ss-stubs')
-  holder.setAttribute('hidden', '')
-  holder.style.display = 'none'
-  for (const id of opts.stubs ?? []) {
-    if (typeof id !== 'string' || id === '' || doc.getElementById(id)) continue
+  // ---- frame stubs: only the ids the import removed from the frame, and only when a lookup finds nothing.
+  // Lazy, because the list also holds ids the deck's own scripts create (a progress bar added at load): a
+  // placeholder made up front would shadow the real element.
+  const stubIds = new Set((opts.stubs ?? []).filter((id) => typeof id === 'string' && id !== ''))
+  let holder: HTMLElement | null = null
+  const stub = (id: string): HTMLElement => {
+    if (!holder) {
+      holder = doc.createElement('ss-stubs')
+      holder.setAttribute('hidden', '')
+      holder.style.display = 'none'
+      ;(doc.body ?? doc.documentElement).appendChild(holder)
+    }
     const el = doc.createElement('div')
     el.id = id
     el.setAttribute('data-ss-stub', '')
     holder.appendChild(el)
+    return el
   }
-  ;(doc.body ?? doc.documentElement).appendChild(holder)
-  // A missing id is reported once, as a hint for the presenter view: the code may still handle a null itself.
+  // A missing id outside the list is reported once, as a hint for the presenter view: the code may still handle a null itself.
   const missing = new Set<string>()
   const byId = doc.getElementById.bind(doc)
   doc.getElementById = (id: string): HTMLElement | null => {
     const el = byId(id)
-    if (!el && typeof id === 'string' && !missing.has(id)) {
+    if (el || typeof id !== 'string') return el
+    if (stubIds.has(id)) return stub(id)
+    if (!missing.has(id)) {
       missing.add(id)
       report(id, 'getElementById', 'missing')
     }
-    return el
+    return null
   }
 
   // ---- lifecycle

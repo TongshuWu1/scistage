@@ -59,7 +59,15 @@ describe('deck runtime: frame stubs', () => {
     const el = document.getElementById('progress')
     expect(el?.hasAttribute('data-ss-stub')).toBe(true)
     expect(el!.closest('ss-stubs')?.hasAttribute('hidden')).toBe(true)
-    expect(document.querySelector('#prev')?.hasAttribute('data-ss-stub')).toBe(true)
+  })
+  it('makes a placeholder only when the lookup finds nothing: one the deck creates itself stays the real one', () => {
+    expect(document.querySelectorAll('#prev')).toHaveLength(0)
+    const real = document.createElement('div')
+    real.id = 'prev'
+    document.body.appendChild(real)
+    expect(document.getElementById('prev')).toBe(real)
+    expect(document.querySelectorAll('#prev')).toHaveLength(1)
+    expect(messages.filter((m) => m.type === 'ss:error')).toEqual([])
   })
   it('never stubs an id the page has', () => {
     expect(document.getElementById('stage')?.hasAttribute('data-ss-stub')).toBe(false)
