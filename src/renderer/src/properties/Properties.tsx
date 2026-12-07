@@ -183,8 +183,17 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
           <div className="props-panels" role="tabpanel" aria-label={TAB_LABELS[tab]}>
             {shown.map((p) => (
               <PropPanel key={p.id} id={p.id} title={typeof p.title === 'function' ? p.title(ctx) : p.title} defaultOpen={p.defaultOpen} siblings={shown.map((s) => s.id)} extra={p.extra?.(ctx)}>
-                {p.rows && <DataRows rows={p.rows} ctx={ctx} />}
-                {p.render?.(ctx)}
+                {p.frozen?.(ctx) ? (
+                  <PropsUi.Provider value={{ ...ui, disabled: true }}>
+                    {p.rows && <DataRows rows={p.rows} ctx={ctx} />}
+                    {p.render?.(ctx)}
+                  </PropsUi.Provider>
+                ) : (
+                  <>
+                    {p.rows && <DataRows rows={p.rows} ctx={ctx} />}
+                    {p.render?.(ctx)}
+                  </>
+                )}
               </PropPanel>
             ))}
             <p className="props-none">{query.trim() === '' ? 'Nothing to set here.' : `No property on this tab matches “${query.trim()}”.`}</p>

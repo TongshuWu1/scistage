@@ -137,6 +137,14 @@ export function removeItems(items: Component[], ids: string[]): Component[] {
   return items.filter((c) => !ids.includes(c.id))
 }
 
+/** Move objects to a place in the stacking order: `index` counts from the back among the objects that stay, 0 = right at the back. */
+export function moveItemsTo(items: Component[], ids: string[], index: number): Component[] {
+  const picked = items.filter((c) => ids.includes(c.id))
+  const rest = items.filter((c) => !ids.includes(c.id))
+  const at = Math.max(0, Math.min(rest.length, Math.round(index)))
+  return [...rest.slice(0, at), ...picked, ...rest.slice(at)]
+}
+
 /** Change stacking order. Later in the list = drawn on top. The selected objects keep their order among themselves. */
 export function reorderItems(items: Component[], ids: string[], to: 'front' | 'back' | 'forward' | 'backward'): Component[] {
   const picked = items.filter((c) => ids.includes(c.id))

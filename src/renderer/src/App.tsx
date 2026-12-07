@@ -21,7 +21,8 @@ import { NotesPane } from './components/Notes'
 import { AudienceView, PresenterView, usePresentKeys } from './components/Present'
 import { Stage, type Drawn, type StageEditing, type Tool } from './components/Stage'
 import { Dock, storedDockWidth, type DockTab } from './properties/Dock'
-import { Properties } from './properties/Properties'
+import { kindOf, Properties } from './properties/Properties'
+import { ObjectsList } from './components/ObjectsList'
 import type { MediaActions, PropsCtx, TabId } from './properties/types'
 import { MiniToolbar } from './components/MiniToolbar'
 import { QuickWheel, type WheelColor, type WheelSlot } from './components/QuickWheel'
@@ -32,7 +33,7 @@ import { FormatBar } from './components/FormatBar'
 import { ContextMenu, type MenuItem, type QuickItem } from './ui'
 import { joinsGesture } from './gesture'
 import { UpdateBanner } from './components/UpdateBanner'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, ArrowUpRight, BoxSelect, BringToFront, Check, ChevronRight, Circle, CircleDot, ClipboardPaste, Copy, CopyPlus, Crop, Diamond, Group, Image, Layers, Lock, LoaderCircle, Maximize, Palette, Play, Replace, RotateCcw, RotateCw, Scissors, SendToBack, Shapes, Sigma, Sparkles, Slash, Square, SquareRoundCorner, Trash2, Triangle, Type, Ungroup, Video, type LucideIcon } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, ArrowUpRight, BoxSelect, BringToFront, Check, ChevronRight, Circle, CircleDot, ClipboardPaste, Copy, CopyPlus, Crop, Diamond, Group, Image, Eye, EyeOff, Layers, Lock, LockOpen, LoaderCircle, Maximize, Palette, Play, Replace, RotateCcw, RotateCw, Scissors, SendToBack, Shapes, Sigma, Sparkles, Slash, Square, SquareRoundCorner, Trash2, Triangle, Type, Ungroup, Video, type LucideIcon } from 'lucide-react'
 import { AppMark, Home } from './components/Home'
 import { SavedVersion, VersionsPanel, versionName } from './components/Versions'
 import type { VersionEntry } from '@core/versions'
@@ -56,6 +57,7 @@ function withText(c: Component, r: Committed): Component {
 }
 
 const MINI_KEY = 'scistage.miniToolbar'
+const LEFT_TAB_KEY = 'scistage.leftTab'
 /** How often the quick wheel was used on this computer. The right-click list stops pointing to it after three times. */
 const WHEEL_KEY = 'scistage.wheel.uses'
 const wheelUses = (): number => Number(localStorage.getItem(WHEEL_KEY)) || 0
@@ -72,6 +74,16 @@ export function App(): React.JSX.Element {
   const [homeError, setHomeError] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  /** The left panel shows the slides or the objects of the current slide. The choice is remembered. */
+  const [leftTab, setLeftTab] = useState<'slides' | 'objects'>(() => (localStorage.getItem(LEFT_TAB_KEY) === 'objects' ? 'objects' : 'slides'))
+  const pickLeftTab = (t: 'slides' | 'objects'): void => {
+    setLeftTab(t)
+    try {
+      localStorage.setItem(LEFT_TAB_KEY, t)
+    } catch {
+      // The choice is then only kept until the app closes.
+    }
+  }
   /** Until the main process has said what is open, so that Home does not flash before a presentation. */
   const [starting, setStarting] = useState(true)
   // ---- versions: the newest numbered one, the deck it holds (while known), the panel, and a version being looked at ----
@@ -210,7 +222,9 @@ export function App(): React.JSX.Element {
     retrying: false,
     /** Writing waits for the user's answer: the file changed outside SciStage. */
     blocked: false,
-    writing: null as Promise<boolean> | null
+    writing: null as Promise<boolean> | null,
+    /** The number given to the presentation that is open, at the moment it was loaded. See History.owner. */
+    owner: 0
   })
 
   /** The deck as it should be on disk: with the text of a text box that is still open, so typing is saved too. */
@@ -231,6 +245,12 @@ export function App(): React.JSX.Element {
     const l = live.current
     // While an old version is being looked at there is nothing to write: the working copy is untouched.
     if (autosaveStopped() || !l.pres || previewRef.current) return true
+    // The one place that writes checks whose deck it holds. A deck that was not loaded from this presentation
+    // (the empty one behind Home, a version being looked at) is never written over it, whatever path led here.
+    if (l.owner !== a.owner) {
+      console.error(`Autosave skipped: the deck on screen (owner ${String(l.owner)}) does not belong to the open presentation (owner ${a.owner}).`)
+      return true
+    }
     const next = deckToWrite()
     if (next.base === a.saved && next.draft === a.draft) return true
     if (l.pres.readOnly || a.blocked) return false
@@ -360,10 +380,10 @@ export function App(): React.JSX.Element {
   const load = (r: Extract<OpenResult, { ok: true }>, isNew = false): void => {
     const a = auto.current
     if (a.timer) clearTimeout(a.timer)
-    Object.assign(a, { saved: r.deck, draft: null, timer: null, since: 0, attempt: 0, retrying: false, blocked: false })
+    Object.assign(a, { saved: r.deck, draft: null, timer: null, since: 0, attempt: 0, retrying: false, blocked: false, owner: a.owner + 1 })
     // The ref is set here too, not only at the next draw: a milestone opened from Home starts its preview right
     // after this, and "Back to current" must return to this presentation, never to the empty one Home left behind.
-    const opened = initHistory(r.deck)
+    const opened = initHistory(r.deck, a.owner)
     histRef.current = opened
     setHist(opened)
     setPres(r.info)
@@ -508,7 +528,7 @@ export function App(): React.JSX.Element {
         a.draft = null
         a.since = 0
         setPreview(null)
-        setHist(initHistory(r.deck))
+        setHist(initHistory(r.deck, a.owner))
         setSlideIndex(0)
         setSelectedIds([])
         setEnteredGroupId(null)
@@ -547,7 +567,7 @@ export function App(): React.JSX.Element {
         if (r.deck) {
           a.saved = r.deck
           a.draft = null
-          setHist(initHistory(r.deck))
+          setHist(initHistory(r.deck, a.owner))
           setSlideIndex(0)
           setSelectedIds([])
           setEnteredGroupId(null)
@@ -750,20 +770,44 @@ export function App(): React.JSX.Element {
     if (r.ok) goToSlide(r.result.index)
   }
 
+  /**
+   * The selected objects that may be moved or removed by hand. Locked ones are left alone, and a short
+   * message says so. Lock is a guard for the mouse and keyboard only: commands still change locked objects.
+   */
+  const unlocked = (): Component[] => {
+    const free = selectedItems.filter((c) => !c.locked)
+    const kept = selectedItems.length - free.length
+    if (kept > 0) setToast(free.length === 0 ? 'Locked. Unlock it first (Ctrl+Shift+L)' : kept === 1 ? '1 locked object was kept' : `${kept} locked objects were kept`)
+    return free
+  }
+  /** Set `locked` or `hidden` on objects of the scope being edited, or of another one (the Objects list reaches into groups). One undo step. */
+  const setFlag = (flag: 'locked' | 'hidden', ids: string[], on: boolean, groupId: string | null = entered): void => {
+    if (ids.length === 0) return
+    const label = flag === 'locked' ? (on ? 'Lock' : 'Unlock') : on ? 'Hide' : 'Show'
+    execute('objects.update', { slideId: slide.id, ...(groupId ? { groupId } : {}), ids, patch: [{ path: flag, value: on }] }, { label })
+  }
+  /** Ctrl+Shift+L: lock the selection, or unlock it when all of it is locked. */
+  const toggleLock = (): void => setFlag('locked', selectedItems.map((c) => c.id), !selectedItems.every((c) => c.locked))
+  const toggleHidden = (): void => setFlag('hidden', selectedItems.map((c) => c.id), !selectedItems.every((c) => c.hidden))
+  const hiddenHere = items.filter((c) => c.hidden)
+  const showAll = (): void => setFlag('hidden', hiddenHere.map((c) => c.id), false)
+
   const deleteSelected = (): void => {
     if (selectedItems.length === 0) return
-    if (execute('objects.delete', { ...scope, ids: selectedItems.map((c) => c.id) }).ok) setSelectedIds([])
+    const free = unlocked()
+    if (free.length > 0 && execute('objects.delete', { ...scope, ids: free.map((c) => c.id) }).ok) setSelectedIds(selectedIds.filter((id) => !free.some((c) => c.id === id)))
   }
-  const copySelected = (): void => {
-    if (selectedItems.length === 0) return
-    clipboard.current = toSlide(selectedItems)
+  const copySelected = (list: Component[] = selectedItems): void => {
+    if (list.length === 0) return
+    clipboard.current = toSlide(list)
     // Otherwise an older screenshot still on the Windows clipboard would win at the next paste.
     window.scistage.clearClipboard()
   }
   /** Add copies of objects given in slide coordinates. They get new ids and are shifted together. */
   const paste = (sources: Component[] = clipboard.current): void => {
     if (sources.length === 0) return
-    const r = execute('objects.add', { ...scope, objects: sources.map(toScope) }, { label: sources === clipboard.current ? 'Paste' : 'Duplicate' })
+    // A copy starts unlocked, like the copies PowerPoint makes.
+    const r = execute('objects.add', { ...scope, objects: sources.map((c) => ({ ...toScope(c), locked: false })) }, { label: sources === clipboard.current ? 'Paste' : 'Duplicate' })
     if (r.ok) setSelectedIds(r.result.ids)
   }
   /** A picture or media file on the system clipboard comes first; otherwise the objects copied inside SciStage. */
@@ -775,7 +819,8 @@ export function App(): React.JSX.Element {
   }
   const nudge = (dx: number, dy: number): void => {
     if (selectedItems.length === 0) return
-    execute('objects.move', { ...scope, ids: selectedItems.map((c) => c.id), dx, dy }, { key: `${selectedIds.join(',')}:nudge` })
+    const free = unlocked()
+    if (free.length > 0) execute('objects.move', { ...scope, ids: free.map((c) => c.id), dx, dy }, { key: `${selectedIds.join(',')}:nudge` })
   }
   const toggleText = (key: 'bold' | 'italic'): void => {
     const texts = selectedItems.filter((c) => c.type === 'text' || c.type === 'shape')
@@ -790,10 +835,13 @@ export function App(): React.JSX.Element {
   /** One object is aligned to the slide, several to each other. */
   const alignSelected = (mode: AlignMode): void => {
     if (selectedItems.length === 0) return
-    execute('objects.align', { ...scope, ids: selectedItems.map((c) => c.id), mode })
+    const free = unlocked()
+    if (free.length > 0) execute('objects.align', { ...scope, ids: free.map((c) => c.id), mode })
   }
   const distributeSelected = (axis: 'horizontal' | 'vertical'): void => {
-    if (selectedItems.length >= 3) execute('objects.distribute', { ...scope, ids: selectedItems.map((c) => c.id), axis })
+    if (selectedItems.length < 3) return
+    const free = unlocked()
+    if (free.length >= 3) execute('objects.distribute', { ...scope, ids: free.map((c) => c.id), axis })
   }
   const canGroup = entered === null && selectedItems.length >= 2
   const canUngroup = entered === null && selectedItems.some((c) => c.type === 'group')
@@ -808,7 +856,8 @@ export function App(): React.JSX.Element {
     const r = execute('objects.ungroup', { slideId: slide.id, ids: groups })
     if (r.ok) setSelectedIds([...selectedIds.filter((id) => !groups.includes(id)), ...r.result.ids])
   }
-  const selectAll = (): void => setSelectedIds(items.map((c) => c.id))
+  /** Ctrl+A passes over locked and hidden objects, like the selection box. */
+  const selectAll = (): void => setSelectedIds(items.filter((c) => !c.locked && !c.hidden).map((c) => c.id))
 
   // A dot on the Properties tab when the selection changes behind the Versions list.
   const selectionKey = selectedIds.join(',')
@@ -827,8 +876,8 @@ export function App(): React.JSX.Element {
     inGroup: entered !== null,
     disabled: preview !== null,
     editingText: editingId !== null,
-    update: (targets, patch, key) => {
-      if (targets.length > 0) execute('objects.update', { ...scope, ids: targets.map((c) => c.id), patch }, { key })
+    update: (targets, patch, key, label) => {
+      if (targets.length > 0) execute('objects.update', { ...scope, ids: targets.map((c) => c.id), patch }, label ? { key, label } : { key })
     },
     replace: (changed, key) => changeItems(changed, key),
     execute,
@@ -971,10 +1020,11 @@ export function App(): React.JSX.Element {
     undo: textOr('undo', doUndo),
     redo: textOr('redo', doRedo),
     cut: textOr('cut', () => {
-      copySelected()
+      // Locked objects stay, so they are not on the clipboard either.
+      copySelected(selectedItems.filter((c) => !c.locked))
       deleteSelected()
     }),
-    copy: textOr('copy', copySelected),
+    copy: textOr('copy', () => copySelected()),
     paste: textOr('paste', () => void pasteAny()),
     selectAll: textOr('selectAll', selectAll),
     duplicate: () => paste(toSlide(selectedItems)),
@@ -1039,7 +1089,7 @@ export function App(): React.JSX.Element {
       setSelectedId(entered)
     } else setSelectedIds([])
   }
-  const liveNow = { view, pres, editingId, entered, slideId: slide.id, presenting, showRole: show?.role ?? null, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
+  const liveNow = { toggleLock, owner: hist.owner, view, pres, editingId, entered, slideId: slide.id, presenting, showRole: show?.role ?? null, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
   const live = useRef(liveNow)
   live.current = liveNow
 
@@ -1085,6 +1135,7 @@ export function App(): React.JSX.Element {
         if (ctrl && k === 'x') return run.cut(), true
         if (ctrl && k === 'v') return run.paste(), true
         if (ctrl && k === 'a') return run.selectAll(), true
+        if (ctrl && e.shiftKey && k === 'l') return s.selectedItems.length > 0 && s.toggleLock(), true
         if (ctrl && k === 'g') return e.shiftKey ? (run.ungroup(), true) : (run.group(), true)
         // Ctrl+] and Ctrl+[ move one step in the stacking order; with Shift, all the way.
         if (ctrl && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {
@@ -1255,7 +1306,9 @@ export function App(): React.JSX.Element {
                   ]
                 }
               ]
-            : [])
+            : []),
+          { label: selectedItems.every((c) => c.locked) ? 'Unlock' : 'Lock', icon: mi(selectedItems.every((c) => c.locked) ? LockOpen : Lock), shortcut: 'Ctrl+Shift+L', separatorBefore: true, onClick: toggleLock },
+          { label: selectedItems.every((c) => c.hidden) ? 'Show while editing' : 'Hide while editing', icon: mi(selectedItems.every((c) => c.hidden) ? Eye : EyeOff), onClick: toggleHidden }
         ]
       : [
           { label: 'Select all', icon: mi(BoxSelect), shortcut: 'Ctrl+A', onClick: selectAll },
@@ -1334,6 +1387,7 @@ export function App(): React.JSX.Element {
       if (changed.length > 0) execute('objects.replace', { ...scope, objects: changed }, label ? { label } : {})
     },
     onDraw: draw,
+    onUnlock: (id) => setFlag('locked', [id], false),
     onStartEdit: (id) => startEdit(id),
     onCommitText: (id, r) => {
       setEditingId(null)
@@ -1622,7 +1676,36 @@ export function App(): React.JSX.Element {
       )}
 
       <div className="workspace">
-        <aside className="slides" role="listbox" aria-label="Slides">
+        <aside className="left-panel">
+          <div className="left-head" role="tablist" aria-label="Left panel">
+            <button type="button" role="tab" aria-selected={leftTab === 'slides'} onClick={() => pickLeftTab('slides')}>
+              Slides
+            </button>
+            <button type="button" role="tab" aria-selected={leftTab === 'objects'} onClick={() => pickLeftTab('objects')}>
+              Objects
+            </button>
+          </div>
+          {leftTab === 'objects' ? (
+            <ObjectsList
+              items={slide.components}
+              selectedIds={selectedIds}
+              enteredGroupId={entered}
+              disabled={preview !== null}
+              kindOf={kindOf}
+              onSelect={(ids, groupId) => {
+                if (editingId !== null) commitText()
+                setCroppingId(null)
+                setEnteredGroupId(groupId)
+                setSelectedIds(ids)
+              }}
+              onRename={(id, name, groupId) => execute('objects.update', { slideId: slide.id, ...(groupId ? { groupId } : {}), ids: [id], patch: [{ path: 'name', value: name === '' ? undefined : name }] }, { label: 'Rename' })}
+              onFlag={(flag, id, on, groupId) => setFlag(flag, [id], on, groupId)}
+              onReorder={(id, toIndex, groupId) => execute('objects.reorder', { slideId: slide.id, ...(groupId ? { groupId } : {}), ids: [id], toIndex })}
+              onDelete={deleteSelected}
+              onLeave={() => (document.activeElement as HTMLElement | null)?.blur()}
+            />
+          ) : (
+          <div className="slides" role="listbox" aria-label="Slides">
           {deck.slides.map((s, i) => (
             <Thumbnail
               key={s.id}
@@ -1639,6 +1722,8 @@ export function App(): React.JSX.Element {
               <Stage deck={deck} slide={s} number={i + 1} step={null} />
             </Thumbnail>
           ))}
+          </div>
+          )}
         </aside>
 
         <main
@@ -1668,6 +1753,14 @@ export function App(): React.JSX.Element {
           )}
           <div className="canvas-stage">
             <Stage deck={deck} slide={slide} number={index + 1} step={null} editing={editing} />
+            {hiddenHere.length > 0 && !preview && (
+              <div className="hidden-chip" role="status">
+                {hiddenHere.length} hidden
+                <button type="button" onClick={showAll} title="Hidden objects still show in the slide show and in exports">
+                  Show all
+                </button>
+              </div>
+            )}
           </div>
           <NotesPane
             value={slide.notes}

@@ -1,9 +1,10 @@
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, BringToFront, Group, RotateCcw, RotateCw, SendToBack, Ungroup } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, BringToFront, Group, Lock, LockOpen, RotateCcw, RotateCw, SendToBack, Ungroup } from 'lucide-react'
 import type { PanelDef } from '../types'
 import { normalizeRotation } from '@core/schema'
 import { sharedValue } from '@core/paths'
 import type { PropsCtx } from '../types'
-import { ActionsField, Hint, NumberField, Row, RowButton } from '../widgets'
+import { DataRows } from '../rows'
+import { ActionsField, Hint, IconToggle, NumberField, Row, RowButton, SwitchField } from '../widgets'
 
 /** How far the objects are turned. Each turns around its own centre. Lines have no angle: they are turned by moving an end. */
 function RotationRow({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
@@ -46,7 +47,18 @@ export const transformPanel: PanelDef = {
       rules: (targets) => ({ min: targets.some((c) => c.type === 'line') ? 1 : 20 })
     }
   ],
-  render: (ctx) => <RotationRow ctx={ctx} />
+  // Lock guards against slips of the mouse: a locked object does not move, resize or turn until it is unlocked.
+  frozen: (ctx) => ctx.items.length > 0 && ctx.items.every((c) => c.locked),
+  extra: (ctx) => {
+    const all = ctx.items.every((c) => c.locked)
+    return <IconToggle icon={all ? Lock : LockOpen} on={all} title={all ? 'Unlock' : 'Lock'} shortcut="Ctrl+Shift+L" disabled={ctx.disabled} onClick={() => ctx.update(ctx.items, [{ path: 'locked', value: !all }], 'lock', all ? 'Unlock' : 'Lock')} />
+  },
+  render: (ctx) => (
+    <>
+      <RotationRow ctx={ctx} />
+      {ctx.items.every((c) => c.locked) && <Hint>Locked. Unlock to move or resize.</Hint>}
+    </>
+  )
 }
 
 /** A note under Transform while working inside a group. */
@@ -127,6 +139,18 @@ export const visibilityPanel: PanelDef = {
   id: 'object.visibility',
   tab: 'object',
   title: 'Visibility',
-  kinds: ['shape', 'image'],
-  rows: [{ label: 'Opacity', keywords: 'transparent transparency see-through fade', widget: 'slider', path: 'props.opacity', reset: 1 }]
+  when: (ctx) => ctx.items.length > 0,
+  render: (ctx) => {
+    const hidden = ctx.items.filter((c) => c.hidden).length
+    const value = hidden === 0 ? false : hidden === ctx.items.length ? true : null
+    return (
+      <>
+        <DataRows ctx={ctx} rows={[{ label: 'Opacity', keywords: 'transparent transparency see-through fade', widget: 'slider', path: 'props.opacity', applies: (c) => c.type === 'shape' || c.type === 'image', reset: 1 }]} />
+        <Row label="Editing" keywords="hide hidden show eye visible while editing">
+          <SwitchField label="Hide while editing" value={value} on="Hidden" off="Shown" onChange={(v) => ctx.update(ctx.items, [{ path: 'hidden', value: v }], 'hidden', v ? 'Hide' : 'Show')} />
+        </Row>
+        {value !== false && <Hint>Hidden only here, so you can reach what is under it. It still shows in the slide show and in every export.</Hint>}
+      </>
+    )
+  }
 }

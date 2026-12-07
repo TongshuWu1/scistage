@@ -50,6 +50,11 @@ input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid
 .prop-panel:not(:has(.prop-row, .prop-free, .prop-panel-extra)) { display: none; }
 .prop-panel-extra { flex: none; display: flex; align-items: center; }
 .prop-panel-extra .prop-switch { min-height: 0; }
+.prop-head-toggle { display: grid; place-items: center; width: var(--h-compact); height: var(--h-compact); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); cursor: pointer; }
+.prop-head-toggle:hover { background: var(--bg-hover); color: var(--text); }
+.prop-head-toggle[aria-pressed=true] { background: var(--accent-soft); color: var(--on-accent-soft); }
+.prop-head-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.prop-head-toggle:disabled { cursor: default; color: var(--text-disabled); }
 /* A panel that is only its header (a shadow that is switched off) needs no room below it. */
 .prop-panel-body:empty { padding: 0; }
 .prop-panel-head { display: flex; align-items: center; padding-right: var(--sp-2); }

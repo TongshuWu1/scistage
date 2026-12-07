@@ -11,14 +11,20 @@ export interface History {
   pastLabels: (string | null)[]
   /** `futureLabels[i]` is the change that redo makes to arrive at `future[i]`. */
   futureLabels: (string | null)[]
+  /**
+   * Which opened presentation these decks belong to (a number the editor hands out when it loads one), or null
+   * for decks that must never be saved: a version being looked at, the empty deck behind the Home screen.
+   * Autosave writes only when this matches the presentation that is open.
+   */
+  owner: number | null
 }
 
 const LIMIT = 200
 /** Edits with the same key within this window merge into one undo step (e.g. typing). */
 const MERGE_MS = 1000
 
-export function initHistory(deck: Deck): History {
-  return { past: [], present: deck, future: [], lastKey: null, lastTime: 0, pastLabels: [], futureLabels: [] }
+export function initHistory(deck: Deck, owner: number | null = null): History {
+  return { past: [], present: deck, future: [], lastKey: null, lastTime: 0, pastLabels: [], futureLabels: [], owner }
 }
 
 export function commit(h: History, deck: Deck, key: string | null = null, now: number = Date.now(), label: string | null = null): History {
@@ -26,7 +32,7 @@ export function commit(h: History, deck: Deck, key: string | null = null, now: n
   const merge = key !== null && key === h.lastKey && now - h.lastTime < MERGE_MS && h.past.length > 0
   const past = merge ? h.past : [...h.past, h.present].slice(-LIMIT)
   const pastLabels = merge ? h.pastLabels : [...h.pastLabels, label].slice(-LIMIT)
-  return { past, present: deck, future: [], lastKey: key, lastTime: now, pastLabels, futureLabels: [] }
+  return { past, present: deck, future: [], lastKey: key, lastTime: now, pastLabels, futureLabels: [], owner: h.owner }
 }
 
 export function undo(h: History): History {
@@ -39,7 +45,8 @@ export function undo(h: History): History {
     lastKey: null,
     lastTime: 0,
     pastLabels: h.pastLabels.slice(0, -1),
-    futureLabels: [h.pastLabels.at(-1) ?? null, ...h.futureLabels]
+    futureLabels: [h.pastLabels.at(-1) ?? null, ...h.futureLabels],
+    owner: h.owner
   }
 }
 
@@ -53,7 +60,8 @@ export function redo(h: History): History {
     lastKey: null,
     lastTime: 0,
     pastLabels: [...h.pastLabels, h.futureLabels[0] ?? null],
-    futureLabels: h.futureLabels.slice(1)
+    futureLabels: h.futureLabels.slice(1),
+    owner: h.owner
   }
 }
 

@@ -69,12 +69,12 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 
 /* ---- Workspace: slides, slide, properties ---- */
 .workspace { flex: 1; display: grid; grid-template-columns: 204px minmax(0, 1fr) auto; min-height: 0; }
-.slides { overflow-y: auto; padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-2); display: flex; flex-direction: column; gap: 10px; background: var(--bg-surface); border-right: 1px solid var(--border); }
+.slides { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-2); display: flex; flex-direction: column; gap: 10px; }
 .thumb .stage-outer { pointer-events: none; }
 .thumb .step-badge { display: none; }
 .thumb a { pointer-events: none; }
 .canvas { position: relative; padding: 52px var(--sp-6) var(--sp-3); min-width: 0; min-height: 0; background: var(--bg-app); display: flex; flex-direction: column; }
-.canvas-stage { flex: 1; min-height: 0; }
+.canvas-stage { position: relative; flex: 1; min-height: 0; }
 /* The text format row floats in the room above the slide, only while text is being typed. */
 .canvas > .toolbar.format-row { position: absolute; z-index: 20; top: 6px; left: 50%; translate: -50% 0; width: max-content; max-width: calc(100% - 16px); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-pop); animation: ui-menu-in var(--t-fast); }
 /* The quick wheel: eight round buttons around the point where the right button went down. */
@@ -135,6 +135,17 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 /* The accent outline has a thin white halo, so it shows on a slide of any colour. */
 .selection { position: absolute; outline: calc(1.5px * var(--inv)) solid var(--accent); box-shadow: 0 0 0 calc(2.5px * var(--inv)) color-mix(in srgb, var(--halo) 70%, transparent); pointer-events: none; }
 .selection.multi { outline-width: calc(1px * var(--inv)); }
+/* Locked: selectable, but nothing to drag. Hidden while editing: only an outline that shows where it is. */
+.comp.editable.locked { cursor: default; }
+.selection.locked, .selection.hidden-object { outline: calc(1.5px * var(--inv)) dashed var(--text-muted); }
+.selection.lock-corner { outline: none; box-shadow: none; }
+.unlock-button { position: absolute; left: 100%; top: 0; translate: -50% -50%; scale: var(--inv); display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1px solid var(--border-control); border-radius: 50%; background: var(--bg-surface); color: var(--text-muted); cursor: pointer; pointer-events: auto; box-shadow: var(--shadow-1, none); }
+.unlock-button:hover { color: var(--text); background: var(--bg-hover); }
+.unlock-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hidden-chip { position: absolute; left: 0; bottom: 0; z-index: 2; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 10px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--bg-surface); color: var(--text-muted); font-size: 12px; }
+.hidden-chip button { height: 20px; padding: 0 8px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--accent-text, var(--accent)); font: inherit; font-weight: 600; cursor: pointer; }
+.hidden-chip button:hover { background: var(--bg-hover); }
+.hidden-chip button:focus-visible { outline: 2px solid var(--accent); }
 .handle { position: absolute; width: calc(9px * var(--inv)); height: calc(9px * var(--inv)); background: var(--halo); border: calc(1.5px * var(--inv)) solid var(--accent); border-radius: 50%; pointer-events: auto; translate: -50% -50%; }
 .h-nw { left: 0; top: 0; cursor: nwse-resize; }
 .h-n { left: 50%; top: 0; cursor: ns-resize; }

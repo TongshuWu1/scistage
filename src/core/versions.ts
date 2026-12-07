@@ -5,6 +5,9 @@
  * copies and are thinned out. Everything here is plain logic, without files.
  */
 
+import { isEmpty } from './richtext'
+import type { Component, Deck } from './schema'
+
 export interface VersionEntry {
   /** V-number of a manual version; 0 for an automatic one. */
   n: number
@@ -166,3 +169,9 @@ export interface VersionList {
   currentAt: string
 }
 export type SaveVersionResult = { ok: true; n: number; file: string; unchanged: boolean } | { ok: false; error: string }
+
+/** Does the presentation hold anything a person made: any object other than a text box that was never typed in? */
+export function hasContent(deck: Deck): boolean {
+  const real = (c: Component): boolean => (c.type === 'text' ? !isEmpty(c.props.content) : c.type === 'group' ? c.children.some(real) : true)
+  return deck.slides.some((s) => s.components.some(real) || s.notes.trim() !== '')
+}

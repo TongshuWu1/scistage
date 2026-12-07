@@ -45,7 +45,8 @@ import {
   type VersionEntry,
   type VersionIndex,
   type VersionList,
-  type VersionRow
+  type VersionRow,
+  hasContent
 } from '../core/versions'
 
 /** The presentation that is open. One at a time for now; everything about it lives here, so several windows stay a small change. */
@@ -253,6 +254,11 @@ export function setupPresentations(o: {
         const opened = p.openedText
         p.openedText = null
         await keepAutoVersion(p, opened, 'opened').catch(() => undefined)
+      } else if (p.text && !hasContent(deck)) {
+        // A second net under autosave: when a presentation with content is about to become an empty one,
+        // what it held is kept as an automatic version first, however that came about.
+        const before = parseDeck(p.text)
+        if (before.ok && hasContent(before.deck)) await keepAutoVersion(p, p.text, 'before everything was removed').catch(() => undefined)
       }
       await atomicWrite(p.file, text)
       p.stamp = await stampOf(p.file)

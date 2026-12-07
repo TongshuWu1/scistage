@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { align, distribute, type AlignMode } from './arrange'
-import { addSlide, duplicateSlide, groupItems, idMaker, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
+import { addSlide, duplicateSlide, groupItems, idMaker, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
 import { boundsOf, moveBy } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
 import { allIds, Component, Deck, type Slide } from './schema'
@@ -242,11 +242,19 @@ export const commands = {
 
   'objects.reorder': define({
     title: 'Change stacking order',
-    params: z.object({ slideId, groupId, ids, to: z.enum(['front', 'back', 'forward', 'backward']) }),
+    params: z
+      .object({
+        slideId,
+        groupId,
+        ids,
+        to: z.enum(['front', 'back', 'forward', 'backward']).optional().describe('One step, or all the way.'),
+        toIndex: z.number().int().min(0).optional().describe('Instead of "to": the place among the other objects, counted from the back. 0 = right at the back.')
+      })
+      .refine((p) => (p.to === undefined) !== (p.toIndex === undefined), 'Give either "to" or "toIndex".'),
     run(deck, p) {
       const { items } = scopeOf(deck, p.slideId, p.groupId)
       pick(items, p.ids)
-      return { deck: inScope(deck, p, reorderItems(items, p.ids, p.to)), result: null }
+      return { deck: inScope(deck, p, p.toIndex !== undefined ? moveItemsTo(items, p.ids, p.toIndex) : reorderItems(items, p.ids, p.to!)), result: null }
     }
   }),
 

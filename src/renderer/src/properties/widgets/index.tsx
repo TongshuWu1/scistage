@@ -321,3 +321,14 @@ export function RowButton({ icon, children, onClick, title, on, disabled: off }:
     </button>
   )
 }
+
+/** A small on/off icon button for the header of a panel (lock). */
+export function IconToggle({ icon, on, title, shortcut, onClick, disabled }: { icon: LucideIcon; on: boolean; title: string; shortcut?: string; onClick: () => void; disabled?: boolean }): React.JSX.Element {
+  return (
+    <Tooltip text={title} shortcut={shortcut}>
+      <button type="button" className="prop-head-toggle" aria-label={title} aria-pressed={on} disabled={disabled} onClick={onClick}>
+        <Icon of={icon} size={15} />
+      </button>
+    </Tooltip>
+  )
+}

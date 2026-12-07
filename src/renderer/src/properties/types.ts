@@ -39,7 +39,7 @@ export interface PropsCtx {
   /** A text box is open for typing. Its words belong to the editor until it closes. */
   editingText: boolean
   /** Set properties by path on these objects (the `objects.update` command). One undo step per key. */
-  update(targets: Component[], patch: { path: string; value: unknown }[], key: string): void
+  update(targets: Component[], patch: { path: string; value: unknown }[], key: string, label?: string): void
   /** Swap in changed objects, for changes a path cannot say (the `objects.replace` command). */
   replace(changed: Component[], key: string): void
   execute: Execute
@@ -99,6 +99,8 @@ export interface PanelDef {
   kinds?: Component['type'][]
   /** A further condition. */
   when?: (ctx: PropsCtx) => boolean
+  /** The rows cannot be changed right now (a locked object's position). They stay readable. */
+  frozen?: (ctx: PropsCtx) => boolean
   rows?: RowDef[]
   /** Something at the right of the panel's header, such as an on/off switch. */
   extra?: (ctx: PropsCtx) => ReactNode

@@ -64,3 +64,15 @@ describe('undo history', () => {
     expect(h.pastLabels).toEqual(['Add slide', null])
   })
 })
+
+describe('owner', () => {
+  it('stays with the decks through edits, undo and redo, and is null unless given', () => {
+    expect(initHistory(v(1)).owner).toBeNull()
+    let h = commit(commit(initHistory(v(1), 7), v(2)), v(3))
+    expect(h.owner).toBe(7)
+    h = undo(h)
+    expect(h.owner).toBe(7)
+    h = redo(h)
+    expect(h.owner).toBe(7)
+  })
+})

@@ -35,6 +35,8 @@ export interface StageEditing {
   /** The in-box text editor closed. */
   onCommitText: (id: string, result: Committed) => void
   onContextMenu: (e: React.MouseEvent, onObject: boolean) => void
+  /** The small lock on a locked selection was clicked. */
+  onUnlock: (id: string) => void
   /** Something is being dragged, resized, drawn or rubber-banded on the slide (true), or that ended (false). */
   onBusy?: (busy: boolean) => void
   /** Image being cropped, if any. */
@@ -107,6 +109,8 @@ export function Stage(props: {
   const [drag, setDrag] = useState<Drag | null>(null)
   const [marquee, setMarquee] = useState<Rubber | null>(null)
   const [drawing, setDrawing] = useState<Rubber | null>(null)
+  /** A locked object was pressed: a click selects it, a drag from it draws a selection box as if the slide were empty there. */
+  const pressedLocked = useRef<string | null>(null)
   const busy = drag !== null || marquee !== null || drawing !== null
   const onBusy = editing?.onBusy
   useEffect(() => onBusy?.(busy), [busy, onBusy])
@@ -140,6 +144,11 @@ export function Stage(props: {
 
   const begin = (e: React.PointerEvent, c: Component, mode: Drag['mode']): void => {
     if (!editing || e.button !== 0) return
+    if (mode === 'move' && c.locked) {
+      // Not stopped here: the press goes on to the slide, which starts a selection box. See finishMarquee.
+      pressedLocked.current = c.id
+      return
+    }
     e.stopPropagation()
     let origs = [c]
     if (mode === 'move') {
@@ -148,7 +157,8 @@ export function Stage(props: {
         editing.onSelect(selectedIds.includes(c.id) ? selectedIds.filter((id) => id !== c.id) : [...selectedIds, c.id])
         return
       }
-      if (selectedIds.includes(c.id)) origs = items.filter((i) => selectedIds.includes(i.id))
+      // Locked objects in the selection stay where they are.
+      if (selectedIds.includes(c.id)) origs = items.filter((i) => selectedIds.includes(i.id) && !i.locked)
       else editing.onSelect([c.id])
     }
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -234,6 +244,8 @@ export function Stage(props: {
   const interactive = (orig: Component): React.JSX.Element | null => {
     if (!editing) return null
     if (cropping?.id === orig.id) return null
+    // Hidden while editing: not drawn and not clickable here. It still shows in the slide show and in exports.
+    if (orig.hidden) return null
     const c = live(orig)
     const l = boundsOf(c)
     const isEditingText = editing.editingId === c.id && (c.type === 'text' || c.type === 'shape')
@@ -242,7 +254,7 @@ export function Stage(props: {
       <div
         key={c.id}
         data-id={c.id}
-        className={`comp editable type-${c.type}` + (drag?.mode === 'move' && drag.moved && drag.cur.some((d) => d.id === c.id) ? ' dragging' : '')}
+        className={`comp editable type-${c.type}` + (c.locked ? ' locked' : '') + (drag?.mode === 'move' && drag.moved && drag.cur.some((d) => d.id === c.id) ? ' dragging' : '')}
         style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c) }}
         onPointerDown={(e) => !isEditingText && begin(e, orig, 'move')}
         onPointerMove={move}
@@ -290,6 +302,8 @@ export function Stage(props: {
 
   const selected = items.filter((c) => selectedIds.includes(c.id)).map(live)
   const single = selected.length === 1 && editing?.editingId !== selected[0]!.id && cropping?.id !== selected[0]!.id ? selected[0]! : null
+  /** Handles are for objects that can be moved: not for locked ones, and not for hidden ones, which only show where they are. */
+  const handled = single && !single.locked && !single.hidden ? single : null
   const orig = (id: string): Component => items.find((c) => c.id === id)!
   const dragHandlers = { onPointerMove: move, onPointerUp: end, onPointerCancel: end }
 
@@ -312,6 +326,14 @@ export function Stage(props: {
     if (!marquee || !editing) return
     setMarquee(null)
     const box = boxOf(marquee)
+    const locked = pressedLocked.current
+    pressedLocked.current = null
+    if (Math.hypot(box.w, box.h) * scale < 4 && locked) {
+      // A plain click on a locked object selects it, so that its look can be changed and it can be unlocked.
+      if (marquee.shift) editing.onSelect(selectedIds.includes(locked) ? selectedIds.filter((id) => id !== locked) : [...selectedIds, locked])
+      else editing.onSelect([locked])
+      return
+    }
     if (Math.hypot(box.w, box.h) * scale < 4) {
       // A plain click on empty space: leave the group if inside one, otherwise clear the selection.
       if (scope) editing.onEnterGroup(null, [scope.id])
@@ -319,7 +341,8 @@ export function Stage(props: {
       return
     }
     // What the box touches is judged by the boxes you see on the slide, also for turned objects.
-    const hit = items.filter((c) => intersects(visualBounds(onSlide(c)), box)).map((c) => c.id)
+    // Locked and hidden objects are passed over: lock a full-slide picture, then box-select what lies on it.
+    const hit = items.filter((c) => !c.locked && !c.hidden && intersects(visualBounds(onSlide(c)), box)).map((c) => c.id)
     editing.onSelect(marquee.shift ? [...new Set([...selectedIds, ...hit])] : hit)
   }
 
@@ -414,27 +437,39 @@ export function Stage(props: {
               if (c.id === cropping?.id) return null
               const b = boundsOf(c)
               // A single line shows only its two end handles; a box around it would just be clutter.
-              if (c.type === 'line' && single) return null
-              return <div key={c.id} className={'selection' + (selected.length > 1 ? ' multi' : '')} style={{ left: b.x, top: b.y, width: b.w, height: b.h, ...turned(c) }} />
+              if (c.type === 'line' && handled) return null
+              return <div key={c.id} className={'selection' + (selected.length > 1 ? ' multi' : '') + (c.locked ? ' locked' : '') + (c.hidden ? ' hidden-object' : '')} style={{ left: b.x, top: b.y, width: b.w, height: b.h, ...turned(c) }} />
             })}
 
-            {single && single.type !== 'line' && (
-              <div className="selection handles" style={{ left: boundsOf(single).x, top: boundsOf(single).y, width: boundsOf(single).w, height: boundsOf(single).h, ...turned(single) }}>
-                {/* A group with something turned in it has corner handles only: it resizes in proportion. */}
-                {HANDLES.filter((h) => h.length === 2 || !proportionalOnly(single)).map((h) => (
-                  <span key={h} className={`handle h-${h}`} style={{ cursor: handleCursor(h, scopeTurn + rotationOf(single)) }} onPointerDown={(e) => begin(e, orig(single.id), h)} {...dragHandlers} />
-                ))}
-                <span className="handle rotate-handle" title="Rotate (Shift: 15° steps)" data-testid="rotate-handle" onPointerDown={(e) => begin(e, orig(single.id), 'rotate')} {...dragHandlers} />
+            {single?.locked && !single.hidden && (
+              // A locked selection has no handles. The small lock at its corner unlocks it.
+              <div className="selection lock-corner" style={{ left: boundsOf(single).x, top: boundsOf(single).y, width: boundsOf(single).w, height: boundsOf(single).h, ...turned(single) }}>
+                <button type="button" className="unlock-button" title="Locked. Click to unlock (Ctrl+Shift+L)" aria-label="Unlock" onPointerDown={(e) => e.stopPropagation()} onClick={() => editing.onUnlock(single.id)}>
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="3" y="11" width="18" height="11" rx="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
+                </button>
               </div>
             )}
 
-            {single?.type === 'line' &&
-              single.props.points.map(([x, y], i) => (
+            {handled && handled.type !== 'line' && (
+              <div className="selection handles" style={{ left: boundsOf(handled).x, top: boundsOf(handled).y, width: boundsOf(handled).w, height: boundsOf(handled).h, ...turned(handled) }}>
+                {/* A group with something turned in it has corner handles only: it resizes in proportion. */}
+                {HANDLES.filter((h) => h.length === 2 || !proportionalOnly(handled)).map((h) => (
+                  <span key={h} className={`handle h-${h}`} style={{ cursor: handleCursor(h, scopeTurn + rotationOf(handled)) }} onPointerDown={(e) => begin(e, orig(handled.id), h)} {...dragHandlers} />
+                ))}
+                <span className="handle rotate-handle" title="Rotate (Shift: 15° steps)" data-testid="rotate-handle" onPointerDown={(e) => begin(e, orig(handled.id), 'rotate')} {...dragHandlers} />
+              </div>
+            )}
+
+            {handled?.type === 'line' &&
+              handled.props.points.map(([x, y], i) => (
                 <span
                   key={i}
                   className={`handle line-handle p${i}`}
                   style={{ left: x, top: y }}
-                  onPointerDown={(e) => begin(e, orig(single.id), i === 0 ? 'p0' : 'p1')}
+                  onPointerDown={(e) => begin(e, orig(handled.id), i === 0 ? 'p0' : 'p1')}
                   {...dragHandlers}
                 />
               ))}

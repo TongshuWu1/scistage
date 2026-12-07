@@ -124,3 +124,14 @@ describe('the panel', () => {
     ])
   })
 })
+
+describe('hasContent', () => {
+  it('tells an untouched blank presentation from one with work in it', async () => {
+    const { hasContent } = await import('../src/core/versions')
+    const { blankDeck, sampleDeck } = await import('../src/core/sample')
+    expect(hasContent(blankDeck())).toBe(false)
+    expect(hasContent(sampleDeck)).toBe(true)
+    const noted = blankDeck()
+    expect(hasContent({ ...noted, slides: [{ ...noted.slides[0]!, notes: 'remember this' }] })).toBe(true)
+  })
+})
