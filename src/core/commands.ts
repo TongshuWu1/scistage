@@ -6,7 +6,7 @@ import { getPath, pathProblem, setPath } from './paths'
 import { allIds, ClipUse, Component, CustomClip, Deck, normalizeRotation, SLIDE_LAYOUTS, type ClickTrigger, type OpenTrigger, type Slide, type Trigger } from './schema'
 import { bezierOf, clipDef, clipKind, type MotionLib, type TrackProp, type Value } from './clips'
 import { clipProblem, customClip, newClip, usesInWords, usesOfClip, usesOfEase, withKey, withoutKey } from './clipEdit'
-import { freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, viewAt, withClicks } from './motion'
+import { freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
@@ -147,7 +147,7 @@ function namedItems(slide: Slide, items: Omit<ClipUse, 'id'>[], taken: string[],
   const out: ClipUse[] = []
   for (const item of items) {
     const def = clipDef(item.clip, lib) ?? fail(`There is no clip called "${item.clip}".`)
-    if (!slide.components.some((c) => c.id === item.target)) fail(`"${item.target}" is not an object of this slide. Objects inside a group are animated as one, through their group.`)
+    if (!targetsOf(slide).has(item.target)) fail(`"${item.target}" is not an object of this slide. Objects inside a group are animated as one, through their group.`)
     out.push({ ...item, at: item.at ?? 0, id: freeTriggerId(slide, `${item.target}-${def.id}`, [...taken, ...out.map((o) => o.id)]) } as ClipUse)
   }
   return out
@@ -610,13 +610,13 @@ export const commands = {
     title: 'Change what a click on an object plays',
     params: z.object({
       slideId,
-      objectId: id.describe('The object that is clicked in the show (a top-level object; a group counts as one).'),
+      objectId: id.describe('The object that is clicked in the show (a top-level object, a group counting as one; in an imported HTML slide, an object at any depth).'),
       mode: z.enum(['toggle', 'replay']).nullable().describe('toggle = the first click plays the animations, the next plays them back ("opens and closes"); replay = every click plays them from the start; null removes it.'),
       items: z.array(ClipUse.omit({ id: true })).optional().describe(`The animations. They may target any object of the slide, the clicked one too. Left out: keep them, or for a new one, the clicked object pulses (replay) or a short change on it (toggle). ${TRIGGER_ITEM_HELP}`)
     }),
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
-      if (!slide.components.some((c) => c.id === p.objectId)) fail(`"${p.objectId}" is not an object of slide "${p.slideId}". Objects inside a group are clicked through their group.`)
+      if (!targetsOf(slide).has(p.objectId)) fail(`"${p.objectId}" is not an object of slide "${p.slideId}". Objects inside a group are clicked through their group.`)
       const mine = (t: Trigger): boolean => isClick(t) && t.on.click === p.objectId
       if (p.mode === null) return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, mine, null)), result: null }
       const old = clickTrigger(slide, p.objectId)

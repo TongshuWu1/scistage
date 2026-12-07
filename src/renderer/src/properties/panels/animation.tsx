@@ -80,6 +80,15 @@ export const objectMotionPanel: PanelDef = {
   title: 'This object',
   when: (ctx) => ctx.items.length > 0,
   render: (ctx) => {
+    // An imported card inside its grid: its clicks come from the deck, but what a click on it does is its own (spec A3 6).
+    if (ctx.inGroup && pageNested(ctx)) {
+      return (
+        <>
+          <div className="prop-free"><Hint>Inside an imported group, it comes and goes with its group.</Hint></div>
+          <WhenClicked ctx={ctx} one={ctx.items[0]!} />
+        </>
+      )
+    }
     if (ctx.inGroup) return <div className="prop-free"><Hint>A group is animated as one. Press Esc and select the group to animate it.</Hint></div>
     const ids = ctx.items.map((c) => c.id)
     const slideId = ctx.slide.id
@@ -170,8 +179,8 @@ export const objectMotionPanel: PanelDef = {
 
 /** A name for an object in a panel title or a button: its own name, or what it is. */
 const nameOf = (ctx: PropsCtx, id: string): string => {
-  const c = ctx.slide.components.find((x) => x.id === id)
-  return c ? (c.name ?? ctx.kind(c).label) : id
+  const c = findObject(ctx.slide.components, id)
+  return c ? objectLabel(ctx, c, id) : id
 }
 
 /** "When clicked" (in the show): nothing, opens and closes, or plays each time. */
@@ -236,8 +245,11 @@ function AddToTrigger({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
 }
 
 /** The click trigger shown in the panel: the selected object's own, or the one being edited (picked before another object). */
+/** One object of an imported slide, inside a group: the page draws it, so it can be clicked on its own. */
+const pageNested = (ctx: PropsCtx): boolean => ctx.items.length === 1 && drawnByPage(ctx.items[0]!)
+
 function shownClickTrigger(ctx: PropsCtx): ClickTrigger | null {
-  if (ctx.inGroup) return null
+  if (ctx.inGroup && !pageNested(ctx)) return null
   if (ctx.items.length === 1) {
     const own = clickTrigger(ctx.slide, ctx.items[0]!.id)
     if (own) return own
@@ -401,10 +413,19 @@ function objectLabel(ctx: PropsCtx, c: Component | undefined, id: string): strin
 const timeOf = (item: ClipUse, lib: MotionLib): string => (item.at > 0 ? `+${seconds(item.at).toFixed(2)}` : item.clip === 'classes' ? '' : `${seconds(itemLength(item, lib)).toFixed(2)} s`)
 
 /** An imported object has no name of its own: its first words tell rows apart ("Q-table card"), else its kind. */
-function wordsOfImported(c: Component): string {
-  const text = (x: Component): string =>
-    x.type === 'text' ? toPlain(x.props.content) : x.type === 'group' ? x.children.map(text).join(' ') : x.type === 'html' ? x.props.code.replace(/<[^>]*>/g, ' ') : ''
-  const t = text(c).replace(/\s+/g, ' ').trim()
+export function wordsOfImported(c: Component): string {
+  // Its first heading (h1-h6), else its first element with words: never words joined across elements.
+  const own = (x: Component): string =>
+    (x.type === 'text' ? toPlain(x.props.content) : x.type === 'html' ? x.props.code.replace(/<[^>]*>/g, ' ') : '').replace(/\s+/g, ' ').trim()
+  const first = (x: Component, ok: (y: Component) => boolean): string => {
+    if (x.type !== 'group') return ok(x) ? own(x) : ''
+    for (const k of x.children) {
+      const t = first(k, ok)
+      if (t) return t
+    }
+    return ''
+  }
+  const t = first(c, (y) => /^h[1-6]$/.test(y.html?.tag ?? '')) || first(c, () => true)
   return t.length > 28 ? t.slice(0, 27).trimEnd() + '…' : t
 }
 

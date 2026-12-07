@@ -127,6 +127,11 @@ await pv.getByRole('button', { name: 'Close', exact: true }).click()
 t.equal('the close button closes the list, the count stays', [await pv.locator('.pv-code-errors-panel').count(), await pv.locator('.pv-code-errors-count').count()], [0, 1])
 await pv.close()
 
+// Back to the show window, as a person would be once the presenter window is gone. Under Xvfb there is no
+// window manager to give focus back, and a key sent then once hung until the runner's limit (release thread,
+// Dec 7); the step is logged so that, if it ever happens again, the log says where.
+await win.bringToFront()
+console.log('  presenter window closed; pressing Escape in the show window')
 await win.keyboard.press('Escape')
 await win.waitForSelector('.presenter', { state: 'detached' })
 t.equal('the page is gone after the show', await s.app.evaluate(async ({ net }, u) => (await net.fetch(u).then((r) => r.status).catch(() => 'error')), attrs.src), 404)
@@ -141,4 +146,15 @@ await win.waitForSelector('.presenter', { state: 'detached' })
 
 t.equal('no errors in the app', s.errors.filter((e) => !/Autofill|DevTools|plot\.js failed on purpose/.test(e)), [])
 await s.close()
+
+// ---------- with no show page to play the code (the app as it ships until I6): no frame and no notice
+{
+  const n = await launchApp({}, { library, home: true, args: [file] })
+  await n.win.waitForSelector('.thumb')
+  await n.menu('present')
+  await n.win.waitForSelector('.presenter .stage')
+  await n.win.waitForTimeout(1500)
+  t.equal('no show page: the slides are drawn, with no code frame and no notice that code runs', [await n.win.locator('iframe.code-frame').count(), await n.win.locator('.code-notice').count()], [0, 0])
+  await n.close()
+}
 t.finish()

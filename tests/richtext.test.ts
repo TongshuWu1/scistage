@@ -192,6 +192,11 @@ describe('paste clean-up', () => {
     ])
   })
 
+  it('folds only HTML white space: no-break, en and em spaces are kept', () => {
+    const body = el('BODY', [el('P', [t('a \n\t b\u00a0c\u2002d\u2003e')])])
+    expect(fromPastedDom(body)).toEqual([p([{ text: 'a b\u00a0c\u2002d\u2003e' }])])
+  })
+
   it('keeps bullet and numbered lists with their nesting', () => {
     const body = el('BODY', [
       el('UL', [el('LI', [t('one'), el('OL', [el('LI', [el('P', [t('sub')])])])]), el('LI', [t('two')])])

@@ -62,6 +62,44 @@ Example: on a slide with no clicks yet, the result text appears on click 1 and t
 ```
 Three bullets that fade in one after another on a new click: motion.add three times with `clip: "fade-in"` (the first with `click: "new"`, the others with `click: "$1.click"`), then `motion.stagger { slideId, itemIds: ["$1.itemId", "$2.itemId", "$3.itemId"], gap: 300 }`. Use screenshot_slide with `step` to look at the slide after a number of clicks.
 
+## Your own animations, curves and paths
+When no built-in clip fits (a hop, a wobble, an overshoot), make a clip of the presentation's own. It is used like a built-in one, and every animation that plays it changes when it changes.
+- `clips.create { kind: "enter" | "exit" | "change" | "emphasis", name }` → `{ clipId }` makes an empty one; `clips.create { from: "fly-in" }` copies a clip. `clips.separate { slideId, itemId }` gives one animation its own copy. `clips.remove { clipId }` is refused while something plays it.
+- A clip has lanes, one per thing it animates (`x`, `y`, `w`, `h`, `rotate`, `scale`, `opacity`, `fill`, `color`, `stroke`), each with keys at moments `t` from 0 (start) to 1 (end): `clips.setKey { clipId, prop, t, value, ease? }`, `clips.removeKey { clipId, prop, t }`. A lane that is not there yet is added with its two end keys.
+- Write places, sizes and turns **relative to the object**, so the clip works on any object: `"$from"` (as before the click), `"$to"` (as on the slide after it), `{ "$from": true, "add": -60 }` (60 less than before: for `y` that is 60 px up), `{ "$to": true, "add": 200 }`, `{ "$from": true, "scale": 1.2 }` (1.2 times the value before, for `w` and `h`), and in a change clip `{ "$mix": 1.1 }` (a little past the end). `opacity` and `scale` take plain numbers (1 = as it is), colours take a colour.
+- The ends are fixed by the kind: an enter clip ends at `"$to"`, an exit clip starts at `"$from"`, an emphasis starts and ends at `"$from"`, a change goes from `"$from"` to `"$to"`. Set the keys in between.
+- **Knobs** let each use set a value: `clips.update { clipId, patch: { params: [{ name: "height", label: "Height", type: "number", default: 60 }] } }`, then a key value `{ "$from": true, "add": { "$param": "height" }, "times": -1 }` (or `{ "$param": "<a color knob>" }` for a colour), and `params: { "height": 90 }` on the animation that uses it.
+- **Curves.** `ease` on an animation, a clip or a key is a built-in name, `"cubic-bezier(a, b, c, d)"` (a and c between 0 and 1; b or d above 1 overshoots), or the id of a saved curve: `eases.save { name, bezier: [a, b, c, d] }` → `{ easeId }`. The curve shapes each stretch between two keys, so a key at `t: 0.5` is reached at half of the time.
+- **Paths.** An animation that moves an object (a `change` of `layout.x` / `layout.y`, `fly-in`, `fly-out`) can bend: `motion.update` with patch `{ "path": { "c1": [0.3, 0.5], "c2": [0.7, 0.5], "turn": true } }`. The handles are fractions of the move: the first number is how far along, the second how far to the left of the direction of travel. `turn` makes the object face along the path; `"path": null` straightens it.
+
+Example: a "Hop" with a Height knob on one object, and another object that moves to x = 1200 along an upward arc with a slight overshoot, both on a new click:
+```json
+[
+  { "id": "clips.create", "params": { "kind": "emphasis", "name": "Hop" } },
+  { "id": "clips.update", "params": { "clipId": "$1.clipId", "patch": { "params": [{ "name": "height", "label": "Height", "type": "number", "default": 60 }] } } },
+  { "id": "clips.setKey", "params": { "clipId": "$1.clipId", "prop": "y", "t": 0.5, "value": { "$from": true, "add": { "$param": "height" }, "times": -1 } } },
+  { "id": "motion.add", "params": { "slideId": "<id>", "click": "new", "item": { "target": "<first id>", "clip": "$1.clipId", "params": { "height": 90 } } } },
+  { "id": "eases.save", "params": { "name": "Soft overshoot", "bezier": [0.3, 1.4, 0.6, 1] } },
+  { "id": "motion.add", "params": { "slideId": "<id>", "click": "$4.click", "item": { "target": "<second id>", "clip": "change", "set": { "layout.x": 1200 }, "ms": 900, "ease": "$5.easeId" } } },
+  { "id": "motion.update", "params": { "slideId": "<id>", "itemId": "$6.itemId", "patch": { "path": { "c1": [0.3, 0.5], "c2": [0.7, 0.5] } } } }
+]
+```
+
+## Things that play without the presenter's click
+`get_slide` lists them as `triggers`. They never change what a click shows: thumbnails, PDF and `screenshot_slide` are decided by the clicks alone.
+- **When the slide opens:** `triggers.setOpen { slideId, loop?, items }` → `{ triggerId, itemIds }`. `loop`: false = once, true = forever, a number = that many times. A loop may hold only emphasis and change clips (a change then plays there and back). `items: []` removes it. One per slide.
+- **When an object is clicked in the show:** `triggers.setClick { slideId, objectId, mode, items }` → `{ triggerId, itemIds }`. `mode: "toggle"` = the first click plays the items and the next plays them back (a card that opens and closes); `"replay"` = every click plays them from the start (a pulse, a small demo); `null` removes it. The items may target any object of the slide. Clicking the object does not advance the talk. One per object.
+- Items are written as in motion.add (`{ target, clip, at?, ms?, ease?, params?, set? }`), with `at` counted from the moment the trigger plays. Change them later with `triggers.addItem { slideId, trigger, item, index? }`, `triggers.updateItem { slideId, trigger, itemId, patch }`, `triggers.removeItem` and `triggers.moveItem { slideId, trigger, itemId, toIndex }`.
+- **Click to reveal:** an object that only a click trigger brings in (an enter clip in its items, and no enter on any click) is hidden in the show until its trigger plays. Handouts and thumbnails still show it.
+
+Example: an arrow that keeps pulsing while the slide is open, and a card that reveals its answer when clicked and hides it on the next click:
+```json
+[
+  { "id": "triggers.setOpen", "params": { "slideId": "<id>", "loop": true, "items": [{ "target": "<arrow id>", "clip": "pulse", "at": 0 }] } },
+  { "id": "triggers.setClick", "params": { "slideId": "<id>", "objectId": "<card id>", "mode": "toggle", "items": [{ "target": "<answer id>", "clip": "fade-in", "at": 0 }] } }
+]
+```
+
 ## Presentations imported from HTML
 A presentation imported from an HTML deck keeps the deck's own HTML and CSS, so it looks exactly as it did in the browser. Its objects differ in two ways:
 - **HTML identity.** An object may carry `html: { tag, classes, id, attrs, style }`: the element it came from. The deck's stylesheet styles it through its tag and classes, so `props` alone don't say how it looks; `html.style` holds inline overrides (CSS property names, such as `"font-size": "48px"`). Objects SciStage made have no `html`.
@@ -70,11 +108,13 @@ A presentation imported from an HTML deck keeps the deck's own HTML and CSS, so 
 Commands for these objects (ids may be anywhere on the slide, also deep inside flow groups):
 - `html.setStyle { slideId, ids, set: { "font-size": "48px", "color": null } }`: inline CSS overrides on these objects only; null removes one, so the class style shows again. This is the default way to change how an imported object looks (not objects.update).
 - `html.setClasses { slideId, ids, add?, remove? }` and `html.setAttrs { slideId, ids, set }`.
-- `css.setRule { selector, set }` changes a rule of the deck stylesheet, so it changes **every** object that rule matches, on every slide. Use it only when the person asked to change all of them ("make every heading smaller"). The stylesheet can't be read yet. Change one object with html.setStyle. Use css.setRule only when the person asked to change all of them, and then keep the units of the rule's selector as the deck uses them (rem, vh, var(--…)); if unsure, ask the person. `css.setVar { name: "--accent", value }` changes a colour variable everywhere.
+- `css.setRule { selector, set }` changes a rule of the deck stylesheet, so it changes **every** object that rule matches, on every slide. Use it only when the person asked to change all of them ("make every heading smaller"). Read the rule with get_styles first and check usedBy; keep the author's units (rem, vh, var(--…)). Change one object with html.setStyle unless the person asked to change all of them. `css.setVar { name: "--accent", value }` changes a colour variable everywhere.
 - `objects.moveInFlow { slideId, id, parent, index }`: move within or between flow groups (parent null = the slide itself).
 - `objects.setArrange { slideId, id, arrange: "free" | "flow", at? }`: "free" keeps it where it shows now and lets you place it by x, y; "flow" puts it back.
 - `html.setCode { slideId, id, html | svg }`: replace the code of an html block or a vector graphic.
 New objects you add to an imported slide are free objects on top, as usual.
+
+**Reading the stylesheet: get_styles.** `get_styles { selector? }` shows the deck stylesheet as the author wrote it (rem, vh, var(--…)). With a selector such as `".card"` it lists every rule that mentions it (`.card`, `.card h3`, not `.cards`), each with its @media/@supports context and `usedBy`: how many objects it styles (null for compound selectors). Read it before you override a class's look with html.setStyle, and check `usedBy` before you change a shared rule with css.setRule. A presentation made in SciStage has no stylesheet, and get_styles says so.
 
 ## Pictures and video
 - **A picture you make** (a diagram, a chart drawn as SVG): `add_image { slideId, data: <base64>, mime: "image/svg+xml", box?, name? }`. PNG, JPEG, WebP and GIF work the same way, up to 10 MB. SVG is cleaned: no scripts, no outside links or files, so embed everything.

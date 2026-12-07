@@ -274,7 +274,8 @@ export function fromPastedDom(root: DomLike): RichText {
   }
   const walk = (node: DomLike, m: { bold?: true; italic?: true; link?: string }, list: Paragraph['list'], depth: number): void => {
     if (node.nodeType === 3) {
-      const text = (node.textContent ?? '').replace(/\s+/g, ' ')
+      // Only HTML's own white space folds: no-break, en and em spaces stay.
+      const text = (node.textContent ?? '').replace(/[ \t\n\r\f]+/g, ' ')
       if (text === '' || (text === ' ' && (!cur || cur.runs.length === 0))) return
       ;(cur ?? open(null, 0)).runs.push({ text, ...m })
       return

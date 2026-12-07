@@ -261,7 +261,8 @@
   ss.quiet = (maxMs) =>
     new Promise((resolve) => {
       const t0 = performance.now()
-      let was = -1
+      // The scroll position now, so the first look can already find the page still.
+      let was = Math.round(scrollY) + Math.round(document.documentElement.scrollTop)
       const look = () => {
         const running = document.getAnimations().filter((a) => {
           if (a.playState !== 'running') return false
@@ -693,7 +694,9 @@
         if (source) img.setAttribute('data-ss-src', new URL(source, document.baseURI).href)
         for (const flag of ['muted', 'loop', 'autoplay', 'controls']) if (src.hasAttribute(flag)) img.setAttribute(`data-ss-${flag}`, '')
       }
-      img.setAttribute('style', (src.getAttribute('style') || '') + `;width:${r.width / k}px;height:${r.height / k}px;display:block`)
+      // Its own display, not always block: an inline canvas sits on a text line, with the line's gap below it.
+      const display = getComputedStyle(src).display
+      img.setAttribute('style', (src.getAttribute('style') || '') + `;width:${r.width / k}px;height:${r.height / k}px;display:${display === 'inline' ? 'inline-block' : display}`)
       target.replaceWith(img)
     })
     clone.querySelectorAll('script,aside.notes').forEach((e) => e.remove())

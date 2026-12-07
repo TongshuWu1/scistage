@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mediaMatches, originalUnits, parseCss, rewriteDeckCss, rewriteSelector, rewriteUnits, ruleDecls, selectorReachesFrame, serializeCss, setRule, setVar, varValue, type CssNode, type Decl } from '@core/css'
+import { authorCss, authorSelector, mediaMatches, originalUnits, parseCss, rewriteDeckCss, rewriteSelector, rewriteUnits, ruleDecls, selectorReachesFrame, serializeCss, setRule, setVar, varValue, type CssNode, type Decl } from '@core/css'
 import { htmlDeckCss, rewrittenCss } from './htmlFixture'
 
 const size = { width: 1600, height: 900 }
@@ -190,5 +190,24 @@ describe('rule 2 reversed: the units the author wrote (spec I 4, class styles)',
     expect(stored.some((d) => d.value.includes('cqh') || d.value.includes('cqw'))).toBe(true)
     expect(stored.some((d) => d.value.includes('--ss-rem'))).toBe(true)
     expect(original.length).toBeGreaterThan(20)
+  })
+})
+
+describe('the stored stylesheet back in the author\'s form (spec I 9)', () => {
+  it('turns the frame selectors back into :root and body', () => {
+    expect(authorSelector('.ss-html')).toBe(':root')
+    expect(authorSelector('.ss-body.dark > main')).toBe('body.dark > main')
+    expect(authorSelector('.ss-html[data-theme=dark] .ss-body .x')).toBe(':root[data-theme=dark] body .x')
+    expect(authorSelector('.ss-html, .ss-body')).toBe(':root, body')
+    expect(authorSelector('.ss-html-like, [title=".ss-body"]')).toBe('.ss-html-like, [title=".ss-body"]')
+    expect(rewriteSelector(authorSelector('.ss-body.dark > main'))).toBe('.ss-body.dark > main')
+  })
+  it('round trip: the author form rewrites to exactly the stored stylesheet', () => {
+    const stored = rewrittenCss()
+    const author = authorCss(stored)
+    expect(author).not.toMatch(/ss-html|ss-body|cq[wh]|--ss-rem/)
+    expect(author).toMatch(/:root\s*\{/)
+    expect(author).toMatch(/\d(vw|vh|rem)\b/)
+    expect(rw(author)).toBe(stored)
   })
 })
