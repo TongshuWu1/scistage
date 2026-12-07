@@ -161,3 +161,125 @@ export function mapInTree<T extends Node>(items: T[], id: string, fn: (node: T) 
 export function walkTree<T extends Node>(items: T[]): T[] {
   return items.flatMap((c) => [c, ...(c.children ? walkTree(c.children as T[]) : [])])
 }
+
+// ---- flow layouts by hand (spec I section 4) ---------------------------------------------
+// How a flow group lays out its children, and the CSS that the Layout panel and the size rows
+// write as overrides. Pure, so the same rules serve the editor, the AI connection and the tests.
+
+/** Row and Column are flex boxes, Grid a CSS grid, Stack the normal flow of blocks. */
+export type FlowKind = 'row' | 'column' | 'grid' | 'stack'
+
+/** The kind of layout from the computed display and flex-direction of the group. */
+export function flowKind(display: string | null | undefined, flexDirection?: string | null): FlowKind {
+  const d = display ?? ''
+  if (d.includes('grid')) return 'grid'
+  if (d.includes('flex')) return (flexDirection ?? '').startsWith('column') ? 'column' : 'row'
+  return 'stack'
+}
+
+/** The overrides that make a group a row, column, grid or stack. A grid without columns gets `columns` equal ones. */
+export function directionStyle(kind: FlowKind, columns = 2): Record<string, string | null> {
+  switch (kind) {
+    case 'row':
+      return { display: 'flex', 'flex-direction': 'row' }
+    case 'column':
+      return { display: 'flex', 'flex-direction': 'column' }
+    case 'grid':
+      return { display: 'grid', 'flex-direction': null, 'grid-template-columns': equalColumns(columns) }
+    case 'stack':
+      return { display: 'block', 'flex-direction': null }
+  }
+}
+
+export const equalColumns = (n: number): string => `repeat(${Math.max(1, Math.round(n))}, minmax(0, 1fr))`
+
+/** Column choices of the Layout panel: n equal, or two columns in a ratio. */
+export const COLUMN_CHOICES: { value: string; label: string; parts: number[] }[] = [
+  ...[1, 2, 3, 4, 5, 6].map((n) => ({ value: `eq${n}`, label: `${n} equal`, parts: Array<number>(n).fill(1) })),
+  { value: '2:1', label: '2 : 1', parts: [2, 1] },
+  { value: '1:2', label: '1 : 2', parts: [1, 2] },
+  { value: '3:1', label: '3 : 1', parts: [3, 1] }
+]
+
+export function columnsCss(choice: string): string {
+  const c = COLUMN_CHOICES.find((x) => x.value === choice) ?? COLUMN_CHOICES[1]!
+  return c.parts.every((p) => p === 1) ? equalColumns(c.parts.length) : c.parts.map((p) => `minmax(0, ${p}fr)`).join(' ')
+}
+
+/** Which column choice computed track sizes ("432px 432px 432px") are, or null for anything else. */
+export function columnsChoice(tracks: string | null | undefined): string | null {
+  const px = (tracks ?? '').trim().split(/\s+/).map((t) => parseFloat(t)).filter((n) => Number.isFinite(n) && n > 0)
+  if (px.length === 0) return null
+  const min = Math.min(...px)
+  const ratio = px.map((n) => n / min)
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.04 * b + 0.02
+  for (const c of COLUMN_CHOICES) {
+    if (c.parts.length !== px.length) continue
+    const cmin = Math.min(...c.parts)
+    if (c.parts.every((p, i) => near(ratio[i]!, p / cmin))) return c.value
+  }
+  return null
+}
+
+/** Places on the 3 x 3 align box, across and down. */
+export type Place = 'start' | 'center' | 'end'
+
+/** Where the items sit, from computed values, as across/down places plus whether they stretch. */
+export function alignOf(kind: FlowKind, cs: Record<string, string | null | undefined>): { x: Place; y: Place; stretch: boolean } {
+  const place = (v: string | null | undefined): Place => {
+    const s = v ?? ''
+    if (/center/.test(s)) return 'center'
+    if (/(^|-)end|right|bottom|flex-end/.test(s)) return 'end'
+    return 'start'
+  }
+  const items = cs['align-items'] ?? 'normal'
+  const stretch = items === 'normal' || items === 'stretch'
+  if (kind === 'row') return { x: place(cs['justify-content']), y: stretch ? 'start' : place(items), stretch }
+  if (kind === 'column') return { x: stretch ? 'start' : place(items), y: place(cs['justify-content']), stretch }
+  if (kind === 'grid') return { x: stretch ? place(cs['justify-content']) : place(cs['justify-items']), y: stretch ? place(cs['align-content']) : place(items), stretch }
+  return { x: 'start', y: 'start', stretch: true }
+}
+
+/** The overrides for a place on the align box. Stretch makes the items fill across the row (or down the column). */
+export function alignStyle(kind: FlowKind, x: Place, y: Place, stretch: boolean): Record<string, string | null> {
+  if (kind === 'row') return { 'justify-content': x, 'align-items': stretch ? 'stretch' : y }
+  if (kind === 'column') return { 'justify-content': y, 'align-items': stretch ? 'stretch' : x }
+  if (kind === 'grid') return stretch ? { 'justify-content': x, 'align-content': y, 'justify-items': 'stretch', 'align-items': 'stretch' } : { 'justify-content': null, 'align-content': null, 'justify-items': x, 'align-items': y }
+  return {}
+}
+
+/** Width or height of an item in a flow layout: as wide as its content, filling the room, or a fixed size. */
+export type SizeMode = 'fit' | 'fill' | 'fixed'
+
+/** Is this dimension the one a row or column lays items along? Then flex decides it. */
+const isMain = (dim: 'width' | 'height', parent: FlowKind): boolean => (parent === 'row' && dim === 'width') || (parent === 'column' && dim === 'height')
+
+/** Can this dimension fill? Everything can, except height in a stack: blocks stack down without a height to share. */
+export const canFill = (dim: 'width' | 'height', parent: FlowKind): boolean => !(parent === 'stack' && dim === 'height')
+
+/**
+ * The overrides for a size mode. Every mode also clears what the other modes write, so switching
+ * leaves nothing behind. Fixed sizes count the border and padding (border-box), as the handles show them.
+ */
+export function sizeStyle(dim: 'width' | 'height', mode: SizeMode, parent: FlowKind, px?: number): Record<string, string | null> {
+  const self = parent === 'grid' && dim === 'width' ? 'justify-self' : 'align-self'
+  const main = isMain(dim, parent)
+  const clear: Record<string, string | null> = { [dim]: null, [`min-${dim}`]: null, ...(main ? { flex: null } : parent === 'stack' ? {} : { [self]: null }) }
+  if (mode === 'fixed') return { ...clear, [dim]: `${Math.round((px ?? 0) * 10) / 10}px`, 'box-sizing': 'border-box', ...(main ? { flex: '0 0 auto' } : {}) }
+  if (mode === 'fit') return { ...clear, [dim]: 'fit-content', ...(main ? { flex: '0 0 auto' } : {}) }
+  if (main) return { ...clear, flex: '1 1 0', [`min-${dim}`]: '0' }
+  if (parent === 'stack') return { ...clear, [dim]: '100%', 'box-sizing': 'border-box' }
+  return { ...clear, [self]: 'stretch' }
+}
+
+/** Which mode an item's own overrides set, or null when its size comes from the stylesheet. */
+export function sizeModeOf(style: Record<string, string> | undefined, dim: 'width' | 'height', parent: FlowKind): SizeMode | null {
+  const s = style ?? {}
+  const v = s[dim]
+  if (v === 'fit-content') return 'fit'
+  if (v === '100%' && parent === 'stack') return 'fill'
+  if (v !== undefined && /^-?[\d.]+px$/.test(v)) return 'fixed'
+  if (isMain(dim, parent)) return s['flex'] !== undefined && /^[1-9]/.test(s['flex']) ? 'fill' : null
+  const self = parent === 'grid' && dim === 'width' ? 'justify-self' : 'align-self'
+  return s[self] === 'stretch' ? 'fill' : null
+}
