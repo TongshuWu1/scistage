@@ -46,7 +46,9 @@ mkdirSync(dir, { recursive: true })
 const file = join(dir, 'Triggers.scistage')
 writeFileSync(file, JSON.stringify(deck))
 
-const s = await launchApp({}, { library, home: true, args: [file] })
+// With the in-editor Studio switch on (cleanup C1.1): the drawer opens a trigger's blocks into their lanes (spec A2d).
+// clipkeys checks that nothing opens with the switch off.
+const s = await launchApp({ SCISTAGE_STUDIO_IN_EDITOR: '1' }, { library, home: true, args: [file] })
 const { win } = s
 await win.waitForSelector('.thumb')
 const cdp = await win.context().newCDPSession(win)
@@ -258,15 +260,16 @@ t.equal('Start: picking another chip stops it', await win.evaluate(() => documen
   // A trigger with nothing in it yet.
   await win.locator('.tl-block[data-item="c1"]').dblclick(); await win.waitForTimeout(150)
   await win.mouse.click(...(await at(1200, 800))); await win.waitForTimeout(200)
-  await field('When clicked in the show').selectOption('replay'); await win.waitForTimeout(250)
-  // It starts with a pulse; take that away.
-  await win.locator('.ord .ord-more').last().click(); await win.waitForTimeout(150)
-  await win.getByRole('button', { name: 'Remove this animation' }).click(); await win.waitForTimeout(250)
-  t.equal('an empty trigger: the drawer says so, and where to add to it. The object has no name, so it goes by its first words, the same in the drawer, over the slide and in the panel', [await summary(), await win.locator('.tl-empty').innerText(), await win.locator('.click-label').innerText(), await panel('When Comes on click 1 is clicked').count() > 0], ['When Comes on click 1 is clicked · 0 animations · 0.00 s', 'Nothing plays when Comes on click 1 is clicked yet. Add an animation for it in the Animation tab.', 'When Comes on click 1 is clicked', true])
+  // Opens and closes starts with nothing in it. (Removing a trigger's last animation removes the trigger: cleanup C1.2.)
+  await field('When clicked in the show').selectOption('toggle'); await win.waitForTimeout(250)
+  // (A click trigger can no longer be empty in the editor: Opens and closes starts with one plain Change, and taking
+  // the last animation away removes the trigger, cleanup C1.2. The drawer's empty message is no longer reachable for it.)
+  t.equal('a new trigger: the object has no name, so it goes by its first words, the same in the drawer, over the slide and in the panel', [await summary(), await blocks(), await win.locator('.click-label').innerText(), await panel('When Comes on click 1 is clicked').count() > 0], ['When Comes on click 1 is clicked · 1 animation · 0.30 s', [`${(await win.locator('.tl-block').first().getAttribute('data-item'))} Change`], 'When Comes on click 1 is clicked', true])
   await win.mouse.move(700, 400); await win.waitForTimeout(200)
-  await shot('timeline-empty')
+  await shot('timeline-new-trigger')
   await field('When clicked in the show').selectOption('none'); await win.waitForTimeout(150)
   await win.locator('.step-timeline').click(); await win.waitForTimeout(150)
+}
 // An "If clicked" left with nothing in it is not kept (cleanup C1.2).
 {
   const undoLabel = () => win.evaluate(() => [...document.querySelectorAll('button')].find((b) => /^Undo/.test(b.getAttribute('aria-label') ?? ''))?.getAttribute('aria-label') ?? '')
