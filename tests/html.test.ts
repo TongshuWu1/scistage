@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findInTree, isKeptAttr, mapInTree, patchStyle, walkTree } from '@core/html'
+import { alignOf, alignStyle, columnsChoice, columnsCss, directionStyle, findInTree, flowKind, isKeptAttr, mapInTree, patchStyle, sizeModeOf, sizeStyle, walkTree } from '@core/html'
 import { ruleDecls, varValue } from '@core/css'
 import { runCommand } from '@core/commands'
 import { parseDeck, SCHEMA_VERSION, serializeDeck, type Component, type Deck } from '@core/schema'
@@ -144,6 +144,17 @@ describe('html commands', () => {
     expect(error(htmlDeck, 'html.setAttrs', { slideId: 'slide-2', ids: ['svg-2'], set: { style: 'color: red' } })).toMatch(/html\.setStyle/)
   })
 
+  it('style commands take the author\'s units and store them the way the import did (rule 2)', () => {
+    const a = run(htmlDeck, 'css.setRule', { selector: 'h1', set: { 'font-size': '2.5rem', 'max-height': '50vh' } })
+    const decls = ruleDecls(a.styles!.css, 'h1')!
+    expect(decls.find((d) => d.prop === 'font-size')!.value).toBe('calc(2.5 * var(--ss-rem))')
+    expect(decls.find((d) => d.prop === 'max-height')!.value).toBe('50cqh')
+    const b = run(htmlDeck, 'html.setStyle', { slideId: htmlDeck.slides[0]!.id, ids: ['title-1'], set: { 'margin-top': '1rem', width: '10vw' } })
+    expect(find(b, 'title-1').html!.style).toEqual({ 'margin-top': 'calc(1 * var(--ss-rem))', width: '10cqw' })
+    // Already-stored values pass unchanged, so "Change all" can hand the object's values to the class.
+    const c = run(htmlDeck, 'css.setRule', { selector: 'h1', set: { 'font-size': 'calc(2.5 * var(--ss-rem))' } })
+    expect(ruleDecls(c.styles!.css, 'h1')!.find((d) => d.prop === 'font-size')!.value).toBe('calc(2.5 * var(--ss-rem))')
+  })
   it('css.setRule edits the deck stylesheet and refuses the frame', () => {
     const a = run(htmlDeck, 'css.setRule', { selector: 'h1', set: { 'font-weight': '600' } })
     expect(ruleDecls(a.styles!.css, 'h1')!.find((d) => d.prop === 'font-weight')!.value).toBe('600')
@@ -186,7 +197,7 @@ describe('html commands', () => {
 
   it('objects.setArrange takes an object out of the flow where it shows, and puts it back', () => {
     const a = run(htmlDeck, 'objects.setArrange', { slideId: 'slide-2', id: 'h3-a', arrange: 'free', at: { x: 10, y: 20, w: 200, h: 40 } })
-    expect(find(a, 'h3-a').html!.style).toEqual({ position: 'absolute', left: '10px', top: '20px', width: '200px', height: '40px', margin: '0' })
+    expect(find(a, 'h3-a').html!.style).toEqual({ position: 'absolute', left: '10px', top: '20px', width: '200px', height: '40px', margin: '0', 'box-sizing': 'border-box' })
     const moved = find(a, 'h3-a')
     expect(moved.type !== 'line' && moved.layout).toEqual({ x: 10, y: 20, w: 200, h: 40 })
     const b = run(a, 'objects.setArrange', { slideId: 'slide-2', id: 'h3-a', arrange: 'flow' })
@@ -266,5 +277,88 @@ describe('deck code (spec I3, format 7)', () => {
   it('refuses script files outside assets/', () => {
     const bad = { ...withCode, code: [{ id: 'c', name: 'x', file: 'assets/../x.js' }] }
     expect(parseDeck(JSON.stringify(bad)).ok).toBe(false)
+  })
+})
+
+describe('flow layouts by hand (spec I 4)', () => {
+  it('reads the kind of layout from computed values', () => {
+    expect(flowKind('grid')).toBe('grid')
+    expect(flowKind('inline-flex', 'column-reverse')).toBe('column')
+    expect(flowKind('flex', 'row')).toBe('row')
+    expect(flowKind('block')).toBe('stack')
+    expect(directionStyle('grid', 3)).toEqual({ display: 'grid', 'flex-direction': null, 'grid-template-columns': 'repeat(3, minmax(0, 1fr))' })
+  })
+
+  it('names column tracks as "n equal" or a ratio, and writes them back', () => {
+    expect(columnsChoice('432px 432px 432px')).toBe('eq3')
+    expect(columnsChoice('600px 300px')).toBe('2:1')
+    expect(columnsChoice('100px 250px')).toBeNull()
+    expect(columnsChoice('none')).toBeNull()
+    expect(columnsCss('eq4')).toBe('repeat(4, minmax(0, 1fr))')
+    expect(columnsCss('1:2')).toBe('minmax(0, 1fr) minmax(0, 2fr)')
+  })
+
+  it('maps the align box to the axes of a row, a column and a grid, both ways', () => {
+    expect(alignStyle('row', 'center', 'end', false)).toEqual({ 'justify-content': 'center', 'align-items': 'end' })
+    expect(alignStyle('column', 'center', 'end', false)).toEqual({ 'justify-content': 'end', 'align-items': 'center' })
+    expect(alignStyle('row', 'end', 'start', true)).toEqual({ 'justify-content': 'end', 'align-items': 'stretch' })
+    for (const kind of ['row', 'column', 'grid'] as const) {
+      for (const stretch of [true, false]) {
+        const set = alignStyle(kind, 'end', 'center', stretch)
+        const got = alignOf(kind, Object.fromEntries(Object.entries(set).map(([k, v]) => [k, v ?? 'normal'])))
+        expect(got.stretch).toBe(stretch)
+        // Stretching fills across, so the place across is not kept; the place along is.
+        if (!stretch || kind !== 'column') expect(got.x).toBe('end')
+        if (!stretch || kind !== 'row') expect(got.y).toBe('center')
+      }
+    }
+    // What browsers report for a flex box nobody aligned.
+    expect(alignOf('row', { 'justify-content': 'normal', 'align-items': 'normal' })).toEqual({ x: 'start', y: 'start', stretch: true })
+    expect(alignOf('row', { 'justify-content': 'flex-end', 'align-items': 'flex-end' })).toEqual({ x: 'end', y: 'end', stretch: false })
+  })
+
+  it('writes Fit / Fill / Fixed for the main and the cross axis, and reads them back', () => {
+    // Main axis of a row: flex decides.
+    expect(sizeStyle('width', 'fill', 'row')).toEqual({ width: null, 'min-width': '0', flex: '1 1 0' })
+    expect(sizeStyle('width', 'fixed', 'row', 240.04)).toEqual({ width: '240px', 'min-width': null, flex: '0 0 auto', 'box-sizing': 'border-box' })
+    // Cross axis: align-self; a grid cell's width: justify-self.
+    expect(sizeStyle('width', 'fill', 'column')).toEqual({ width: null, 'min-width': null, 'align-self': 'stretch' })
+    expect(sizeStyle('width', 'fill', 'grid')).toEqual({ width: null, 'min-width': null, 'justify-self': 'stretch' })
+    expect(sizeStyle('width', 'fill', 'stack')).toEqual({ width: '100%', 'min-width': null, 'box-sizing': 'border-box' })
+    for (const parent of ['row', 'column', 'grid', 'stack'] as const) {
+      for (const dim of ['width', 'height'] as const) {
+        for (const mode of ['fit', 'fill', 'fixed'] as const) {
+          if (parent === 'stack' && dim === 'height' && mode === 'fill') continue
+          // Switching from any other mode leaves only this one.
+          let style: Record<string, string> | undefined = { color: 'red' }
+          for (const before of ['fit', 'fill', 'fixed'] as const) {
+            if (parent === 'stack' && dim === 'height' && before === 'fill') continue
+            style = patchStyle(patchStyle(style, sizeStyle(dim, before, parent, 100)), sizeStyle(dim, mode, parent, 120))
+            expect(sizeModeOf(style, dim, parent)).toBe(mode)
+          }
+          expect(style!['color']).toBe('red')
+        }
+      }
+    }
+    expect(sizeModeOf({ color: 'red' }, 'width', 'row')).toBeNull()
+  })
+
+  it('objects.moveInFlow keeps an imported margin, drops a free placement, and gives a text box of its own an element', () => {
+    const placed = run(htmlDeck, 'objects.setArrange', { slideId: 'slide-2', id: 'h3-a', arrange: 'free', at: { x: 10, y: 20, w: 200, h: 40 } })
+    const back = run(placed, 'objects.moveInFlow', { slideId: 'slide-2', id: 'h3-a', parent: 'card-b', index: 0 })
+    expect(find(back, 'h3-a').html!.style).toEqual({ width: '200px', height: '40px', 'box-sizing': 'border-box' })
+    const withMargin = run(htmlDeck, 'html.setStyle', { slideId: 'slide-2', ids: ['h3-a'], set: { margin: '4px' } })
+    const moved = run(withMargin, 'objects.moveInFlow', { slideId: 'slide-2', id: 'h3-a', parent: 'card-b', index: 0 })
+    expect(find(moved, 'h3-a').html!.style).toEqual({ margin: '4px' })
+
+    const own: Component = { id: 'mine', type: 'text', layout: { x: 100, y: 700, w: 320, h: 60 }, step: 0, rotation: 0, locked: false, hidden: false, props: { content: [{ type: 'p', list: null, level: 0, runs: [{ text: 'Added by hand' }] }], fontSize: 28, bold: true, italic: false, font: 'sans', color: '#ff0000', align: 'center', valign: 'top', autofit: 'none', padding: { t: 0, r: 0, b: 0, l: 0 }, shadow: null } } as unknown as Component
+    const deck: Deck = { ...htmlDeck, slides: htmlDeck.slides.map((s) => (s.id === 'slide-2' ? { ...s, components: [...s.components, own] } : s)) }
+    const parsed = parseDeck(serializeDeck(deck))
+    if (!parsed.ok) throw new Error(parsed.error)
+    const a = run(parsed.deck, 'objects.moveInFlow', { slideId: 'slide-2', id: 'mine', parent: 'grid-2', index: 1 })
+    const g = find(a, 'grid-2')
+    expect(g.type === 'group' && g.children.map((c) => c.id)).toEqual(['card-a', 'mine', 'card-b', 'card-c'])
+    expect(find(a, 'mine').html).toEqual({ tag: 'div', style: { 'font-size': '28px', color: '#ff0000', 'text-align': 'center', 'font-weight': '700' } })
+    expect(error(htmlDeck, 'objects.moveInFlow', { slideId: 'slide-2', id: 'arrow-2', parent: 'grid-2', index: 0 })).toMatch(/Shapes and lines/)
   })
 })

@@ -104,6 +104,7 @@ declare global {
       openLogFolder(): void
       savePoster(png: Uint8Array): Promise<AssetResult>
       clearClipboard(): void
+      stageDragging(on: boolean): void
       startPresenting(deckJson: string, slide: number): Promise<{ ok: true } | { ok: false; error: string }>
       presentInfo(): Promise<{ deckJson: string; state: PresentState; role: PresentRole; codeErrors: CodeProblem[] } | null>
       presentIntent(intent: Intent): void

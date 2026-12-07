@@ -20,7 +20,8 @@ export function setEditedHost(el: HTMLElement | null): void {
   listeners.forEach((l) => l())
 }
 
-export const editedElement = (id: string): HTMLElement | null => host?.shadowRoot?.querySelector<HTMLElement>(`[data-ss-id="${CSS.escape(id)}"]`) ?? null
+/** The drawn element of an object; ":root" is the slide's own element. */
+export const editedElement = (id: string): HTMLElement | null => host?.shadowRoot?.querySelector<HTMLElement>(id === ':root' ? '[data-ss-root]' : `[data-ss-id="${CSS.escape(id)}"]`) ?? null
 
 /** The computed value of a CSS property on the drawn object, or null when it is not drawn here. */
 export function computedStyle(id: string, prop: string): string | null {
