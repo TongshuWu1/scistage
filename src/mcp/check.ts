@@ -2,21 +2,25 @@ import { visualBounds } from '../core/geometry'
 import type { RichText } from '../core/richtext'
 import type { Component, Deck, Layout, Slide } from '../core/schema'
 import { resolveColor, type Background, type Theme } from '../core/theme'
+import { MARGIN_PX, MIN_TEXT_PX, TOP_SHARE } from './tools'
+
+export { limitsInGuide, MARGIN_PX, MIN_TEXT_PX, TOP_SHARE } from './tools'
 
 /**
  * check_slide (spec M1): problems a person would see on a slide, each with the object and one sentence.
  * Pure: whether text fits its box can only be measured in a real layout, so that list comes in from outside.
  */
 
-export type ProblemKind = 'overflow' | 'offCanvas' | 'overlap' | 'smallText' | 'contrast'
+export type ProblemKind = 'overflow' | 'offCanvas' | 'overlap' | 'smallText' | 'contrast' | 'margin' | 'topHeavy'
 export interface Problem {
   id: string
   kind: ProblemKind
   message: string
+  /** Advice, not a problem: the slide works, but would look better (margins, unused room). */
+  advice?: true
 }
 
-/** Smallest text that reads from the back of a lecture room, in slide pixels on a 1920-wide slide. */
-export const MIN_TEXT_PX = 24
+// The limits the guide states (in src/mcp/tools.ts): get_guide fills them in (limitsInGuide), so the two never differ.
 /** WCAG's floor for large text. Slide text is large; below this it is hard to read on a projector. */
 export const MIN_CONTRAST = 3
 /** Two boxes that share more than this part of the smaller one probably overlap by accident. */
@@ -101,7 +105,11 @@ function behind(slide: Slide, index: number, box: Layout, theme: Theme): Rgb | n
 
 // ---- the check ----
 
-export function checkSlide(deck: Deck, slide: Slide, overflowIds: readonly string[] = []): Problem[] {
+/**
+ * textBottom: where the words of each text end, measured on the drawn slide (a tall box may hold three lines);
+ * without it, the bottom of the box counts.
+ */
+export function checkSlide(deck: Deck, slide: Slide, overflowIds: readonly string[] = [], textBottom: Readonly<Record<string, number>> = {}): Problem[] {
   const out: Problem[] = []
   const { width, height } = deck.canvas
   const canvas: Layout = { x: 0, y: 0, w: width, h: height }
@@ -115,6 +123,16 @@ export function checkSlide(deck: Deck, slide: Slide, overflowIds: readonly strin
     if (!inside(box, canvas)) {
       const shown = intersection(box, canvas) / Math.max(1, area(box))
       out.push({ id: c.id, kind: 'offCanvas', message: shown === 0 ? `${cap(what(c))} is entirely off the slide.` : `${cap(what(c))} sticks out of the slide (${Math.round((1 - shown) * 100)}% of it is outside the ${width}×${height} canvas).` })
+    } else if (c.type !== 'line') {
+      // Too near an edge. A box that spans the slide in that direction (a background, a band) is meant to.
+      const sides: string[] = []
+      const acrossX = box.x <= EDGE_SLACK && box.x + box.w >= width - EDGE_SLACK
+      const acrossY = box.y <= EDGE_SLACK && box.y + box.h >= height - EDGE_SLACK
+      if (!acrossX && box.x < MARGIN_PX) sides.push('left')
+      if (!acrossX && box.x + box.w > width - MARGIN_PX) sides.push('right')
+      if (!acrossY && box.y < MARGIN_PX) sides.push('top')
+      if (!acrossY && box.y + box.h > height - MARGIN_PX) sides.push('bottom')
+      if (sides.length > 0) out.push({ id: c.id, kind: 'margin', advice: true, message: `${cap(what(c))} is closer than ${MARGIN_PX} px to the ${sides.join(' and ')} edge${sides.length === 1 ? '' : 's'} of the slide.` })
     }
     // Small text.
     const t = textOf(c)
@@ -149,13 +167,27 @@ export function checkSlide(deck: Deck, slide: Slide, overflowIds: readonly strin
         out.push({ id: b.id, kind: 'overlap', message: `${cap(what(b))} overlaps ${what(a)} (${a.id}) by ${Math.round((shared / Math.min(area(ba), area(bb))) * 100)}%. Move one, or group them if it is meant.` })
     }
   }
+  // Everything in the top part of the slide, the rest empty: usually text that should be spread out.
+  // Only slides with more than a title, and only where something is there to spread.
+  const content = comps.filter((c) => c.type !== 'line' && !(c.type === 'text' && c.role === 'title'))
+  if (content.length > 0) {
+    const bottom = Math.max(...comps.filter((c) => c.type !== 'line').map((c) => (c.type === 'text' && textBottom[c.id] !== undefined ? textBottom[c.id]! : visualBounds(c).y + visualBounds(c).h)))
+    if (bottom <= height * TOP_SHARE)
+      out.push({ id: content[0]!.id, kind: 'topHeavy', advice: true, message: `Everything on the slide sits in its top ${Math.round(TOP_SHARE * 100)}% and the rest is empty: spread the content out (larger text, spaceAfter between bullets, or a picture below).` })
+  }
   return out
 }
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** For the answer: one line per problem, or a short all-clear. */
-export function describeProblems(slideId: string, problems: Problem[]): string {
-  if (problems.length === 0) return `Slide ${slideId}: no problems found.`
-  return [`Slide ${slideId}: ${problems.length} problem${problems.length === 1 ? '' : 's'}.`, ...problems.map((p) => `- ${p.id} [${p.kind}]: ${p.message}`)].join('\n')
+export function describeProblems(slideId: string, found: Problem[]): string {
+  const problems = found.filter((p) => !p.advice)
+  const advice = found.filter((p) => p.advice)
+  const head = problems.length === 0 ? `Slide ${slideId}: no problems found.` : `Slide ${slideId}: ${problems.length} problem${problems.length === 1 ? '' : 's'}.`
+  return [
+    head,
+    ...problems.map((p) => `- ${p.id} [${p.kind}]: ${p.message}`),
+    ...(advice.length > 0 ? ['Advice (not problems):', ...advice.map((p) => `- ${p.id} [${p.kind}]: ${p.message}`)] : [])
+  ].join('\n')
 }

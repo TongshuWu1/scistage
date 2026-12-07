@@ -217,7 +217,10 @@ export const commands = {
       const after = p.afterSlideId === undefined ? deck.slides.length - 1 : deck.slides.findIndex((s) => s.id === p.afterSlideId)
       if (after < 0) fail(`There is no slide with the id "${p.afterSlideId}".`)
       const r = addSlide(deck, after, p.layout)
-      return { deck: r.deck, result: { slideId: r.deck.slides[r.index]!.id, index: r.index } }
+      const slide = r.deck.slides[r.index]!
+      // The layout's empty boxes by their part, so the same batch can fill them: "$1.placeholders.title".
+      const placeholders = Object.fromEntries(slide.components.flatMap((c) => (c.type === 'text' && c.role ? [[c.role, c.id]] : [])))
+      return { deck: r.deck, result: { slideId: slide.id, index: r.index, placeholders } }
     }
   }),
 

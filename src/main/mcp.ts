@@ -13,7 +13,7 @@ import { fitInsideSlide } from '../core/assets'
 import { parseDeck, type Component, type Deck, type Slide } from '../core/schema'
 import { slideTitle } from './slideTitle'
 import { BUILT_IN_THEMES } from '../core/theme'
-import { checkSlide, describeProblems } from '../mcp/check'
+import { checkSlide, describeProblems, limitsInGuide } from '../mcp/check'
 import guide from '../mcp/guide.md?raw'
 import { guideFor, importedOnlyCommand, toolsFor, TOOLS_CHANGED, TOOLS_QUERY } from '../mcp/imported'
 import { BRIDGE_RELAY, bridgeVersion, helloAccepted, LineReader, parseHelloMeta, parseRequest, PROTOCOL_VERSION, type ConnectionInfo, type Content, type DesktopInfo, type McpInfo, type McpState, type ToolAnswer } from '../mcp/protocol'
@@ -170,7 +170,7 @@ export function setupMcp(o: {
     const idx = slideIds.map((id) => deck.slides.findIndex((s) => s.id === id)).filter((i) => i >= 0)
     if (idx.length === 0) return ''
     const looks = await o.lookAt(deckJson, idx.map((slide) => ({ slide, step: null, width: null })))
-    return idx.map((i, k) => describeProblems(deck.slides[i]!.id, checkSlide(deck, deck.slides[i]!, looks[k]!.overflow))).join('\n')
+    return idx.map((i, k) => describeProblems(deck.slides[i]!.id, checkSlide(deck, deck.slides[i]!, looks[k]!.overflow, looks[k]!.textBottom))).join('\n')
   }
 
 
@@ -321,7 +321,9 @@ export function setupMcp(o: {
     const hit = found as { slideId: string; groupId?: string; c: Component } | null
     if (!hit) return fail(`There is no object with the id "${id}".`)
     if (hit.c.type !== 'image' && hit.c.type !== 'video') return fail(`"${id}" is a ${hit.c.type}, not a picture or video.`)
-    const got = await importMedia(args, hit.c.type)
+    // Without a new "name", the file keeps the name it was added with (its object's name, else its old file name).
+    const oldName = hit.c.name ?? hit.c.props.src.replace(/^assets\//, '').replace(/^[0-9a-f]{8}-/, '').replace(/\.[^.]+$/, '')
+    const got = await importMedia(args['name'] === undefined ? { ...args, name: oldName } : args, hit.c.type)
     if (typeof got === 'string') return fail(got)
     if (got.asset.kind !== hit.c.type) return fail(`"${id}" is a ${hit.c.type === 'image' ? 'picture' : 'video'}; replace it with the same kind.`)
     // Same box and step; a crop made for the old picture no longer applies, nor does an old video's poster.
@@ -349,7 +351,7 @@ export function setupMcp(o: {
         return { content: [text(JSON.stringify(toolsFor(imported)))] }
       }
       case 'get_guide':
-        return { content: [text(guideFor(guide, await importedNow()))] }
+        return { content: [text(guideFor(limitsInGuide(guide), await importedNow()))] }
       case 'list_commands': {
         const imported = await importedNow()
         return { content: [text(JSON.stringify(describeCommands().filter((c) => imported || !importedOnlyCommand(c.id))))] }

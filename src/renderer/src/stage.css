@@ -44,7 +44,7 @@
 .rt p[data-list]::before { position: absolute; left: calc(var(--lvl, 0) * 1.5em); width: 1.1em; text-align: right; white-space: nowrap; font-weight: 400; font-style: normal; text-decoration: none; }
 .rt p[data-list=bullet]::before { content: '•'; text-align: center; }
 .rt p[data-list=number]::before { content: attr(data-n) '.'; }
-.rt strong { font-weight: 700; }
+.rt strong { font-weight: max(700, var(--rt-weight, 400)); }
 /* color-mix keeps the code background visible on dark and light slides alike. */
 .rt code { font-family: var(--sc-mono, 'Cascadia Mono', Consolas, 'Courier New', monospace); font-size: .9em; background: color-mix(in srgb, currentColor 10%, transparent); border-radius: .2em; padding: 0 .2em; }
 .rt a { color: var(--sc-link, var(--deck-link)); text-decoration: underline; }

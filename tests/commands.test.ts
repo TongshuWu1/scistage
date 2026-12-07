@@ -81,11 +81,16 @@ describe('slide commands', () => {
   it('slides.add', () => {
     const r = ok('slides.add', { afterSlideId: 'slide-1', layout: 'blank' })
     expect(r.deck.slides.map((s) => s.id)).toEqual(['slide-1', 'slide-3', 'slide-2'])
-    expect(r.result).toEqual({ slideId: 'slide-3', index: 1 })
+    expect(r.result).toEqual({ slideId: 'slide-3', index: 1, placeholders: {} })
     expect(r.title).toBe('Add slide')
     const end = ok('slides.add', {})
     expect(end.result.index).toBe(2)
     expect(end.deck.slides[2]!.components.length).toBeGreaterThan(0)
+    // The layout's empty boxes, by their part, so one batch can fill them ("$1.placeholders.title").
+    const parts = end.deck.slides[2]!.components.map((c) => [(c as { role?: string }).role, c.id])
+    expect(end.result.placeholders).toEqual(Object.fromEntries(parts))
+    expect(Object.keys(end.result.placeholders)).toEqual(['title', 'body'])
+    expect(ok('slides.add', { layout: 'two' }).result.placeholders).toEqual(expect.objectContaining({ title: expect.any(String), body: expect.any(String), body2: expect.any(String) }))
     refused('slides.add', { afterSlideId: 'nope' }, /no slide with the id "nope"/)
     refused('slides.add', { layout: 'fancy' }, /layout/)
   })
@@ -156,6 +161,14 @@ describe('object commands', () => {
     refused('objects.add', { slideId: 'slide-1', objects: [{ type: 'image', props: { src: 'assets/a.png' } }] }, /Object 1 does not fit the format: layout/)
     refused('objects.add', { slideId: 'slide-1', objects: [{ type: 'hologram' }] }, /type/)
     refused('objects.add', { slideId: 'slide-1', groupId: 'a', objects: [{ type: 'shape', layout: { x: 0, y: 0, w: 1, h: 1 }, props: {} }] }, /no group with the id "a"/)
+  })
+  it('a shape with stroke: null has no outline (width 0), on add and on update', () => {
+    const r = ok('objects.add', { slideId: 'slide-1', objects: [{ type: 'shape', layout: { x: 600, y: 600, w: 50, h: 50 }, props: { stroke: null } }] })
+    const made = obj(r.deck, r.result.ids[0]!)
+    expect(made.type === 'shape' && made.props.stroke.width).toBe(0)
+    const u = ok('objects.update', { slideId: 'slide-1', ids: ['a'], patch: [{ path: 'props.stroke', value: null }] })
+    const a = obj(u.deck, 'a')
+    expect(a.type === 'shape' && a.props.stroke.width).toBe(0)
   })
   it('objects.update sets properties by path on every object listed', () => {
     const r = ok('objects.update', { slideId: 'slide-1', ids: ['a', 'b'], patch: [{ path: 'props.fill', value: '#00ff00' }, { path: 'layout.x', value: 40 }, { path: 'props.stroke.width', value: 5 }] })
