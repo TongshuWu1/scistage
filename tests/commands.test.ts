@@ -274,3 +274,66 @@ describe('deck commands', () => {
     refused('slides.set', { slideId: id, section: 'x'.repeat(81) }, /section/)
   })
 })
+
+describe('groups inside groups', () => {
+  // Group "g" of the fixture, grouped again with shape "b": outer → (b, inner "g" → g1, g2).
+  const nested = (() => {
+    const r = runCommand(deck, 'objects.group', { slideId: 'slide-1', ids: ['b', 'g'] })
+    if (!r.ok) throw new Error(r.error)
+    const outer = r.deck.slides[0]!.components.find((c) => c.id === r.result.id)!
+    return { deck: r.deck, outer: outer.id, inner: 'g' }
+  })()
+
+  it('commands work inside a group that sits inside another group', () => {
+    const r = ok('objects.move', { slideId: 'slide-1', groupId: nested.inner, ids: ['g1'], dx: -50, dy: 0 }, nested.deck)
+    const outer = r.deck.slides[0]!.components.find((c) => c.id === nested.outer)!
+    // The inner group grew to the left around the moved shape (it was at 1000 on the slide); the outer one starts at b (500).
+    expect(boundsOf(outer).x).toBe(500)
+    expect(inner_onSlide(r.deck)).toBe(950)
+    const inner = outer.type === 'group' ? outer.children.find((c) => c.id === nested.inner)! : null
+    expect(inner?.type === 'group' && boundsOf(inner.children.find((c) => c.id === 'g1')!).x).toBe(0)
+  })
+
+  const inner_onSlide = (d: DeckT): number => {
+    const outer = d.slides[0]!.components.find((c) => c.id === nested.outer)!
+    const inner = outer.type === 'group' ? outer.children.find((c) => c.id === nested.inner)! : null
+    return boundsOf(outer).x + (inner ? boundsOf(inner).x : 0)
+  }
+
+  it('removing everything in the inner group removes that group, and keeps the outer one around what is left', () => {
+    const r = ok('objects.delete', { slideId: 'slide-1', groupId: nested.inner, ids: ['g1', 'g2'] }, nested.deck)
+    const outer = r.deck.slides[0]!.components.find((c) => c.id === nested.outer)!
+    expect(outer.type === 'group' && outer.children.map((c) => c.id)).toEqual(['b'])
+  })
+
+  it('names an unknown group', () => {
+    refused('objects.move', { slideId: 'slide-1', groupId: 'nope', ids: ['g1'], dx: 1, dy: 1 }, /no group/, nested.deck)
+  })
+})
+
+describe('assets.relink', () => {
+  const withMedia = (() => {
+    const r = runCommand(deck, 'objects.add', {
+      slideId: 'slide-2',
+      objects: [
+        { type: 'image', layout: { x: 0, y: 0, w: 100, h: 100 }, props: { src: 'assets/0000aaaa-old.png' } },
+        { type: 'group', layout: { x: 0, y: 0, w: 10, h: 10 }, children: [{ id: 'x', type: 'image', layout: { x: 0, y: 0, w: 10, h: 10 }, props: { src: 'assets/0000aaaa-old.png' } }, { id: 'y', type: 'shape', layout: { x: 20, y: 0, w: 10, h: 10 }, props: {} }] }
+      ]
+    })
+    if (!r.ok) throw new Error(r.error)
+    const bg = runCommand(r.deck, 'slides.set', { slideId: 'slide-1', background: { kind: 'image', src: 'assets/0000aaaa-old.png', fit: 'cover' } })
+    if (!bg.ok) throw new Error(bg.error)
+    return bg.deck
+  })()
+
+  it('points every use at the new file, inside groups and backgrounds too', () => {
+    const r = ok('assets.relink', { from: 'assets/0000aaaa-old.png', to: 'assets/1111bbbb-new.png' }, withMedia)
+    expect(r.result.count).toBe(3)
+    expect(serializeDeck(r.deck)).not.toContain('0000aaaa-old.png')
+  })
+
+  it('refuses a file nothing uses, and names that are not media files in assets/', () => {
+    refused('assets.relink', { from: 'assets/2222cccc-none.png', to: 'assets/1111bbbb-new.png' }, /Nothing/, withMedia)
+    refused('assets.relink', { from: '../secret.png', to: 'assets/1111bbbb-new.png' }, /from/, withMedia)
+  })
+})

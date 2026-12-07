@@ -1,3 +1,4 @@
+import { matchShortcut } from './shortcuts'
 import type { Deck } from './schema'
 import { next, prev, type Position } from './steps'
 
@@ -76,18 +77,28 @@ export interface KeyResult {
  */
 export function presentKey(e: { key: string; altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }, digits: string): KeyResult {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key
-  if (e.altKey && k === 'p') return { intent: { type: 'togglePresenter' }, digits: '', handled: true }
+  if (matchShortcut(e, { slideshow: true, typing: false, selection: false })?.id === 'show.presenter') return { intent: { type: 'togglePresenter' }, digits: '', handled: true }
   if (e.ctrlKey || e.metaKey || e.altKey) return { intent: null, digits, handled: false }
   if (/^[0-9]$/.test(k)) return { intent: null, digits: (digits + k).slice(0, 4), handled: true }
   if (k === 'Enter') return { intent: digits ? { type: 'goto', slide: Number(digits) - 1 } : { type: 'next' }, digits: '', handled: true }
   if (k === 'Backspace' && digits) return { intent: null, digits: digits.slice(0, -1), handled: true }
   const done = (intent: Intent): KeyResult => ({ intent, digits: '', handled: true })
-  if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(k)) return done({ type: 'next' })
-  if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(k)) return done({ type: 'prev' })
-  if (k === 'Home') return done({ type: 'first' })
-  if (k === 'End') return done({ type: 'last' })
-  if (k === 'b' || k === '.') return done({ type: 'black', value: 'black' })
-  if (k === 'w') return done({ type: 'black', value: 'white' })
-  if (k === 'Escape') return done({ type: 'exit' })
+  // The other keys come from the shortcut table, which the F1 sheet shows.
+  switch (matchShortcut(e, { slideshow: true, typing: false, selection: false })?.id) {
+    case 'show.next':
+      return done({ type: 'next' })
+    case 'show.prev':
+      return done({ type: 'prev' })
+    case 'show.first':
+      return done({ type: 'first' })
+    case 'show.last':
+      return done({ type: 'last' })
+    case 'show.black':
+      return done({ type: 'black', value: 'black' })
+    case 'show.white':
+      return done({ type: 'black', value: 'white' })
+    case 'show.exit':
+      return done({ type: 'exit' })
+  }
   return { intent: null, digits: '', handled: false }
 }

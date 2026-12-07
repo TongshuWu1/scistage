@@ -69,7 +69,7 @@ export const insideGroupPanel: PanelDef = {
   when: (ctx) => ctx.items.length > 0 && ctx.inGroup,
   render: () => (
     <div className="prop-free">
-      <Hint>Positions are measured from the corner of the group. Press Esc to go back to the slide.</Hint>
+      <Hint>Positions are measured from the corner of the group. Press Esc to go up one level.</Hint>
     </div>
   )
 }

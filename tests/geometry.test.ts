@@ -88,3 +88,22 @@ describe('boundsOf, moveBy, setBounds, unionBox', () => {
     expect(unionBox([{ x: 10, y: 10, w: 10, h: 10 }, { x: 50, y: 0, w: 20, h: 100 }])).toEqual({ x: 10, y: 0, w: 60, h: 100 })
   })
 })
+
+describe('resizeTogether', () => {
+  it('scales objects about the box around them, like a group', async () => {
+    const { resizeTogether } = await import('../src/core/geometry')
+    const a = { id: 'a', type: 'shape', layout: { x: 100, y: 100, w: 100, h: 50 } } as never
+    const b = { id: 'b', type: 'shape', layout: { x: 300, y: 200, w: 100, h: 100 } } as never
+    // The box around them is 100,100 → 400,300 (300×200). Doubling it from the top-left corner:
+    const [na, nb] = resizeTogether([a, b], { x: 100, y: 100, w: 300, h: 200 }, { x: 100, y: 100, w: 600, h: 400 }) as unknown as { layout: { x: number; y: number; w: number; h: number } }[]
+    expect(na!.layout).toEqual({ x: 100, y: 100, w: 200, h: 100 })
+    expect(nb!.layout).toEqual({ x: 500, y: 300, w: 200, h: 200 })
+  })
+  it('keeps a turned object turned and centred where it was in the box', async () => {
+    const { resizeTogether } = await import('../src/core/geometry')
+    const t = { id: 't', type: 'shape', rotation: 45, layout: { x: 0, y: 0, w: 100, h: 100 } } as never
+    const [n] = resizeTogether([t], { x: 0, y: 0, w: 200, h: 200 }, { x: 0, y: 0, w: 100, h: 100 }) as unknown as { rotation: number; layout: { x: number; y: number; w: number; h: number } }[]
+    expect(n!.rotation).toBe(45)
+    expect(n!.layout).toEqual({ x: 0, y: 0, w: 50, h: 50 })
+  })
+})
