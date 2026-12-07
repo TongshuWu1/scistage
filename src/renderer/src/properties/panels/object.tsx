@@ -86,10 +86,10 @@ export const arrangePanel: PanelDef = {
         <ActionsField
           label="Stacking order"
           actions={[
-            { icon: SendToBack, title: 'Send to back', shortcut: 'Ctrl+Shift+[', onClick: () => ctx.act.reorder('back') },
-            { icon: ArrowDown, title: 'Send backward', shortcut: 'Ctrl+[', onClick: () => ctx.act.reorder('backward') },
-            { icon: ArrowUp, title: 'Bring forward', shortcut: 'Ctrl+]', onClick: () => ctx.act.reorder('forward') },
-            { icon: BringToFront, title: 'Bring to front', shortcut: 'Ctrl+Shift+]', onClick: () => ctx.act.reorder('front') }
+            { icon: SendToBack, title: 'Send to back', shortcut: keyOf('sendBack'), onClick: () => ctx.act.reorder('back') },
+            { icon: ArrowDown, title: 'Send backward', shortcut: keyOf('sendBackward'), onClick: () => ctx.act.reorder('backward') },
+            { icon: ArrowUp, title: 'Bring forward', shortcut: keyOf('bringForward'), onClick: () => ctx.act.reorder('forward') },
+            { icon: BringToFront, title: 'Bring to front', shortcut: keyOf('bringFront'), onClick: () => ctx.act.reorder('front') }
           ]}
         />
       </Row>

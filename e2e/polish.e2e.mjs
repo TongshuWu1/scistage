@@ -46,6 +46,8 @@ t.equal('tile corners: 12 px', await win.locator('[data-start="blank"] .home-thu
 t.equal('blank tile: a 32 px plus', await win.locator('[data-start="blank"] .home-thumb svg').evaluate((e) => e.getAttribute('width')), '32')
 t.match('wordmark: 15 px Space Grotesk', await win.locator('.home-brand .wordmark').evaluate((e) => `${getComputedStyle(e).fontSize} ${getComputedStyle(e).fontFamily}`), /^15px .*Space Grotesk/)
 await win.evaluate(() => document.fonts.ready); await wait(300)
+// The welcome's own styles stay out of the sample slide drawn inside it.
+t.equal('first run: the sample tile draws its slide at full size', await win.locator('[data-start="sample"] .stage p').first().evaluate((e) => getComputedStyle(e).fontSize), await win.locator('[data-start="sample"] .stage .rt').first().evaluate((e) => getComputedStyle(e).fontSize))
 t.equal('sidebar: the selected place has a 2 px accent bar', await win.locator('.home-nav.active').evaluate((e) => getComputedStyle(e, '::before').width), '2px')
 await shot('home-empty')
 
@@ -117,6 +119,11 @@ await win.keyboard.press('Escape'); await wait(150)
 // Properties search: a match count, and an empty state that says what was searched.
 await win.locator('main.canvas .comp.type-text').first().click(); await wait(150)
 await pick('Text')
+// The Properties font field shows its whole value too (spec V8 review): the theme roles are named without the family.
+t.equal('properties font field: the value is not cut off', await win.locator('.props select[aria-label="Font family"]').evaluate((el) => {
+  const c = document.createElement('canvas').getContext('2d'); const cs = getComputedStyle(el); c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
+  return c.measureText(el.selectedOptions[0]?.textContent ?? '').width <= el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 20
+}), true)
 await win.locator('.props-search input').fill('font')
 t.match('search: the number of matches', await win.locator('.props-count').innerText(), /^\d+ match(es)?$/)
 await win.locator('.props-search input').fill('zzz')
@@ -142,7 +149,8 @@ await win.waitForSelector('.ui-tooltip', { timeout: 2000 })
 {
   const b = await box('.ui-tabrail [role=tab][aria-label="Slide show"]')
   const tip = await box('.ui-tooltip')
-  t.ok('rail tooltip: to the right of the tab', Math.abs(tip.x - (b.x + b.width) - 8) <= 1, { b, tip })
+  // Left of the rail, over the stage's gutter: to the right it would cover the panel it names.
+  t.ok('rail tooltip: to the left of the tab, 8 px away', Math.abs(b.x - (tip.x + tip.width) - 8) <= 1, { b, tip })
   t.ok('rail tooltip: centred on the icon', Math.abs(tip.y + tip.height / 2 - (b.y + b.height / 2)) <= 1, { b, tip })
 }
 await wait(250); await shot('tooltip-rail')

@@ -72,7 +72,10 @@ await win.getByRole('radio', { name: 'Grid' }).click()
 await win.locator('.home-card[data-name="Lecture 1"]').click({ button: 'right' }); await menuClick('Rename'); await nameDialog('Lecture: one', 'Rename')
 const one = join(library, 'Teaching', 'Lecture one', 'Lecture one.scistage')
 t.ok('rename: folder and file', await until(() => existsSync(one) && !existsSync(lecture)))
-t.equal('rename: the title in the file follows', JSON.parse(readFileSync(one, 'utf8')).title, 'Lecture: one')
+// The folder and file are renamed first and the title is written after that, so wait for the title rather than read it once.
+const titleOf = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')).title } catch { return null } }
+await until(() => titleOf(one) === 'Lecture: one')
+t.equal('rename: the title in the file follows', titleOf(one), 'Lecture: one')
 t.ok('rename: the card follows', await until(async () => (await cards()).includes('Lecture one')))
 await win.locator('.home-card[data-name="Lecture one"]').click({ button: 'right' }); await menuClick('Duplicate')
 const copy = join(library, 'Teaching', 'Lecture one copy')

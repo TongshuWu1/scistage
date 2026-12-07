@@ -22,10 +22,10 @@ let lastTooltipHidden = 0
 /**
  * The one tooltip of the app (spec V8): the name of a control and, on the right, its shortcut.
  * It shows after the pointer has rested on the control for half a second, 8 px from it: below it,
- * or to its right for the tab rail (`side="right"`, centred on the icon). Moving on to a
+ * or beside it (`side="left"`, used by the tab rail so the tip lands on the stage gutter, not on the panel it names). Moving on to a
  * neighbouring control shows the next one at once.
  */
-export function Tooltip({ text, shortcut, side = 'bottom', children }: { text: string; shortcut?: string; side?: 'bottom' | 'right'; children: React.JSX.Element }): React.JSX.Element {
+export function Tooltip({ text, shortcut, side = 'bottom', children }: { text: string; shortcut?: string; side?: 'bottom' | 'left' | 'right'; children: React.JSX.Element }): React.JSX.Element {
   const [at, setAt] = useState<DOMRect | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const anchor = useRef<HTMLSpanElement>(null)
@@ -57,10 +57,11 @@ export function Tooltip({ text, shortcut, side = 'bottom', children }: { text: s
     const gap = 8
     let x: number
     let y: number
-    if (side === 'right') {
-      x = at.right + gap
+    if (side === 'right' || side === 'left') {
+      x = side === 'right' ? at.right + gap : at.left - gap - w
       y = at.top + at.height / 2 - h / 2
-      if (x + w > window.innerWidth - 6) x = at.left - gap - w
+      if (side === 'right' && x + w > window.innerWidth - 6) x = at.left - gap - w
+      if (side === 'left' && x < 6) x = at.right + gap
     } else {
       x = at.left + at.width / 2 - w / 2
       y = at.bottom + gap
@@ -230,7 +231,7 @@ export function TabRail<T extends string>({ value, tabs, onChange, label }: { va
   return (
     <div className="ui-tabrail" role="tablist" aria-orientation="vertical" aria-label={label}>
       {tabs.map((t) => (
-        <Tooltip key={t.id} text={t.label} side="right">
+        <Tooltip key={t.id} text={t.label} side="left">
           <button type="button" role="tab" aria-label={t.label} aria-selected={t.id === value} disabled={t.disabled} onClick={() => onChange(t.id)}>
             {t.icon}
           </button>

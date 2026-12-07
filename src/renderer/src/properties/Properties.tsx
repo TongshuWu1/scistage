@@ -1,3 +1,4 @@
+import { keyOf } from '@core/shortcuts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { matchesQuery } from '@core/library'
 import { Activity, ArrowUpRight, Circle, Diamond, Ellipsis, Group, Image, Layers, MousePointer2, Palette, Presentation, Search, Sigma, Slash, Square, Triangle, Type, Video, X, ChevronRight, GalleryVerticalEnd, MonitorPlay, SwatchBook, type LucideIcon } from 'lucide-react'
@@ -92,10 +93,10 @@ function Header({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
   const one = n === 1 ? ctx.items[0]! : null
   const where = `slide ${ctx.slideIndex + 1}`
   const items: MenuItem[] = [
-    { label: 'Duplicate', shortcut: 'Ctrl+D', disabled: ctx.disabled, onClick: ctx.act.duplicate },
+    { label: 'Duplicate', shortcut: keyOf('duplicate'), disabled: ctx.disabled, onClick: ctx.act.duplicate },
     { label: 'Bring to front', separatorBefore: true, disabled: ctx.disabled, onClick: () => ctx.act.reorder('front') },
     { label: 'Send to back', disabled: ctx.disabled, onClick: () => ctx.act.reorder('back') },
-    { label: 'Delete', shortcut: 'Del', separatorBefore: true, danger: true, disabled: ctx.disabled, onClick: ctx.act.remove }
+    { label: 'Delete', shortcut: keyOf('delete'), separatorBefore: true, danger: true, disabled: ctx.disabled, onClick: ctx.act.remove }
   ]
   return (
     <div className="props-header">
