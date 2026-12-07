@@ -17,8 +17,10 @@ const outDir = mkdtempSync(join(tmpdir(), 'scistage-docexport-'))
 const dir = join(library, 'HTML deck')
 mkdirSync(join(dir, 'assets'), { recursive: true })
 const file = join(dir, 'HTML deck.scistage')
-copyFileSync(fixture('html-deck.scistage'), file)
-const deck = JSON.parse(readFileSync(file, 'utf8'))
+// SciStage's own objects on an imported slide (step 4): a shape on slide 1 from the start; slide 2 has its own arrow on click 1.
+const deck = JSON.parse(readFileSync(fixture('html-deck.scistage'), 'utf8'))
+deck.slides[0].components.push({ id: 'note-1', type: 'shape', layout: { x: 1200, y: 80, w: 300, h: 120 }, props: { shape: 'roundRect', fill: '#1f3a5f', stroke: { color: '#5aa7ff', width: 4 }, content: [{ type: 'p', runs: [{ text: 'SciStage note' }] }], color: '#ffffff' } })
+writeFileSync(file, JSON.stringify(deck))
 
 // The same deck with code, as an import of Tony's RL deck has: the code looks up ids the import took out of
 // the frame (codeStubs: #parts, #count), adds what it makes to them and to a slide, and listens for keys on the
@@ -105,6 +107,11 @@ for (let i = 0; i < deck.slides.length; i++) {
   }))
 }
 t.equal('the editor draws every slide with a root', editorRoots.filter(Boolean).length, deck.slides.length)
+// SciStage's own object as the app's slide show draws it at the start of slide 1.
+await win.locator('.thumb').nth(0).click(); await wait(300)
+await s.menu('present'); await win.waitForSelector('.presenter .stage .comp[data-id="note-1"]')
+const showNote = await win.locator('.presenter .stage .comp[data-id="note-1"]').evaluate((e) => e.outerHTML)
+await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
 
 // ---------- 2. one file
 const one = join(outDir, 'deck.html')
@@ -167,6 +174,25 @@ await tab.evaluate(() => document.fonts.ready)
 
 const pageRoots = await tab.evaluate(() => [...document.querySelectorAll('[data-ss-root]')].map((r) => r.outerHTML))
 const blank = await context.newPage() // no CSP there, so the comparison runs outside the page under test
+// ---------- SciStage's own objects (step 4): a layer over the slide, in a declarative shadow root
+t.ok('the page has a layer of SciStage objects for slide 1, as a declarative shadow root', new RegExp(`<ss-layer data-ss-layer="${deck.slides[0].id}">\\s*<template shadowrootmode="open">[\\s\\S]*data-ss-id="note-1"`).test(page))
+{
+  const noScript = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1600, height: 900 } })
+  const ns = await noScript.newPage()
+  await ns.goto(pathToFileURL(one).href)
+  const drawn = await ns.evaluate(() => {
+    const layer = document.querySelector('ss-layer')?.shadowRoot
+    const note = layer?.querySelector('[data-ss-id="note-1"]')
+    if (!note) return null
+    const r = note.getBoundingClientRect()
+    return { text: note.textContent, w: Math.round(r.width), h: Math.round(r.height), shown: getComputedStyle(note).visibility, html: note.outerHTML, arrow: !!document.querySelectorAll('ss-layer')[1]?.shadowRoot?.querySelector('[data-ss-id="arrow-2"]') }
+  })
+  t.equal('without script: the shape is drawn at its start, the arrow (click 1) is not yet', drawn && [drawn.text, drawn.w, drawn.h, drawn.shown, drawn.arrow], ['SciStage note', 300, 120, 'visible', false])
+  const [mine, theirs] = await Promise.all([blank.evaluate(canon, drawn?.html ?? ''), blank.evaluate(canon, showNote)])
+  // The show measures text that shrinks to fit (--rt-scale, 1 when it fits); the page's markup leaves that to the stylesheet's default.
+  t.equal("SciStage's own object: the page's markup is what the app's show draws", mine.replace(/ data-ss-id="note-1"/, ''), theirs.replace(/ --rt-scale: 1;/, ''))
+  await noScript.close()
+}
 const comparable = (list) => Promise.all(list.map((h) => blank.evaluate(canon, h ?? '')))
 const [pageCanon, editorCanon] = [await comparable(pageRoots), await comparable(editorRoots)]
 for (let i = 0; i < deck.slides.length; i++) t.equal(`slide ${i + 1}: the page's markup is what the editor draws`, pageCanon[i], editorCanon[i])
@@ -191,6 +217,25 @@ await tab.screenshot({ path: join(outputDir, 'docexport-slide2.png') })
 await tab.keyboard.press('Home'); await tab.waitForTimeout(200)
 t.equal('Home goes back to slide 1', (await at())[0], '1')
 t.equal('no errors in the page', errors, [])
+
+// The layer with script: drawn live by the show's own stage, over the slide, only on its slide.
+await tab.keyboard.press('Home'); await tab.waitForTimeout(300)
+const noteBox = () => tab.evaluate(() => {
+  const f = document.querySelector('[data-ss-current]').closest('.ss-frame').getBoundingClientRect()
+  const n = document.querySelector('ss-layer[data-ss-current]')?.shadowRoot?.querySelector('.comp[data-id="note-1"]')
+  if (!n) return null
+  const r = n.getBoundingClientRect(); const k = 1600 / f.width
+  return [r.x - f.x, r.y - f.y, r.width, r.height].map((v) => Math.round(v * k))
+})
+t.equal('with script: the shape sits where SciStage put it, over the slide', await noteBox(), [1200, 80, 300, 120])
+await tab.keyboard.press('ArrowRight'); await tab.waitForTimeout(150)
+while ((await at())[0] === '1') { await tab.keyboard.press('ArrowRight'); await tab.waitForTimeout(100) }
+const arrow = () => tab.evaluate(() => !!document.querySelector('ss-layer[data-ss-current]')?.shadowRoot?.querySelector('.comp[data-id="arrow-2"]'))
+t.equal("slide 2: its own arrow is not there at the start, and slide 1's layer is not shown", [await arrow(), await tab.evaluate(() => document.querySelectorAll('ss-layer[data-ss-current]').length)], [false, 1])
+await tab.keyboard.press('ArrowRight'); await tab.waitForTimeout(400)
+t.equal('slide 2, click 1: the arrow comes in', [await at(), await arrow()], [['2', '1', deck.slides[1].id], true])
+await tab.screenshot({ path: join(outputDir, 'docexport-own-objects.png') })
+await tab.keyboard.press('Home'); await tab.waitForTimeout(200)
 
 // ---------- 4. framed, as the in-app show runs it (spec I 7.4)
 const framer = join(outDir, 'framer.html')

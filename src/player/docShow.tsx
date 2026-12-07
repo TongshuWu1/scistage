@@ -1,9 +1,12 @@
 import { leavesOn, isVisibleAt } from '@core/motion'
 import { pageStateAt } from '@core/pageState'
 import { clickables, clickTrigger, enteringByTrigger, openTrigger } from '@core/triggers'
-import type { Deck, Slide } from '@core/schema'
+import { allIds, type Deck, type Slide } from '@core/schema'
+import { createRoot, type Root } from 'react-dom/client'
+import { ownObjects, staticSlideMarkup } from '../renderer/src/html/staticSlide'
+import { Stage } from '../renderer/src/components/Stage'
+import { AssetUrlContext } from '../renderer/src/components/Theme'
 import { listenAlways, PAGE_RUNTIME, type DeckRuntime } from '@core/deckRuntime'
-import { staticSlideMarkup } from '../renderer/src/html/staticSlide'
 import { playClick, playTrigger, type Playing, type TriggerRun } from '../renderer/src/motion/play'
 
 /**
@@ -92,6 +95,36 @@ export class PageShow {
   private opener: { slide: string; run: TriggerRun } | null = null
   private readonly runs = new Map<string, { run: TriggerRun; open: boolean }>()
   private marked: Element[] = []
+  /** SciStage's own objects of each slide (step 4): drawn live by the show's own stage, in the slide's layer. */
+  private readonly layers = new Map<string, Root>()
+
+  /** Draw the layer of SciStage's own objects of a slide at a click; `fromStep` = the click before, when this one plays. */
+  private drawLayer(slide: Slide, index: number, step: number, fromStep: number | null): void {
+    const host = document.querySelector(`ss-layer[data-ss-layer="${CSS.escape(slide.id)}"]`)
+    const shadow = host?.shadowRoot
+    if (!shadow) return
+    let root = this.layers.get(slide.id)
+    if (!root) {
+      // The markup the page was written with (the start of the slide) gives way to the live drawing; the stylesheet stays.
+      for (const ch of [...shadow.childNodes]) if (!(ch instanceof HTMLStyleElement)) ch.remove()
+      const mount = document.createElement('div')
+      mount.style.cssText = 'width: 100%; height: 100%'
+      shadow.append(mount)
+      root = createRoot(mount)
+      this.layers.set(slide.id, root)
+    }
+    // Only its own objects, and only the click triggers on them: the page's are the page's (see press).
+    const components = ownObjects(slide)
+    const ids = new Set(allIds(components))
+    const triggers = slide.triggers?.filter((t) => !('click' in t.on) || ids.has(t.on.click))
+    const own: Slide = { ...slide, root: undefined, components, ...(triggers ? { triggers } : {}) }
+    const deck: Deck = { ...this.deck, styles: undefined }
+    root.render(
+      <AssetUrlContext.Provider value={this.assetUrl}>
+        <Stage deck={deck} slide={own} number={index + 1} step={step} fromStep={fromStep} triggers />
+      </AssetUrlContext.Provider>
+    )
+  }
 
   constructor(deck: Deck, assetUrl: (src: string) => string) {
     this.deck = deck
@@ -202,6 +235,7 @@ export class PageShow {
       this.opener = null
     }
     for (const root of document.querySelectorAll<HTMLElement>('[data-ss-root]')) root.toggleAttribute('data-ss-current', root.dataset['ssSlide'] === slide?.id)
+    for (const layer of document.querySelectorAll<HTMLElement>('ss-layer')) layer.toggleAttribute('data-ss-current', layer.dataset['ssLayer'] === slide?.id)
     document.documentElement.dataset['ssSlide'] = String(to.slide + 1)
     document.documentElement.dataset['ssStep'] = String(to.step)
     // The deck's code hears where the show is (ss:enter, ss:leave, window.scistage), as in the app's slide show.
@@ -213,12 +247,14 @@ export class PageShow {
     const step = to.step
     const leaving = (id: string): boolean => animate && leavesOn(slide, id) === step && isVisibleAt(slide, id, step - 1) && !this.left.has(id)
     this.draw(slide, step, leaving)
+    this.drawLayer(slide, to.slide, step, animate ? from!.step : null)
     if (animate && root) {
       const stage = document.createElement('div') // SciStage's own objects (step 4) are not on exported pages yet.
       this.playing = playClick(stage, slide, step, this.deck.theme, this.deck, (id) => {
         if (this.at !== to) return
         this.left.add(id)
         this.draw(slide, step, leaving)
+    this.drawLayer(slide, to.slide, step, animate ? from!.step : null)
       }, root)
     }
     this.markTriggers(slide, step)

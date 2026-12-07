@@ -171,3 +171,20 @@ describe('deck code in the page (core/codeLoader)', () => {
     expect([undefined, 'module', 'text/javascript', 'application/ecmascript', 'application/json', 'text/x-template'].map(runsAsCode)).toEqual([true, true, true, true, false, false])
   })
 })
+
+describe("SciStage's own objects in a layer (step 4)", () => {
+  it('are hashed inside the declarative shadow root, which markup parsing leaves as template content', async () => {
+    const { Window } = await import('happy-dom')
+    const { elementHashes, indentHtml } = await import('@core/htmlOut')
+    const markup = '<section data-ss-root="" data-ss-slide="s1"><p data-ss-id="p">x</p></section><ss-layer data-ss-layer="s1"><template shadowrootmode="open"><style>.comp{position:absolute}</style><div class="stage"><div data-id="n" data-ss-id="n" class="comp type-shape"><svg width="2" height="2"></svg></div></div></template></ss-layer>'
+    const win = new Window()
+    const tpl = win.document.createElement('template')
+    tpl.innerHTML = markup
+    const before = elementHashes(tpl.content as unknown as ParentNode)
+    expect(Object.keys(before).sort()).toEqual(['n', 'p'])
+    const indented = indentHtml(markup)
+    expect(indented).toContain('<template shadowrootmode="open"><style>') // the layer's inside is written as it is
+    const parsed = new win.DOMParser().parseFromString(`<!doctype html><html><body>${indented}</body></html>`, 'text/html')
+    expect(elementHashes(parsed as unknown as ParentNode)).toEqual(before)
+  })
+})

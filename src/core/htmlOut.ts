@@ -14,7 +14,7 @@ import type { Deck } from './schema'
  */
 
 /** Elements whose contents are written exactly as they are. */
-const VERBATIM = new Set(['pre', 'textarea', 'script', 'style', 'svg', 'math', 'title', 'code'])
+const VERBATIM = new Set(['pre', 'textarea', 'script', 'style', 'svg', 'math', 'title', 'code', 'template'])
 /** Inline formatting: an element holding only these stays on one line. */
 const INLINE = new Set(['a', 'abbr', 'b', 'bdi', 'bdo', 'br', 'cite', 'code', 'data', 'dfn', 'em', 'i', 'kbd', 'mark', 'q', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var', 'wbr'])
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'])
@@ -131,12 +131,13 @@ export function stripBetween(html: string): string {
  * the page's markup parses to, before indenting; the importer recomputes it from DOMParser output and
  * treats an element whose hash still matches as unedited (spec I 9).
  */
-export function elementHashes(root: ParentNode): Record<string, string> {
-  const out: Record<string, string> = {}
+export function elementHashes(root: ParentNode, out: Record<string, string> = {}): Record<string, string> {
   for (const el of root.querySelectorAll('[data-ss-id]')) {
     const id = el.getAttribute('data-ss-id')
     if (id) out[id] = contentHash(stripBetween(el.outerHTML))
   }
+  // SciStage's own objects sit in a declarative shadow root (<ss-layer><template shadowrootmode>): parsed as markup, that is template content.
+  for (const t of root.querySelectorAll('template')) elementHashes((t as HTMLTemplateElement).content, out)
   return out
 }
 

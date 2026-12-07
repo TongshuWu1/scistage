@@ -1116,6 +1116,19 @@ export function Stage(props: {
   )
 }
 
+/**
+ * One object as a display-only stage draws it at the start of a click, for an exported page's markup (spec I 9,
+ * step 4): the same element and classes as the show's, plus its identity (data-ss-id). Videos show their still.
+ */
+export function StillObject({ c, extra = '' }: { c: Component; extra?: string }): React.JSX.Element {
+  const l = boundsOf(c)
+  return (
+    <div data-id={c.id} data-ss-id={c.id} className={`comp type-${c.type}${extra}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c) }}>
+      <Node c={c} turn={rotationOf(c)} showPlaceholder={false} videoMode="still" />
+    </div>
+  )
+}
+
 /** Draws one object. Groups draw their children, so this is also what thumbnails and the slide show use. */
 function Node(props: { c: Component; turn: number; showPlaceholder: boolean; videoMode: VideoMode; onPreviewEnd?: () => void }): React.JSX.Element {
   return (

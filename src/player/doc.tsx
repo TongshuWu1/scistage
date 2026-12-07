@@ -37,6 +37,7 @@ html.ss-html.ss-frame { position: relative !important; left: var(--ss-left, 0px)
 :where([data-ss-freebox]) { position: relative; }
 [data-ss-hidden] { visibility: hidden !important; }
 [data-ss-waiting] { visibility: hidden; }
+ss-layer:not([data-ss-current]) { display: none !important; }
 [data-ss-trigger] { cursor: pointer; }
 [data-ss-trigger]:focus { outline: none; }
 ss-ui { display: contents; }`

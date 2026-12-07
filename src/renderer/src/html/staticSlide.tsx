@@ -1,5 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { elementHashes } from '@core/htmlOut'
+import { drawnByPage, stateAt } from '@core/motion'
+import { enteringByTrigger } from '@core/triggers'
+import { resolveColor, resolveFont } from '@core/theme'
+import { StillObject } from '../components/Stage'
+import tokensCss from '../theme/tokens.css?inline'
+import deckCss from '../theme/deck.css?inline'
+import stageCss from '../stage.css?inline'
 import type { Deck, Slide } from '@core/schema'
 import { AssetUrlContext, ThemeContext } from '../components/Theme'
 import { DrawState, SlideBody, type HtmlDrawState } from './HtmlSlide'
@@ -31,9 +38,64 @@ export function staticSlideMarkup(deck: Deck, slide: Slide, assetUrl: (src: stri
   )
 }
 
+/** The objects on an imported slide that SciStage draws itself (shapes, lines, its own text and pictures), not the page. */
+export const ownObjects = (slide: Slide): Slide['components'] => slide.components.filter((c) => !drawnByPage(c))
+
+/**
+ * The stylesheet of a layer of SciStage's own objects: the stage's own CSS, in the layer's shadow root so the deck's
+ * CSS and this never meet (spec I 9, step 4). The host covers the slide; only the objects take the pointer.
+ */
+export const layerCss = (deck: Deck): string =>
+  [
+    tokensCss.replace(/:root\b/g, ':host'),
+    deckCss.replace(/:root\b/g, ':host'),
+    stageCss,
+    `:host { position: absolute; left: 0; top: 0; width: ${deck.canvas.width}px; height: ${deck.canvas.height}px; pointer-events: none; z-index: 1; display: block; }`,
+    '.stage-outer { width: 100%; height: 100%; overflow: visible; pointer-events: none; }',
+    '.stage { left: 0; top: 0; translate: none; transform: none !important; background: transparent !important; pointer-events: none; }',
+    '.stage .comp { pointer-events: auto; }'
+  ].join('\n')
+
+/**
+ * SciStage's own objects on an imported slide, as the page shows them at the start of the slide: a custom element
+ * over the slide root with a declarative shadow root (spec I 9, step 4). Drawn by the stage's own components; the
+ * player draws it live (clicks, triggers, videos) once it runs. Empty when the slide has none.
+ */
+export function staticLayerMarkup(deck: Deck, slide: Slide, assetUrl: (src: string) => string = (s) => s): string {
+  const own = ownObjects(slide)
+  const footer = slide.showFooter && (deck.footer.text.trim() !== '' || deck.footer.number)
+  if (own.length === 0 && !footer) return ''
+  const mine: Slide = { ...slide, components: own }
+  const waiting = enteringByTrigger(mine, 0)
+  const shown = mine.components.flatMap((c) => {
+    const at = stateAt(mine, 0).find((x) => x.id === c.id)
+    if (at) return [{ c: at, extra: '' }]
+    return waiting.includes(c.id) ? [{ c, extra: ' trigger-waiting' }] : []
+  })
+  const theme = deck.theme
+  const vars = `width:${deck.canvas.width}px;height:${deck.canvas.height}px;--inv:1;--sc-link:${theme.colors.link};--sc-muted:${theme.colors.muted};--sc-text:${theme.colors.text};--sc-sans:${resolveFont('sans', theme)};--sc-mono:${resolveFont('mono', theme)}`
+  const body = renderToStaticMarkup(
+    <ThemeContext.Provider value={theme}>
+      <AssetUrlContext.Provider value={assetUrl}>
+        {shown.map(({ c, extra }) => (
+          <StillObject key={c.id} c={c} extra={extra} />
+        ))}
+        {footer && (
+          <div className="slide-footer" style={{ color: resolveColor(deck.footer.color, theme) }}>
+            {deck.footer.text.trim() !== '' && <div className="footer-text">{deck.footer.text}</div>}
+            {deck.footer.number && <div className="slide-number">{deck.slides.indexOf(slide) + 1}</div>}
+          </div>
+        )}
+      </AssetUrlContext.Provider>
+    </ThemeContext.Provider>
+  )
+  const esc = (v: string): string => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+  return `<ss-layer data-ss-layer="${esc(slide.id)}"><template shadowrootmode="open"><style>${layerCss(deck).replace(/<\/style/gi, '<\\/style')}</style><div class="stage-outer"><div class="stage" style="${esc(vars)}">${body}</div></div></template></ss-layer>`
+}
+
 /** A slide's markup for the exported page, with the hash of each identified element as the browser parses it (spec I 9). */
 export function staticSlide(deck: Deck, slide: Slide): { id: string; markup: string; hashes: Record<string, string> } {
-  const markup = staticSlideMarkup(deck, slide)
+  const markup = staticSlideMarkup(deck, slide) + staticLayerMarkup(deck, slide)
   const tpl = document.createElement('template')
   tpl.innerHTML = markup
   return { id: slide.id, markup, hashes: elementHashes(tpl.content) }
