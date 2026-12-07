@@ -22,6 +22,17 @@ type AssetResult = { ok: true; assets: ImportedAsset[] } | Fail
 
 type Fail = { ok: false; error: string } | { ok: false; canceled: true }
 
+/** Help > About. Filled by src/main/help.ts. */
+export interface AboutInfo {
+  version: string
+  electron: string
+  chrome: string
+  node: string
+  assets: { name: string; what: string; licence: string; file: string }[]
+  libraries: { name: string; version: string; licence: string }[]
+  chromiumNotices: boolean
+}
+
 export type UpdateStatus =
   | { state: 'idle' }
   | { state: 'checking' }
@@ -40,6 +51,7 @@ export type MenuAction =
   | 'addText' | 'addEquation' | 'addImage' | 'addVideo'
   | 'addSlide' | 'duplicateSlide' | 'deleteSlide' | 'slideUp' | 'slideDown'
   | 'present' | 'presentCurrent'
+  | 'shortcuts' | 'about'
   | 'aiConnect' | 'aiActivity'
 
 declare global {
@@ -80,6 +92,13 @@ declare global {
       pickMedia(kind: 'image' | 'video', multiple: boolean): Promise<AssetResult>
       importDropped(files: File[]): Promise<AssetResult>
       pasteMedia(): Promise<AssetResult>
+      importPasted(files: File[]): Promise<AssetResult>
+      relinkMedia(src: string): Promise<AssetResult>
+      missingMedia(srcs: string[]): Promise<string[]>
+      aboutInfo(): Promise<AboutInfo>
+      aboutLicence(which: string): Promise<string>
+      openChromiumNotices(): void
+      openLogFolder(): void
       savePoster(png: Uint8Array): Promise<AssetResult>
       clearClipboard(): void
       startPresenting(deckJson: string, slide: number): Promise<{ ok: true } | { ok: false; error: string }>

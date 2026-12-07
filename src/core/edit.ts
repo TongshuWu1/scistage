@@ -3,6 +3,9 @@ import { groupChildren, makeGroup, refitGroup } from './arrange'
 import { boundsOf, moveBy, setBounds } from './geometry'
 import { layoutComponents, type SlideLayout } from './sample'
 import { themeRef } from './theme'
+import { groupPath } from './groups'
+
+export { groupPath }
 
 /** Pure editing helpers: each returns a new deck and never mutates the input. */
 
@@ -106,24 +109,29 @@ export function reId(c: Component, make: (prefix: string) => string): Component 
 // "Scope" is the list the user is working in: the slide's objects, or the children of
 // the group they double-clicked into. Coordinates are relative to that list's owner.
 
-/** The objects in scope: the slide's, or those of a group on it when groupId is given. */
+/** The objects in scope: the slide's, or those of a group on it (at any depth) when groupId is given. */
 export function scopeItems(slide: Slide, groupId: string | null): Component[] {
   if (groupId === null) return slide.components
-  const g = slide.components.find((c) => c.id === groupId)
-  return g?.type === 'group' ? g.children : []
+  const path = groupPath(slide, groupId)
+  return path.length > 0 ? path[path.length - 1]!.children : []
 }
 
-/** Replace the objects in scope. An edited group is refitted around its children, and removed if it is left empty. */
+/**
+ * Replace the objects in scope. An edited group is refitted around its children, and removed if it is left empty;
+ * the groups around it are refitted in turn (and removed if that leaves them empty).
+ */
 export function setScopeItems(deck: Deck, slideId: string, groupId: string | null, items: Component[]): Deck {
   return mapSlide(deck, slideId, (s) => {
     if (groupId === null) return { ...s, components: items }
-    return {
-      ...s,
-      components: s.components.flatMap((c) => {
-        if (c.id !== groupId || c.type !== 'group') return [c]
-        return items.length === 0 ? [] : [refitGroup({ ...c, children: items })]
+    const ids = groupPath(s, groupId).map((g) => g.id)
+    if (ids.length === 0) return s
+    const inside = (list: Component[], depth: number): Component[] =>
+      list.flatMap((c) => {
+        if (c.id !== ids[depth] || c.type !== 'group') return [c]
+        const children = depth === ids.length - 1 ? items : inside(c.children, depth + 1)
+        return children.length === 0 ? [] : [refitGroup({ ...c, children })]
       })
-    }
+    return { ...s, components: inside(s.components, 0) }
   })
 }
 
@@ -250,4 +258,38 @@ export function removeSlide(deck: Deck, index: number): Deck {
   // Deleting the first slide of a section keeps the section: the slide after it starts it now.
   const handOver = gone?.section !== undefined && after !== undefined && after.section === undefined
   return { ...deck, slides: deck.slides.flatMap((s, i) => (i === index ? [] : handOver && i === index + 1 ? [{ ...s, section: gone.section }] : [s])) }
+}
+
+/**
+ * Point every use of one media file at another: pictures, videos, video posters, and slide and theme backgrounds.
+ * Used by Relink… on a missing file. `count` is how many places changed.
+ */
+export function replaceAsset(deck: Deck, from: string, to: string): { deck: Deck; count: number } {
+  let count = 0
+  const swap = (src: string): string => (src === from ? (count++, to) : src)
+  const walk = (c: Component): Component => {
+    if (c.type === 'image') return c.props.src === from ? { ...c, props: { ...c.props, src: swap(c.props.src) } } : c
+    if (c.type === 'video') {
+      if (c.props.src !== from && c.props.poster !== from) return c
+      return { ...c, props: { ...c.props, src: swap(c.props.src), ...(c.props.poster !== undefined ? { poster: swap(c.props.poster) } : {}) } }
+    }
+    if (c.type === 'group') return { ...c, children: c.children.map(walk) }
+    return c
+  }
+  const bg = <B extends { kind: string; src?: string }>(b: B): B => (b.kind === 'image' && b.src === from ? { ...b, src: swap(b.src) } : b)
+  const next: Deck = {
+    ...deck,
+    theme: { ...deck.theme, background: bg(deck.theme.background) },
+    slides: deck.slides.map((s) => ({ ...s, background: bg(s.background), components: s.components.map(walk) }))
+  }
+  return { deck: count > 0 ? next : deck, count }
+}
+
+/** The slides that use any of these media files (as a picture, video, poster or background), in order. */
+export function slidesUsing(deck: Deck, srcs: string[]): number[] {
+  const wanted = new Set(srcs)
+  const uses = (c: Component): boolean =>
+    c.type === 'image' ? wanted.has(c.props.src) : c.type === 'video' ? wanted.has(c.props.src) || (c.props.poster !== undefined && wanted.has(c.props.poster)) : c.type === 'group' ? c.children.some(uses) : false
+  const bgUses = (b: { kind: string; src?: string }): boolean => b.kind === 'image' && b.src !== undefined && wanted.has(b.src)
+  return deck.slides.flatMap((s, i) => (bgUses(s.background) || s.components.some(uses) || (bgUses(deck.theme.background) && s.background.kind === 'theme') ? [i] : []))
 }

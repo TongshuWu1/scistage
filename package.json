@@ -1,6 +1,6 @@
 {
   "name": "scistage",
-  "version": "0.21.0",
+  "version": "0.21.1",
   "description": "Desktop studio for interactive scientific presentations",
   "license": "Apache-2.0",
   "private": true,
@@ -124,6 +124,7 @@
     "zod": "^4.6.7"
   },
   "dependencies": {
+    "electron-log": "^5.4.4",
     "electron-updater": "^6.8.11"
   },
   "author": "Tongshu Wu",

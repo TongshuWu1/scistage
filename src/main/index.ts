@@ -1,8 +1,10 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, extensionForMime, kindOf } from '../core/assets'
+import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, extensionForMime, filePathsFromUriList, kindOf } from '../core/assets'
 import {
+  assetFile,
   cleanupTempAssets,
   handleAssetProtocol,
   importBytes,
@@ -18,6 +20,12 @@ import { setupAppearance } from './appearance'
 import { deckArg } from '../core/library'
 import { setupPresentations } from './presentation'
 import { setupMcp } from './mcp'
+import { setupHelp } from './help'
+import { acceleratorFor } from '../core/shortcuts'
+import { openLogFolder, setupLogging } from './logging'
+
+// First, so that anything that fails from here on is written to the log.
+const log = setupLogging()
 
 const REPO_URL = 'https://github.com/TongshuWu1/scistage'
 
@@ -32,6 +40,7 @@ const presenting = setupPresenting(
   () => appearance?.background()
 )
 setupHtmlExport()
+setupHelp()
 const printing = setupPrintExport()
 /**
  * Presentations on disk. The page never makes up file paths: it opens what the user picked in a
@@ -142,6 +151,26 @@ function createWindow(): BrowserWindow {
     return { action: 'deny' }
   })
 
+  // Spelling in text boxes and fields: English (US). Right-click on a word underlined in red offers corrections.
+  // The page leaves the right button to the browser only inside text that is being edited.
+  try {
+    win.webContents.session.setSpellCheckerLanguages(['en-US'])
+  } catch (err) {
+    log.warn(`Spell-check language not set: ${(err as Error).message}`)
+  }
+  win.webContents.on('context-menu', (_e, params) => {
+    if (!params.isEditable) return
+    const items: MenuItemConstructorOptions[] = []
+    if (params.misspelledWord) {
+      for (const word of params.dictionarySuggestions.slice(0, 6)) items.push({ label: word, click: () => win.webContents.replaceMisspelling(word) })
+      if (items.length === 0) items.push({ label: 'No suggestions', enabled: false })
+      items.push({ label: 'Add to Dictionary', click: () => win.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord) })
+      items.push({ type: 'separator' })
+    }
+    items.push({ role: 'cut', enabled: params.editFlags.canCut }, { role: 'copy', enabled: params.editFlags.canCopy }, { role: 'paste', enabled: params.editFlags.canPaste }, { type: 'separator' }, { role: 'selectAll' })
+    Menu.buildFromTemplate(items).popup({ window: win })
+  })
+
   win.on('close', (e) => {
     saveBounds(win)
     if (allowClose || !presentations.isOpen()) return
@@ -170,9 +199,10 @@ function buildMenu(): void {
   const act = (a: MenuAction) => (): void => mainWindow?.webContents.send('menu:action', a)
   // Editing shortcuts are shown in the menu but handled by the page, so that
   // Ctrl+Z, Ctrl+C, Delete etc. keep their normal meaning while typing in a text box.
-  const shown = (label: string, accelerator: string, a: MenuAction): MenuItemConstructorOptions => ({
+  // The key shown comes from the shortcut table in core/shortcuts.ts, which the page's key handler uses too.
+  const shown = (label: string, a: MenuAction & string, id: string = a): MenuItemConstructorOptions => ({
     label,
-    accelerator,
+    accelerator: acceleratorFor(id),
     registerAccelerator: false,
     click: act(a)
   })
@@ -191,7 +221,7 @@ function buildMenu(): void {
         { label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', enabled: editing, click: act('home') },
         { label: 'Close Presentation', accelerator: 'CmdOrCtrl+W', enabled: editing, click: act('home') },
         { type: 'separator' },
-        { ...shown('Save Version', 'CmdOrCtrl+S', 'saveVersion'), enabled: editing },
+        { ...shown('Save Version', 'saveVersion'), enabled: editing },
         { label: 'Versions…', enabled: editing, click: act('versions') },
         { label: 'Save a Copy…', enabled: editing, click: act('saveCopy') },
         { type: 'separator' },
@@ -212,16 +242,16 @@ function buildMenu(): void {
       label: '&Edit',
       enabled: editing,
       submenu: [
-        shown('Undo', 'CmdOrCtrl+Z', 'undo'),
-        shown('Redo', 'CmdOrCtrl+Y', 'redo'),
+        shown('Undo', 'undo'),
+        shown('Redo', 'redo'),
         { type: 'separator' },
-        shown('Cut', 'CmdOrCtrl+X', 'cut'),
-        shown('Copy', 'CmdOrCtrl+C', 'copy'),
-        shown('Paste', 'CmdOrCtrl+V', 'paste'),
-        shown('Duplicate', 'CmdOrCtrl+D', 'duplicate'),
-        shown('Delete', 'Delete', 'delete'),
+        shown('Cut', 'cut'),
+        shown('Copy', 'copy'),
+        shown('Paste', 'paste'),
+        shown('Duplicate', 'duplicate'),
+        shown('Delete', 'delete'),
         { type: 'separator' },
-        shown('Select All', 'CmdOrCtrl+A', 'selectAll')
+        shown('Select All', 'selectAll')
       ]
     },
     {
@@ -268,21 +298,21 @@ function buildMenu(): void {
         { label: 'Distribute Horizontally', click: act('distributeH') },
         { label: 'Distribute Vertically', click: act('distributeV') },
         { type: 'separator' },
-        shown('Group', 'CmdOrCtrl+G', 'group'),
-        shown('Ungroup', 'CmdOrCtrl+Shift+G', 'ungroup'),
+        shown('Group', 'group'),
+        shown('Ungroup', 'ungroup'),
         { type: 'separator' },
-        shown('Bring to Front', 'CmdOrCtrl+Shift+]', 'bringFront'),
-        shown('Bring Forward', 'CmdOrCtrl+]', 'bringForward'),
-        shown('Send Backward', 'CmdOrCtrl+[', 'sendBackward'),
-        shown('Send to Back', 'CmdOrCtrl+Shift+[', 'sendBack')
+        shown('Bring to Front', 'bringFront'),
+        shown('Bring Forward', 'bringForward'),
+        shown('Send Backward', 'sendBackward'),
+        shown('Send to Back', 'sendBack')
       ]
     },
     {
       label: '&Slide',
       enabled: editing,
       submenu: [
-        shown('New Slide', 'CmdOrCtrl+M', 'addSlide'),
-        shown('Duplicate Slide', 'CmdOrCtrl+Shift+D', 'duplicateSlide'),
+        shown('New Slide', 'addSlide'),
+        shown('Duplicate Slide', 'duplicateSlide'),
         { label: 'Delete Slide', click: act('deleteSlide') },
         { type: 'separator' },
         { label: 'Move Slide Up', click: act('slideUp') },
@@ -293,8 +323,8 @@ function buildMenu(): void {
       label: 'Slide Sho&w',
       enabled: editing,
       submenu: [
-        shown('From Beginning', 'F5', 'present'),
-        shown('From Current Slide', 'Shift+F5', 'presentCurrent')
+        shown('From Beginning', 'present'),
+        shown('From Current Slide', 'presentCurrent')
       ]
     },
     {
@@ -320,23 +350,14 @@ function buildMenu(): void {
     {
       label: '&Help',
       submenu: [
+        { label: 'Keyboard Shortcuts', accelerator: 'F1', registerAccelerator: false, click: act('shortcuts') },
         { label: 'Connect an AI App…', click: act('aiConnect') },
         { type: 'separator' },
         { label: 'Check for Updates…', click: () => updater.check(true) },
         { label: 'SciStage on GitHub', click: () => void shell.openExternal(REPO_URL) },
+        { label: 'Open Log Folder', click: () => void openLogFolder() },
         { type: 'separator' },
-        {
-          label: 'About SciStage',
-          click: () => {
-            if (!mainWindow) return
-            void dialog.showMessageBox(mainWindow, {
-              type: 'info',
-              title: 'About SciStage',
-              message: `SciStage ${app.getVersion()}`,
-              detail: `A desktop studio for interactive scientific presentations.\n\nElectron ${process.versions.electron} · Chromium ${process.versions.chrome}\n${REPO_URL}`
-            })
-          }
-        }
+        { label: 'About SciStage', click: act('about') }
       ]
     }
   ]
@@ -353,6 +374,7 @@ async function importAll(paths: string[]): Promise<AssetResult> {
     for (const p of paths) assets.push(await importFile(p))
     return { ok: true, assets }
   } catch (err) {
+    log.warn(`Import failed: ${(err as Error).message}`)
     return { ok: false, error: (err as Error).message }
   }
 }
@@ -381,10 +403,15 @@ ipcMain.handle('asset:importPaths', async (_e, paths: unknown): Promise<AssetRes
   return importAll(usable)
 })
 
-/** Paste: a picture on the clipboard, such as a screenshot or "Copy image" from a browser. */
+/**
+ * Paste: a picture on the clipboard (a screenshot, "Copy image" in a browser), or picture and video files
+ * copied in Explorer. Files usually arrive with the page's paste event instead (see pasteFromEvent in App.tsx);
+ * this is for Edit > Paste in the menu bar, which has no paste event.
+ */
 ipcMain.handle('asset:paste', async (): Promise<AssetResult> => {
   try {
-    for (const item of await clipboard.read()) {
+    const items = await clipboard.read()
+    for (const item of items) {
       const type = item.types.find((t) => t === 'image/png') ?? item.types.find((t) => extensionForMime(t) !== null && t.startsWith('image/'))
       if (!type) continue
       const blob = await item.getType(type)
@@ -392,10 +419,78 @@ ipcMain.handle('asset:paste', async (): Promise<AssetResult> => {
       const data = new Uint8Array(await blob.arrayBuffer())
       return { ok: true, assets: [await importBytes(`pasted-image.${extensionForMime(type)}`, data)] }
     }
+    const files = await clipboardFiles(items)
+    if (files.paths.length > 0) {
+      const usable = files.paths.filter((p) => kindOf(p) !== null)
+      if (usable.length === 0) return { ok: false, error: 'Only pictures (png, jpg, gif, svg, webp) and video (mp4, webm) can be pasted onto a slide.' }
+      return importAll(usable)
+    }
+    if (files.unreadable) return { ok: false, error: 'To insert a file, drag it in or use Insert > Image.' }
   } catch (err) {
+    log.warn(`Paste failed: ${(err as Error).message}`)
     return { ok: false, error: `Could not paste: ${(err as Error).message}` }
   }
   return { ok: false, canceled: true }
+})
+
+/**
+ * Files on the system clipboard. Chromium lists files copied in a file manager as text/uri-list (file:// addresses).
+ * Windows also keeps the first file's path in its own "FileNameW" format, which Electron reaches through a raw format.
+ * `unreadable`: the clipboard says it holds files, but their paths could not be read.
+ */
+async function clipboardFiles(items: Electron.ClipboardItem[]): Promise<{ paths: string[]; unreadable: boolean }> {
+  const paths: string[] = []
+  let saw = false
+  for (const item of items) {
+    if (item.types.includes('text/uri-list')) {
+      saw = true
+      const blob = await item.getType('text/uri-list').catch(() => null)
+      const text = blob instanceof Blob ? await blob.text() : ''
+      paths.push(...filePathsFromUriList(text))
+    }
+  }
+  if (paths.length === 0 && process.platform === 'win32') {
+    const raw = 'electron application/osclipboard;format="FileNameW"'
+    if (await clipboard.has(raw).catch(() => false)) {
+      saw = true
+      for (const item of items) {
+        const blob = await item.getType(raw).catch(() => null)
+        if (!(blob instanceof Blob)) continue
+        const path = Buffer.from(await blob.arrayBuffer()).toString('utf16le').replace(/\0[\s\S]*$/, '')
+        if (path) paths.push(path)
+      }
+    }
+  }
+  return { paths, unreadable: saw && paths.length === 0 }
+}
+
+/** Relink… on a missing picture or video: pick the file again. It is copied into the project like any import. */
+ipcMain.handle('asset:relink', async (e, src: unknown): Promise<AssetResult> => {
+  const win = BrowserWindow.fromWebContents(e.sender)!
+  const kind = typeof src === 'string' ? kindOf(src) : null
+  if (!kind) return { ok: false, error: 'Bad relink request.' }
+  const name = (src as string).replace(/^assets\/[0-9a-f]{8}-/, '')
+  const r = await dialog.showOpenDialog(win, {
+    title: `Find ${name}`,
+    properties: ['openFile'],
+    filters: [kind === 'video' ? { name: 'Video', extensions: [...VIDEO_EXTENSIONS] } : { name: 'Images', extensions: [...IMAGE_EXTENSIONS] }]
+  })
+  if (r.canceled || r.filePaths.length === 0) return { ok: false, canceled: true }
+  if (kindOf(r.filePaths[0]!) !== kind) return { ok: false, error: `Pick a ${kind === 'video' ? 'video' : 'picture'} file.` }
+  return importAll(r.filePaths.slice(0, 1))
+})
+
+/** Which of these media files of the open presentation are not on disk. Used once when a presentation opens. */
+ipcMain.handle('asset:missing', async (_e, srcs: unknown): Promise<string[]> => {
+  if (!Array.isArray(srcs)) return []
+  const missing: string[] = []
+  for (const src of srcs.slice(0, 5000)) {
+    if (typeof src !== 'string') continue
+    const file = assetFile(src)
+    if (!file || !(await stat(file).then((st) => st.isFile()).catch(() => false))) missing.push(src)
+  }
+  if (missing.length > 0) log.warn(`${missing.length} media file(s) missing in the open presentation`)
+  return missing
 })
 
 /** A still frame of a video, drawn by the page: kept as a picture in the project and shown before the video plays. */
