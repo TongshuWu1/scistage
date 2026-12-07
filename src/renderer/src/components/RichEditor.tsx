@@ -383,7 +383,7 @@ export function RichEditor(props: { content: RichText; box: TextBox; theme: Them
       extensions: extensionsFor(p.theme),
       content: toDoc(content),
       editorProps: {
-        attributes: { class: 'rt', style: styleString(rootStyle(editingBox, p.theme)), spellcheck: 'false' },
+        attributes: { class: 'rt', style: styleString(rootStyle(editingBox, p.theme)), spellcheck: 'true' },
         transformPastedHTML: cleanPastedHtml
       }
     })

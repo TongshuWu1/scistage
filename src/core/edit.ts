@@ -259,3 +259,39 @@ export function removeSlide(deck: Deck, index: number): Deck {
   const handOver = gone?.section !== undefined && after !== undefined && after.section === undefined
   return { ...deck, slides: deck.slides.flatMap((s, i) => (i === index ? [] : handOver && i === index + 1 ? [{ ...s, section: gone.section }] : [s])) }
 }
+
+/**
+ * Point every use of one media file at another: pictures, videos, video posters, and slide and theme backgrounds.
+ * Used by Relink… on a missing file. `count` is how many places changed.
+ */
+export function replaceAsset(deck: Deck, from: string, to: string): { deck: Deck; count: number } {
+  let count = 0
+  const swap = (src: string): string => (src === from ? (count++, to) : src)
+  const walk = (c: Component): Component => {
+    if (c.type === 'image') return c.props.src === from ? { ...c, props: { ...c.props, src: swap(c.props.src) } } : c
+    if (c.type === 'html') return c.props.poster === from ? { ...c, props: { ...c.props, poster: swap(c.props.poster) } } : c
+    if (c.type === 'canvas') return c.props.poster === from ? { ...c, props: { ...c.props, poster: swap(c.props.poster) } } : c
+    if (c.type === 'video') {
+      if (c.props.src !== from && c.props.poster !== from) return c
+      return { ...c, props: { ...c.props, src: swap(c.props.src), ...(c.props.poster !== undefined ? { poster: swap(c.props.poster) } : {}) } }
+    }
+    if (c.type === 'group') return { ...c, children: c.children.map(walk) }
+    return c
+  }
+  const bg = <B extends { kind: string; src?: string }>(b: B): B => (b.kind === 'image' && b.src === from ? { ...b, src: swap(b.src) } : b)
+  const next: Deck = {
+    ...deck,
+    theme: { ...deck.theme, background: bg(deck.theme.background) },
+    slides: deck.slides.map((s) => ({ ...s, background: bg(s.background), components: s.components.map(walk) }))
+  }
+  return { deck: count > 0 ? next : deck, count }
+}
+
+/** The slides that use any of these media files (as a picture, video, poster or background), in order. */
+export function slidesUsing(deck: Deck, srcs: string[]): number[] {
+  const wanted = new Set(srcs)
+  const uses = (c: Component): boolean =>
+    c.type === 'image' ? wanted.has(c.props.src) : c.type === 'video' ? wanted.has(c.props.src) || (c.props.poster !== undefined && wanted.has(c.props.poster)) : c.type === 'html' || c.type === 'canvas' ? c.props.poster !== undefined && wanted.has(c.props.poster) : c.type === 'group' ? c.children.some(uses) : false
+  const bgUses = (b: { kind: string; src?: string }): boolean => b.kind === 'image' && b.src !== undefined && wanted.has(b.src)
+  return deck.slides.flatMap((s, i) => (bgUses(s.background) || s.components.some(uses) || (bgUses(deck.theme.background) && s.background.kind === 'theme') ? [i] : []))
+}

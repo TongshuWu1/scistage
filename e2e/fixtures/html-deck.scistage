@@ -714,8 +714,8 @@
           "layout": {
             "x": 1000,
             "y": 300,
-            "w": 300,
-            "h": 300
+            "w": 160,
+            "h": 160
           },
           "step": 0,
           "rotation": 0,
@@ -729,7 +729,7 @@
           },
           "type": "vector",
           "props": {
-            "svg": "<svg viewBox=\"0 0 300 300\" width=\"300\" height=\"300\"><circle class=\"atom\" cx=\"80\" cy=\"150\" r=\"14\" fill=\"#38bdf8\"/><circle class=\"atom\" cx=\"130\" cy=\"100\" r=\"14\" fill=\"#38bdf8\"/></svg>"
+            "svg": "<svg viewBox=\"0 0 300 300\" width=\"160\" height=\"160\"><circle class=\"atom\" cx=\"80\" cy=\"150\" r=\"14\" fill=\"#38bdf8\"/><circle class=\"atom\" cx=\"130\" cy=\"100\" r=\"14\" fill=\"#38bdf8\"/></svg>"
           }
         },
         {
@@ -837,8 +837,8 @@
           "layout": {
             "x": 800,
             "y": 640,
-            "w": 600,
-            "h": 150
+            "w": 560,
+            "h": 140
           },
           "step": 0,
           "rotation": 0,
@@ -846,7 +846,11 @@
           "hidden": false,
           "html": {
             "tag": "canvas",
-            "id": "sched"
+            "id": "sched",
+            "style": {
+              "width": "560px",
+              "height": "140px"
+            }
           },
           "type": "canvas",
           "props": {

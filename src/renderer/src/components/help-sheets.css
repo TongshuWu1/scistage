@@ -1,0 +1,41 @@
+/* Help > Keyboard Shortcuts and Help > About. Colours from theme/tokens.css only. */
+.ui-dialog.help-sheet { width: min(720px, calc(100vw - 48px)); height: min(640px, calc(100vh - 48px)); }
+.help-sheet .ui-dialog-body { display: flex; flex-direction: column; min-height: 0; flex: 1; color: var(--text); }
+.help-search { height: 32px; padding: 0 var(--sp-3); margin: var(--sp-2) 0 var(--sp-3); border: 1px solid var(--border-control); border-radius: var(--r-md); background: var(--bg-sunken); color: var(--text); font: 400 13px/1 var(--font-ui); }
+.help-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.help-groups { overflow-y: auto; overflow-x: hidden; min-height: 0; flex: 1; }
+.help-cols { columns: 2 300px; column-gap: var(--sp-6); }
+.help-group { break-inside: avoid; margin-bottom: var(--sp-4); }
+.help-group h3, .about-sheet h3 { margin: 0 0 var(--sp-1); font: 600 11px/1.6 var(--font-ui); letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
+.help-group dl { margin: 0; }
+.help-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 2px var(--sp-3); padding: 3px 0; border-bottom: 1px solid var(--border); }
+.help-row dt { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+/* When the keys do not fit beside the label (min 55% of the row for the words), they go on their own line, right-aligned. */
+.help-row dt { flex-basis: 55%; }
+.help-row dd { margin: 0 0 0 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px var(--sp-1); text-align: right; }
+.help-alt { display: inline-flex; align-items: baseline; gap: var(--sp-1); }
+.help-or { color: var(--text-muted); font-size: 11px; }
+.keys { display: inline-flex; gap: 2px; }
+.keys kbd { min-width: 20px; padding: 1px 6px; border: 1px solid var(--border-control); border-bottom-width: 2px; border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); font: 500 11px/1.5 var(--font-ui); text-align: center; }
+.keys-words { color: var(--text-muted); font-size: 12px; }
+.help-none { color: var(--text-muted); }
+
+.about-head { display: flex; gap: var(--sp-4); align-items: flex-start; margin: var(--sp-2) 0 var(--sp-4); }
+.about-head .app-mark { flex: none; color: var(--accent); }
+.about-head .app-mark .mark-line { stroke: var(--on-accent); }
+.about-head p { margin: 0 0 var(--sp-1); }
+.about-version { font: 600 15px/1.4 var(--font-ui); }
+.about-tech { color: var(--text-muted); font-size: 12px; }
+.about-sheet .ui-dialog-body { overflow-y: auto; }
+.about-list { list-style: none; margin: 0 0 var(--sp-4); padding: 0; }
+.about-list li { display: flex; gap: var(--sp-3); align-items: baseline; padding: 3px 0; border-bottom: 1px solid var(--border); }
+.about-name { flex: 1; min-width: 0; }
+.about-what { color: var(--text-muted); font-size: 12px; }
+.about-tag { min-width: 56px; text-align: right; color: var(--text-muted); font-size: 12px; }
+.about-note { margin: 0 0 var(--sp-2); color: var(--text-muted); }
+.about-licence { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.about-licence:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.about-text { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.about-text pre { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-sunken); color: var(--text); font: 400 12px/1.5 var(--font-code); white-space: pre-wrap; }
+
+.ui-dialog.help-sheet:focus, .ui-dialog.help-sheet:focus-visible { outline: none; }

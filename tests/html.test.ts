@@ -220,3 +220,25 @@ describe('html commands', () => {
     expect(patchStyle({ a: '1' }, { b: '2' })).toEqual({ a: '1', b: '2' })
   })
 })
+
+describe('relink reaches posters of HTML blocks and canvases', () => {
+  it('swaps a missing poster and finds the slide that uses it', async () => {
+    const { replaceAsset, slidesUsing } = await import('@core/edit')
+    const src = 'assets/0000aaaa-poster.png'
+    const i = htmlDeck.slides.findIndex((s) => walkTree(s.components).some((c) => c.type === 'canvas'))
+    expect(i).toBeGreaterThanOrEqual(0)
+    const deck: Deck = {
+      ...htmlDeck,
+      slides: htmlDeck.slides.map((s) => ({
+        ...s,
+        components: walkTree(s.components)
+          .filter((c) => c.type === 'canvas')
+          .reduce((items, c) => mapInTree(items, c.id, (n) => [{ ...n, props: { ...n.props, poster: src } } as Component]), s.components)
+      }))
+    }
+    expect(slidesUsing(deck, [src])).toContain(i)
+    const r = replaceAsset(deck, src, 'assets/9999ffff-new.png')
+    expect(r.count).toBeGreaterThan(0)
+    expect(slidesUsing(r.deck, ['assets/9999ffff-new.png'])).toContain(i)
+  })
+})

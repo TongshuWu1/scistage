@@ -1,11 +1,11 @@
 import { z } from 'zod'
 import { align, distribute, type AlignMode } from './arrange'
-import { addSlide, duplicateSlide, groupItems, groupPath, idMaker, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
+import { addSlide, duplicateSlide, groupItems, groupPath, idMaker, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceAsset, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
 import { boundsOf, moveBy } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
 import { allIds, Component, Deck, type Slide } from './schema'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
-import { Background, Theme } from './theme'
+import { AssetRef, Background, Theme } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
 
 /**
@@ -341,6 +341,18 @@ export const commands = {
     }
   }),
 
+  'assets.relink': define({
+    title: 'Relink media',
+    params: z.object({
+      from: AssetRef.describe('The media file as the presentation names it now, such as "assets/1a2b3c4d-robot.png".'),
+      to: AssetRef.describe('The file to use instead. It must already be in assets/.')
+    }),
+    run(deck, p) {
+      const r = replaceAsset(deck, p.from, p.to)
+      if (r.count === 0) fail(`Nothing in this presentation uses "${p.from}".`)
+      return { deck: r.deck, result: { count: r.count } }
+    }
+  }),
   // Spec I section 5: objects of imported HTML decks and the deck stylesheet.
   ...htmlCommands
 }

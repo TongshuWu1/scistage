@@ -264,3 +264,22 @@ export function unionBox(boxes: Layout[]): Layout {
   const y = Math.min(...boxes.map((b) => b.y))
   return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y }
 }
+
+/**
+ * Resize several objects together, as if they were one group: the box around them (`from`) becomes `to`, and every
+ * object is scaled and moved with it, the same maths as resizing a group. Each object's centre keeps its place in the
+ * box. Turned objects need the same scale both ways (the caller keeps the shape), otherwise they would be skewed.
+ */
+export function resizeTogether<T extends Component>(items: T[], from: Layout, to: Layout): T[] {
+  const sx = from.w > 0 ? to.w / from.w : 1
+  const sy = from.h > 0 ? to.h / from.h : 1
+  return items.map((c) => {
+    const b = boundsOf(c)
+    const cx = to.x + (b.x + b.w / 2 - from.x) * sx
+    const cy = to.y + (b.y + b.h / 2 - from.y) * sy
+    // A flat line stays flat: its 1 px minimum box is not a real size to scale.
+    const w = Math.max(1, b.w * sx)
+    const h = Math.max(1, b.h * sy)
+    return setBounds(c, { x: round2(cx - w / 2), y: round2(cy - h / 2), w: round2(w), h: round2(h) })
+  })
+}

@@ -20,6 +20,15 @@ const imported = (c: Component): boolean => c.html !== undefined
 const only = (ctx: PropsCtx): Component | null => (ctx.items.length === 1 && ctx.items[0]!.html ? ctx.items[0]! : null)
 
 /** The properties the panel shows, in order. */
+/** Colour rows get a swatch, and a fully transparent colour reads "None". */
+const COLOR_PROPS = new Set(['color', 'background-color'])
+const NONE = 'None'
+function isClear(v: string): boolean {
+  const t = v.trim().toLowerCase()
+  return t === 'transparent' || /^rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*0(\.0+)?\s*\)$/.test(t) || /^rgb\(\s*\d+\s+\d+\s+\d+\s*\/\s*0(\.0+)?%?\s*\)$/.test(t)
+}
+export const shownColor = (v: string): string => (isClear(v) ? NONE : v)
+
 const SHOWN: { prop: string; label: string; keywords: string }[] = [
   { prop: 'font-size', label: 'Font size', keywords: 'text size type scale' },
   { prop: 'font-weight', label: 'Font weight', keywords: 'bold light semibold' },
@@ -45,7 +54,9 @@ function StyleRows({ ctx, c }: { ctx: PropsCtx; c: Component }): React.JSX.Eleme
     <>
       {SHOWN.map(({ prop, label, keywords }) => {
         const own = isOverride(c.html, prop)
-        const value = own ? c.html!.style![prop]! : (computed[prop] ?? '')
+        const raw = own ? c.html!.style![prop]! : (computed[prop] ?? '')
+        const color = COLOR_PROPS.has(prop)
+        const value = color && raw !== '' ? shownColor(raw) : raw
         return (
           <Row
             key={prop}
@@ -53,7 +64,17 @@ function StyleRows({ ctx, c }: { ctx: PropsCtx; c: Component }): React.JSX.Eleme
             keywords={`${keywords} css ${prop}`}
             menu={[{ label: 'Reset to class style', disabled: ctx.disabled || !own, onClick: () => set(prop, null) }]}
           >
-            <TextField label={label} value={value} placeholder="from the style sheet" disabled={ctx.disabled} onChange={(v) => set(prop, v.trim() === '' ? null : v.trim())} />
+            <TextField
+              label={label}
+              value={value}
+              placeholder="from the style sheet"
+              disabled={ctx.disabled}
+              lead={color ? <span className={'html-swatch' + (isClear(raw) || raw === '' ? ' clear' : '')} style={{ background: isClear(raw) ? undefined : raw }} aria-hidden /> : undefined}
+              onChange={(v) => {
+                const t = v.trim()
+                set(prop, t === '' ? null : color && t.toLowerCase() === 'none' ? 'transparent' : t)
+              }}
+            />
             {own && (
               <ActionsField
                 label="Reset"
@@ -125,7 +146,7 @@ export const htmlElementPanel: PanelDef = {
             <TextField label="Own style" value={styleText(h.style)} disabled onChange={() => undefined} />
           </Row>
         )}
-        <Hint>Classes and the style sheet are edited in the Style tab. Editing a class style, which changes every object that uses it, comes in a later version.</Hint>
+        <Hint>Classes come from the presentation's style sheet. The Style tab changes this object only.</Hint>
       </>
     )
   }
@@ -156,8 +177,8 @@ function FlowRows({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
   return (
     <>
       {group?.props?.arrange === 'flow' && (
-        <Row label="Arrangement" keywords="flow layout row column grid auto gap">
-          <SelectField label="Arrangement" value={kind} options={[{ value: kind, label: `${kind}, from the style sheet` }]} disabled onChange={() => undefined} />
+        <Row label="Layout" keywords="flow arrangement row column grid auto gap">
+          <SelectField label="Layout" value={kind} options={[{ value: kind, label: kind }]} disabled onChange={() => undefined} />
           <ActionsField label="Gap" actions={[{ icon: kind === 'Column' ? Rows3 : kind === 'Stack' ? Pilcrow : Columns3, title: `${kind}${computed['gap'] && computed['gap'] !== 'normal' ? `, gap ${computed['gap']}` : ''}`, onClick: () => undefined, disabled: true }]} />
         </Row>
       )}
@@ -169,7 +190,7 @@ function FlowRows({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
           </RowButton>
         </Row>
       )}
-      <Hint>Dragging to reorder, and the full layout settings, come in a later version.</Hint>
+      {group?.props?.arrange === 'flow' && <Hint>The presentation's own layout places these elements.</Hint>}
     </>
   )
 }

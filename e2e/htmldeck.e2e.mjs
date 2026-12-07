@@ -86,6 +86,10 @@ t.equal('a table keeps its rows and the class of a row', await inSlide((root, el
 t.equal('an html block is drawn with its markup', await inSlide((root, el) => el('html-2').innerHTML.trim()), 'Figure 1 · <b>noise schedule</b>')
 t.equal('a vector keeps its svg markup and class', await inSlide((root, el) => { const e = el('svg-2'); return [e.localName, e.getAttribute('viewBox'), e.querySelectorAll('circle.atom').length] }), ['svg', '0 0 300 300', 2])
 t.equal('a canvas is a real canvas at its drawing size', await inSlide((root, el) => { const e = el('canvas-2'); return [e.localName, e.width, e.height] }), ['canvas', 600, 300])
+t.equal('everything on the slide fits inside it (nothing pushed out of a centred column)', await inSlide((root, el) => {
+  const box = root.querySelector('[data-ss-root]').getBoundingClientRect()
+  return ['h2-2', 'grid-2', 'svg-2', 'tbl-2', 'canvas-2', 'html-2'].filter((id) => { const r = el(id).getBoundingClientRect(); return r.height < 1 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5 })
+}), [])
 t.ok('it is marked as live in the show', await until(async () => (await win.locator('main.canvas .live-badge').innerText()) === 'Live in the show'))
 t.equal("SciStage's own object on the slide is drawn by the stage as always", await win.locator('main.canvas .comp.type-line').count(), 1)
 

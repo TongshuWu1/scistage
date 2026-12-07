@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { serializeDeck, type Component, type Deck, type Layout } from '@core/schema'
 import { blankDeck, type SlideLayout } from '@core/sample'
@@ -15,7 +15,9 @@ import { setPath } from '@core/paths'
 import { sectionAt, sectionLabel } from '@core/controls'
 import { distinctColors } from '@core/color'
 import { ThemeContext } from './components/Theme'
-import { groupPath, replaceItems, scopeItems, setScopeItems, starterObject } from '@core/edit'
+import { groupPath, replaceItems, scopeItems, setScopeItems, slidesUsing, starterObject } from '@core/edit'
+import { deckAssets } from '@core/exportHtml'
+import { MissingMediaContext, ReportMissingContext } from './components/Media'
 import type { ImportedAsset, MenuAction, PresentBroadcast, UpdateStatus } from './env'
 import type { Intent } from '@core/present'
 import { NotesPane } from './components/Notes'
@@ -42,6 +44,8 @@ import { AppMark, Home } from './components/Home'
 import { SavedVersion, VersionsPanel, versionName } from './components/Versions'
 import type { VersionEntry } from '@core/versions'
 import { autosaveStopped, setBeforeClose } from './session'
+import { matchShortcut } from '@core/shortcuts'
+import { AboutSheet, ShortcutsSheet } from './components/HelpSheets'
 import { IconArrange, IconArrow, IconChevron, IconEquation, IconImage, IconLine, IconOpen, IconPlay, IconRedo, IconShape, IconSlide, IconText, IconUndo, IconVideo } from './components/Icons'
 import { Banner, Button, Chip, Dialog, Icon, IconButton, Thumbnail, Toast, Toasts } from './ui'
 
@@ -51,6 +55,9 @@ const isTextField = (el: Element | null): boolean =>
   el instanceof HTMLTextAreaElement ||
   (el instanceof HTMLInputElement && !['checkbox', 'color', 'button'].includes(el.type)) ||
   (el instanceof HTMLElement && el.isContentEditable)
+
+/** What the breadcrumb calls a group: its name, or "Group 2" for the id group-2. */
+const groupLabel = (g: Component): string => g.name ?? (/^group-(\d+)$/.test(g.id) ? `Group ${g.id.slice(6)}` : 'Group')
 
 /** A text box or shape with the text from its editor. */
 function withText(c: Component, r: Committed): Component {
@@ -118,6 +125,15 @@ export function App(): React.JSX.Element {
   /** A question in the middle of the window. `leave` holds what to do if the user goes on without saving. */
   const [ask, setAsk] = useState<{ kind: 'leave'; go: () => void } | { kind: 'notSaved' } | { kind: 'copied'; path: string; name: string } | null>(null)
   const [slideIndex, setSlideIndex] = useState(0)
+  /** Media files of the open presentation that were not on disk when it opened (and have not been relinked since). */
+  const [missing, setMissing] = useState<string[]>([])
+  const missingSet = useMemo(() => new Set(missing), [missing])
+  /** A picture or video failed to load while editing: it gets Relink… too (the bar is only for what was missing on open). */
+  const reportMissing = useCallback((src: string) => setMissing((m) => (m.includes(src) ? m : [...m, src])), [])
+  /** The bar was dismissed: the placeholders stay, the bar does not come back until the next open. */
+  const [missingBar, setMissingBar] = useState(true)
+  /** Help > Keyboard Shortcuts (F1) or Help > About. */
+  const [sheet, setSheet] = useState<'shortcuts' | 'about' | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [enteredGroupId, setEnteredGroupId] = useState<string | null>(null)
   const [tool, setTool] = useState<Tool | null>(null)
@@ -419,6 +435,13 @@ export function App(): React.JSX.Element {
     setCroppingId(null)
     setPreviewId(null)
     setStatus(r.migrated ? { kind: 'info', text: `This older project now uses the file "${r.info.name}.scistage". The old project.json was kept as project.json.old.` } : null)
+    // Pictures and videos that are not on disk any more: one bar says how many, and Relink… on each fixes it.
+    setMissing([])
+    setMissingBar(true)
+    const owner = a.owner
+    void window.scistage.missingMedia(deckAssets(r.deck)).then((m) => {
+      if (auto.current.owner === owner) setMissing((prev) => [...new Set([...prev, ...m])])
+    })
   }
 
   /** Run something that leaves the open presentation, once its last changes are on disk. */
@@ -675,6 +698,28 @@ export function App(): React.JSX.Element {
     return false
   }
 
+  /** Relink… on a missing picture or video: pick the file again, and every use of the old one points at it. One undo step. */
+  const relink = async (src: string): Promise<void> => {
+    const r = await window.scistage.relinkMedia(src)
+    if (!r.ok) {
+      if ('error' in r) setStatus({ kind: 'error', text: r.error })
+      return
+    }
+    const done = execute('assets.relink', { from: src, to: r.assets[0]!.src }, { label: 'Relink' })
+    if (!done.ok) return
+    setMissing((m) => m.filter((x) => x !== src))
+    setStatus({ kind: 'info', text: done.result.count === 1 ? 'Relinked.' : `Relinked in ${done.result.count} places.` })
+  }
+  /** The bar's Show: the next slide that uses a missing file, with those objects selected. */
+  const showMissing = (): void => {
+    const on = slidesUsing(deck, missing)
+    if (on.length === 0) return setMissing([])
+    const to = on.find((i) => i > index) ?? on[0]!
+    const uses = (c: Component): boolean => (c.type === 'image' || c.type === 'video') && (missing.includes(c.props.src) || (c.type === 'video' && c.props.poster !== undefined && missing.includes(c.props.poster)))
+    goToSlide(to)
+    setSelectedIds(deck.slides[to]!.components.filter(uses).map((c) => c.id))
+  }
+
   /** Choose a picture for a background. It is copied into the project like any other picture. */
   const pickBackgroundImage = async (): Promise<string | null> => {
     const r = await window.scistage.pickMedia('image', false)
@@ -830,6 +875,18 @@ export function App(): React.JSX.Element {
   /** A picture or media file on the system clipboard comes first; otherwise the objects copied inside SciStage. */
   const pasteAny = async (): Promise<void> => {
     if (!(await insertFrom(window.scistage.pasteMedia()))) live.current.paste()
+  }
+  /**
+   * Ctrl+V. Files copied in Explorer come with the browser's paste event, as files whose place on disk the
+   * preload script can look up; they are inserted like files dragged in. Anything else goes the usual way.
+   */
+  const pasteFromEvent = async (files: File[]): Promise<void> => {
+    if (files.length > 0) {
+      const r = await window.scistage.importPasted(files)
+      if (r.ok) return void (await placeMedia(r.assets))
+      if ('error' in r) return setStatus({ kind: 'error', text: r.error })
+    }
+    await pasteAny()
   }
   const reorder = (to: 'front' | 'back' | 'forward' | 'backward'): void => {
     if (selectedItems.length > 0) execute('objects.reorder', { ...scope, ids: selectedItems.map((c) => c.id), to })
@@ -1020,6 +1077,8 @@ export function App(): React.JSX.Element {
   }
 
   const actions: Record<MenuAction, () => void> = {
+    shortcuts: () => setSheet('shortcuts'),
+    about: () => setSheet('about'),
     new: () => newPresentation(),
     open: () => open(),
     home: () => goHome(),
@@ -1099,6 +1158,15 @@ export function App(): React.JSX.Element {
   }
   const actionsRef = useRef(actions)
   actionsRef.current = actions
+  /** The breadcrumb: go back up to this group (null = the slide), with the group just left selected. */
+  const leaveTo = (groupId: string | null): void => {
+    if (editingId !== null) commitText()
+    const i = groupId === null ? -1 : scopePath.findIndex((g) => g.id === groupId)
+    const left = scopePath[i + 1]
+    setCroppingId(null)
+    setEnteredGroupId(groupId)
+    setSelectedIds(left ? [left.id] : [])
+  }
   const escape = (): void => {
     if (tool) {
       setTool(null)
@@ -1109,7 +1177,7 @@ export function App(): React.JSX.Element {
       setSelectedId(entered)
     } else setSelectedIds([])
   }
-  const liveNow = { toggleLock, owner: hist.owner, view, pres, editingId, entered, slideId: slide.id, presenting, showRole: show?.role ?? null, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
+  const liveNow = { openShortcuts: () => setSheet('shortcuts'), pasteFromEvent, toggleLock, owner: hist.owner, view, pres, editingId, entered, slideId: slide.id, presenting, showRole: show?.role ?? null, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
   const live = useRef(liveNow)
   live.current = liveNow
 
@@ -1117,7 +1185,7 @@ export function App(): React.JSX.Element {
     () =>
       window.scistage.onMenuAction((a) => {
         // On the Home screen only New and Open mean anything.
-        if (!live.current.presenting && (live.current.view === 'editor' || a === 'new' || a === 'open')) actionsRef.current[a]?.()
+        if (!live.current.presenting && (live.current.view === 'editor' || a === 'new' || a === 'open' || a === 'shortcuts' || a === 'about')) actionsRef.current[a]?.()
       }),
     []
   )
@@ -1127,68 +1195,87 @@ export function App(): React.JSX.Element {
       const s = live.current
       const run = actionsRef.current
       const ctrl = e.ctrlKey || e.metaKey
-      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key
 
       // Slide show keys are handled by usePresentKeys.
-      if (s.presenting || s.view !== 'editor') return
+      if (s.presenting) return
+      // F1 works on the Home screen too.
+      if (s.view !== 'editor') {
+        if (e.key === 'F1') return void (e.preventDefault(), s.openShortcuts())
+        return
+      }
 
-      // Shortcuts that work everywhere, including inside text boxes.
-      // Ctrl+S saves a numbered version. The work itself is saved all the time anyway.
-      if (ctrl && k === 's') return void (e.preventDefault(), run.saveVersion())
-      if (k === 'F5') return void (e.preventDefault(), e.shiftKey ? run.presentCurrent() : run.present())
-      if (ctrl && k === 'm') return void (e.preventDefault(), run.addSlide())
-
-      // Everything below would interfere with typing.
-      if (isTextField(document.activeElement)) return
+      // What each key means comes from the shortcut table in core/shortcuts.ts, which the F1 sheet shows too.
+      const typing = isTextField(document.activeElement)
+      const sc = matchShortcut(e, { slideshow: false, typing, selection: s.selectedItems.length > 0 })
 
       const handled = ((): boolean => {
-        // The Menu key and Shift+F10 open the right-click list for the selection (or for the slide).
-        if (k === 'ContextMenu' || (e.shiftKey && k === 'F10')) {
-          const sel = document.querySelector('main.canvas .overlay .selection')?.getBoundingClientRect()
-          const box = sel ?? document.querySelector('main.canvas .stage')?.getBoundingClientRect()
-          if (box) setMenu({ x: Math.round(box.left + Math.min(24, box.width / 2)), y: Math.round(box.top + Math.min(24, box.height / 2)), kind: sel ? 'object' : 'canvas' })
-          return true
-        }
-        if (ctrl && k === 'z') return e.shiftKey ? (run.redo(), true) : (run.undo(), true)
-        if (ctrl && k === 'y') return run.redo(), true
-        if (ctrl && k === 'c') return run.copy(), true
-        if (ctrl && k === 'x') return run.cut(), true
-        if (ctrl && k === 'v') return run.paste(), true
-        if (ctrl && k === 'a') return run.selectAll(), true
-        if (ctrl && e.shiftKey && k === 'l') return s.selectedItems.length > 0 && s.toggleLock(), true
-        if (ctrl && k === 'g') return e.shiftKey ? (run.ungroup(), true) : (run.group(), true)
-        // Ctrl+] and Ctrl+[ move one step in the stacking order; with Shift, all the way.
-        if (ctrl && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {
-          const up = e.code === 'BracketRight'
-          return (e.shiftKey ? (up ? run.bringFront : run.sendBack) : up ? run.bringForward : run.sendBackward)(), true
-        }
-        if (ctrl && k === 'd') return e.shiftKey ? (run.duplicateSlide(), true) : (run.duplicate(), true)
-        if (ctrl && k === 'b') return s.toggleText('bold'), true
-        if (ctrl && k === 'i') return s.toggleText('italic'), true
-        if (k === 'Delete' || k === 'Backspace') return run.delete(), true
-        if (k === 'Escape') return s.escape(), true
-        if (k === 'PageDown') return s.goToSlide(Math.min(s.index + 1, s.deck.slides.length - 1)), true
-        if (k === 'PageUp') return s.goToSlide(s.index - 1), true
-        if (s.selectedItems.length > 0) {
-          // Arrow keys nudge the selection; hold Shift for single-pixel steps.
-          const d = e.shiftKey ? 1 : 10
-          if (k === 'ArrowLeft') return s.nudge(-d, 0), true
-          if (k === 'ArrowRight') return s.nudge(d, 0), true
-          if (k === 'ArrowUp') return s.nudge(0, -d), true
-          if (k === 'ArrowDown') return s.nudge(0, d), true
-          if (s.selected && s.selected.type !== 'group' && (k === 'Enter' || k === 'F2')) return s.startEdit(s.selected.id), true
+        if (!sc) {
           // Typing on a selected shape starts writing its text, as in PowerPoint.
-          if (s.selected?.type === 'shape' && !ctrl && !e.altKey && e.key.length === 1) return s.startEdit(s.selected.id, e.key), true
-        } else {
-          if (k === 'ArrowDown') return s.goToSlide(Math.min(s.index + 1, s.deck.slides.length - 1)), true
-          if (k === 'ArrowUp') return s.goToSlide(s.index - 1), true
+          if (!typing && s.selected?.type === 'shape' && !ctrl && !e.altKey && e.key.length === 1) return s.startEdit(s.selected.id, e.key), true
+          return false
         }
-        return false
+        // Ctrl+V is left to the browser, which then sends a paste event: only that event carries files copied in Explorer. See onPaste.
+        if (sc.id === 'paste') return false
+        const d = sc.id.endsWith('1') ? 1 : 10
+        switch (sc.id) {
+          case 'contextMenu': {
+            // The Menu key and Shift+F10 open the right-click list for the selection (or for the slide).
+            const sel = document.querySelector('main.canvas .overlay .selection')?.getBoundingClientRect()
+            const box = sel ?? document.querySelector('main.canvas .stage')?.getBoundingClientRect()
+            if (box) setMenu({ x: Math.round(box.left + Math.min(24, box.width / 2)), y: Math.round(box.top + Math.min(24, box.height / 2)), kind: sel ? 'object' : 'canvas' })
+            return true
+          }
+          case 'toggleLock':
+            return s.selectedItems.length > 0 && s.toggleLock(), true
+          case 'bold':
+          case 'italic':
+            return s.toggleText(sc.id), true
+          case 'escape':
+            return s.escape(), true
+          case 'nextSlide':
+          case 'nextSlideArrow':
+            return s.goToSlide(Math.min(s.index + 1, s.deck.slides.length - 1)), true
+          case 'prevSlide':
+          case 'prevSlideArrow':
+            return s.goToSlide(s.index - 1), true
+          case 'nudgeLeft':
+          case 'nudgeLeft1':
+            return s.nudge(-d, 0), true
+          case 'nudgeRight':
+          case 'nudgeRight1':
+            return s.nudge(d, 0), true
+          case 'nudgeUp':
+          case 'nudgeUp1':
+            return s.nudge(0, -d), true
+          case 'nudgeDown':
+          case 'nudgeDown1':
+            return s.nudge(0, d), true
+          case 'editText':
+            return s.selected && s.selected.type !== 'group' ? (s.startEdit(s.selected.id), true) : false
+          case 'shortcuts':
+            return s.openShortcuts(), true
+        }
+        const act = run[sc.id as keyof typeof run] as (() => void) | undefined
+        if (!act) return false
+        act()
+        return true
       })()
       if (handled) e.preventDefault()
     }
+    // Ctrl+V and Edit > Paste from the browser's own menu: see pasteFromEvent. In a text box the browser pastes the text itself.
+    const onPaste = (e: ClipboardEvent): void => {
+      const s = live.current
+      if (s.presenting || s.view !== 'editor' || isTextField(document.activeElement)) return
+      e.preventDefault()
+      const files = Array.from(e.clipboardData?.files ?? [])
+      void s.pasteFromEvent(files)
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    document.addEventListener('paste', onPaste)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      document.removeEventListener('paste', onPaste)
+    }
   }, [])
 
   // Leaving fullscreen by other means also ends the presentation.
@@ -1467,9 +1554,11 @@ export function App(): React.JSX.Element {
     onCropApply: applyCrop,
     onCropCancel: () => setCroppingId(null),
     previewId,
-    onPreviewEnd: () => setPreviewId(null)
+    onPreviewEnd: () => setPreviewId(null),
+    onRelink: preview ? undefined : (src) => void relink(src)
   }
 
+  const sheets = sheet === 'shortcuts' ? <ShortcutsSheet onClose={() => setSheet(null)} /> : sheet === 'about' ? <AboutSheet onClose={() => setSheet(null)} /> : null
   const dialogs = ask && (
     <Dialog
       title={ask.kind === 'copied' ? 'Copy saved' : ask.kind === 'leave' ? 'Your latest changes aren’t saved' : 'Not saved'}
@@ -1543,12 +1632,15 @@ export function App(): React.JSX.Element {
         <UpdateBanner status={update} onDismiss={() => setUpdate({ state: 'idle' })} />
         <Home version={version} busy={opening} error={homeError} onNew={newPresentation} onOpen={open} onOpenItem={openListed} onOpenDropped={openDropped} />
         {dialogs}
+        {sheets}
       </>
     )
 
   const unsaved = saveState === 'failed' || saveState === 'outside' || (!!pres?.readOnly && deck !== auto.current.saved)
   return (
     <ThemeContext.Provider value={deck.theme}>
+    <MissingMediaContext.Provider value={missingSet}>
+    <ReportMissingContext.Provider value={reportMissing}>
     <div className="app">
       <div className="topbar">
         <button type="button" className="home-link" title="Home" aria-label="Home" onClick={goHome}>
@@ -1736,6 +1828,12 @@ export function App(): React.JSX.Element {
         </Banner>
       )}
 
+      {missing.length > 0 && missingBar && !preview && (
+        <Banner tone="warning" actions={<><Button onClick={showMissing}>Show</Button><Button onClick={() => setMissingBar(false)}>Dismiss</Button></>}>
+          {missing.length === 1 ? '1 media file is missing.' : `${missing.length} media files are missing.`} Use Relink… on each one to find it again.
+        </Banner>
+      )}
+
       <div className="workspace">
         <aside className="left-panel">
           <div className="left-head" role="tablist" aria-label="Left panel">
@@ -1882,9 +1980,32 @@ export function App(): React.JSX.Element {
       </div>
 
       <footer className="status">
-        <span>
-          Slide {index + 1} of {deck.slides.length}
-        </span>
+        {scopePath.length === 0 ? (
+          <span>
+            Slide {index + 1} of {deck.slides.length}
+          </span>
+        ) : (
+          // Inside a group: where you are, and a way back up to any level.
+          <nav className="breadcrumb" aria-label="Where you are editing">
+            <button type="button" onClick={() => leaveTo(null)}>
+              Slide {index + 1}
+            </button>
+            {scopePath.map((g, i) => (
+              <span key={g.id} className="crumb">
+                <span className="crumb-sep" aria-hidden="true">
+                  ›
+                </span>
+                {i === scopePath.length - 1 ? (
+                  <span aria-current="location">{groupLabel(g)}</span>
+                ) : (
+                  <button type="button" onClick={() => leaveTo(g.id)}>
+                    {groupLabel(g)}
+                  </button>
+                )}
+              </span>
+            ))}
+          </nav>
+        )}
         <span className={status?.kind ?? ''}>{status?.text ?? ''}</span>
         <span className="spacer" />
         <span>v{version}</span>
@@ -1896,6 +2017,7 @@ export function App(): React.JSX.Element {
         </Toasts>
       )}
       {dialogs}
+      {sheets}
 
       {miniOn && !wheel && selectedItems.length > 0 && !stageBusy && editingId === null && croppingId === null && tool === null && !preview && (
         <MiniToolbar
@@ -1963,6 +2085,8 @@ export function App(): React.JSX.Element {
         />
       )}
     </div>
+    </ReportMissingContext.Provider>
+    </MissingMediaContext.Provider>
     </ThemeContext.Provider>
   )
 }
