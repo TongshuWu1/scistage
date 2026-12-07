@@ -14,6 +14,7 @@ import type { Committed, RichEditor } from './RichEditor'
 import { backgroundCss, resolveColor, resolveFont, type Background, type Theme } from '@core/theme'
 import { ThemeContext, useAssetUrl, useTheme } from './Theme'
 import { drawnAsHtml, HtmlSlide, isHtmlSlide } from '../html/HtmlSlide'
+import { pageStateAt } from '@core/pageState'
 import { HtmlEditLayer, LightHtmlObject } from '../html/HtmlEditing'
 import type { HtmlTextEditor } from '../html/HtmlTextEditor'
 import type { CommandId } from '@core/commands'
@@ -427,22 +428,9 @@ export function Stage(props: {
   // Inside a group, positions are relative to the group's corner: "origin" converts to slide positions.
   /** Slides of an imported HTML deck are drawn in a shadow root (spec I); SciStage's own objects on them are drawn on top. */
   const htmlMode = pageMode
-  /** The slide as the HTML layer draws it: every object as it is after the click, also those not on the slide then (they keep their room). */
-  const htmlView = step === null ? slide : viewAt(slide, step)
-  /** How far a click has moved each object from where the saved slide has it. The HTML layer shifts objects in the page flow by this much. */
-  const htmlOffsets: Record<string, { x: number; y: number }> = {}
-  /** Text shown one paragraph per click: how many paragraphs are there after this click. */
-  const htmlParagraphs: Record<string, number> = {}
-  if (htmlMode) {
-    const home = props.home ?? slide
-    for (const c of htmlView.components) {
-      if (!drawnAsHtml(c)) continue
-      const was = home.components.find((x) => x.id === c.id)
-      if (was && was.type !== 'line' && c.type !== 'line' && (was.layout.x !== c.layout.x || was.layout.y !== c.layout.y)) htmlOffsets[c.id] = { x: c.layout.x - was.layout.x, y: c.layout.y - was.layout.y }
-      const cut = step === null ? null : objectAt(slide, c.id, step)
-      if (c.type === 'text' && cut?.type === 'text' && cut.props.content.length < c.props.content.length) htmlParagraphs[c.id] = cut.props.content.length
-    }
-  }
+  /** What the HTML layer draws at this click (shared with the exported page's player). */
+  const page = htmlMode ? pageStateAt(slide, step, { leaving, waiting, home: props.home ?? slide }) : null
+  const htmlView = page?.view ?? slide
   // Groups can sit inside groups; `path` is the chain from the slide down to the group being edited.
   // A group drawn by the HTML layer is edited there, so SciStage's own layer stays at slide level.
   const entered = editing?.enteredGroupId ? groupPath(slide, editing.enteredGroupId) : []
@@ -844,11 +832,11 @@ export function Stage(props: {
             state={{
               step,
               // At any depth: an imported object inside a group can appear and leave on its own (spec I 8).
-              hidden: step === null ? [] : allIds(slide.components).filter((id) => !isVisibleAt(slide, id, step) && !leaving(id) && !waiting.includes(id)),
+              hidden: page?.hidden ?? [],
               waiting,
               ghosts: editing?.ghostIds && editing.ghostIds.length > 0 ? { ids: editing.ghostIds, hide: !!editing.hideGhosts } : undefined,
-              offsets: htmlOffsets,
-              paragraphs: htmlParagraphs,
+              offsets: page?.offsets ?? {},
+              paragraphs: page?.paragraphs ?? {},
               editing: !!editing,
               playVideos: !editing && step !== null && !props.stillVideos,
               editingId: editing?.editingId ?? null,

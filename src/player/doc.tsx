@@ -1,13 +1,13 @@
 import { StrictMode, useEffect, useReducer, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { rewriteDeckCss } from '@core/css'
-import { isVisibleAt } from '@core/motion'
 import { applyIntent, presentKey, type Intent, type PresentState } from '@core/present'
 import { parseDeck, type Deck } from '@core/schema'
 import { resolveColor } from '@core/theme'
 import { Controls, useMouseActivity } from '../renderer/src/components/Controls'
 import tokensCss from '../renderer/src/theme/tokens.css?inline'
 import controlsCss from '../renderer/src/components/controls.css?inline'
+import { PageShow } from './docShow'
 
 /**
  * The player of an exported HTML deck (spec I 9 and 7.4). The page is the deck itself: its <html>, <body>,
@@ -31,6 +31,9 @@ html.ss-html.ss-frame { position: relative !important; left: var(--ss-left, 0px)
 [data-ss-free] { box-sizing: border-box; margin: 0 !important; }
 :where([data-ss-freebox]) { position: relative; }
 [data-ss-hidden] { visibility: hidden !important; }
+[data-ss-waiting] { visibility: hidden; }
+[data-ss-trigger] { cursor: pointer; }
+[data-ss-trigger]:focus { outline: none; }
 ss-ui { display: contents; }`
 
 /** Decode base64 in pieces, so a large video does not need one giant intermediate string. */
@@ -51,14 +54,14 @@ function toBlobUrl(base64: string, mime: string): string {
  * A one-file export carries its pictures, videos and fonts as base64 blocks. The markup and CSS keep their
  * readable addresses (assets/…); here they are pointed at the embedded copies. A folder export has none.
  */
-function pointAtEmbeddedFiles(): void {
+function pointAtEmbeddedFiles(): Map<string, string> {
   const urls = new Map<string, string>()
   for (const el of document.querySelectorAll<HTMLScriptElement>('script[data-asset]')) {
     const name = el.dataset['asset']
     if (name) urls.set(name, toBlobUrl(el.textContent ?? '', el.dataset['mime'] ?? 'application/octet-stream'))
     el.textContent = ''
   }
-  if (urls.size === 0) return
+  if (urls.size === 0) return urls
   const swap = (v: string): string => urls.get(v) ?? v
   const inCss = (css: string): string => css.replace(/url\(\s*(["']?)(assets\/[^"')]+)\1\s*\)/g, (all, _q: string, src: string) => (urls.has(src) ? `url("${urls.get(src)!}")` : all))
   for (const el of document.querySelectorAll<HTMLElement>('[src^="assets/"], [poster^="assets/"], [data-ss-poster^="assets/"], [href^="assets/"]')) {
@@ -69,6 +72,7 @@ function pointAtEmbeddedFiles(): void {
   }
   for (const el of document.querySelectorAll<HTMLElement>('[style*="assets/"]')) el.setAttribute('style', inCss(el.getAttribute('style') ?? ''))
   for (const el of document.querySelectorAll('style')) if (el.textContent?.includes('assets/')) el.textContent = inCss(el.textContent)
+  return urls
 }
 
 /** The deck CSS to its container form, the frame classes on, and the fit to the window. Done once. */
@@ -97,11 +101,11 @@ export function stripIndentation(root: Element): void {
   for (const t of drop) t.remove()
 }
 
-function prepare(deck: Deck): void {
+function prepare(deck: Deck): Map<string, string> {
   const { width: W, height: H } = deck.canvas
   const sheet = document.getElementById('ss-deck-css')
   if (sheet) sheet.textContent = rewriteDeckCss(sheet.textContent ?? '', { size: deck.canvas }).css
-  pointAtEmbeddedFiles()
+  const urls = pointAtEmbeddedFiles()
   const fix = document.createElement('style')
   fix.id = 'ss-player-fix'
   fix.textContent = FIX(W, H, deck.styles?.rem ?? 16)
@@ -125,17 +129,11 @@ function prepare(deck: Deck): void {
   }
   fit()
   addEventListener('resize', fit)
-}
-
-/** Which slide root shows, and which of its objects are there at this click. */
-function show(deck: Deck, state: PresentState): void {
-  const slide = deck.slides[state.slide]
-  for (const root of document.querySelectorAll<HTMLElement>('[data-ss-root]')) root.toggleAttribute('data-ss-current', root.dataset['ssSlide'] === slide?.id)
-  if (!slide) return
-  const root = document.querySelector(`[data-ss-slide="${CSS.escape(slide.id)}"]`)
-  for (const el of root?.querySelectorAll<HTMLElement>('[data-ss-id]') ?? []) el.toggleAttribute('data-ss-hidden', !isVisibleAt(slide, el.dataset['ssId']!, state.step))
-  document.documentElement.dataset['ssSlide'] = String(state.slide + 1)
-  document.documentElement.dataset['ssStep'] = String(state.step)
+  // The ring around an object that can be clicked (spec A3) is in the colour of the deck's controls.
+  const ring = resolveColor(deck.controls.color, deck.theme)
+  document.documentElement.style.setProperty('--ss-trigger-ring', ring)
+  document.documentElement.style.setProperty('--ss-trigger-glow', `color-mix(in srgb, ${ring} 25%, transparent)`)
+  return urls
 }
 
 /** "#7" = slide 7, "#slide-id" = the slide with that id. */
@@ -149,7 +147,7 @@ function slideFromHash(deck: Deck): number | null {
 
 type Action = Intent | { type: 'at'; slide: number; step: number }
 
-function Player({ deck }: { deck: Deck }): React.JSX.Element {
+function Player({ deck, show }: { deck: Deck; show: PageShow }): React.JSX.Element {
   const [state, dispatch] = useReducer(
     (s: PresentState, a: Action): PresentState => {
       if (a.type !== 'at') return applyIntent(deck, s, a)
@@ -173,7 +171,7 @@ function Player({ deck }: { deck: Deck }): React.JSX.Element {
     else void document.documentElement.requestFullscreen?.().catch(() => undefined)
   }
 
-  useEffect(() => show(deck, state), [deck, state])
+  useEffect(() => show.go({ slide: state.slide, step: state.step }), [show, state.slide, state.step])
   useEffect(() => {
     const on = (): void => setFullscreen(document.fullscreenElement !== null)
     document.addEventListener('fullscreenchange', on)
@@ -265,8 +263,9 @@ function start(): void {
     return
   }
   const deck = parsed.deck
-  prepare(deck)
-  show(deck, { slide: slideFromHash(deck) ?? 0, step: 0, black: null })
+  const urls = prepare(deck)
+  const show = new PageShow(deck, (src) => urls.get(src) ?? src)
+  show.go({ slide: slideFromHash(deck) ?? 0, step: 0 })
   const host = document.createElement('ss-ui')
   document.documentElement.append(host)
   const shadow = host.attachShadow({ mode: 'open' })
@@ -280,7 +279,7 @@ function start(): void {
   shadow.append(mount)
   createRoot(mount).render(
     <StrictMode>
-      <Player deck={deck} />
+      <Player deck={deck} show={show} />
     </StrictMode>
   )
 }

@@ -194,9 +194,8 @@ export function setupHtmlExport(): void {
     if (!parsed.ok) return { ok: false, error: parsed.error }
     const deck = parsed.deck
     // An imported HTML deck comes with its slides drawn as markup: its page is the deck itself.
-    // The readable page (spec I 9) does not play click animations yet (I6 step 3c), so it stays
-    // behind a switch until then; exports keep the earlier player, which does.
-    const slides = process.env['SCISTAGE_DOC_EXPORT'] === '1' && isSlideMarkup(slidesRaw) && deck.styles ? slidesRaw : null
+    // An imported deck is exported as its own readable page (spec I 9); without the slides' markup, the earlier player.
+    const slides = isSlideMarkup(slidesRaw) && deck.styles ? slidesRaw : null
     try {
       const { found, missing } = await findAssets(deck)
       // base64 makes embedded files a third larger; the player and fonts add about 2 MB.

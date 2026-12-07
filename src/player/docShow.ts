@@ -1,0 +1,291 @@
+import { leavesOn, isVisibleAt } from '@core/motion'
+import { pageStateAt } from '@core/pageState'
+import { clickables, clickTrigger, enteringByTrigger, openTrigger } from '@core/triggers'
+import type { Deck, Slide } from '@core/schema'
+import { staticSlideMarkup } from '../renderer/src/html/staticSlide'
+import { playClick, playTrigger, type Playing, type TriggerRun } from '../renderer/src/motion/play'
+
+/**
+ * Clicks and triggers in the exported page (spec I 9, step 3c). The page holds each slide as the editor draws
+ * it with everything showing. At each click the same components draw the slide again as it is then (the
+ * app's own computation, core/pageState), and only what changed between the two drawings is written onto the
+ * page's elements. The rest of the page is never touched, so what the deck's own code did to its elements
+ * stays. A click forward plays with the app's own animation code (motion/play.ts); any other move jumps.
+ */
+
+/** Attributes the player itself puts on the page; a drawing never takes them away. */
+const OWN = new Set(['data-ss-current', 'data-ss-trigger', 'tabindex', 'role', 'aria-label'])
+
+function parse(markup: string): Element | null {
+  const tpl = document.createElement('template')
+  tpl.innerHTML = markup
+  return tpl.content.firstElementChild
+}
+
+/** Inline style as declarations, so a change to one leaves the others (and the deck code's) alone. */
+function decls(style: string | null): Map<string, string> {
+  const d = document.createElement('div').style
+  d.cssText = style ?? ''
+  const out = new Map<string, string>()
+  for (let i = 0; i < d.length; i++) {
+    const k = d.item(i)
+    out.set(k, `${d.getPropertyValue(k)}${d.getPropertyPriority(k) ? ' !important' : ''}`)
+  }
+  return out
+}
+
+/** Write onto `live` what changed from drawing `was` to drawing `now` (the three have the same shape). */
+function patch(live: Element, was: Element, now: Element): void {
+  const names = new Set([...was.getAttributeNames(), ...now.getAttributeNames()])
+  for (const n of names) {
+    if (OWN.has(n)) continue
+    const [a, b] = [was.getAttribute(n), now.getAttribute(n)]
+    if (a === b) continue
+    if (n === 'style' && (live instanceof HTMLElement || live instanceof SVGElement)) {
+      const [da, db] = [decls(a), decls(b)]
+      const style = live.style
+      for (const k of da.keys()) if (!db.has(k)) style.removeProperty(k)
+      for (const [k, v] of db) {
+        if (da.get(k) === v) continue
+        const important = v.endsWith(' !important')
+        style.setProperty(k, important ? v.slice(0, -11) : v, important ? 'important' : '')
+      }
+      continue
+    }
+    if (b === null) live.removeAttribute(n)
+    else live.setAttribute(n, b)
+  }
+  const [wk, nk] = [[...was.children], [...now.children]]
+  if (wk.length !== nk.length || wk.some((k, i) => k.tagName !== nk[i]!.tagName)) {
+    // The drawing itself changed shape (a Change set new words): only text without elements inside is redrawn.
+    if (wk.length === 0 && nk.length === 0 && was.textContent !== now.textContent) live.textContent = now.textContent
+    return
+  }
+  if (wk.length === 0) {
+    if (was.textContent !== now.textContent && live.children.length === 0) live.textContent = now.textContent
+    return
+  }
+  const lk = [...live.children]
+  // The deck's code may have added or taken away elements: then the children are found by identity, or left as they are.
+  const same = lk.length === wk.length && lk.every((k, i) => k.tagName === wk[i]!.tagName)
+  wk.forEach((w, i) => {
+    const id = w.getAttribute('data-ss-id')
+    const l = same ? lk[i] : id ? live.querySelector(`[data-ss-id="${CSS.escape(id)}"]`) : null
+    if (l) patch(l, w, nk[i]!)
+  })
+}
+
+export interface ShowAt {
+  slide: number
+  step: number
+}
+
+export class PageShow {
+  private readonly deck: Deck
+  private readonly assetUrl: (src: string) => string
+  /** The slide as last drawn onto the page, by slide id (at first: everything showing, as written). */
+  private readonly drawn = new Map<string, Element>()
+  private at: ShowAt | null = null
+  private playing: Playing | null = null
+  private left = new Set<string>()
+  private opener: { slide: string; run: TriggerRun } | null = null
+  private readonly runs = new Map<string, { run: TriggerRun; open: boolean }>()
+  private marked: Element[] = []
+
+  constructor(deck: Deck, assetUrl: (src: string) => string) {
+    this.deck = deck
+    this.assetUrl = assetUrl
+    document.addEventListener('click', this.onClick, true)
+    document.addEventListener('keydown', this.onKey, true)
+    document.addEventListener('pointerover', this.onOver)
+    document.addEventListener('focusin', this.onOver)
+    document.addEventListener('pointerout', this.onOut)
+    document.addEventListener('focusout', this.onOut)
+  }
+
+  // ---- the ring around a clickable object (spec A3): an element of its own over the page, so the deck's element is never styled
+  private ringEl: HTMLElement | null = null
+  private ringOn: Element | null = null
+  private ringLoop = 0
+
+  private ring(): HTMLElement {
+    if (this.ringEl) return this.ringEl
+    const host = document.createElement('ss-ring')
+    host.style.cssText = 'display: contents'
+    const shadow = host.attachShadow({ mode: 'open' })
+    const div = document.createElement('div')
+    div.style.cssText = 'position: fixed; pointer-events: none; z-index: 2147482000; display: none; box-sizing: border-box; zoom: calc(1 / var(--ss-zoom, 1)); outline: 2px solid var(--ss-trigger-ring); box-shadow: 0 0 14px 6px var(--ss-trigger-glow);'
+    div.className = 'trigger-ring'
+    shadow.append(div)
+    document.documentElement.append(host)
+    this.ringEl = div
+    return div
+  }
+
+  private placeRing = (): void => {
+    const el = this.ringOn
+    const ring = this.ring()
+    if (!el || !el.isConnected || !el.hasAttribute('data-ss-trigger')) {
+      ring.style.display = 'none'
+      this.ringLoop = 0
+      return
+    }
+    // Rectangles are in the window's pixels; the ring is counter-zoomed, so it is placed in them too.
+    const r = el.getBoundingClientRect()
+    const k = Number(getComputedStyle(document.documentElement).getPropertyValue('--ss-zoom')) || 1
+    const radius = getComputedStyle(el).borderRadius
+    Object.assign(ring.style, { display: 'block', left: `${r.left - 4}px`, top: `${r.top - 4}px`, width: `${r.width + 8}px`, height: `${r.height + 8}px`, borderRadius: /^[\d.]+px$/.test(radius) ? `${parseFloat(radius) * k + 4}px` : radius })
+    this.ringLoop = requestAnimationFrame(this.placeRing)
+  }
+
+  private readonly onOver = (e: Event): void => {
+    const el = e.composedPath().find((n): n is Element => n instanceof Element && n.hasAttribute('data-ss-trigger')) ?? null
+    if (el === this.ringOn) return
+    this.ringOn = el
+    cancelAnimationFrame(this.ringLoop)
+    this.placeRing()
+  }
+
+  private readonly onOut = (e: Event): void => {
+    const to = (e as PointerEvent | FocusEvent).relatedTarget
+    if (to instanceof Element && this.ringOn?.contains(to)) return
+    this.ringOn = null
+    cancelAnimationFrame(this.ringLoop)
+    this.placeRing()
+  }
+
+  private rootOf(slide: Slide): HTMLElement | null {
+    return document.querySelector<HTMLElement>(`[data-ss-root][data-ss-slide="${CSS.escape(slide.id)}"]`)
+  }
+
+  private reduced(): boolean {
+    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  }
+
+  /** Draw the slide as it is at `step` (with `leaving` objects still there) and write the difference onto the page. */
+  private draw(slide: Slide, step: number, leaving: (id: string) => boolean): void {
+    const root = this.rootOf(slide)
+    if (!root) return
+    const state = pageStateAt(slide, step, { leaving, waiting: enteringByTrigger(slide, step) })
+    const now = parse(staticSlideMarkup(this.deck, state.view, this.assetUrl, { step, hidden: state.hidden, waiting: enteringByTrigger(slide, step), offsets: state.offsets, paragraphs: state.paragraphs, playVideos: true }))
+    const was = this.drawn.get(slide.id) ?? parse(staticSlideMarkup(this.deck, slide, this.assetUrl))
+    if (!now || !was) return
+    patch(root, was, now)
+    this.drawn.set(slide.id, now)
+  }
+
+  /** Go to a slide and click. A single click forward on the same slide plays; anything else is there at once. */
+  go(to: ShowAt): void {
+    const slide = this.deck.slides[to.slide]
+    const from = this.at
+    if (from && from.slide === to.slide && from.step === to.step) return
+    this.at = to
+    this.playing?.stop()
+    this.playing = null
+    for (const r of this.runs.values()) r.run.cancel()
+    this.runs.clear()
+    const changedSlide = !from || from.slide !== to.slide
+    if (changedSlide) {
+      this.opener?.run.cancel()
+      this.opener = null
+    }
+    for (const root of document.querySelectorAll<HTMLElement>('[data-ss-root]')) root.toggleAttribute('data-ss-current', root.dataset['ssSlide'] === slide?.id)
+    document.documentElement.dataset['ssSlide'] = String(to.slide + 1)
+    document.documentElement.dataset['ssStep'] = String(to.step)
+    if (!slide) return
+    const root = this.rootOf(slide)
+    const animate = !!from && !changedSlide && to.step === from.step + 1 && !this.reduced()
+    this.left = new Set()
+    const step = to.step
+    const leaving = (id: string): boolean => animate && leavesOn(slide, id) === step && isVisibleAt(slide, id, step - 1) && !this.left.has(id)
+    this.draw(slide, step, leaving)
+    if (animate && root) {
+      const stage = document.createElement('div') // SciStage's own objects (step 4) are not on exported pages yet.
+      this.playing = playClick(stage, slide, step, this.deck.theme, this.deck, (id) => {
+        if (this.at !== to) return
+        this.left.add(id)
+        this.draw(slide, step, leaving)
+      }, root)
+    }
+    this.markTriggers(slide, step)
+    // The slide's open trigger plays when the slide opens and loops across its clicks until the slide is left.
+    const opener = openTrigger(slide)
+    if (opener && root && !this.opener) {
+      const loops = this.reduced() || opener.loop === false ? 1 : opener.loop === true ? Infinity : opener.loop
+      this.opener = { slide: slide.id, run: playTrigger(document.createElement('div'), slide, step, opener.items, this.deck.theme, this.deck, loops, root) }
+    }
+  }
+
+  /** Objects with a click trigger on this click can be clicked, tabbed to and pressed with Enter. */
+  private markTriggers(slide: Slide, step: number): void {
+    for (const el of this.marked) for (const a of ['data-ss-trigger', 'tabindex', 'role']) el.removeAttribute(a)
+    this.marked = []
+    const root = this.rootOf(slide)
+    if (!root) return
+    for (const { id } of clickables(slide, step)) {
+      const el = root.querySelector(`[data-ss-id="${CSS.escape(id)}"]`)
+      if (!el) continue
+      el.setAttribute('data-ss-trigger', '')
+      el.setAttribute('tabindex', '0')
+      el.setAttribute('role', 'button')
+      this.marked.push(el)
+    }
+  }
+
+  /** The presenter clicked (or pressed Enter on) an object with a click trigger. */
+  press(id: string): void {
+    const at = this.at
+    const slide = at ? this.deck.slides[at.slide] : undefined
+    const t = slide ? clickTrigger(slide, id) : null
+    const root = slide ? this.rootOf(slide) : null
+    if (!at || !slide || !t || !root) return
+    const had = this.runs.get(id)
+    if (t.mode === 'toggle' && had) {
+      // Open → close, closing → open again: from wherever it is now, never queued.
+      had.open = !had.open
+      if (this.reduced()) {
+        if (had.open) had.run.finishNow()
+        else {
+          had.run.cancel()
+          this.runs.delete(id)
+        }
+        return
+      }
+      void had.run.reverse().then(() => {
+        if (this.runs.get(id) === had && !had.open) {
+          had.run.cancel()
+          this.runs.delete(id)
+        }
+      })
+      return
+    }
+    had?.run.cancel()
+    const run = playTrigger(document.createElement('div'), slide, at.step, t.items, this.deck.theme, this.deck, 1, root)
+    if (this.reduced()) run.finishNow()
+    this.runs.set(id, { run, open: true })
+  }
+
+  private triggerOf(e: Event): string | null {
+    const el = e.composedPath().find((n): n is Element => n instanceof Element && n.hasAttribute('data-ss-trigger'))
+    return el?.getAttribute('data-ss-id') ?? null
+  }
+
+  /** A click on a trigger object plays it, and never moves the show on. */
+  private readonly onClick = (e: MouseEvent): void => {
+    if (e.button !== 0) return
+    const id = this.triggerOf(e)
+    if (!id) return
+    e.preventDefault()
+    e.stopPropagation()
+    this.press(id)
+  }
+
+  private readonly onKey = (e: KeyboardEvent): void => {
+    if (e.key !== 'Enter' && e.key !== ' ') return
+    const id = this.triggerOf(e)
+    if (!id) return
+    e.preventDefault()
+    e.stopPropagation()
+    this.press(id)
+  }
+}

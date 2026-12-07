@@ -17,9 +17,8 @@ const file = join(dir, 'HTML deck.scistage')
 copyFileSync(fixture('html-deck.scistage'), file)
 const deck = JSON.parse(readFileSync(file, 'utf8'))
 
-// A low size limit, so the app asks each time: one file first, then a folder. The readable page is behind
-// SCISTAGE_DOC_EXPORT until it plays click animations (I6 step 3c).
-const s = await launchApp({ SCISTAGE_EXPORT_LIMIT_MB: '0.01', SCISTAGE_DOC_EXPORT: '1' }, { library, home: true })
+// A low size limit, so the app asks each time: one file first, then a folder.
+const s = await launchApp({ SCISTAGE_EXPORT_LIMIT_MB: '0.01' }, { library, home: true })
 const { win } = s
 const wait = (ms) => win.waitForTimeout(ms)
 await s.stubOpen([file])
