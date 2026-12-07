@@ -189,6 +189,12 @@ function Choose({ job, probe, size, onSize, onCancel, onImport }: { job: ImportP
                   Clicks inside slides
                 </span>
               )}
+              {probe.pressable && !probe.clicks && (
+                <span className="imp-pill">
+                  <span className="imp-dot" />
+                  Things that open or change when clicked
+                </span>
+              )}
               {probe.canvases > 0 && (
                 <span className="imp-pill">
                   <span className="imp-dot" />
@@ -346,12 +352,12 @@ function Report({ summary: s, onReport, onEdit }: { summary: ImportSummary; onRe
         <div className="imp-kpis">
           <div className="imp-kpi">
             <div className="imp-kpi-v">{s.same === null ? '—' : `${s.same} / ${s.checked}`}</div>
-            <div className="imp-kpi-k">slides look the same</div>
-            <div className="imp-kpi-s">{s.same === null ? 'could not be checked' : s.different.length > 0 ? `${s.different.length} need a look (below)` : 'all of them'}</div>
+            <div className="imp-kpi-k">{s.checked === 1 ? 'slide looks the same' : 'slides look the same'}</div>
+            <div className="imp-kpi-s">{s.same === null ? 'could not be checked' : s.different.length > 0 ? `${s.different.length} ${s.different.length === 1 ? 'needs' : 'need'} a look (below)` : 'all of them'}</div>
           </div>
           <div className="imp-kpi">
             <div className="imp-kpi-v">{s.editable}</div>
-            <div className="imp-kpi-k">objects you can edit by clicking</div>
+            <div className="imp-kpi-k">{s.editable === 1 ? 'object you can edit by clicking' : 'objects you can edit by clicking'}</div>
             <div className="imp-meter" aria-hidden="true">
               <i style={{ width: `${Math.round(share * 100)}%` }} />
             </div>
@@ -359,12 +365,12 @@ function Report({ summary: s, onReport, onEdit }: { summary: ImportSummary; onRe
           </div>
           <div className="imp-kpi">
             <div className="imp-kpi-v">{s.clicks}</div>
-            <div className="imp-kpi-k">clicks inside slides</div>
-            <div className="imp-kpi-s">{s.clicks === 0 ? 'every slide shows at once' : 'recorded; for now every slide shows at once'}</div>
+            <div className="imp-kpi-k">{s.clicks === 1 ? 'click inside slides' : 'clicks inside slides'}</div>
+            <div className="imp-kpi-s">{s.clicks === 0 ? 'every slide shows at once' : s.beats >= s.clicks ? 'each plays in the slide show' : `${s.beats} ${s.beats === 1 ? 'plays' : 'play'} in the slide show; the rest are listed below`}</div>
           </div>
           <div className="imp-kpi">
             <div className="imp-kpi-v">{s.copied}</div>
-            <div className="imp-kpi-k">files copied in</div>
+            <div className="imp-kpi-k">{s.copied === 1 ? 'file copied in' : 'files copied in'}</div>
             <div className={`imp-kpi-s ${s.missing.length > 0 ? 'warn' : ''}`}>{s.missing.length} missing</div>
           </div>
         </div>
@@ -414,8 +420,17 @@ function Report({ summary: s, onReport, onEdit }: { summary: ImportSummary; onRe
           </ul>
         </Section>
         <Section title="Scripts kept and dropped" count={`${s.scripts.kept} kept · ${s.scripts.dropped.length} dropped`}>
-          <p>The deck's own code does not come along yet: its live demos show as pictures of how they looked.</p>
-          <ul>{s.scripts.dropped.map((d, k) => <li key={k}>{d}</li>)}</ul>
+          {s.scripts.kept > 0 ? (
+            <p>
+              The deck's own code is kept with the deck{s.scripts.data > 0 ? `, with ${plural(s.scripts.data, 'data block')} it reads` : ''}. It never runs in the editor, and the
+              slide show can't run it yet, so its live demos show as pictures of how they looked.
+            </p>
+          ) : (
+            <p>No code of the deck's own is kept: its live demos show as pictures of how they looked.</p>
+          )}
+          {s.scripts.dropped.length > 0 && (
+            <ul>{s.scripts.dropped.map((d, k) => <li key={k}>{`${d.name}: ${d.why}`}</li>)}</ul>
+          )}
         </Section>
         {s.notMapped.length > 0 && (
           <Section title="Not brought in yet" count={String(s.notMapped.length)}>
