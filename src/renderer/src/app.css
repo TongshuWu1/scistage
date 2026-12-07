@@ -455,3 +455,8 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .html-hover { outline: calc(1px * var(--inv)) solid color-mix(in srgb, var(--accent) 70%, transparent); }
 .live-badge { transform: translate(calc(-100% - 6px * var(--inv)), calc(6px * var(--inv))); padding: 0 calc(7px * var(--inv)); height: calc(20px * var(--inv)); font: 600 calc(11px * var(--inv))/calc(20px * var(--inv)) var(--font-ui); white-space: nowrap; color: var(--step-text); background: var(--step-bg); border: calc(1px * var(--inv)) solid var(--step-border); border-radius: calc(10px * var(--inv)); }
 .thumb .html-overlay { display: none; }
+/* Problems in the deck's own code (spec I3): a quiet count in the bar, never a dialog. */
+.pv-code-errors { position: relative; }
+.pv-bar .pv-code-errors-count { border-color: transparent; background: transparent; color: var(--warning); }
+.pv-code-errors-list { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 2; width: 420px; max-height: 240px; overflow: auto; margin: 0; padding: var(--sp-2) var(--sp-3); list-style: none; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); box-shadow: var(--shadow-pop); font: 400 13px/1.45 var(--font-code); color: var(--text); }
+.pv-code-errors-list li + li { margin-top: 6px; }

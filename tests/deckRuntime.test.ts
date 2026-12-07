@@ -123,6 +123,23 @@ describe('deck runtime in the show frame', () => {
     expect(out.filter((m) => m.type === 'ss:key')).toEqual([{ type: 'ss:key', key: 'ArrowRight', code: 'ArrowRight', shift: false, ctrl: false, alt: false, meta: false }])
     expect(right.defaultPrevented).toBe(true)
   })
+  it('a click on the slide moves the show, a click on a demo control does not', () => {
+    const win = new HappyWindow()
+    win.document.body.innerHTML = '<section data-ss-root><p id="t">text</p><div id="knob"><span id="in">x</span></div><button id="b">Run</button></section>'
+    const out: RuntimeMessage[] = []
+    deckRuntime(win as unknown as Window & typeof globalThis, { post: (m) => out.push(m), listen: true })
+    // Deck code after the runtime: a listener on an element marks it as the demo's.
+    win.document.getElementById('knob')!.addEventListener('mousedown', () => undefined)
+    const click = (id: string, type = 'click'): void => void win.document.getElementById(id)!.dispatchEvent(new win.MouseEvent(type, { bubbles: true, cancelable: true, composed: true }))
+    click('t')
+    click('in')
+    click('b')
+    click('t', 'contextmenu')
+    expect(out.filter((m) => m.type === 'ss:click')).toEqual([
+      { type: 'ss:click', button: 'left' },
+      { type: 'ss:click', button: 'right' }
+    ])
+  })
 })
 
 describe('deck runtime as a script', () => {

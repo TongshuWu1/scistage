@@ -12,6 +12,8 @@ export interface PresentBroadcast {
   role: PresentRole
   /** True while the separate presenter window (Alt+P) is open. */
   presenterWindow: boolean
+  /** What went wrong in the deck's code during this show (spec I3), for the presenter view's corner. */
+  codeErrors?: string[]
 }
 
 export interface ImportedAsset {
@@ -102,8 +104,10 @@ declare global {
       savePoster(png: Uint8Array): Promise<AssetResult>
       clearClipboard(): void
       startPresenting(deckJson: string, slide: number): Promise<{ ok: true } | { ok: false; error: string }>
-      presentInfo(): Promise<{ deckJson: string; state: PresentState; role: PresentRole } | null>
+      presentInfo(): Promise<{ deckJson: string; state: PresentState; role: PresentRole; codeErrors: string[] } | null>
       presentIntent(intent: Intent): void
+      presentPlayer(): Promise<string | null>
+      presentCodeError(text: string): void
       onPresentState(cb: (s: PresentBroadcast | null) => void): () => void
       mcpInfo(): Promise<McpInfo>
       mcpSetEnabled(on: boolean): Promise<McpState>

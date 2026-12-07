@@ -7,7 +7,7 @@ import { Arrange, HtmlIdentity } from './html'
 export { AssetRef }
 
 /** Current on-disk format version. Bump it and add a migration when the format changes. */
-export const SCHEMA_VERSION = 5
+export const SCHEMA_VERSION = 7
 
 const id = z.string().min(1)
 
@@ -363,6 +363,30 @@ export const DeckStyles = z.object({
 /** One of the deck's own font files (in assets/). */
 export const DeckFont = z.object({ family: z.string().min(1), weight: z.string().default('400'), style: z.string().default('normal'), file: AssetRef })
 
+/**
+ * A script of an imported deck that SciStage keeps (spec I 7.1), in its original order. It runs only in the
+ * slide show and the exported file, never in the editor. Either a file the import copied (assets/code/…) or inline text.
+ */
+export const DeckCode = z.object({
+  id,
+  name: z.string().max(200),
+  /** The script file: assets/code/<name> (spec I 7.1), or a plain asset. */
+  file: z.string().regex(/^assets\/(code\/)?[A-Za-z0-9_-][A-Za-z0-9._-]*$/, 'must be a file in assets/ or assets/code/').optional(),
+  text: z.string().optional()
+})
+
+/** A piece of deck code that drives some elements (spec I 7.2): a canvas names it with props.module. */
+export const CodeModule = z.object({
+  id,
+  name: z.string().max(200),
+  /** Ids of the elements it owns (its canvas, its buttons). */
+  owns: z.array(z.string()).default([]),
+  /** What its controls do: action name (play, step, reset…) to the code that does it. */
+  actions: z.record(z.string(), z.string()).default({}),
+  /** The function that starts it, when it has one. */
+  entry: z.string().optional()
+})
+
 export const Slide = z.object({
   id,
   background: Background.default({ kind: 'theme' }),
@@ -399,6 +423,12 @@ export const Deck = z.object({
   frames: z.array(Frame).optional(),
   /** The deck's own fonts. */
   fonts: z.array(DeckFont).optional(),
+  /** Scripts kept from an imported deck (spec I 7). With any, the slide show draws the deck in a sandboxed frame where they run. */
+  code: z.array(DeckCode).optional(),
+  /** Pieces of the deck code that drive canvases (spec I 7.2). */
+  modules: z.array(CodeModule).optional(),
+  /** Ids the deck's code uses that the import removed from the frame (#prev, #progress): they get hidden placeholders in the show. */
+  codeStubs: z.array(z.string()).optional(),
   slides: z.array(Slide).min(1)
 })
 
@@ -415,6 +445,8 @@ export type HtmlComponent = z.infer<typeof HtmlComponent>
 export type VectorComponent = z.infer<typeof VectorComponent>
 export type TableComponent = z.infer<typeof TableComponent>
 export type CanvasComponent = z.infer<typeof CanvasComponent>
+export type DeckCode = z.infer<typeof DeckCode>
+export type CodeModule = z.infer<typeof CodeModule>
 export type SlideRoot = z.infer<typeof SlideRoot>
 export type Frame = z.infer<typeof Frame>
 export type Shadow = z.infer<typeof Shadow>
@@ -444,8 +476,10 @@ export function parseDeck(text: string): ParseResult {
     if (typeof v === 'number' && v > SCHEMA_VERSION) return { ok: false, error: `This presentation was made with a newer SciStage (format ${v}). Update SciStage to open it.` }
     if (v === 1 || v === 2) raw = migrateTo3(raw as Record<string, unknown>)
     // 3 to 5: every field new in 5 is optional, so only the number changes. Format 4 was never used; A1 is format 6.
+    // 5 to 7 (deck code, spec I3): every new field is optional too. The number went up so that an older SciStage
+    // refuses a deck with code instead of opening it and autosaving it without the code.
     const now = (raw as Record<string, unknown>)['schemaVersion']
-    if (now === 3) raw = { ...(raw as Record<string, unknown>), schemaVersion: 5 }
+    if (now === 3 || now === 5) raw = { ...(raw as Record<string, unknown>), schemaVersion: 7 }
   }
   const result = Deck.safeParse(raw)
   if (!result.success) {

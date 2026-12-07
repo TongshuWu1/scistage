@@ -2,6 +2,7 @@ import { BrowserWindow, ipcMain, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { parseDeck, type Deck } from '../core/schema'
 import { applyIntent, parseIntent, type PresentState } from '../core/present'
+import { closePlayerDocument, fixtureDocument, openPlayerDocument } from './player'
 
 /** What a window shows during a slide show: the slides for the audience, or the presenter's view with notes. */
 export type PresentRole = 'audience' | 'presenter'
@@ -16,6 +17,19 @@ interface Session {
   /** Extra windows: the audience window on the second screen, or the presenter window opened with Alt+P. */
   audience: BrowserWindow | null
   presenter: BrowserWindow | null
+  /** Frames opened for the deck's code (spec I3), closed when the show ends. */
+  players: string[]
+  /** What went wrong in the deck's code during this show, newest last, for the presenter view's corner. */
+  codeErrors: string[]
+}
+
+/**
+ * The page a deck's code runs in: the exported page of spec I6 (one frame chain, light DOM).
+ * Until I6 step 3 can build it, only a fixture document is shown (tests); without one the show draws
+ * the deck as usual, with posters on canvases, and the code does not run.
+ */
+async function playerDocument(_deck: Deck): Promise<string | null> {
+  return fixtureDocument()
 }
 
 /**
@@ -55,7 +69,7 @@ export function setupPresenting(getMain: () => BrowserWindow | null, appBackgrou
 
   const send = (win: BrowserWindow | null, role: PresentRole): void => {
     if (!win || win.isDestroyed() || !session) return
-    win.webContents.send('present:state', { state: session.state, role, presenterWindow: session.presenter !== null })
+    win.webContents.send('present:state', { state: session.state, role, presenterWindow: session.presenter !== null, codeErrors: session.codeErrors })
   }
   const broadcast = (): void => {
     if (!session) return
@@ -66,8 +80,9 @@ export function setupPresenting(getMain: () => BrowserWindow | null, appBackgrou
 
   const end = (): void => {
     if (!session) return
-    const { audience, presenter } = session
+    const { audience, presenter, players } = session
     session = null
+    for (const url of players) closePlayerDocument(url)
     for (const w of [audience, presenter]) if (w && !w.isDestroyed()) w.close()
     const main = getMain()
     if (main && !main.isDestroyed()) {
@@ -91,7 +106,7 @@ export function setupPresenting(getMain: () => BrowserWindow | null, appBackgrou
     end()
     const from = typeof slide === 'number' && Number.isFinite(slide) ? Math.max(0, Math.min(parsed.deck.slides.length - 1, Math.trunc(slide))) : 0
     const other = secondDisplay(main)
-    session = { deck: parsed.deck, json: deckJson, state: { slide: from, step: 0, black: null }, mainRole: other ? 'presenter' : 'audience', audience: null, presenter: null }
+    session = { deck: parsed.deck, json: deckJson, state: { slide: from, step: 0, black: null }, mainRole: other ? 'presenter' : 'audience', audience: null, presenter: null, players: [], codeErrors: [] }
     if (other) {
       // Two screens: the slides fill the other screen, and this window becomes the presenter view.
       const win = extraWindow('audience', { ...other.bounds, frame: false, fullscreen: true })
@@ -105,11 +120,34 @@ export function setupPresenting(getMain: () => BrowserWindow | null, appBackgrou
   })
 
   /** An extra window asks for the deck and the current position when it has loaded. */
-  ipcMain.handle('present:info', (e): { deckJson: string; state: PresentState; role: PresentRole } | null => {
+  ipcMain.handle('present:info', (e): { deckJson: string; state: PresentState; role: PresentRole; codeErrors: string[] } | null => {
     if (!session) return null
-    if (e.sender === session.audience?.webContents) return { deckJson: session.json, state: session.state, role: 'audience' }
-    if (e.sender === session.presenter?.webContents) return { deckJson: session.json, state: session.state, role: 'presenter' }
+    if (e.sender === session.audience?.webContents) return { deckJson: session.json, state: session.state, role: 'audience', codeErrors: session.codeErrors }
+    if (e.sender === session.presenter?.webContents) return { deckJson: session.json, state: session.state, role: 'presenter', codeErrors: session.codeErrors }
     return null
+  })
+
+  const fromShow = (sender: Electron.WebContents): boolean => !!session && [getMain(), session.audience, session.presenter].some((w) => w && !w.isDestroyed() && w.webContents === sender)
+
+  /** A window that shows the slides asks where the deck's code runs. Null: the deck has no code, or no page can be built yet. */
+  ipcMain.handle('present:player', async (e): Promise<string | null> => {
+    if (!session || !fromShow(e.sender) || !session.deck.code?.length) return null
+    const s = session
+    const html = await playerDocument(s.deck)
+    if (html === null || session !== s) return null
+    const url = openPlayerDocument(html, s.deck.codeStubs ?? [])
+    s.players.push(url)
+    return url
+  })
+
+  /** Something went wrong in the deck's code: shown in the presenter view's corner, never as a dialog. */
+  ipcMain.on('present:codeError', (e, raw: unknown) => {
+    if (!session || !fromShow(e.sender) || typeof raw !== 'string') return
+    const text = raw.slice(0, 300)
+    // The same error from the audience window and the main window counts once.
+    if (session.codeErrors.includes(text)) return
+    session.codeErrors = [...session.codeErrors, text].slice(-20)
+    broadcast()
   })
 
   ipcMain.on('present:intent', (e, raw: unknown) => {

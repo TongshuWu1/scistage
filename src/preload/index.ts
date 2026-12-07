@@ -92,6 +92,9 @@ const api = {
   startPresenting: (deckJson: string, slide: number) => ipcRenderer.invoke('present:start', deckJson, slide),
   presentInfo: () => ipcRenderer.invoke('present:info'),
   presentIntent: (intent: unknown) => ipcRenderer.send('present:intent', intent),
+  /** Where the deck's code runs in this show (spec I3): a player:// address, or null. */
+  presentPlayer: () => ipcRenderer.invoke('present:player'),
+  presentCodeError: (text: string) => ipcRenderer.send('present:codeError', text),
   onPresentState: (cb: (s: unknown) => void) => {
     const fn = (_e: unknown, s: unknown): void => cb(s)
     ipcRenderer.on('present:state', fn)

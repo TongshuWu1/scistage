@@ -11,7 +11,8 @@
  *   (#prev, #progress…: deck.codeStubs), so the deck's code runs without errors. Nothing is invented for other
  *   ids, so `if (getElementById('x'))` stays honest; a missing id the code asks for is reported once.
  * - Keys, wheel turns and clicker presses inside the frame are passed to the app, which owns navigation:
- *   a focused frame would otherwise keep them. Typing in a field of a demo stays in the field.
+ *   a focused frame would otherwise keep them. Typing in a field of a demo stays in the field. A click that
+ *   no demo control took is passed on too, so a click moves the show forward as on any other slide.
  * - Lifecycle: the slide root being left gets `ss:leave`, the one being shown `ss:enter` (both bubble), and
  *   `window.scistage` offers { slide, step, onEnter(fn), onLeave(fn) }.
  * - Errors in deck code are caught and passed on (to the presenter view), never shown as dialogs.
@@ -29,6 +30,10 @@ export type RuntimeMessage =
   | { type: 'ss:shown'; slide: number; step: number }
   | { type: 'ss:key'; key: string; code: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean }
   | { type: 'ss:wheel'; deltaY: number }
+  /** A click (or right click) on the slide that no demo control took: the app goes forward (or back), as on any slide. */
+  | { type: 'ss:click'; button: 'left' | 'right' }
+  /** The pointer moved (at most every 100 ms): the app shows its controls, as over any slide. */
+  | { type: 'ss:move'; screenX: number; screenY: number }
 
 /** What the host tells the runtime. */
 export type HostMessage = { type: 'ss:goto'; slide: number; step: number }
@@ -96,7 +101,26 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
   }
   guard(w)
   guard(doc)
+  // The runtime runs in <head>, before <body> exists: guard every body through its prototype.
+  const BodyProto = (w as unknown as { HTMLBodyElement?: { prototype: EventTarget } }).HTMLBodyElement?.prototype
+  if (BodyProto) guard(BodyProto)
   if (doc.body) guard(doc.body)
+
+  // Elements that deck code gave a click or press listener: a click on them is the demo's, not "next slide".
+  const pressable = new WeakSet<EventTarget>()
+  const PRESS = ['click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'contextmenu']
+  const ElProto = (w as unknown as { Element?: { prototype: EventTarget } }).Element?.prototype
+  if (ElProto) {
+    const elAdd = ElProto.addEventListener
+    Object.defineProperty(ElProto, 'addEventListener', {
+      configurable: true,
+      writable: true,
+      value: function (this: EventTarget, type: string, fn: EventListenerOrEventListenerObject | null, o?: boolean | AddEventListenerOptions) {
+        if (PRESS.includes(type) && this !== doc.body) pressable.add(this)
+        return elAdd.call(this, type, fn, o)
+      }
+    })
+  }
 
   // ---- frame stubs: only the ids the import removed from the frame
   const holder = doc.createElement('ss-stubs')
@@ -202,6 +226,39 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
       true
     )
     on('wheel', (e) => opts.post({ type: 'ss:wheel', deltaY: (e as WheelEvent).deltaY }), true)
+    let lastMove = 0
+    on(
+      'mousemove',
+      (e) => {
+        const now = Date.now()
+        if (now - lastMove < 100) return
+        lastMove = now
+        const m = e as MouseEvent
+        opts.post({ type: 'ss:move', screenX: m.screenX, screenY: m.screenY })
+      },
+      true
+    )
+    // A click that nothing in the deck took moves the show, as a click on any slide does. Bubble phase, so
+    // the demo's own listeners have run (and may have called preventDefault).
+    const INTERACTIVE = 'a[href], button, input, select, textarea, label, summary, details, video, audio, canvas, [onclick], [role="button"], [role="slider"], [tabindex], [contenteditable=""], [contenteditable="true"]'
+    const taken = (e: Event): boolean => {
+      if (e.defaultPrevented) return true
+      for (const n of e.composedPath()) {
+        if (n === doc.body || n === doc || n === w) break
+        if (pressable.has(n)) return true
+        const el = n as Element
+        if (typeof el.matches === 'function' && el.matches(INTERACTIVE)) return true
+      }
+      return false
+    }
+    on('click', (e) => {
+      if ((e as MouseEvent).button === 0 && !taken(e)) opts.post({ type: 'ss:click', button: 'left' })
+    })
+    on('contextmenu', (e) => {
+      if (taken(e)) return
+      e.preventDefault()
+      opts.post({ type: 'ss:click', button: 'right' })
+    })
   }
   // Deck code has run when the page has loaded: then the host can show the first slide.
   on('load', () => opts.post({ type: 'ss:ready', slides: roots().length }))
