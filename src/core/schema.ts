@@ -394,8 +394,14 @@ export const DeckCode = z.object({
   /** The script file: assets/code/<name> (spec I 7.1), or a plain asset. */
   file: z.string().regex(/^assets\/(code\/)?[A-Za-z0-9_-][A-Za-z0-9._-]*$/, 'must be a file in assets/ or assets/code/').optional(),
   text: z.string().optional(),
-  /** An ES module (<script type="module">); left out: a classic script. */
-  type: z.literal('module').optional()
+  /**
+   * The script's type: "module" for an ES module, or a data type (application/json, text/plain…) for a
+   * block that does not run and that the code reads by its element id. Left out: a classic script.
+   * The player page writes every entry as a <script> with this type (and elementId) in this order.
+   */
+  type: z.string().regex(/^[A-Za-z0-9.+/-]+$/).max(100).optional(),
+  /** The id of the script element, which data blocks are read by. */
+  elementId: z.string().min(1).max(200).optional()
 })
 
 /** A piece of deck code that drives some elements (spec I 7.2): a canvas names it with props.module. */

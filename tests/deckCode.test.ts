@@ -31,16 +31,30 @@ describe('which scripts an import keeps (spec I 7.1)', () => {
     const own = "const slides = document.querySelectorAll('.slide'); addEventListener('keydown', go)"
     expect(deckCodeFrom([inline(own)]).code).toHaveLength(1)
   })
-  it('known addresses on a CDN go too; data scripts and empty ones are not code', () => {
+  it('known addresses on a CDN go too; empty scripts are skipped', () => {
     const r = deckCodeFrom([
       { file: null, src: 'https://cdn.tailwindcss.com/3.4.0', type: '' },
       { file: 'assets/tex-mml-chtml.js', src: 'https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js', type: '' },
       file('highlight.min.js'),
-      inline('{"points": [1, 2]}', 'application/json'),
       inline('   ')
     ])
     expect(r.code).toEqual([])
-    expect(r.dropped.map((d) => d.why)).toEqual(['Tailwind, the CSS generator', 'MathJax, the math renderer', 'a syntax highlighter', 'not code (type application/json)'])
+    expect(r.dropped.map((d) => d.why)).toEqual(['Tailwind, the CSS generator', 'MathJax, the math renderer', 'a syntax highlighter'])
+  })
+  it('keeps data blocks the code reads, with their type and element id, in their place', () => {
+    const r = deckCodeFrom([
+      { file: null, text: '{"reward": [1, 2, 3]}', type: 'application/json', id: 'results' },
+      inline("const r = JSON.parse(document.getElementById('results').textContent)"),
+      { file: null, text: 'x y\n1 2', type: 'text/plain' },
+      { file: 'assets/table.csv', src: 'file:///deck/table.csv', type: 'text/csv', id: 'table' }
+    ])
+    expect(r.code).toEqual([
+      { id: 'code-1', name: 'Data #results', text: '{"reward": [1, 2, 3]}', type: 'application/json', elementId: 'results' },
+      { id: 'code-2', name: 'Inline script 1', text: "const r = JSON.parse(document.getElementById('results').textContent)" },
+      { id: 'code-3', name: 'Data block 2', text: 'x y\n1 2', type: 'text/plain' },
+      { id: 'code-4', name: 'table.csv', file: 'assets/table.csv', type: 'text/csv', elementId: 'table' }
+    ])
+    expect([r.data, r.dropped]).toEqual([3, []])
   })
   it("a file named like a reveal plugin is the deck's own when there is no reveal.js", () => {
     expect(deckCodeFrom([file('math.js'), file('search.js')]).code.map((c) => c.name)).toEqual(['math.js', 'search.js'])

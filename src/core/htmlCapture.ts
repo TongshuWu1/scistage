@@ -109,6 +109,8 @@ export interface CapturedScript {
   /** The text of an inline script. */
   text?: string
   type?: string
+  /** The script element's id: data scripts are read by it (getElementById('data').textContent). */
+  id?: string
 }
 
 export interface CapturedDeck {
@@ -375,7 +377,7 @@ ${list(x.sections)}
 <h3>Not brought in yet</h3>
 ${list(x.notMapped)}
 <h3>The deck's code</h3>
-<p>${x.code ? `${x.code.kept} ${x.code.kept === 1 ? 'script runs' : 'scripts run'} in the slide show (never in the editor).` : 'Not looked at.'}</p>
+<p>${x.code ? `${x.code.kept} ${x.code.kept === 1 ? 'script runs' : 'scripts run'} in the slide show (never in the editor).${x.code.data ? ` ${x.code.data} data ${x.code.data === 1 ? 'block is' : 'blocks are'} kept for the code to read.` : ''}` : 'Not looked at.'}</p>
 ${x.code && x.code.dropped.length > 0 ? `<p>Left out:</p>\n${list(x.code.dropped.map((d) => `${d.name}: ${d.why}`))}` : ''}
 <h2>Check against the original</h2>
 <p>${esc(check)}</p>`
@@ -405,7 +407,7 @@ export interface ReportExtra {
   sections: string[]
   notMapped: string[]
   /** The deck's scripts (spec I 7.1): kept to run in the slide show, and left out with why. */
-  code?: { kept: number; dropped: { name: string; why: string }[] }
+  code?: { kept: number; data?: number; dropped: { name: string; why: string }[] }
   /** Per slide: the share of pixels that differ from the original, and a side-by-side picture when it is over the limit. */
   pixels: { slide: number; differs: number; picture?: string }[] | null
   pixelLimit: number

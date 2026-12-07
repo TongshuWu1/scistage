@@ -32,7 +32,7 @@ export interface MappingReport {
   /** What 6.4 says to map and this importer leaves for later, with a reason. */
   notMapped: string[]
   /** The deck's scripts (spec I 7.1): how many are kept to run in the slide show, and which were left out and why. */
-  code: { kept: number; dropped: DroppedScript[] }
+  code: { kept: number; data: number; dropped: DroppedScript[] }
 }
 
 // ---- small pieces -------------------------------------------------------------------
@@ -521,7 +521,7 @@ const shortName = (s: string): string => (s.length > 80 ? s.slice(0, 79) + '…'
 
 /** Turn a captured deck into a format 5 deck. Throws only if the result fails the model, which would be a bug here. */
 export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingReport } {
-  const report: MappingReport = { objects: {}, editable: 0, keptAsHtml: 0, htmlBecause: {}, madeByCode: 0, sections: [], notMapped: [], code: { kept: 0, dropped: [] } }
+  const report: MappingReport = { objects: {}, editable: 0, keptAsHtml: 0, htmlBecause: {}, madeByCode: 0, sections: [], notMapped: [], code: { kept: 0, data: 0, dropped: [] } }
   const frames = d.frames.map((chain, i) => ({ id: `f${i + 1}`, chain: chain.map((f) => identityOf({ tag: f.tag, attrs: { ...f.attrs, ...(f.classes.length ? { class: f.classes.join(' ') } : {}), ...(f.id ? { id: f.id } : {}), ...(f.style ? { style: f.style } : {}) } })) }))
   const sections = sectionsOf(d)
   const styledTags = styledMarkTags(d.css.slide)
@@ -567,8 +567,10 @@ export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingR
   slides.forEach((s) => s.components.forEach(count))
 
   // The deck's own code (spec I3): kept in order, runs only in the slide show.
-  const { code, dropped } = deckCodeFrom(d.scripts)
-  report.code = { kept: code.length, dropped }
+  const { code, data, dropped } = deckCodeFrom(d.scripts)
+  // Data blocks alone run nothing: without any code the show draws the deck as usual.
+  if (code.length === data) code.length = 0
+  report.code = { kept: code.length - (code.length > 0 ? data : 0), data: code.length > 0 ? data : 0, dropped }
 
   const raw = {
     schemaVersion: SCHEMA_VERSION,

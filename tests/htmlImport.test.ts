@@ -143,7 +143,16 @@ describe('mapCapturedDeck', () => {
       { id: 'code-2', name: 'Inline script 1', text: 'draw()' }
     ])
     expect(deck.codeStubs).toEqual(['prev', 'progress'])
-    expect(report.code).toEqual({ kept: 2, dropped: [{ name: 'reveal.js', why: 'reveal.js, the presentation framework' }] })
+    expect(report.code).toEqual({ kept: 2, data: 0, dropped: [{ name: 'reveal.js', why: 'reveal.js, the presentation framework' }] })
+  })
+  it('a data block stays with the code that reads it; data alone is no code', () => {
+    const d = deckOf([[h('h1', {}, 'Hello')]])
+    d.scripts = [{ file: null, text: '[1,2]', type: 'application/json', id: 'pts' }, { file: null, text: 'plot()' }]
+    const a = mapCapturedDeck(d)
+    expect(a.deck.code?.map((c) => [c.name, c.type ?? null, c.elementId ?? null])).toEqual([['Data #pts', 'application/json', 'pts'], ['Inline script 1', null, null]])
+    expect(a.report.code).toMatchObject({ kept: 1, data: 1 })
+    d.scripts = [d.scripts[0]!]
+    expect(mapCapturedDeck(d).deck.code).toBeUndefined()
   })
   it('a deck whose scripts were all replaced has no code, so its show draws as usual', () => {
     const d = deckOf([[h('h1', {}, 'Hello')]])

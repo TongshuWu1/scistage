@@ -9,6 +9,8 @@ import type { DeckCode } from './schema'
  * A script is recognised by its file name or address, or, for an inline script, by being only the setup
  * call of a dropped library (`Reveal.initialize(…)`, `renderMathInElement(…)`). When in doubt it is kept:
  * kept code that fails shows in the presenter view's corner, dropped code is simply gone.
+ * Data blocks (<script type="application/json" id="results">) are kept too, with their type and element id,
+ * because the code reads them; they never run.
  */
 
 export interface DroppedScript {
@@ -86,10 +88,11 @@ export function isSetupOnly(text: string): boolean {
  * The deck's code as SciStage keeps it, and what was left out and why (for the import report).
  * ids are code-1, code-2… in the original order.
  */
-export function deckCodeFrom(scripts: CapturedScript[]): { code: DeckCode[]; dropped: DroppedScript[] } {
+export function deckCodeFrom(scripts: CapturedScript[]): { code: DeckCode[]; data: number; dropped: DroppedScript[] } {
   const code: DeckCode[] = []
   const dropped: DroppedScript[] = []
   let inline = 0
+  let data = 0
   const revealHere = scripts.some((s) => DROPPED_FILES[0]!.re.test(s.src ?? s.file ?? ''))
   for (const s of scripts) {
     const type = (s.type ?? '').trim().toLowerCase()
@@ -100,30 +103,35 @@ export function deckCodeFrom(scripts: CapturedScript[]): { code: DeckCode[]; dro
         dropped.push({ name, why: hit.why })
         continue
       }
-      if (!JS_TYPES.has(type)) {
-        dropped.push({ name, why: `not code (type ${type})` })
-        continue
-      }
       if (!s.file) {
         dropped.push({ name, why: 'its file could not be copied' })
         continue
       }
-      code.push({ id: `code-${code.length + 1}`, name, file: s.file, ...(type === 'module' ? { type: 'module' as const } : {}) })
+      code.push({ id: `code-${code.length + 1}`, name, file: s.file, ...typeOf(type), ...(s.id ? { elementId: s.id } : {}) })
+      if (!JS_TYPES.has(type)) data++
+      continue
+    }
+    const text = s.text ?? ''
+    if (text.trim() === '') continue
+    if (!JS_TYPES.has(type)) {
+      // Data the code reads (results as JSON, say): it never runs, costs nothing, and the code breaks without it.
+      data++
+      code.push({ id: `code-${code.length + 1}`, name: s.id ? `Data #${s.id}` : `Data block ${data}`, text, ...typeOf(type), ...(s.id ? { elementId: s.id } : {}) })
       continue
     }
     inline++
     const name = `Inline script ${inline}`
-    const text = s.text ?? ''
-    if (!JS_TYPES.has(type)) {
-      dropped.push({ name, why: `not code (type ${type})` })
-      continue
-    }
-    if (text.trim() === '') continue
     if (isSetupOnly(text)) {
       dropped.push({ name, why: 'only sets up a library SciStage replaces' })
       continue
     }
-    code.push({ id: `code-${code.length + 1}`, name, text, ...(type === 'module' ? { type: 'module' as const } : {}) })
+    code.push({ id: `code-${code.length + 1}`, name, text, ...typeOf(type), ...(s.id ? { elementId: s.id } : {}) })
   }
-  return { code, dropped }
+  return { code, data, dropped }
+}
+
+/** The type kept on an entry: none for a classic script, else the original (module, or a data type). */
+function typeOf(type: string): { type?: string } {
+  if (type === '' || (JS_TYPES.has(type) && type !== 'module')) return {}
+  return /^[A-Za-z0-9.+/-]+$/.test(type) ? { type: type.slice(0, 100) } : { type: 'text/plain' }
 }

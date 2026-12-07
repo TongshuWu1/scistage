@@ -419,6 +419,7 @@
   ss.scripts = () =>
     [...document.querySelectorAll('script')].map((s) => ({
       src: s.src || null,
+      id: s.id || null,
       type: s.getAttribute('type') || '',
       text: s.src ? null : (s.textContent || '').slice(0, 200000)
     }))
