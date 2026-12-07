@@ -4,7 +4,8 @@ import { basename, join } from 'node:path'
 import { once } from 'node:events'
 import { parseDeck, type Deck } from '../core/schema'
 import { SINGLE_FILE_CSP, deckAssets, fontFaceCss, mimeOf, playerHtmlParts, selfContainedProblems, type FontFile } from '../core/exportHtml'
-import { ASSETS_MARK, buildPlayerDocument } from '../core/playerDoc'
+import { ASSETS_MARK, assetDataUrl, buildPlayerDocument } from '../core/playerDoc'
+import { deckPageRuntimeScript } from '../core/deckRuntime'
 import { safeFileName } from '../core/print'
 import { assetFile } from './assets'
 
@@ -134,10 +135,12 @@ async function codeFiles(deck: Deck): Promise<{ src: string; file: string }[]> {
   return out
 }
 
-async function docPage(deck: Deck, slides: SlideMarkup[], o: { singleFile: boolean; fontUrl: (f: string) => string; codeText?: Record<string, string> }): Promise<string> {
+async function docPage(deck: Deck, slides: SlideMarkup[], o: { singleFile: boolean; fontUrl: (f: string) => string; codeText?: Record<string, string>; inlineAsset?: (src: string) => string | null }): Promise<string> {
   const { fonts, katexCss } = await playerResources()
   const player = await fs.readFile(PLAYER_DOC, 'utf8')
-  return buildPlayerDocument({ deck, slides, fontCss: fontFaceCss(fonts, o.fontUrl), katexCss, player, ...(o.codeText ? { codeText: o.codeText } : {}), assetsMark: o.singleFile, ...(o.singleFile ? { csp: SINGLE_FILE_CSP } : {}) })
+  // The deck's code runs as in the app's slide show: the same runtime first (frame stubs, navigation kept by SciStage).
+  const runtime = (deck.code ?? []).length > 0 ? deckPageRuntimeScript(deck.codeStubs ?? []) : undefined
+  return buildPlayerDocument({ deck, slides, fontCss: fontFaceCss(fonts, o.fontUrl), katexCss, player, ...(runtime ? { runtime } : {}), ...(o.codeText ? { codeText: o.codeText } : {}), assetsMark: o.singleFile, ...(o.singleFile ? { csp: SINGLE_FILE_CSP } : {}), ...(o.inlineAsset ? { inlineAsset: o.inlineAsset } : {}) })
 }
 
 async function writeDocSingleFile(target: string, deck: Deck, found: Found[], slides: SlideMarkup[]): Promise<number> {
@@ -146,18 +149,34 @@ async function writeDocSingleFile(target: string, deck: Deck, found: Found[], sl
   for (const f of fonts) fontData.set(f.file, (await fs.readFile(join(PLAYER_DIR, 'fonts', f.file))).toString('base64'))
   const codeText: Record<string, string> = {}
   for (const c of await codeFiles(deck)) codeText[c.src] = await fs.readFile(c.file, 'utf8')
-  const page = await docPage(deck, slides, { singleFile: true, fontUrl: (f) => `data:font/woff2;base64,${fontData.get(f)!}`, codeText })
+  // The pictures, videos and fonts the slides and the CSS point at are written there as data: URLs (each
+  // with its name), so they show at once, also without script, and nothing asks the network. Files only the
+  // deck's code asks for go in as embedded blocks that the player turns into addresses.
+  const byName = new Map(found.map((a) => [a.src, a]))
+  const dataUrls = new Map<string, string>()
+  for (const a of found) dataUrls.set(a.src, assetDataUrl(a.src, mimeOf(a.src), (await fs.readFile(a.file)).toString('base64')))
+  const inlined = new Set<string>()
+  const inlineAsset = (src: string): string | null => {
+    const url = dataUrls.get(src)
+    if (url) inlined.add(src)
+    return url ?? null
+  }
+  const page = await docPage(deck, slides, { singleFile: true, fontUrl: (f) => `data:font/woff2;base64,${fontData.get(f)!}`, codeText, inlineAsset })
+  dataUrls.clear()
+  const rest = [...byName.values()].filter((a) => !inlined.has(a.src))
   const at = page.indexOf(ASSETS_MARK)
   const tmp = `${target}.tmp-${process.pid}`
   const out = createWriteStream(tmp, { encoding: 'utf8' })
   try {
     out.write(page.slice(0, at))
     // The pictures and videos go in as base64 text; the player turns them into addresses at load.
-    for (const a of found) {
+    for (const a of rest) {
       out.write(`<script type="application/octet-stream" data-asset="${a.src}" data-mime="${mimeOf(a.src)}">`)
       await writeBase64(out, a.file)
       out.write('</script>')
     }
+    // With no blocks the mark stays: the hash was taken with it in place, so the page reads as unchanged on re-import.
+    if (rest.length === 0) out.write(ASSETS_MARK)
     out.end(page.slice(at + ASSETS_MARK.length))
     await once(out, 'finish')
     await fs.rename(tmp, target)
@@ -194,9 +213,8 @@ export function setupHtmlExport(): void {
     if (!parsed.ok) return { ok: false, error: parsed.error }
     const deck = parsed.deck
     // An imported HTML deck comes with its slides drawn as markup: its page is the deck itself.
-    // The readable page (spec I 9) does not play click animations yet (I6 step 3c), so it stays
-    // behind a switch until then; exports keep the earlier player, which does.
-    const slides = process.env['SCISTAGE_DOC_EXPORT'] === '1' && isSlideMarkup(slidesRaw) && deck.styles ? slidesRaw : null
+    // An imported deck is exported as its own readable page (spec I 9); without the slides' markup, the earlier player.
+    const slides = isSlideMarkup(slidesRaw) && deck.styles ? slidesRaw : null
     try {
       const { found, missing } = await findAssets(deck)
       // base64 makes embedded files a third larger; the player and fonts add about 2 MB.

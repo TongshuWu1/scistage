@@ -1,13 +1,14 @@
 import { StrictMode, useEffect, useReducer, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { rewriteDeckCss } from '@core/css'
-import { isVisibleAt } from '@core/motion'
 import { applyIntent, presentKey, type Intent, type PresentState } from '@core/present'
 import { parseDeck, type Deck } from '@core/schema'
 import { resolveColor } from '@core/theme'
 import { Controls, useMouseActivity } from '../renderer/src/components/Controls'
 import tokensCss from '../renderer/src/theme/tokens.css?inline'
 import controlsCss from '../renderer/src/components/controls.css?inline'
+import { PageShow } from './docShow'
+import { listenAlways } from '@core/deckRuntime'
 
 /**
  * The player of an exported HTML deck (spec I 9 and 7.4). The page is the deck itself: its <html>, <body>,
@@ -31,6 +32,9 @@ html.ss-html.ss-frame { position: relative !important; left: var(--ss-left, 0px)
 [data-ss-free] { box-sizing: border-box; margin: 0 !important; }
 :where([data-ss-freebox]) { position: relative; }
 [data-ss-hidden] { visibility: hidden !important; }
+[data-ss-waiting] { visibility: hidden; }
+[data-ss-trigger] { cursor: pointer; }
+[data-ss-trigger]:focus { outline: none; }
 ss-ui { display: contents; }`
 
 /** Decode base64 in pieces, so a large video does not need one giant intermediate string. */
@@ -51,14 +55,21 @@ function toBlobUrl(base64: string, mime: string): string {
  * A one-file export carries its pictures, videos and fonts as base64 blocks. The markup and CSS keep their
  * readable addresses (assets/…); here they are pointed at the embedded copies. A folder export has none.
  */
-function pointAtEmbeddedFiles(): void {
+function pointAtEmbeddedFiles(): Map<string, string> {
   const urls = new Map<string, string>()
   for (const el of document.querySelectorAll<HTMLScriptElement>('script[data-asset]')) {
     const name = el.dataset['asset']
     if (name) urls.set(name, toBlobUrl(el.textContent ?? '', el.dataset['mime'] ?? 'application/octet-stream'))
     el.textContent = ''
   }
-  if (urls.size === 0) return
+  // Files a one-file export wrote straight into the markup, as data: URLs that carry their name.
+  for (const el of document.querySelectorAll('[src^="data:"], [poster^="data:"], [data-ss-poster^="data:"]')) {
+    for (const a of ['src', 'poster', 'data-ss-poster']) {
+      const m = /^data:[^;,]*;name=([^;,]+);base64,/.exec(el.getAttribute(a) ?? '')
+      if (m) urls.set(decodeURIComponent(m[1]!), el.getAttribute(a)!)
+    }
+  }
+  if (urls.size === 0) return urls
   const swap = (v: string): string => urls.get(v) ?? v
   const inCss = (css: string): string => css.replace(/url\(\s*(["']?)(assets\/[^"')]+)\1\s*\)/g, (all, _q: string, src: string) => (urls.has(src) ? `url("${urls.get(src)!}")` : all))
   for (const el of document.querySelectorAll<HTMLElement>('[src^="assets/"], [poster^="assets/"], [data-ss-poster^="assets/"], [href^="assets/"]')) {
@@ -69,6 +80,7 @@ function pointAtEmbeddedFiles(): void {
   }
   for (const el of document.querySelectorAll<HTMLElement>('[style*="assets/"]')) el.setAttribute('style', inCss(el.getAttribute('style') ?? ''))
   for (const el of document.querySelectorAll('style')) if (el.textContent?.includes('assets/')) el.textContent = inCss(el.textContent)
+  return urls
 }
 
 /** The deck CSS to its container form, the frame classes on, and the fit to the window. Done once. */
@@ -97,11 +109,25 @@ export function stripIndentation(root: Element): void {
   for (const t of drop) t.remove()
 }
 
-function prepare(deck: Deck): void {
+/** Nothing drawn on the canvas yet (every pixel transparent). */
+function blank(c: HTMLCanvasElement, x: CanvasRenderingContext2D): boolean {
+  if (c.width === 0 || c.height === 0) return true
+  let data: ImageData
+  try {
+    data = x.getImageData(0, 0, c.width, c.height)
+  } catch {
+    return false // tainted: the code drew a picture from another origin on it
+  }
+  const px = new Uint32Array(data.data.buffer)
+  for (let i = 0; i < px.length; i++) if (px[i] !== 0) return false
+  return true
+}
+
+function prepare(deck: Deck): Map<string, string> {
   const { width: W, height: H } = deck.canvas
   const sheet = document.getElementById('ss-deck-css')
   if (sheet) sheet.textContent = rewriteDeckCss(sheet.textContent ?? '', { size: deck.canvas }).css
-  pointAtEmbeddedFiles()
+  const urls = pointAtEmbeddedFiles()
   const fix = document.createElement('style')
   fix.id = 'ss-player-fix'
   fix.textContent = FIX(W, H, deck.styles?.rem ?? 16)
@@ -110,10 +136,20 @@ function prepare(deck: Deck): void {
   document.body.classList.add('ss-body', 'ss-frame')
   for (const el of document.querySelectorAll('[data-ss-frame]')) el.classList.add('ss-frame')
   stripIndentation(document.body)
-  // Canvases show their poster until the deck's code (I3) draws them.
+  // Canvases show their poster until the deck's code draws them. The code has already run (the player is a
+  // module, so it runs after the deck's classic scripts): a canvas it drew keeps its drawing, and a blank
+  // one (a demo that draws when started) shows the poster.
   for (const c of document.querySelectorAll<HTMLCanvasElement>('canvas[data-ss-poster]')) {
     const img = new Image()
-    img.onload = () => c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height)
+    img.onload = () => {
+      const x = c.getContext('2d')
+      if (!x || !blank(c, x)) return
+      // The poster fills the canvas's pixels, whatever transform the deck's code set on its context.
+      x.save()
+      x.setTransform(1, 0, 0, 1, 0, 0)
+      x.drawImage(img, 0, 0, c.width, c.height)
+      x.restore()
+    }
     img.src = c.dataset['ssPoster'] ?? ''
   }
   const fit = (): void => {
@@ -125,17 +161,11 @@ function prepare(deck: Deck): void {
   }
   fit()
   addEventListener('resize', fit)
-}
-
-/** Which slide root shows, and which of its objects are there at this click. */
-function show(deck: Deck, state: PresentState): void {
-  const slide = deck.slides[state.slide]
-  for (const root of document.querySelectorAll<HTMLElement>('[data-ss-root]')) root.toggleAttribute('data-ss-current', root.dataset['ssSlide'] === slide?.id)
-  if (!slide) return
-  const root = document.querySelector(`[data-ss-slide="${CSS.escape(slide.id)}"]`)
-  for (const el of root?.querySelectorAll<HTMLElement>('[data-ss-id]') ?? []) el.toggleAttribute('data-ss-hidden', !isVisibleAt(slide, el.dataset['ssId']!, state.step))
-  document.documentElement.dataset['ssSlide'] = String(state.slide + 1)
-  document.documentElement.dataset['ssStep'] = String(state.step)
+  // The ring around an object that can be clicked (spec A3) is in the colour of the deck's controls.
+  const ring = resolveColor(deck.controls.color, deck.theme)
+  document.documentElement.style.setProperty('--ss-trigger-ring', ring)
+  document.documentElement.style.setProperty('--ss-trigger-glow', `color-mix(in srgb, ${ring} 25%, transparent)`)
+  return urls
 }
 
 /** "#7" = slide 7, "#slide-id" = the slide with that id. */
@@ -149,7 +179,7 @@ function slideFromHash(deck: Deck): number | null {
 
 type Action = Intent | { type: 'at'; slide: number; step: number }
 
-function Player({ deck }: { deck: Deck }): React.JSX.Element {
+function Player({ deck, show }: { deck: Deck; show: PageShow }): React.JSX.Element {
   const [state, dispatch] = useReducer(
     (s: PresentState, a: Action): PresentState => {
       if (a.type !== 'at') return applyIntent(deck, s, a)
@@ -173,7 +203,7 @@ function Player({ deck }: { deck: Deck }): React.JSX.Element {
     else void document.documentElement.requestFullscreen?.().catch(() => undefined)
   }
 
-  useEffect(() => show(deck, state), [deck, state])
+  useEffect(() => show.go({ slide: state.slide, step: state.step }), [show, state.slide, state.step])
   useEffect(() => {
     const on = (): void => setFullscreen(document.fullscreenElement !== null)
     document.addEventListener('fullscreenchange', on)
@@ -190,8 +220,7 @@ function Player({ deck }: { deck: Deck }): React.JSX.Element {
       if (r.handled) e.preventDefault()
       if (r.intent) send(r.intent)
     }
-    addEventListener('keydown', onKey)
-    return () => removeEventListener('keydown', onKey)
+    return listenAlways(window, 'keydown', onKey as EventListener)
   }, [])
   // A click on the slide is the next click; a right click goes back. Links inside the deck keep working.
   useEffect(() => {
@@ -206,12 +235,9 @@ function Player({ deck }: { deck: Deck }): React.JSX.Element {
       e.preventDefault()
       send({ type: 'prev' })
     }
-    document.addEventListener('click', onClick)
-    document.addEventListener('contextmenu', onMenu)
-    return () => {
-      document.removeEventListener('click', onClick)
-      document.removeEventListener('contextmenu', onMenu)
-    }
+    // Past the deck runtime's guard (it drops the deck's own click listeners on the document).
+    const off = [listenAlways(document, 'click', onClick as EventListener), listenAlways(document, 'contextmenu', onMenu as EventListener)]
+    return () => off.forEach((f) => f())
   }, [])
   // The address follows the slide; "#7" opens slide 7.
   useEffect(() => {
@@ -265,8 +291,9 @@ function start(): void {
     return
   }
   const deck = parsed.deck
-  prepare(deck)
-  show(deck, { slide: slideFromHash(deck) ?? 0, step: 0, black: null })
+  const urls = prepare(deck)
+  const show = new PageShow(deck, (src) => urls.get(src) ?? src)
+  show.go({ slide: slideFromHash(deck) ?? 0, step: 0 })
   const host = document.createElement('ss-ui')
   document.documentElement.append(host)
   const shadow = host.attachShadow({ mode: 'open' })
@@ -280,7 +307,7 @@ function start(): void {
   shadow.append(mount)
   createRoot(mount).render(
     <StrictMode>
-      <Player deck={deck} />
+      <Player deck={deck} show={show} />
     </StrictMode>
   )
 }

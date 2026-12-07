@@ -210,6 +210,8 @@ describe('mapCapturedDeck', () => {
     ])
     expect(comps.map((c) => c.type)).toEqual(['html', 'html', 'html'])
     expect(comps[0]!.html?.classes).toEqual(['by-code'])
+    expect(comps[0]!.html?.attrs?.['data-ss-made-by-code']).toBe('')
+    expect(comps[1]!.html?.attrs?.['data-ss-made-by-code']).toBeUndefined()
   })
 
   it('keeps an empty box drawn by its CSS', () => {

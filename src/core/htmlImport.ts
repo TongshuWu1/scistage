@@ -270,6 +270,9 @@ function base(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: number }
   return b
 }
 
+/** The attribute on an object the deck's code made (spec I 9): the exported page shows it without script, and drops it before the code runs. */
+export const MADE_BY_CODE = 'data-ss-made-by-code'
+
 function htmlBlock(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: number }, why: string, poster?: string): Component {
   ctx.report.htmlBecause[why] = (ctx.report.htmlBecause[why] ?? 0) + 1
   const b = base(ctx, n, parent)
@@ -369,7 +372,9 @@ function classify(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: numb
     // Made by the deck's code: kept as the code drew it, as an html block, except math (KaTeX), which SciStage draws itself.
     if (e.madeByCode && !isKatex(n) && !hasKatexOnly(n)) {
       ctx.report.madeByCode++
-      return htmlBlock(ctx, n, parent, 'made by the deck’s code')
+      // Marked, so that an exported page takes it away just before the deck's code makes it again (spec I 9).
+      const kept = htmlBlock(ctx, n, parent, 'made by the deck’s code')
+      return kept.html ? ({ ...kept, html: { ...kept.html, attrs: { ...(kept.html.attrs ?? {}), [MADE_BY_CODE]: '' } } } as Component) : kept
     }
     const posterOf = (kind: string): string | undefined => ctx.slide.posters.find((p) => p.path === n.path && p.kind === kind)?.file
     if (n.tag === 'img' && n.attrs['data-ss-poster'] === 'canvas') {

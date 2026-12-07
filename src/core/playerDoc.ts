@@ -60,6 +60,31 @@ export interface PlayerDocumentInput {
   assetsMark?: boolean
   /** A Content-Security-Policy for the page (a one-file export needs nothing from the network). */
   csp?: string
+  /**
+   * One-file export: the file itself, as a data: URL with its name (see assetDataUrl), for an address of the
+   * deck's files; null leaves the address. Applied to the slides' markup and the CSS, so pictures show at once,
+   * even without script, and nothing asks the network. Called once per address it is used for.
+   */
+  inlineAsset?: (src: string) => string | null
+}
+
+/**
+ * A deck file as a data: URL that still says which file it is: `data:<mime>;name=<assets/… encoded>;base64,…`.
+ * Browsers ignore the name; canonicalAssets turns the URL back into the address, for hashes and re-import.
+ */
+export const assetDataUrl = (src: string, mime: string, base64: string): string => `data:${mime};name=${encodeURIComponent(src)};base64,${base64}`
+
+const NAMED_DATA_URL = /data:[^;"'()\s,]*;name=([^;"'()\s,]+);base64,[A-Za-z0-9+/=]*/g
+
+/** A page or element with every named data: URL put back as the file's address (assets/…), as SciStage wrote it before inlining. */
+export const canonicalAssets = (text: string): string => text.replace(NAMED_DATA_URL, (_all, name: string) => decodeURIComponent(name))
+
+/** The deck's file addresses in markup attributes and CSS url(), handed to `inline`. */
+function inlineRefs(text: string, inline: (src: string) => string | null): string {
+  const swap = (src: string): string => inline(src) ?? src
+  return text
+    .replace(/(\s(?:src|poster|href|data-ss-poster)=")(assets\/[^"]+)"/g, (_a, head: string, src: string) => `${head}${swap(src)}"`)
+    .replace(/url\((&quot;|["']?)(assets\/[^"')&]+)\1\)/g, (_a, q: string, src: string) => `url(${q}${swap(src)}${q})`)
 }
 
 /** Where a one-file export streams its embedded files (see writeDocument in main/exportHtml.ts). */
@@ -74,7 +99,8 @@ export function buildPlayerDocument(o: PlayerDocumentInput): string {
   const first = frames[0]!.chain
   const htmlId = first[0]?.tag === 'html' ? first[0] : undefined
   const bodyId = first[1]?.tag === 'body' ? first[1] : undefined
-  const markupOf = new Map(o.slides.map((s) => [s.id, s.markup]))
+  const inl = o.inlineAsset
+  const markupOf = new Map(o.slides.map((s) => [s.id, inl ? inlineRefs(s.markup, inl) : s.markup]))
 
   // The frames inside <body>, one chain per frame, each holding its slides in deck order.
   const blocks = frames.map((f, fi) => {
@@ -89,10 +115,10 @@ export function buildPlayerDocument(o: PlayerDocumentInput): string {
   // Slides of frames the deck no longer lists, so none is lost.
   const known = new Set(frames.map((f) => f.id))
   const strays = deck.slides.filter((s) => s.frame && !known.has(s.frame)).map((s) => markupOf.get(s.id) ?? '')
-  const bodyMarkup = indentHtml(blocks.join('') + strays.join(''))
+  const bodyMarkup = indentHtml(blocks.join('') + strays.join(''), '  ', 1)
 
-  const css = deck.styles ? authorCss(deck.styles.css) : ''
-  const docCss = deck.styles?.docCss ?? ''
+  const css = deck.styles ? (inl ? inlineRefs(authorCss(deck.styles.css), inl) : authorCss(deck.styles.css)) : ''
+  const docCss = inl ? inlineRefs(deck.styles?.docCss ?? '', inl) : (deck.styles?.docCss ?? '')
   const extra = (deck.theme.extra ?? []).map((e) => `${e.cssVar}: ${e.value};`).join(' ')
   const head = [
     '<meta charset="utf-8" />',
@@ -125,24 +151,29 @@ export function buildPlayerDocument(o: PlayerDocumentInput): string {
     o.assetsMark ? ASSETS_MARK : '',
     o.player ? `<script type="module" id="ss-player">${rawText(o.player, 'script')}</script>` : '',
     o.runtime ? `<script id="ss-runtime">${rawText(o.runtime, 'script')}</script>` : '',
+    // What the deck's code made was kept as markup at import, so the page reads well without script.
+    // The code makes it again: take the kept copy away first, so there is one (a classic script: it runs before the code).
+    code.length > 0 ? `<script id="ss-before-code">for (const e of document.querySelectorAll('[data-ss-made-by-code]')) e.remove()</script>` : '',
     ...code
   ].filter(Boolean)
 
-  const pad = (s: string, n: number): string => s.split('\n').map((l) => (l === '' ? l : '  '.repeat(n) + l)).join('\n')
+  // Each element of the head and the tail starts on its own indented line; what is inside (CSS, code) is written as it is.
+  const lines = (items: string[]): string => items.map((x) => `  ${x}`).join('\n')
   const page = [
     '<!doctype html>',
     `<html${identityAttrs(htmlId)}${htmlId?.attrs?.['lang'] ? '' : ' lang="en"'}>`,
     '<head>',
-    pad(head.join('\n'), 1),
+    lines(head),
     '</head>',
     `<body${identityAttrs(bodyId)}>`,
-    pad(bodyMarkup, 1),
-    pad(tail.join('\n'), 1),
+    bodyMarkup,
+    lines(tail),
     '</body>',
     '</html>',
     ''
   ].join('\n')
-  return page.replace(HASH_HOLE, contentHash(page))
+  // The hash is of the page as written with the files' addresses (inlined files put back), so it is the same for a folder and a one-file export.
+  return page.replace(HASH_HOLE, contentHash(canonicalAssets(page)))
 }
 
 /** Is this page still exactly what SciStage wrote? (spec I 9: then the JSON is read directly, with no loss) */
@@ -152,7 +183,7 @@ export function unchangedExport(page: string): boolean {
   // Embedded files of a one-file export were streamed in after the hash was taken, at the mark.
   let first = true
   const body = page.replace(ASSET_BLOCK, () => (first ? ((first = false), ASSETS_MARK) : ''))
-  return contentHash(body.replace(m[0], m[0].replace(m[1]!, HASH_HOLE))) === m[1]
+  return contentHash(canonicalAssets(body.replace(m[0], m[0].replace(m[1]!, HASH_HOLE)))) === m[1]
 }
 
 /** The deck JSON SciStage put in an exported page, if any. */
