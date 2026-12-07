@@ -117,13 +117,13 @@ export const CLIPS: ClipDef[] = [
   // CSS transitions play when the classes change. The knobs are class names separated by spaces.
   {
     id: 'classes',
-    name: 'Change classes',
+    name: 'Style change',
     kind: 'change',
     ms: 0,
     ease: 'linear',
     params: [
-      { name: 'add', label: 'Add classes', type: 'text', default: '' },
-      { name: 'remove', label: 'Remove classes', type: 'text', default: '' }
+      { name: 'add', label: 'Adds', type: 'text', default: '' },
+      { name: 'remove', label: 'Removes', type: 'text', default: '' }
     ],
     tracks: [],
     importOnly: true

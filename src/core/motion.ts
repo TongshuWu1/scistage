@@ -16,7 +16,7 @@ function itemsOf(slide: Slide): Found[] {
 const kindOf = (item: ClipUse): ClipKind | null => clipKind(item.clip)
 
 /** An object anywhere on the slide, inside groups too (spec I 8: imported objects are animated at any depth). */
-function findObject(components: Component[], id: string): Component | null {
+export function findObject(components: Component[], id: string): Component | null {
   for (const c of components) {
     if (c.id === id) return c
     if (c.type === 'group') {
@@ -50,6 +50,23 @@ function targetsOf(slide: Slide): Set<string> {
   }
   walk(slide.components.filter((c) => drawnByPage(c)))
   return out
+}
+
+/**
+ * What an animation is called in the editor, such as "Pulse x2", or "Style change (open)" for an imported
+ * element whose classes change (spec I 8): the classes it gains, else "no longer …" for the ones it loses.
+ */
+export function clipLabel(item: ClipUse): string {
+  const def = clipDef(item.clip)
+  if (!def) return item.clip
+  if (item.clip === 'classes') {
+    const add = classList(item.params?.['add'])
+    const remove = classList(item.params?.['remove'])
+    const what = add.length > 0 ? add.join(', ') : remove.length > 0 ? `no longer ${remove.join(', ')}` : ''
+    return what ? `${def.name} (${what})` : def.name
+  }
+  const times = def.repeat ? Number(paramOf(def, item.params, def.repeat.$param)) : 1
+  return times > 1 ? `${def.name} x${times}` : def.name
 }
 
 /** Class names as a list, from a classes clip's knob ("on big"). */

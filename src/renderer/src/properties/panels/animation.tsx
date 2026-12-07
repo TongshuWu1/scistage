@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, GripVertical, Play, Trash2 } from 'lucide-react'
 import { CLIPS, clipDef, paramOf, type ClipDef, type ClipKind, type EaseId } from '@core/clips'
-import { appearsOn, clickCount, delayFor, drawnByPage, isVisibleAt, itemLength, leavesOn, startsOf } from '@core/motion'
+import { appearsOn, clickCount, clipLabel, delayFor, drawnByPage, findObject, isVisibleAt, itemLength, leavesOn, startsOf } from '@core/motion'
 import type { ClipUse, Component } from '@core/schema'
+import { toPlain } from '@core/richtext'
 import { Icon, Tooltip } from '../../ui'
 import type { PanelDef, PropsCtx } from '../types'
 import { ColorField, CurveField, Hint, NumberField, Row, RowButton, SelectField, TextField } from '../widgets'
@@ -157,14 +158,19 @@ export const objectMotionPanel: PanelDef = {
 }
 
 /** The text at the right of a row: how long it takes, or when it starts after the click. */
-const timeOf = (item: ClipUse): string => (item.at > 0 ? `+${seconds(item.at).toFixed(2)}` : `${seconds(itemLength(item)).toFixed(2)} s`)
+const timeOf = (item: ClipUse): string => (item.at > 0 ? `+${seconds(item.at).toFixed(2)}` : item.clip === 'classes' ? '' : `${seconds(itemLength(item)).toFixed(2)} s`)
+
+/** An imported object has no name of its own: its first words tell rows apart ("Q-table card"), else its kind. */
+function wordsOfImported(c: Component): string {
+  const text = (x: Component): string =>
+    x.type === 'text' ? toPlain(x.props.content) : x.type === 'group' ? x.children.map(text).join(' ') : x.type === 'html' ? x.props.code.replace(/<[^>]*>/g, ' ') : ''
+  const t = text(c).replace(/\s+/g, ' ').trim()
+  return t.length > 28 ? t.slice(0, 27).trimEnd() + '…' : t
+}
 
 /** The name of what a row animates, such as "Pulse x2" for a pulse that plays twice. */
 function clipName(item: ClipUse): string {
-  const def = clipDef(item.clip)
-  if (!def) return item.clip
-  const times = def.repeat ? Number(paramOf(def, item.params, def.repeat.$param)) : 1
-  return times > 1 ? `${def.name} x${times}` : def.name
+  return clipLabel(item)
 }
 
 /** The build order of the selected click: one row per animation, in the order they are listed and start. */
@@ -178,7 +184,8 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
   const [drag, setDrag] = useState<{ id: string; to: number } | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const selected = new Set(ctx.items.map((c) => c.id))
-  const objectOf = (item: ClipUse): Component | undefined => ctx.slide.components.find((c) => c.id === item.target)
+  // An imported object can be animated inside its group (spec I 8).
+  const objectOf = (item: ClipUse): Component | undefined => findObject(ctx.slide.components, item.target) ?? undefined
   const move = (item: ClipUse, to: number): void => {
     const from = items.indexOf(item)
     const at = Math.max(0, Math.min(items.length - 1, to))
@@ -207,7 +214,7 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
           const c = objectOf(item)
           const def = clipDef(item.clip)
           const kind = c ? ctx.kind(c) : null
-          const name = c?.name ?? kind?.label ?? item.target
+          const name = c?.name ?? ((c && drawnByPage(c) && wordsOfImported(c)) || kind?.label) ?? item.target
           const isOpen = open === item.id
           const starts = startsOf(beat!, index)
           const timed = !!def && (def.tracks === 'auto' || def.tracks.length > 0)
@@ -255,7 +262,9 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
               </div>
               {isOpen && def && (
                 <div className="ord-detail">
-                  {def.kind === 'change' ? (
+                  {item.clip === 'classes' ? (
+                    <Hint>Its style from the imported deck changes on this click, and the deck's own transition plays. It came from the HTML file.</Hint>
+                  ) : def.kind === 'change' ? (
                     <Hint>It moves, resizes or recolors to how it looks on this click. To change where it ends, select click {click} and move or recolor it.</Hint>
                   ) : (
                     <Row label="Effect" keywords="clip animation kind">

@@ -7,13 +7,13 @@ import { Arrange, HtmlIdentity } from './html'
 export { AssetRef }
 
 /** Current on-disk format version. Bump it and add a migration when the format changes. */
-export const SCHEMA_VERSION = 7
+export const SCHEMA_VERSION = 8
 /**
  * The format in which clicks may animate objects of imported HTML slides inside groups, and the "classes"
  * clip came in (spec I 8). Nothing changes in a file below it, but an older SciStage must refuse such a
  * file rather than show every nested object at once. The number is the next free one when this merges.
  */
-export const NESTED_TARGETS_FORMAT = 7
+export const NESTED_TARGETS_FORMAT = 8
 /** The format in which clicks became lists of clips (slide.beats) and objects lost their `step` number. Every older file, 3 or 5, still has steps. */
 export const BEATS_FORMAT = 6
 
@@ -501,7 +501,7 @@ export function parseDeck(text: string): ParseResult {
     if (typeof v === 'number' && v > SCHEMA_VERSION) return { ok: false, error: `This presentation was made with a newer SciStage (format ${v}). Update SciStage to open it.` }
     // Each step brings a file one format further, in order: sections and footer (3), then clicks as lists of clips (6).
     // Format 5 (HTML decks) only added optional fields to 3 and still had `step` numbers, and 4 was never used,
-    // so the step to clicks runs for every file below 6. 7 (nested targets, spec I 8) only allows more.
+    // so the step to clicks runs for every file below 6. 8 (nested targets, spec I 8) only allows more; 7 is the code of HTML decks (I3).
     if (typeof v === 'number' && v >= 1 && v < SCHEMA_VERSION) {
       let r = raw as Record<string, unknown>
       if (v < 3) r = migrateTo3(r)

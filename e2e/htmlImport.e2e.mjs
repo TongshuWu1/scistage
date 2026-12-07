@@ -115,15 +115,16 @@ try {
   c.equal('the title text is editable text', sd.slides[0].components[0].props.content[0].runs[0].text, 'Steps Deck')
   c.equal('the list kept its three items', sd.slides[1].components[1].props.content.length, 3)
   // ---- the clicks (spec I4) ----
-  const [, list, pill] = sd.slides[1].components
+  const [title, list, pill] = sd.slides[1].components
   c.equal('the list shows its items one by one', list.props.reveal, 'paragraphs')
-  c.equal('the clicks of slide 2', sd.slides[1].beats.map((b) => b.items.map((i) => [i.target === list.id ? 'list' : i.target === pill.id ? 'pill' : i.target, i.clip, i.params ?? null])), [
+  c.equal('the clicks of slide 2', sd.slides[1].beats.map((b) => b.items.map((i) => [i.target === list.id ? 'list' : i.target === pill.id ? 'pill' : i.target === title.id ? 'title' : i.target, i.clip, i.params ?? null])), [
     [['list', 'appear', null]],
-    [],
+    [['title', 'classes', { add: 'lit', remove: '' }]],
     [['pill', 'fly-in', { direction: 'bottom', distance: 20 }]]
   ])
   c.equal('the pill rises with the deck’s own timing', [sd.slides[1].beats[2].items[0].ms, sd.slides[1].beats[2].items[0].ease], [400, 'slowDown'])
   c.equal('the pill keeps the classes it has while it shows', pill.html.classes, ['pill', 'later', 'shown'])
+  c.equal('the title starts without the class it gets on click 2', title.html.classes ?? [], [])
   const mappingNow = JSON.parse(readFileSync(doneFile, 'utf8'))
   c.match('the report keeps the click on the pill for later', mappingNow.mapping.clicks.interactions.join('\n'), /Slide 2, the paragraph “All three shown”: adds the class picked \(and back on a second click\) when clicked; kept for later/)
   c.equal('the picture points at the copy', sd.slides[2].components[1].props.src, 'assets/mark.svg')
