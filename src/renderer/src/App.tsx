@@ -6,7 +6,7 @@ import { LAYOUTS, type SlideLayout } from '@core/layouts'
 import { LayoutPopover } from './components/LayoutGrid'
 import { retryDelayMs, UNTITLED, type OpenResult, type PresInfo } from '@core/library'
 import { next, prev, maxStep, type Position } from '@core/steps'
-import { badgeOf, beatLength, changedPaths, clickCount, isVisibleAt, appearsOn, itemLength, objectAt, viewAt } from '@core/motion'
+import { badgeOf, beatLength, changeLanes, changedPaths, clickCount, isVisibleAt, appearsOn, itemLength, objectAt, viewAt } from '@core/motion'
 import { clipMoment, clipTitle, lanesOf, recordedValue, timesOf } from '@core/timeline'
 import { StepStrip } from './components/StepStrip'
 import { Timeline, type ClipEdit, type Moment } from './components/Timeline'
@@ -1365,8 +1365,12 @@ export function App(): React.JSX.Element {
   const clipEdits = (itemId: string, edits: ClipEdit[], label: string): void => {
     const item = realSlide.beats[editStep - 1]?.items.find((i) => i.id === itemId)
     if (!item) return
-    if (customClip(deck, item.clip)) editClip(item.clip, edits, label, `clip:${Date.now()}`)
-    else setOwnClip({ itemId, edits, label })
+    const own = customClip(deck, item.clip)
+    if (!own) return setOwnClip({ itemId, edits, label })
+    const key = `clip:${Date.now()}`
+    // An own copy of a plain Change that has no lanes yet gets the lanes the drawer shows for it, in the same undo step.
+    if (own.tracks === 'auto' && !execute('clips.update', { clipId: own.id, patch: { tracks: changeLanes(objectAt(realSlide, item.target, editStep - 1), objectAt(realSlide, item.target, editStep)) } }, { key, label }).ok) return
+    editClip(item.clip, edits, label, key)
   }
   // The open clip, while it is still there: on this click, with the timeline open.
   const openItem = timelineOpen && editStep > 0 ? (realSlide.beats[editStep - 1]?.items.find((i) => i.id === openClip) ?? null) : null

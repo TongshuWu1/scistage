@@ -1,4 +1,4 @@
-import { clipDef, clipKind, easeCss, easeKnown, paramOf, type ClipDef, type ClipKind, type MotionLib, type TrackProp, type Value } from './clips'
+import { clipDef, clipKind, easeCss, easeKnown, paramOf, type ClipDef, type ClipKind, type ClipTrack, type MotionLib, type TrackProp, type Value } from './clips'
 import { boundsOf, rotationOf, setBounds } from './geometry'
 import { getPath, sameValue, setPath } from './paths'
 import { allIds, type Beat, type ClipUse, type Component, type Slide } from './schema'
@@ -390,6 +390,32 @@ function valueOf(c: Component | null, prop: TrackProp): number | string | undefi
 /** Has the object a line that can be drawn along its length? */
 const hasOutline = (c: Component | null): boolean => c !== null && (c.type === 'line' || (c.type === 'shape' && c.props.stroke.width > 0))
 
+/** A line whose ends move differently between two states (it turns, or gets longer): it is redrawn from its ends. */
+function lineTurns(a: Component, b: Component): boolean {
+  if (a.type !== 'line' || b.type !== 'line') return false
+  const [ba, bb] = [boundsOf(a), boundsOf(b)]
+  return !sameValue(a.props.points.map(([x, y]) => [x - ba.x, y - ba.y]), b.props.points.map(([x, y]) => [x - bb.x, y - bb.y]))
+}
+
+/** The properties a change can shape with a lane, in the order the lanes are listed. */
+const CHANGE_LANES: TrackProp[] = ['x', 'y', 'w', 'h', 'rotate', 'fill', 'color', 'stroke']
+/**
+ * What a plain Change changes on an object, as lanes: one for each of its place, size, turn and colours that
+ * differs between before and after the click, going from the one to the other. These are the lanes an
+ * animation of one's own starts with when it is made from a Change. A line that turns has no lanes for its
+ * place and size (it is redrawn from its ends), and what is inside a resized group follows without lanes.
+ */
+export function changeLanes(from: Component | null, to: Component | null): ClipTrack[] {
+  if (!from || !to) return []
+  const redrawn = lineTurns(from, to)
+  return CHANGE_LANES.filter((p) => !(redrawn && (p === 'x' || p === 'y' || p === 'w' || p === 'h')))
+    .filter((p) => {
+      const [x, y] = [valueOf(from, p), valueOf(to, p)]
+      return x !== undefined && y !== undefined && x !== y
+    })
+    .map((prop) => ({ prop, keys: [{ t: 0, v: '$from' as const }, { t: 1, v: '$to' as const }] }))
+}
+
 /**
  * The animations that play one item, as plain data. `from` is the object after the click before,
  * `to` the object after this click; either is null when the object is not on the slide then.
@@ -407,8 +433,8 @@ export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null
   if (!a || !b) return []
   const bent = (out: Anim[]): Anim[] => (item.path ? alongPath(out, item.path, boundsOf(a), rotationOf(b), base) : out)
 
-  if (def.tracks === 'auto') {
-    // Change: one animation for every animatable property that differs.
+  // Change: one animation for every animatable property that differs.
+  const plain = (): Anim[] => {
     const out: Anim[] = []
     const two = (part: Part, css: string, x: string | number, y: string | number): void => {
       if (x !== y) out.push({ part, css, keyframes: [{ offset: 0, value: x }, { offset: 1, value: y }], ...base })
@@ -417,8 +443,7 @@ export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null
     const bb = boundsOf(b)
     // A line whose ends move differently (it turns, or gets longer) is redrawn frame by frame between
     // its two pairs of ends; the keyframes carry the ends. A line that only moves goes as a box does.
-    const turns = a.type === 'line' && b.type === 'line' && !sameValue(a.props.points.map(([x, y]) => [x - ba.x, y - ba.y]), b.props.points.map(([x, y]) => [x - bb.x, y - bb.y]))
-    if (turns && a.type === 'line' && b.type === 'line') {
+    if (lineTurns(a, b) && a.type === 'line' && b.type === 'line') {
       out.push({ part: 'line', css: 'points', keyframes: [{ offset: 0, value: JSON.stringify(a.props.points) }, { offset: 1, value: JSON.stringify(b.props.points) }], ...base })
     } else {
       two('box', 'left', `${ba.x}px`, `${bb.x}px`)
@@ -450,8 +475,9 @@ export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null
       const y = valueOf(b, prop)
       if (x !== undefined && y !== undefined) two(CSS_OF[prop].part, CSS_OF[prop].css, x, y)
     }
-    return bent(out)
+    return out
   }
+  if (def.tracks === 'auto') return bent(plain())
 
   const resolve = (v: Value, prop: TrackProp): number | string | undefined => {
     if (v === '$from') return valueOf(a, prop)
@@ -489,6 +515,16 @@ export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null
     }
     // A track the object has nothing for (a fill on a text box) is left out.
     if (keyframes.length === t.keys.length && keyframes.length > 0) out.push({ part, css, keyframes, ...base, easing: 'linear' })
+  }
+  // A change with lanes: the lanes shape what they name, and everything else that changes moves plainly with
+  // the animation's curve, as the built-in Change does. A line that turns is redrawn from its ends, so the
+  // lanes for its place and size give way to that. (The importer's classes clip plays nothing itself: the page does.)
+  if (def.kind === 'change' && !def.importOnly) {
+    const rest = plain()
+    const redrawn = rest.some((r) => r.part === 'line')
+    const shaped = redrawn ? out.filter((o) => !(o.part === 'box' && ['left', 'top', 'width', 'height'].includes(o.css))) : out
+    const named = new Set(shaped.map((o) => `${o.part} ${o.css}`))
+    return bent([...shaped, ...rest.filter((r) => r.inside !== undefined || !named.has(`${r.part} ${r.css}`))])
   }
   // Appear and Disappear have nothing to play, but when they start late the object must wait for its moment.
   if (out.length === 0 && item.at > 0 && (def.kind === 'enter' || def.kind === 'exit')) {
@@ -656,7 +692,7 @@ export function inPathFrame(start: { x: number; y: number }, end: { x: number; y
 
 /** Does this clip move the object from one place to another, so that its way there can be bent? */
 export function movesAlong(def: ClipDef): boolean {
-  return def.tracks === 'auto' || def.tracks.some((t) => t.prop === 'x' || t.prop === 'y')
+  return (def.kind === 'change' && !def.importOnly) || def.tracks === 'auto' || def.tracks.some((t) => t.prop === 'x' || t.prop === 'y')
 }
 
 /**

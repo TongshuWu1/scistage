@@ -133,6 +133,52 @@ describe('the new kinds of key values', () => {
     const to = moved(b(), 500, 500)
     expect(values(anim(keyframesFor(use({ clip: def.id }), def, b(), to, NO_LIB), 'left'))).toEqual(['100px', '200px', '545px', '500px'])
   })
+  it('a change with lanes shapes what its lanes name; everything else that changes moves plainly, as Change does', () => {
+    // One own change clip, an overshoot on Position X, used on two objects.
+    const def = custom({ id: 'c-change-1', kind: 'change', ease: 'smooth', tracks: [{ prop: 'x', keys: [{ t: 0, v: '$from' }, { t: 0.7, v: { $mix: 1.1 } }, { t: 1, v: '$to' }] }] })
+    const plainChange = (to: Component): Anim[] => keyframesFor(use({ clip: 'change', ms: 400, ease: 'smooth' }), clipDef('change', NO_LIB)!, b(), to, NO_LIB)
+    // On an object that moves right: only its lane plays, with the overshoot.
+    const right = keyframesFor(use({ clip: def.id }), def, b(), moved(b(), 500, 500), NO_LIB)
+    expect(right.map((a) => a.css)).toEqual(['left'])
+    expect(values(right[0]!)).toEqual(['100px', '540px', '500px'])
+    // On an object that moves down and is recoloured: the lane has nothing to shape (X stays), and the move
+    // down and the colour play exactly as the built-in Change plays them, over the whole length with the curve.
+    const downTo = { ...moved(b(), 100, 800), props: { ...(b() as { props: object }).props, fill: '#ff0000' } } as Component
+    const down = keyframesFor(use({ clip: def.id }), def, b(), downTo, NO_LIB)
+    expect(values(anim(down, 'left'))).toEqual(['100px', '100px', '100px'])
+    expect(down.filter((a) => a.css !== 'left')).toEqual(plainChange(downTo))
+    expect(down.filter((a) => a.css !== 'left').map((a) => [a.css, values(a), a.easing, a.duration])).toEqual([['top', ['500px', '800px'], 'cubic-bezier(.4,0,.2,1)', 400], ['fill', ['#112233', '#ff0000'], 'cubic-bezier(.4,0,.2,1)', 400]])
+    // Moving both ways: the lane shapes X, and Y follows plainly. Nothing is played twice.
+    const both = keyframesFor(use({ clip: def.id }), def, b(), moved(b(), 500, 800), NO_LIB)
+    expect(both.map((a) => [a.css, values(a)])).toEqual([['left', ['100px', '540px', '500px']], ['top', ['500px', '800px']]])
+    // Only a change does this: an emphasis with the same lane leaves what else differs alone.
+    const emphasis = custom({ id: 'c-emphasis-1', kind: 'emphasis', tracks: [{ prop: 'x', keys: [{ t: 0, v: '$from' }, { t: 0.5, v: { $from: true, add: 10 } }, { t: 1, v: '$from' }] }] })
+    expect(keyframesFor(use({ clip: emphasis.id }), emphasis, b(), downTo, NO_LIB).map((a) => a.css)).toEqual(['left'])
+  })
+  it('"Make my own" of a plain Change: lanes for what this animation changes, and it plays as before', () => {
+    // On click 1 the box moves right and is recoloured; the dot is not changed.
+    let d = deckOf([{ id: 'c1', items: [{ id: 'i1', target: 'box', clip: 'change', set: { 'layout.x': 500, 'props.fill': '#ff0000' } }, { id: 'i2', target: 'dot', clip: 'change' }] }])
+    const [before, after] = [objectAt(d.slides[0]!, 'box', 0)!, objectAt(d.slides[0]!, 'box', 1)!]
+    const plainly = keyframesFor(d.slides[0]!.beats[0]!.items[0]!, clipDef('change', d)!, before, after, d)
+    const made = result<{ clipId: string }>(d, 'clips.separate', { slideId: 's', itemId: 'i1' })
+    d = made.deck
+    const clip = d.clips[0]!
+    expect([clip.name, clip.kind, clip.from]).toEqual(['Change (mine)', 'change', 'change'])
+    expect(clip.tracks).toEqual([
+      { prop: 'x', keys: [{ t: 0, v: '$from' }, { t: 1, v: '$to' }] },
+      { prop: 'fill', keys: [{ t: 0, v: '$from' }, { t: 1, v: '$to' }] }
+    ])
+    // The same values over the same time; the curve now sits on the stretch between the two keys.
+    const mine = keyframesFor(d.slides[0]!.beats[0]!.items[0]!, clipDef(clip.id, d)!, before, after, d)
+    expect(mine.map((a) => [a.part, a.css, values(a), a.duration, a.delay])).toEqual(plainly.map((a) => [a.part, a.css, values(a), a.duration, a.delay]))
+    expect(mine.map((a) => [a.easing, a.keyframes[0]!.easing])).toEqual(plainly.map((a) => ['linear', a.easing]))
+    // A middle key can be set now: a little past the end, then back.
+    d = run(d, 'clips.setKey', { clipId: clip.id, prop: 'x', t: 0.7, value: { $mix: 1.1 } })
+    expect(values(anim(keyframesFor(d.slides[0]!.beats[0]!.items[0]!, clipDef(clip.id, d)!, before, after, d), 'left'))).toEqual(['100px', '540px', '500px'])
+    // A Change that changes nothing gets no lanes, and still follows whatever is changed later.
+    const none = result<{ clipId: string }>(d, 'clips.separate', { slideId: 's', itemId: 'i2' })
+    expect(none.deck.clips[1]!.tracks).toEqual([])
+  })
   it('$mix of a colour is the nearer of the two', () => {
     const def = custom({ id: 'c-change-2', kind: 'change', tracks: [{ prop: 'fill', keys: [{ t: 0, v: '$from' }, { t: 0.4, v: { $mix: 0.4 } }, { t: 0.6, v: { $mix: 0.6 } }, { t: 1, v: '$to' }] }] })
     const to = { ...b(), props: { ...(b() as { props: object }).props, fill: '#ff0000' } } as Component

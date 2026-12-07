@@ -205,7 +205,7 @@ await win.getByRole('button', { name: 'Make separate copy' }).click()
 t.ok('Make separate copy: this animation gets a clip of its own, the other keeps the first', await until(() => item('j1').clip === 'c-emphasis-2' && item('j2').clip === 'c-emphasis-1'), JSON.stringify([item('j1').clip, item('j2').clip]))
 t.equal('the copy is used once, so the button is gone', await crumb(), '› Hop copy Used once · on slide 1 Knobs Lane')
 await block('j3').dblclick(); await wait(200)
-t.equal('a plain Change has no lanes, and says why', [await laneNames(), (await win.locator('.tl-nolanes').innerText()).startsWith('This change works out by itself')], [['No lanes'], true])
+t.equal('a plain Change shows a lane for what it changes on this object (the World moves right), with both ends fixed', [await laneNames(), await keys('x'), await crumb()], [['Position X'], ['0 fixed', '1 fixed'], '› Change Built in Knobs Lane'])
 await block('j3').dblclick(); await wait(150)
 
 // ============================================================ recording at the playhead
@@ -396,6 +396,32 @@ await chip(2).click(); await wait(200)
   await until(() => clip('c-emphasis-2').name === 'Big hop')
 }
 
+// ============================================================ lanes for a plain Change
+// The World's move on click 2 is a plain Change. A key in its lane makes an own animation of it with that lane.
+{
+  await block('j3').dblclick(); await wait(200)
+  t.equal('open the Change: its lane, and nothing saved for it yet', [await laneNames(), read().clips.filter((c) => c.kind === 'change').length], [['Position X'], 0])
+  await win.mouse.dblclick(...(await onLane('x', 0.7))); await wait(200)
+  t.equal('a key is asked for: it asks to make an own version of Change first', await ask.locator('h2, .dialog-title').first().innerText(), 'Make your own version of Change?')
+  await ask.getByRole('button', { name: 'Make my own' }).click()
+  const mine = () => clip('c-change-1')
+  t.ok('Make my own: the copy has the lane the drawer showed, with the new key part of the way', await until(() => item('j3').clip === 'c-change-1' && JSON.stringify(mine().tracks) === JSON.stringify([{ prop: 'x', keys: [{ t: 0, v: '$from' }, { t: 0.7, v: { $mix: 0.7 } }, { t: 1, v: '$to' }] }])), JSON.stringify([item('j3')?.clip, mine()?.tracks]))
+  await wait(150)
+  t.equal('the drawer shows it as one\'s own', [await keys('x'), await crumb()], [['0 fixed', '0.7 free', '1 fixed'], '› Change (mine) Used once · on slide 1 Knobs Lane'])
+  const panel = win.getByRole('complementary', { name: 'Selected key' })
+  t.equal('the new key is "Part of the way"', await panel.getByLabel('Value of the Position X key').inputValue(), 'mix')
+  const share = panel.getByLabel('Percent of the way of the Position X key')
+  await share.fill('110'); await share.press('Enter')
+  t.ok('110%: a little past where the move ends, then back', await until(() => JSON.stringify(mine().tracks[0].keys[1].v) === '{"$mix":1.1}'), JSON.stringify(mine().tracks))
+  await win.screenshot({ path: join(outputDir, 'a2d-change-lanes.png') })
+  await undo()
+  t.ok('Undo takes the 110% back: a typed value is one undo step', await until(() => JSON.stringify(mine()?.tracks[0].keys[1].v) === '{"$mix":0.7}'), JSON.stringify(mine()?.tracks))
+  await undo()
+  t.ok('the copy and its first key are one undo step', await until(() => item('j3').clip === 'change' && !clip('c-change-1')), JSON.stringify(item('j3')))
+  await win.keyboard.press('Control+y'); await until(() => item('j3').clip === 'c-change-1')
+  await win.keyboard.press('Control+y'); await until(() => JSON.stringify(mine()?.tracks[0].keys[1].v) === '{"$mix":1.1}')
+}
+
 // ============================================================ the show plays the keys
 await s.menu('present'); await win.waitForSelector('.presenter .stage')
 await win.keyboard.press('ArrowRight')
@@ -406,6 +432,8 @@ await win.keyboard.press('ArrowRight')
 await until(async () => (await win.locator('.presenter').evaluate((p) => Number(p.dataset.step))) === 2)
 const tops = await win.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest('.presenter .stage > .comp')?.dataset.id === 'a').flatMap((a) => a.effect.getKeyframes().map((k) => k.top)).filter(Boolean))
 t.ok('the show plays the hop with this use\'s knob: 90 above the Agent\'s place at the top', tops.includes('210px') && tops.includes('300px'), JSON.stringify(tops))
+const lefts = await win.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest('.presenter .stage > .comp')?.dataset.id === 'b').flatMap((a) => a.effect.getKeyframes().map((k) => k.left)).filter(Boolean))
+t.ok('the show plays the World\'s change with its key: past the end at 1210, back to 1200', lefts.join() === '1100px,1210px,1200px', JSON.stringify(lefts))
 await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
 t.equal('no errors', s.errors, [])
 await s.close()

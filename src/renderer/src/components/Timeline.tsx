@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { ChevronLeft, Link2, Pause, Play, Plus, Repeat, X, type LucideIcon } from 'lucide-react'
 import { bezierOf, clipDef, EASES, type ClipParam, type ClipTrack, type EaseId, type MotionLib, type TrackProp, type Value } from '@core/clips'
 import { clipNameTaken, isLockedKey, usesInWords, usesOfClip } from '@core/clipEdit'
-import { beatLength, itemLength, objectAt, type StaggerOrder } from '@core/motion'
+import { beatLength, changeLanes, itemLength, objectAt, type StaggerOrder } from '@core/motion'
 import type { ClipUse, Component, Deck, Slide } from '@core/schema'
 import { clipMoment, clipTitle, firstKeyOf, fitHeight, fitScale, inSeconds, isTimed, keyRoom, LANE_NAMES, lanesOf, lanesToAdd, ROW_PX as ROW, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '@core/timeline'
 import { Button, ContextMenu, Field, IconButton, Select, type MenuItem } from '../ui'
@@ -144,7 +144,13 @@ export function Timeline(props: {
   /** The key that was copied (Ctrl+C on a key): pasted into a lane of the same property. */
   const copied = useRef<{ prop: TrackProp; v: Value; ease?: string } | null>(null)
   const open = items.find((i) => i.id === openId) ?? null
-  const openDef = open ? clipDef(open.clip, deck) : undefined
+  const ownDef = open ? clipDef(open.clip, deck) : undefined
+  // A plain Change has no lanes of its own. The drawer shows what it changes on this object, from before the
+  // click to after it: the lanes its own version starts with. The first edit makes that version.
+  const openDef = useMemo(
+    () => (open && ownDef && ownDef.tracks === 'auto' ? { ...ownDef, tracks: changeLanes(objectAt(slide, open.target, click - 1), objectAt(slide, open.target, click)) } : ownDef),
+    [open, ownDef, slide, click]
+  )
   const openLanes = open && openDef ? lanesOf(openDef, open) : null
   // With a key selected the drawer is at least high enough for the key's panel (value, curve to the next key).
   const height = dragged ?? Math.max(fitHeight(items.length + (open ? Math.max(1, openLanes?.length ?? 0) : 0), room), open && (keySel || knobsOpen) ? KEY_PANEL_H : 0)
@@ -773,10 +779,10 @@ export function Timeline(props: {
                         {timed && !disabled && <span className="tl-edge" data-edge={item.id} onPointerDown={(e) => onBlockDown(e, item, true)} />}
                       </div>
                     </div>
-                    {isOpen && def && (openLanes && openLanes.length > 0 ? openLanes.map((track, n) => keyLane(item, def, track, n, at, len / timesOf(item, deck))) : (
+                    {isOpen && def && (openLanes && openLanes.length > 0 ? openLanes.map((track, n) => keyLane(item, openDef ?? def, track, n, at, len / timesOf(item, deck))) : (
                       <div className="tl-lane keylane none" onPointerDown={(e) => e.stopPropagation()}>
                         <span className="tl-nolanes" style={{ left: PAD + at * scale }}>
-                          {openLanes === null ? 'This change works out by itself what moves, from how the object is before and after the click.' : 'This animation has no time, so there is nothing to shape.'}
+                          {def.kind === 'change' ? 'Nothing is changed on this click yet that keys can shape. Move, resize or recolor the object, or add a lane.' : 'This animation has no time, so there is nothing to shape.'}
                         </span>
                       </div>
                     ))}
