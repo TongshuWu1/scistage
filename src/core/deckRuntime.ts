@@ -1,0 +1,218 @@
+/**
+ * The deck-code runtime (spec I 7.2): what runs before an imported deck's own scripts, in the slide show's
+ * sandboxed frame and (spec I6) in the exported HTML file. One function, with no imports and nothing from
+ * outside it, so it can be sent as text (`deckRuntimeScript`) and the exported player can include it unchanged.
+ *
+ * What it does:
+ * - SciStage owns navigation. Key, wheel, touch and click listeners that deck code adds to window, document
+ *   or body (and their on… properties) are kept but never called. Listeners on elements inside slides work,
+ *   so a demo's buttons and sliders work. Mouse and pointer moves and up/down stay too: sliders drag with them.
+ * - Frame stubs (spike finding 6): hidden placeholders for the ids the import removed from the frame
+ *   (#prev, #progress…: deck.codeStubs), so the deck's code runs without errors. Nothing is invented for other
+ *   ids, so `if (getElementById('x'))` stays honest; a missing id the code asks for is reported once.
+ * - Keys, wheel turns and clicker presses inside the frame are passed to the app, which owns navigation:
+ *   a focused frame would otherwise keep them. Typing in a field of a demo stays in the field.
+ * - Lifecycle: the slide root being left gets `ss:leave`, the one being shown `ss:enter` (both bubble), and
+ *   `window.scistage` offers { slide, step, onEnter(fn), onLeave(fn) }.
+ * - Errors in deck code are caught and passed on (to the presenter view), never shown as dialogs.
+ *
+ * The page it runs in has one frame chain with every slide root inside it, each root marked
+ * `data-ss-root`. Only the current one shows: the others carry `data-ss-off`. Steps within a slide are the
+ * player's (spec I 7.4): the runtime only keeps `scistage.step` and fires `ss:goto` on window for it.
+ * Spec: design/spec-i-html-decks.md sections 7.2 to 7.4.
+ */
+
+/** What the runtime tells its host. */
+export type RuntimeMessage =
+  | { type: 'ss:ready'; slides: number }
+  | { type: 'ss:error'; message: string; where: string }
+  | { type: 'ss:shown'; slide: number; step: number }
+  | { type: 'ss:key'; key: string; code: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean }
+  | { type: 'ss:wheel'; deltaY: number }
+
+/** What the host tells the runtime. */
+export type HostMessage = { type: 'ss:goto'; slide: number; step: number }
+
+/** What the runtime gives back to a host on the same page (the exported player). */
+export interface DeckRuntime {
+  goto(slide: number, step: number): void
+  /** Listeners on window, document or body that SciStage keeps from being called, by event type. Used by tests. */
+  blocked(): Record<string, number>
+}
+
+export interface RuntimeOptions {
+  /** Where messages for the host go. In the app's frame this posts to the parent window. */
+  post: (m: RuntimeMessage) => void
+  /** Listen for goto messages from the parent window, and pass keys and wheel turns to it (the app's frame). The exported player does not. */
+  listen: boolean
+  /** Ids that get hidden placeholders: the elements the import removed from the frame (deck.codeStubs). */
+  stubs?: string[]
+}
+
+export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions): DeckRuntime {
+  const doc = w.document
+  const BLOCKED = ['keydown', 'keyup', 'keypress', 'wheel', 'mousewheel', 'DOMMouseScroll', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'click', 'dblclick', 'contextmenu']
+  const counts: Record<string, number> = {}
+  // The window's addEventListener from its prototype chain, which the shim never wraps (it wraps the object itself).
+  let proto: object | null = Object.getPrototypeOf(w) as object | null
+  while (proto && !Object.prototype.hasOwnProperty.call(proto, 'addEventListener')) proto = Object.getPrototypeOf(proto) as object | null
+  const add = (proto as EventTarget | null)?.addEventListener ?? w.addEventListener
+  const on = (type: string, fn: (e: Event) => void, capture = false): void => add.call(w, type, fn as EventListener, capture)
+
+  // ---- errors: before anything else, so even the shim's own failures are reported
+  const report = (message: string, where: string): void => opts.post({ type: 'ss:error', message, where })
+  on('error', (e) => {
+    const ev = e as ErrorEvent
+    report(ev.message || String(ev.error ?? 'Error'), ev.filename ? `${ev.filename.split('/').pop() ?? ''}:${ev.lineno}` : '')
+  })
+  on('unhandledrejection', (e) => {
+    const r = (e as PromiseRejectionEvent).reason as { message?: string } | undefined
+    report(r?.message ?? String(r), 'promise')
+  })
+
+  // ---- navigation belongs to SciStage
+  const guard = (target: EventTarget): void => {
+    const add = target.addEventListener
+    Object.defineProperty(target, 'addEventListener', {
+      configurable: true,
+      value: function (this: EventTarget, type: string, fn: EventListenerOrEventListenerObject | null, o?: boolean | AddEventListenerOptions) {
+        if (BLOCKED.includes(type)) {
+          counts[type] = (counts[type] ?? 0) + 1
+          return
+        }
+        return add.call(this, type, fn, o)
+      }
+    })
+    for (const type of BLOCKED) {
+      // Reads give null, so nothing (an engine included) can call a handler set this way.
+      Object.defineProperty(target, 'on' + type.toLowerCase(), {
+        configurable: true,
+        get: () => null,
+        set: (v: unknown) => {
+          if (v) counts[type] = (counts[type] ?? 0) + 1
+        }
+      })
+    }
+  }
+  guard(w)
+  guard(doc)
+  if (doc.body) guard(doc.body)
+
+  // ---- frame stubs: only the ids the import removed from the frame
+  const holder = doc.createElement('ss-stubs')
+  holder.setAttribute('hidden', '')
+  holder.style.display = 'none'
+  for (const id of opts.stubs ?? []) {
+    if (typeof id !== 'string' || id === '' || doc.getElementById(id)) continue
+    const el = doc.createElement('div')
+    el.id = id
+    el.setAttribute('data-ss-stub', '')
+    holder.appendChild(el)
+  }
+  ;(doc.body ?? doc.documentElement).appendChild(holder)
+  // A missing id is reported once, as a hint for the presenter view: the code may still handle a null itself.
+  const missing = new Set<string>()
+  const byId = doc.getElementById.bind(doc)
+  doc.getElementById = (id: string): HTMLElement | null => {
+    const el = byId(id)
+    if (!el && typeof id === 'string' && !missing.has(id)) {
+      missing.add(id)
+      report(`The deck's code looked for #${id}, which this presentation does not have.`, 'getElementById')
+    }
+    return el
+  }
+
+  // ---- lifecycle
+  const roots = (): HTMLElement[] => Array.from(doc.querySelectorAll<HTMLElement>('[data-ss-root]'))
+  const enterFns: ((slide: number) => void)[] = []
+  const leaveFns: ((slide: number) => void)[] = []
+  const api = {
+    slide: -1,
+    step: 0,
+    onEnter(fn: (slide: number) => void): void {
+      if (typeof fn === 'function') enterFns.push(fn)
+    },
+    onLeave(fn: (slide: number) => void): void {
+      if (typeof fn === 'function') leaveFns.push(fn)
+    }
+  }
+  Object.defineProperty(w, 'scistage', { value: api, configurable: true, writable: false })
+  const call = (fns: ((slide: number) => void)[], slide: number, what: string): void => {
+    for (const fn of fns) {
+      try {
+        fn(slide)
+      } catch (err) {
+        report((err as Error)?.message ?? String(err), what)
+      }
+    }
+  }
+  const fire = (el: HTMLElement | undefined, type: 'ss:enter' | 'ss:leave', slide: number): void => {
+    if (!el) return
+    try {
+      el.dispatchEvent(new CustomEvent(type, { bubbles: true, detail: { slide } }))
+    } catch (err) {
+      report((err as Error)?.message ?? String(err), type)
+    }
+  }
+  const goto = (slide: number, step: number): void => {
+    const all = roots()
+    const to = Math.max(0, Math.min(all.length - 1, Math.floor(slide)))
+    const from = api.slide
+    api.step = step
+    if (to !== from) {
+      if (from >= 0) {
+        fire(all[from], 'ss:leave', from)
+        call(leaveFns, from, 'onLeave')
+      }
+      all.forEach((r, i) => (i === to ? r.removeAttribute('data-ss-off') : r.setAttribute('data-ss-off', '')))
+      api.slide = to
+      fire(all[to], 'ss:enter', to)
+      call(enterFns, to, 'onEnter')
+    }
+    // The player shows the click steps (spec I 7.4); it hears about the position here.
+    try {
+      w.dispatchEvent(new CustomEvent('ss:goto', { detail: { slide: to, step } }))
+    } catch (err) {
+      report((err as Error)?.message ?? String(err), 'ss:goto')
+    }
+    opts.post({ type: 'ss:shown', slide: to, step })
+  }
+
+  if (opts.listen) {
+    on('message', (e) => {
+      const ev = e as MessageEvent
+      if (ev.source !== w.parent) return
+      const m = ev.data as HostMessage | null
+      if (m && m.type === 'ss:goto' && typeof m.slide === 'number' && typeof m.step === 'number') goto(m.slide, m.step)
+    })
+    // Navigation keys and wheel turns go to the app, which owns navigation. Typing in a demo's field stays there.
+    const typing = (t: EventTarget | null): boolean => {
+      const el = t as HTMLElement | null
+      if (!el || typeof el.closest !== 'function') return false
+      return el.isContentEditable || el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null
+    }
+    on(
+      'keydown',
+      (e) => {
+        const k = e as KeyboardEvent
+        if (typing(k.target)) return
+        k.preventDefault()
+        opts.post({ type: 'ss:key', key: k.key, code: k.code, shift: k.shiftKey, ctrl: k.ctrlKey, alt: k.altKey, meta: k.metaKey })
+      },
+      true
+    )
+    on('wheel', (e) => opts.post({ type: 'ss:wheel', deltaY: (e as WheelEvent).deltaY }), true)
+  }
+  // Deck code has run when the page has loaded: then the host can show the first slide.
+  on('load', () => opts.post({ type: 'ss:ready', slides: roots().length }))
+
+  return { goto, blocked: () => ({ ...counts }) }
+}
+
+/**
+ * The runtime as a script for the show's frame: it reports to the parent window and follows its goto messages.
+ * The source of `deckRuntime` survives bundling because it uses nothing from outside itself.
+ */
+export function deckRuntimeScript(stubs: string[] = []): string {
+  return `;(${deckRuntime.toString()})(window, { listen: true, stubs: ${JSON.stringify(stubs).replace(/</g, '\\u003c')}, post: function (m) { window.parent.postMessage(m, '*') } });`
+}
