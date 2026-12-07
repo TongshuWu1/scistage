@@ -15,7 +15,7 @@ import { parseCss } from './css'
 import type { CapturedDeck, CapturedElement, CapturedElementNode, CapturedNode, CapturedSlide } from './htmlCapture'
 import { currentFragmentStyler, nameOf, stepsToBeats, type StepPlace } from './htmlSteps'
 import { clicksToTriggers } from './htmlClicks'
-import { deckCodeFrom, type DroppedScript } from './deckCode'
+import { DEMO_ADAPTER_NOTE, deckCodeFrom, demoAdapter, type DroppedScript } from './deckCode'
 
 // ---- the report -------------------------------------------------------------------
 
@@ -36,7 +36,8 @@ export interface MappingReport {
   /** The recorded presses of Next as clicks (spec I 8): how many clicks and animations, and what was left out, by reason. */
   clicks: { beats: number; animations: number; left: string[]; interactions: string[]; /** Clicks on elements that became click triggers (spec A3 6). */ triggers: number }
   /** The deck's scripts (spec I 7.1): how many are kept to run in the slide show, and which were left out and why. */
-  code: { kept: number; data: number; dropped: DroppedScript[] }
+  /** `added`: what SciStage added to the deck's code, one line each (a known pattern adapted, spec I 7.2). */
+  code: { kept: number; data: number; dropped: DroppedScript[]; added?: string[] }
 }
 
 // ---- small pieces -------------------------------------------------------------------
@@ -632,6 +633,12 @@ export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingR
   // Data blocks alone run nothing: without any code the show draws the deck as usual.
   if (code.length === data) code.length = 0
   report.code = { kept: code.length - (code.length > 0 ? data : 0), data: code.length > 0 ? data : 0, dropped }
+  // The deck's demos started from its own navigation: started on enter instead (not counted as the deck's code).
+  const adapter = demoAdapter(code, slides.filter((s) => s.root?.html.attrs?.['data-demo']).length)
+  if (adapter) {
+    code.push(adapter)
+    report.code.added = [DEMO_ADAPTER_NOTE]
+  }
 
   const raw = {
     schemaVersion: SCHEMA_VERSION,

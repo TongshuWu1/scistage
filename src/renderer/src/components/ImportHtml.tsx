@@ -422,12 +422,13 @@ function Report({ summary: s, onReport, onEdit }: { summary: ImportSummary; onRe
         <Section title="Scripts kept and dropped" count={`${s.scripts.kept} kept · ${s.scripts.dropped.length} dropped`}>
           {s.scripts.kept > 0 ? (
             <p>
-              The deck's own code is kept with the deck{s.scripts.data > 0 ? `, with ${plural(s.scripts.data, 'data block')} it reads` : ''}. It never runs in the editor, and the
-              slide show can't run it yet, so its live demos show as pictures of how they looked.
+              The deck's own code is kept with the deck{s.scripts.data > 0 ? `, with ${plural(s.scripts.data, 'data block')} it reads` : ''}. It runs in the slide show, never in the editor:
+              there, its live demos show as pictures of how they looked.
             </p>
           ) : (
             <p>No code of the deck's own is kept: its live demos show as pictures of how they looked.</p>
           )}
+          {s.scripts.added?.map((a) => <p key={a}>{a}</p>)}
           {s.scripts.dropped.length > 0 && (
             <ul>{s.scripts.dropped.map((d, k) => <li key={k}>{`${d.name}: ${d.why}`}</li>)}</ul>
           )}

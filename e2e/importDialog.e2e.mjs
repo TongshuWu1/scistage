@@ -77,7 +77,7 @@ try {
   await win.locator('.imp-sec-head', { hasText: 'Kept as HTML' }).click()
   c.match('the scripts count is what the deck keeps', await win.locator('.imp-sec-head', { hasText: 'Scripts kept and dropped' }).innerText(), /1 kept · 0 dropped/)
   await win.locator('.imp-sec-head', { hasText: 'Scripts kept and dropped' }).click()
-  c.match('it says the code is kept but not run yet', await win.locator('.imp-sec.open').last().innerText(), /kept with the deck[\s\S]*can't run it yet/)
+  c.match('it says the code is kept and runs in the slide show', await win.locator('.imp-sec.open').last().innerText(), /kept with the deck[\s\S]*runs in the slide show, never in the editor/)
   await win.screenshot({ path: join(outputDir, 'import-4-scripts.png') })
   await win.locator('.imp-sec-head', { hasText: 'Scripts kept and dropped' }).click()
   await win.screenshot({ path: join(outputDir, 'import-3-report.png') })

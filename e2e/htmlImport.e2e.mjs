@@ -139,7 +139,7 @@ try {
   // ---- the deck's code (spec I3) ----
   c.equal('the capture lists the ids it left out', d.removedIds, ['counter'])
   c.equal("the deck's script is kept, and the left-out id is a stub", [sd.code?.map((x) => [x.id, x.name, typeof x.text]), sd.codeStubs], [[['code-1', 'Inline script 1', 'string']], ['counter']])
-  c.match('the report says how many scripts are kept, and that the show cannot run them yet', readFileSync(join(out, '.scistage', 'import-report.html'), 'utf8'), /1 script is kept with the deck\. It never runs in the editor, and the slide show can’t run it yet\./)
+  c.match('the report says how many scripts are kept, and that they run in the slide show', readFileSync(join(out, '.scistage', 'import-report.html'), 'utf8'), /1 script is kept with the deck and runs in the slide show \(never in the editor\)\./)
   c.equal('no errors in the app window', app.errors, [])
 } finally {
   await app.close()

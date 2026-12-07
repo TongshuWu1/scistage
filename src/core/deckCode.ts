@@ -135,3 +135,44 @@ function typeOf(type: string): { type?: string } {
   if (type === '' || (JS_TYPES.has(type) && type !== 'module')) return {}
   return /^[A-Za-z0-9.+/-]+$/.test(type) ? { type: type.slice(0, 100) } : { type: 'text/plain' }
 }
+
+/** The name of the adapter entry below, so the report and tests can tell it from the deck's own code. */
+export const DEMO_ADAPTER_NAME = 'Start demos on enter (added by SciStage)'
+/** What the import report says about it, in one line. */
+export const DEMO_ADAPTER_NOTE = "Added a small script so the deck's demos start when their slide opens."
+
+
+/**
+ * A known pattern adapted at import (spec I 7.2): slides marked data-demo="name", and code that fills a
+ * `demos` object with { start, stop } and calls them from its own navigation (Tony's RL deck). SciStage
+ * replaces that navigation, so nothing would start a demo. This entry, run after the deck's code, starts each
+ * slide's demo when the slide shows and stops it when it is left, through the runtime's window.scistage.
+ * It is ordinary deck code, so a person or an AI can read it, change it or take it out.
+ */
+export function demoAdapter(code: DeckCode[], demoSlides: number): DeckCode | null {
+  if (demoSlides === 0) return null
+  const fills = code.some((c) => !c.type && c.text !== undefined && /\bdemos\s*(\.\s*[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=[^=]/.test(codeOnly(c.text).replace(/""/g, 'x')))
+  if (!fills) return null
+  return {
+    id: `code-${code.length + 1}`,
+    name: DEMO_ADAPTER_NAME,
+    text: `// Added by SciStage at import (spec I 7.2). This deck started each slide's demo (data-demo) from its own
+// navigation, which the slide show replaces: here a demo starts when its slide shows and stops when it is left.
+;(function () {
+  if (!window.scistage || typeof demos !== 'object' || !demos) return
+  function demoOf(i) {
+    var root = document.querySelectorAll('[data-ss-root]')[i]
+    var name = root && root.getAttribute('data-demo')
+    return name ? demos[name] : null
+  }
+  function run(d, what) {
+    if (d && typeof d[what] === 'function') d[what]()
+  }
+  // The deck's start-up already started its first slide's demo; the show starts the right one.
+  for (var k in demos) run(demos[k], 'stop')
+  scistage.onLeave(function (i) { run(demoOf(i), 'stop') })
+  scistage.onEnter(function (i) { run(demoOf(i), 'start') })
+})()
+`
+  }
+}
