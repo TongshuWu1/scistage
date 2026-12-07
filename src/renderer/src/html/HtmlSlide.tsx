@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import katex from 'katex'
 import type { CanvasComponent, Component, Deck, HtmlComponent, Slide, TableComponent, TextComponent, VectorComponent } from '@core/schema'
+import { backgroundCss } from '@core/theme'
 import { DEFAULT_TAG, VOID_TAGS, type Arrange, type HtmlIdentity } from '@core/html'
 import type { Paragraph, RichText } from '@core/richtext'
 import { RunView, reactStyle } from '../components/RichText'
@@ -126,12 +127,17 @@ export function HtmlSlide(props: {
   const stop = (e: React.SyntheticEvent): void => e.stopPropagation()
   const stopAll = state.editing ? { onPointerDown: stop, onPointerUp: stop, onPointerMove: stop, onClick: stop, onDoubleClick: stop, onContextMenu: stop, onKeyDown: stop } : {}
   // The frame from the outside in: <html> and <body> become divs with the classes the rewritten CSS looks for.
+  // A slide's own background (reveal's data-background-color, or one set in Properties) goes on the innermost
+  // frame element: it is the size of the slide and is painted over the rest of the frame, as reveal's layer is.
+  const ownBackground = slide.background.kind !== 'theme' ? backgroundCss(slide.background, deck.theme, assetUrl) : null
   const framed = [...chain].reverse().reduce<React.ReactNode>((children, h, i) => {
     const depth = chain.length - 1 - i
     const tag = h.tag === 'html' || h.tag === 'body' || !h.tag ? 'div' : h.tag
     const own = h.tag === 'html' ? 'ss-html' : h.tag === 'body' ? 'ss-body' : ''
+    const fh = frameStyle(h)
+    const withBg = i === 0 && ownBackground ? { ...fh, style: { ...(fh.style ?? {}), background: ownBackground } } : fh
     return (
-      <Element tag={tag} props={{ ...identityProps(frameStyle(h), {}, [own, 'ss-frame', depth === 0 && h.tag !== 'html' ? 'ss-html' : '', props.paused ? 'ss-paused' : ''].filter(Boolean).join(' ')), ...(i === chain.length - 1 ? stopAll : {}) }}>
+      <Element tag={tag} props={{ ...identityProps(withBg, {}, [own, 'ss-frame', depth === 0 && h.tag !== 'html' ? 'ss-html' : '', props.paused ? 'ss-paused' : ''].filter(Boolean).join(' ')), ...(i === chain.length - 1 ? stopAll : {}) }}>
         {children}
       </Element>
     )
@@ -280,10 +286,11 @@ export function TextContent({ content, tag }: { content: RichText; tag: string }
         p.html ? (
           <ParaElement key={i} p={p} tag="p" />
         ) : (
-          <span key={i} style={{ display: 'contents' }}>
+          // No wrapper element: the deck's CSS counts children (span:first-child, span:last-child).
+          <Fragment key={i}>
             {i > 0 && !content[i - 1]!.html && <br />}
             <Runs p={p} />
-          </span>
+          </Fragment>
         )
       )}
     </>
