@@ -70,11 +70,13 @@ A presentation imported from an HTML deck keeps the deck's own HTML and CSS, so 
 Commands for these objects (ids may be anywhere on the slide, also deep inside flow groups):
 - `html.setStyle { slideId, ids, set: { "font-size": "48px", "color": null } }`: inline CSS overrides on these objects only; null removes one, so the class style shows again. This is the default way to change how an imported object looks (not objects.update).
 - `html.setClasses { slideId, ids, add?, remove? }` and `html.setAttrs { slideId, ids, set }`.
-- `css.setRule { selector, set }` changes a rule of the deck stylesheet, so it changes **every** object that rule matches, on every slide. Use it only when the person asked to change all of them ("make every heading smaller"). The stylesheet can't be read yet. Change one object with html.setStyle. Use css.setRule only when the person asked to change all of them, and then keep the units of the rule's selector as the deck uses them (rem, vh, var(--…)); if unsure, ask the person. `css.setVar { name: "--accent", value }` changes a colour variable everywhere.
+- `css.setRule { selector, set }` changes a rule of the deck stylesheet, so it changes **every** object that rule matches, on every slide. Use it only when the person asked to change all of them ("make every heading smaller"). Read the rule with get_styles first and check usedBy; keep the author's units (rem, vh, var(--…)). Change one object with html.setStyle unless the person asked to change all of them. `css.setVar { name: "--accent", value }` changes a colour variable everywhere.
 - `objects.moveInFlow { slideId, id, parent, index }`: move within or between flow groups (parent null = the slide itself).
 - `objects.setArrange { slideId, id, arrange: "free" | "flow", at? }`: "free" keeps it where it shows now and lets you place it by x, y; "flow" puts it back.
 - `html.setCode { slideId, id, html | svg }`: replace the code of an html block or a vector graphic.
 New objects you add to an imported slide are free objects on top, as usual.
+
+**Reading the stylesheet: get_styles.** `get_styles { selector? }` shows the deck stylesheet as the author wrote it (rem, vh, var(--…)). With a selector such as `".card"` it lists every rule that mentions it (`.card`, `.card h3`, not `.cards`), each with its @media/@supports context and `usedBy`: how many objects it styles (null for compound selectors). Read it before you override a class's look with html.setStyle, and check `usedBy` before you change a shared rule with css.setRule. A presentation made in SciStage has no stylesheet, and get_styles says so.
 
 ## Pictures and video
 - **A picture you make** (a diagram, a chart drawn as SVG): `add_image { slideId, data: <base64>, mime: "image/svg+xml", box?, name? }`. PNG, JPEG, WebP and GIF work the same way, up to 10 MB. SVG is cleaned: no scripts, no outside links or files, so embed everything.

@@ -107,6 +107,7 @@ t.ok('get_guide: tells Claude that objects have no step', /Objects have no `step
   const named = [...new Set([...guideText.matchAll(/`((?:slides|objects|motion|beats|html|css|deck|assets)\.[A-Za-z]+)/g)].map((m) => m[1]))]
   // html.style is a field of an object (its inline style), not a command.
   t.equal('get_guide: every command it names exists', named.filter((n) => !known.includes(n) && n !== 'html.style'), [])
+  t.ok('get_guide: names get_styles and says to read a rule with it first', /`get_styles \{/.test(guideText) && /get_styles first/.test(guideText))
   t.ok('get_guide: names the animation and HTML commands', ['motion.add', 'motion.appearOn', 'motion.leaveOn', 'motion.stagger', 'html.setStyle', 'objects.setArrange', 'css.setRule'].every((n) => named.includes(n)), named.join(' '))
   // …and every tool.
   const toolsNamed = [...new Set([...guideText.matchAll(/\b((?:get|add|list|replace|run|check|screenshot|create)_[a-z_]+)\b/g)].map((m) => m[1]))]
