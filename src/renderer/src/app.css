@@ -139,6 +139,8 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .rt.ProseMirror:focus-visible { outline: none; }
 .rt.ProseMirror .rt-math.ProseMirror-selectednode { outline: calc(1.5px * var(--inv)) solid var(--accent); }
 .step-badge { position: absolute; right: calc(100% + 6px * var(--inv)); top: 0; padding: 0 calc(4px * var(--inv)); white-space: nowrap; min-width: calc(20px * var(--inv)); height: calc(20px * var(--inv)); font: 600 calc(11px * var(--inv))/calc(20px * var(--inv)) var(--font-ui); text-align: center; background: var(--step-bg); color: var(--step-text); border: calc(1px * var(--inv)) solid var(--step-border); border-radius: calc(4px * var(--inv)); pointer-events: none; }
+/* A line's box often ends on another object, where the badge would look like that object's. It sits at the middle of the line, above it. */
+.comp.type-line > .step-badge { right: auto; left: 50%; top: 50%; translate: -50% calc(-100% - 8px * var(--inv)); }
 /* The accent outline has a thin white halo, so it shows on a slide of any colour. */
 .selection { position: absolute; outline: calc(1.5px * var(--inv)) solid var(--accent); box-shadow: 0 0 0 calc(2.5px * var(--inv)) color-mix(in srgb, var(--halo) 70%, transparent); pointer-events: none; }
 .selection.multi { outline-width: calc(1px * var(--inv)); }

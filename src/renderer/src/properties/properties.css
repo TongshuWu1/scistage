@@ -200,8 +200,11 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .ord-n { flex: none; width: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .ord .ord-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; text-align: left; }
 .ord-name svg { flex: none; color: var(--text-muted); }
-.ord-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ord-name:hover span { text-decoration: underline; }
+.ord .ord-name { gap: 0; }
+.ord-name svg { margin-right: 6px; }
+.ord-obj { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ord-clip { flex: none; white-space: pre; }
+.ord-name:hover .ord-obj { text-decoration: underline; }
 .ord-time { flex: none; font: 400 11px var(--font-code); color: var(--text-muted); }
 .ord.sel .ord-time, .ord.sel .ord-n, .ord.sel .ord-grip, .ord.sel .ord-name svg { color: inherit; opacity: .8; }
 .ord .ord-more { flex: none; width: 22px; display: flex; align-items: center; justify-content: center; color: var(--text-muted); }

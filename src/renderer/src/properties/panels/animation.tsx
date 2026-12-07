@@ -235,11 +235,11 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
                   </button>
                 </Tooltip>
                 <span className="ord-n">{index + 1}</span>
-                <button type="button" className="ord-name" title={`Select ${name}`} onClick={() => ctx.select([item.target])}>
+                {/* Only the object's name shortens: the effect and the time are what the row is for. */}
+                <button type="button" className="ord-name" title={`${name} · ${clipName(item)}, ${timeOf(item)}. Click to select ${name}.`} onClick={() => ctx.select([item.target])}>
                   {kind && <Icon of={kind.icon} size={13} />}
-                  <span>
-                    {name} · {clipName(item)}
-                  </span>
+                  <span className="ord-obj">{name}</span>
+                  <span className="ord-clip"> · {clipName(item)}</span>
                 </button>
                 <span className="ord-time">{timeOf(item)}</span>
                 <button type="button" className="ord-more" aria-expanded={isOpen} aria-label={`${isOpen ? 'Hide' : 'Show'} the details of ${name}, ${clipName(item)}`} onClick={() => setOpen(isOpen ? null : item.id)}>
