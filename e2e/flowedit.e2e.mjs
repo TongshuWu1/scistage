@@ -125,6 +125,7 @@ t.equal('nothing of the drag is left (no copy, nothing faint)', await rawInSlide
 await pickTab('Object')
 const nudgedRow = win.locator('.props [data-nudged]')
 t.ok('Properties says it is nudged, by how much', await until(async () => /^-?\d+(\.\d)?, -?\d+(\.\d)? px$/.test(await nudgedRow.innerText())), await nudgedRow.innerText().catch(() => ''))
+await nudgedRow.scrollIntoViewIfNeeded()
 await shot('flow-nudged.png')
 const tx = () => (node('card-b').html.style?.translate ?? '0px 0px').split(' ').map(parseFloat)
 const [tx0, ty0] = tx()
