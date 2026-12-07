@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { evaluate, formatNumber, scrub, settle, stepBy, type NumberRules } from '@core/numberField'
-import { EASES, type EaseId } from '@core/clips'
+import { bezierOf, easeName, EASES, type EaseId, type MotionLib } from '@core/clips'
+import { CurveEditor } from './CurveEditor'
 import { matchesQuery } from '@core/library'
 import { colorLabel, resolveColor } from '@core/theme'
 import { ColorPicker } from '../../components/ColorPicker'
@@ -361,23 +362,39 @@ export const CURVE_PATHS: Record<EaseId, string> = {
   hold: 'M2 16 H 20 V 2'
 }
 
-/** The curve an animation follows through its time: seven small drawings, one of them picked, with its name beside them. */
-export function CurveField({ value, onChange, label, disabled: off }: { value: EaseId; onChange: (v: EaseId) => void; label: string; disabled?: boolean }): React.JSX.Element {
+/**
+ * The curve an animation follows through its time: seven small drawings, then the presentation's own
+ * curves, one of them picked, with its name beside them. "Edit curve…" opens the curve editor beside it.
+ */
+export function CurveField({ value, onChange, label, lib, onSave, disabled: off }: { value: string; onChange: (v: string) => void; label: string; lib: MotionLib; /** Keep a curve under a name (My curves). Without it there is no editor. */ onSave?: (name: string, bezier: [number, number, number, number]) => string | null; disabled?: boolean }): React.JSX.Element {
   const disabled = useDisabled(off)
+  const [editing, setEditing] = useState<HTMLElement | null>(null)
+  // A curve of one's own that is not saved under a name is shown as the last drawing, so that something is always picked.
+  const loose = !(value in EASES) && !lib.eases.some((e) => e.id === value) ? bezierOf(value) : null
+  const drawn = (b: readonly number[]): string => `M2 16 C ${2 + b[0]! * 18} ${16 - b[1]! * 14}, ${2 + b[2]! * 18} ${16 - b[3]! * 14}, 20 2`
+  const one = (id: string, name: string, d: string, mine: boolean): React.JSX.Element => (
+    <Tooltip key={id} text={name}>
+      <button type="button" role="radio" aria-checked={value === id} aria-label={name} className={'prop-curve' + (mine ? ' mine' : '') + (value === id ? ' on' : '')} disabled={disabled} onClick={() => onChange(id)}>
+        <svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true">
+          <path d={d} />
+        </svg>
+      </button>
+    </Tooltip>
+  )
   return (
-    <div className="prop-curves" role="radiogroup" aria-label={label}>
-      <div className="prop-curve-row">
-        {(Object.keys(EASES) as EaseId[]).map((id) => (
-          <Tooltip key={id} text={EASES[id].name}>
-            <button type="button" role="radio" aria-checked={value === id} aria-label={EASES[id].name} className={'prop-curve' + (value === id ? ' on' : '')} disabled={disabled} onClick={() => onChange(id)}>
-              <svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true">
-                <path d={CURVE_PATHS[id]} />
-              </svg>
-            </button>
-          </Tooltip>
-        ))}
-        <span className="prop-curve-name">{EASES[value].name}</span>
+    <div className="prop-curves">
+      <div className="prop-curve-row" role="radiogroup" aria-label={label}>
+        {(Object.keys(EASES) as EaseId[]).map((id) => one(id, EASES[id].name, CURVE_PATHS[id], false))}
+        {lib.eases.map((e) => one(e.id, e.name, drawn(e.bezier), true))}
+        {loose && one(value, 'Custom curve', drawn(loose), true)}
+        <span className="prop-curve-name">{easeName(value, lib)}</span>
+        {onSave && (
+          <button type="button" className="prop-curve-edit" aria-expanded={editing !== null} disabled={disabled} onClick={(e) => setEditing(editing ? null : e.currentTarget.closest<HTMLElement>('.prop-curves'))}>
+            {editing ? 'Close' : 'Edit curve…'}
+          </button>
+        )}
       </div>
+      {editing && onSave && !disabled && <CurveEditor value={value} lib={lib} label={`${label}: editor`} anchor={editing} onChange={onChange} onSave={onSave} onClose={() => setEditing(null)} />}
     </div>
   )
 }

@@ -278,7 +278,16 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
                   {timed && (
                     <div className="ord-stack">
                       <span className="prop-label">Curve</span>
-                      <CurveField label={`Curve of ${name}`} value={(item.ease ?? def.ease) as EaseId} onChange={(v) => patchItem(ctx, item, { ease: v }, 'ease')} />
+                      <CurveField
+                        label={`Curve of ${name}`}
+                        value={item.ease ?? def.ease}
+                        lib={ctx.deck}
+                        onChange={(v) => patchItem(ctx, item, { ease: v }, 'ease')}
+                        onSave={(curveName, bezier) => {
+                          const r = ctx.execute('eases.save', { name: curveName, bezier }, { label: 'Save curve' })
+                          return r.ok ? r.result.easeId : null
+                        }}
+                      />
                     </div>
                   )}
                   <div className="prop-row">

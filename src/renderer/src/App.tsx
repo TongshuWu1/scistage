@@ -43,7 +43,7 @@ import { HtmlTextEditor } from './html/HtmlTextEditor'
 import { clearMark } from '@core/richtext'
 import { FormatBar } from './components/FormatBar'
 import { ContextMenu, type MenuItem, type QuickItem } from './ui'
-import { joinsGesture } from './gesture'
+import { gestureChange } from './gesture'
 import { UpdateBanner } from './components/UpdateBanner'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, ArrowUpRight, BoxSelect, BringToFront, Check, ChevronDown, ChevronRight, Circle, CircleDot, ClipboardPaste, Copy, CopyPlus, Crop, Diamond, Group, Image, Eye, EyeOff, Layers, Lock, LockOpen, LoaderCircle, Maximize, Palette, Play, Replace, RotateCcw, RotateCw, Scissors, SendToBack, Shapes, Sigma, Sparkles, Slash, Square, SquareRoundCorner, Trash2, Triangle, Type, Ungroup, Video, type LucideIcon } from 'lucide-react'
 import { AppMark, Home } from './components/Home'
@@ -283,9 +283,11 @@ export function App(): React.JSX.Element {
     // Kept in the ref at once, so that a second command in the same moment builds on this one.
     // Inside one drag (a number, the colour wheel) changes join the step the drag began, even after a pause.
     const key = opts.key ?? null
-    const joins = joinsGesture()
-    const now = joins && key !== null && key === histRef.current.lastKey ? histRef.current.lastTime : Date.now()
-    const next = commit(histRef.current, r.deck, key, now, opts.label ?? r.title)
+    // A new drag is a new step, also when it follows another drag of the same value within a second.
+    const drag = gestureChange()
+    const from = drag === 'first' ? { ...histRef.current, lastKey: null } : histRef.current
+    const now = drag === 'later' && key !== null && key === from.lastKey ? from.lastTime : Date.now()
+    const next = commit(from, r.deck, key, now, opts.label ?? r.title)
     // The first time a change made on a click lands on the object itself (words, font, style), say that it shows on every click.
     const at = editAt.current
     if (at.click > 0 && (id === 'objects.update' || id === 'objects.replace') && localStorage.getItem(EVERY_CLICK_KEY) === null) {
