@@ -122,8 +122,8 @@ export const CLIPS: ClipDef[] = [
     ms: 0,
     ease: 'linear',
     params: [
-      { name: 'add', label: 'Adds', type: 'text', default: '' },
-      { name: 'remove', label: 'Removes', type: 'text', default: '' }
+      { name: 'add', label: 'Adds class', type: 'text', default: '' },
+      { name: 'remove', label: 'Removes class', type: 'text', default: '' }
     ],
     tracks: [],
     importOnly: true

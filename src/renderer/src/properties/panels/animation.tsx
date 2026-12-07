@@ -48,7 +48,7 @@ function Knobs({ ctx, item, prefix = '', of = '' }: { ctx: PropsCtx; item: ClipU
             {p.type === 'choice' ? (
               <SelectField label={label + of} value={String(value)} options={p.choices ?? []} onChange={(v) => set(p.name, v)} />
             ) : p.type === 'text' ? (
-              <TextField label={label + of} value={String(value)} onChange={(v) => set(p.name, v.trim().split(/\s+/).filter(Boolean).join(' '))} />
+              <TextField code label={label + of} value={String(value)} onChange={(v) => set(p.name, v.trim().split(/\s+/).filter(Boolean).join(' '))} />
             ) : p.type === 'color' ? (
               <ColorField label={label + of} value={String(value)} plainOnly onChange={(v) => set(p.name, v)} />
             ) : (
@@ -249,11 +249,14 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
                   </button>
                 </Tooltip>
                 <span className="ord-n">{index + 1}</span>
-                {/* Only the object's name shortens: the effect and the time are what the row is for. */}
-                <button type="button" className="ord-name" title={`${name} · ${clipName(item)}, ${timeOf(item)}. Click to select ${name}.`} onClick={() => ctx.select([item.target])}>
+                {/* The object's name on the first line, whole where it fits; the effect on a second, muted line, so neither hides the other. */}
+                <button type="button" className="ord-name" title={`${name} · ${clipName(item)}${timeOf(item) ? `, ${timeOf(item)}` : ''}. Click to select ${name}.`} onClick={() => ctx.select([item.target])}>
                   {kind && <Icon of={kind.icon} size={13} />}
-                  <span className="ord-obj">{name}</span>
-                  <span className="ord-clip"> · {clipName(item)}</span>
+                  <span className="ord-lines">
+                    <span className="ord-obj">{name}</span>
+                    <span className="ord-sep"> · </span>
+                    <span className="ord-clip">{clipName(item)}</span>
+                  </span>
                 </button>
                 <span className="ord-time">{timeOf(item)}</span>
                 <button type="button" className="ord-more" aria-expanded={isOpen} aria-label={`${isOpen ? 'Hide' : 'Show'} the details of ${name}, ${clipName(item)}`} onClick={() => setOpen(isOpen ? null : item.id)}>
@@ -263,7 +266,7 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
               {isOpen && def && (
                 <div className="ord-detail">
                   {item.clip === 'classes' ? (
-                    <Hint>Its style from the imported deck changes on this click, and the deck's own transition plays. It came from the HTML file.</Hint>
+                    <Hint>On this click the deck's own style changes, and the deck's transition plays. Imported from the HTML file.</Hint>
                   ) : def.kind === 'change' ? (
                     <Hint>It moves, resizes or recolors to how it looks on this click. To change where it ends, select click {click} and move or recolor it.</Hint>
                   ) : (
