@@ -52,7 +52,7 @@ await s.menu('addRect'); await wait(100)
 await win.keyboard.type('Shadowword'); await win.keyboard.press('Escape'); await wait(200)
 let sh = await saved((c) => !!c && c.props.content.length > 0)
 t.ok('a shape was drawn', !!sh && sh.layout.x === 1100 && sh.layout.w === 400)
-t.equal('format: the file is the current format (6) and the shape has the fields of format 2', [read().schemaVersion, sh.rotation, sh.locked, sh.hidden, sh.props.shadow, sh.props.padding, read().slides[2].layout], [6, 0, false, false, null, { t: 12, r: 20, b: 12, l: 20 }, null])
+t.equal('format: the file is the current format (6) and the shape has the fields of format 2', [read().schemaVersion, sh.rotation, sh.locked, sh.hidden, sh.props.shadow, sh.props.padding, read().slides[2].layout], [6, 0, false, false, null, { t: 12, r: 20, b: 12, l: 20 }, 'content']) // the sample's slides know their layouts
 
 // ---------- the rotate handle
 t.equal('rotate handle: one, above the selection', await win.locator('main.canvas [data-testid=rotate-handle]').count(), 1)

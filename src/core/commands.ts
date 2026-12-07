@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import { align, distribute, type AlignMode } from './arrange'
-import { addSlide, duplicateSlide, groupItems, groupPath, idMaker, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceAsset, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
+import { addSlide, duplicateSlide, groupItems, groupPath, idMaker, setSlideLayout, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceAsset, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
 import { boundsOf, moveBy } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
-import { allIds, ClipUse, Component, Deck, type Slide } from './schema'
+import { allIds, ClipUse, Component, Deck, SLIDE_LAYOUTS, type Slide } from './schema'
 import { clipDef } from './clips'
 import { freeMotionId, insertBeat, motionProblem, moveItem, newBeatId, recordEdits, removeBeat, setAppears, settleMotion, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
@@ -40,6 +40,7 @@ const id = z.string().min(1)
 const slideId = id.describe('The id of a slide.')
 const groupId = id.optional().describe('Work inside this group on the slide instead of on the slide itself; it may be a group inside another group. Positions are then relative to that group.')
 const ids = z.array(id).min(1).describe('The ids of the objects to change.')
+const LAYOUT_HELP = 'title = Title slide (title, subtitle); content = Title and content (title, body); two = Two columns (title, body, body2); section = Section header (title, subtitle); titleOnly = Title only; blank = no boxes.'
 
 function slideOf(deck: Deck, slideId: string): Slide {
   return deck.slides.find((s) => s.id === slideId) ?? fail(`There is no slide with the id "${slideId}".`)
@@ -111,13 +112,29 @@ export const commands = {
     title: 'Add slide',
     params: z.object({
       afterSlideId: id.optional().describe('The new slide goes after this one. Left out: at the end.'),
-      layout: z.enum(['title', 'content', 'blank']).default('content')
+      layout: z.enum(SLIDE_LAYOUTS).default('content').describe(LAYOUT_HELP)
     }),
     run(deck, p) {
       const after = p.afterSlideId === undefined ? deck.slides.length - 1 : deck.slides.findIndex((s) => s.id === p.afterSlideId)
       if (after < 0) fail(`There is no slide with the id "${p.afterSlideId}".`)
       const r = addSlide(deck, after, p.layout)
       return { deck: r.deck, result: { slideId: r.deck.slides[r.index]!.id, index: r.index } }
+    }
+  }),
+
+  'slides.setLayout': define({
+    title: 'Change layout',
+    params: z.object({
+      slideId,
+      layout: z.enum(SLIDE_LAYOUTS).describe(
+        LAYOUT_HELP +
+          ' ' +
+          'Changes where the slide\'s title and text boxes go. Text boxes that came from a layout have a "role" (title, subtitle, body, body2): they move to their place in the new layout and keep their text and look. Missing ones are added empty. Boxes whose role the new layout lacks are removed only when empty. Objects without a role are never touched, and no text is ever deleted.'
+      )
+    }),
+    run(deck, p) {
+      const index = deck.slides.indexOf(slideOf(deck, p.slideId))
+      return { deck: setSlideLayout(deck, index, p.layout), result: { index } }
     }
   }),
 
