@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { FORMAT, checker, fixture, launchApp, outputDir } from './helpers.mjs'
+const { demoAdapter } = await import('../src/core/deckCode.ts')
 
 const t = checker('showpage')
 const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
@@ -34,6 +35,19 @@ deck.code = [
     ].join('\n')
   }
 ]
+// A demo started on entering its slide, the way RL's are (data-demo + a `demos` table; its start() has no guard,
+// so a second start makes a second loop). The import adds the adapter that starts and stops it (spec I 7.2).
+deck.slides[0].root.html.attrs = { ...deck.slides[0].root.html.attrs, 'data-demo': 'spin' }
+deck.code.push({
+  id: 'code-2',
+  name: 'Inline script 2',
+  text: [
+    'var demos = {}; window.spinCalls = 0; window.spinStarts = 0;',
+    'demos.spin = { raf: 0, start: function () { var d = this; window.spinStarts++; (function tick() { window.spinCalls++; d.raf = requestAnimationFrame(tick) })() }, stop: function () { cancelAnimationFrame(this.raf); this.raf = 0 } };',
+    'demos.spin.start();'
+  ].join('\n')
+})
+deck.code.push(demoAdapter(deck.code, 1))
 deck.codeStubs = ['progress']
 // As many decks do (sample b): slides take no clicks unless .active, which only the deck's own navigation sets.
 deck.styles.css += '\n.slide { pointer-events: none }\n.slide.active { pointer-events: auto }'
@@ -106,6 +120,26 @@ t.equal('a point on the stage is on the slide showing', await inFrame(() => { co
 await shootFrame('showpage-slide2.png')
 await win.keyboard.press('PageUp')
 t.ok('back on slide 1, page and app agree', await until(async () => { const [a, b] = await where(); const p = await pageAt(); return a === 1 && p[0] === 1 && p[1] === b }))
+
+// The demo on slide 1 runs while slide 1 shows, stops when it is left, and starts again (one loop) on return.
+const spinRate = async () => { const a = await inFrame(() => window.spinCalls); await win.waitForTimeout(500); return (await inFrame(() => window.spinCalls)) - a }
+const once = await spinRate()
+t.ok('demo: slide 1 animates', once > 5, String(once))
+await win.keyboard.press('PageDown')
+await until(async () => (await pageAt())[0] === 2)
+await win.waitForTimeout(100)
+t.equal('demo: it stops when slide 1 is left', await spinRate(), 0)
+for (let k = 0; k < 3; k++) {
+  await win.keyboard.press('PageUp')
+  await until(async () => (await pageAt())[0] === 1)
+  await win.keyboard.press('PageDown')
+  await until(async () => (await pageAt())[0] === 2)
+}
+await win.keyboard.press('PageUp')
+await until(async () => (await pageAt())[0] === 1)
+const again = await spinRate()
+t.ok('demo: after three round trips it runs again, as one loop (no doubles)', again > 5 && again < once * 1.5, `${once} then ${again}`)
+t.equal('demo: started once per visit (the start-up one stopped by the show)', await inFrame(() => window.spinStarts), 1 + 1 + 1 + 3 + 1)
 t.equal('no errors in the app', s.errors, [])
 t.equal('no code problems reported', await win.evaluate(() => window.scistage.presentInfo?.().then((i) => i?.codeErrors ?? []) ?? []), [])
 await s.close()
