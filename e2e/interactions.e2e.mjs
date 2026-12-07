@@ -28,11 +28,11 @@ const savedShape = async (fn) => ((await until(() => fn(shape()))) ? shape() : n
 const rows = (menu = '.context-menu > .ui-menu') => win.locator(`${menu} > .ui-menu-row > [role=menuitem]`).evaluateAll((els) => els.map((e) => e.querySelector('.ui-menu-label').textContent))
 const undoTip = () => win.locator('.toolbar button[aria-label^="Undo"]').getAttribute('aria-label')
 /** Press the right button at a slide point, drag by (dx, dy) screen pixels, and keep holding. */
-const rightDrag = async (from, dx, dy) => {
+const rightDrag = async (from, dx, dy, pause = 150) => {
   const [x, y] = await at(...from)
   await win.mouse.move(x, y); await win.mouse.down({ button: 'right' })
   await win.mouse.move(x + dx / 2, y + dy / 2, { steps: 3 }); await win.mouse.move(x + dx, y + dy, { steps: 3 })
-  await wait(150)
+  await wait(pause)
 }
 const release = async () => { await win.mouse.up({ button: 'right' }); await wait(200) }
 
@@ -90,7 +90,7 @@ await win.waitForSelector('.context-menu')
 t.equal('list: a quick row of five icon buttons', await win.locator('.context-menu .ui-menu-quick button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Delete'])
 t.equal('list: the rows for a shape', await rows(), ['Align', 'Order', 'Rotate', 'Lock', 'Hide while editing'])
 t.ok('list: every row has an icon', await win.locator('.context-menu > .ui-menu > .ui-menu-row > [role=menuitem]').evaluateAll((els) => els.every((e) => e.querySelector('.ui-menu-icon svg'))))
-t.match('list: a tip about the wheel', await win.locator('.context-menu .ui-menu-footer').innerText(), /hold right-click and drag/)
+t.match('list: a tip about the wheel', await win.locator('.context-menu .ui-menu-footer').innerText(), /^Tip: hold the right mouse button for the quick wheel$/)
 await win.keyboard.press('ArrowDown')
 t.equal('list: Down marks the first row', await win.locator('.context-menu [role=menuitem].active .ui-menu-label').innerText(), 'Align')
 await win.keyboard.press('ArrowRight')
@@ -130,7 +130,8 @@ await win.keyboard.press('Escape')
 t.equal('Escape closes the list', await win.locator('.context-menu').count(), 0)
 
 // ---------- the quick wheel
-await rightDrag(MID, 4, 3)
+// Checked at once: holding still for 350 ms opens the wheel too (further down).
+await rightDrag(MID, 4, 3, 20)
 t.equal('wheel: a small movement does not open it', await win.locator('.quick-wheel').count(), 0)
 await release()
 t.equal('a plain right-click opens the list', [await win.locator('.context-menu').count(), await win.locator('.quick-wheel').count()], [1, 0])
@@ -166,6 +167,48 @@ await release(); await win.keyboard.press('Escape')
 await rightDrag(MID, 0, 20); await win.keyboard.press('Escape'); await wait(150)
 t.equal('wheel: Esc cancels', await win.locator('.quick-wheel').count(), 0)
 await release(); await win.keyboard.press('Escape')
+// Holding the right button still opens the wheel as well, and then it stays open after letting go.
+{
+  const [x, y] = await at(...MID)
+  const shapes = () => comps().filter((c) => c.type === 'shape').length
+  const hold = async () => {
+    await win.mouse.move(x, y); await win.mouse.down({ button: 'right' })
+    const ring = await until(() => win.locator('.hold-ring').count().then((n) => n === 1), 300)
+    const early = await win.locator('.quick-wheel').count()
+    await wait(400)
+    return { ring, early }
+  }
+  const h = await hold()
+  t.equal('hold: a ring shows first, then the wheel opens without a drag', [h.ring, h.early, await win.locator('.quick-wheel').count(), await win.locator('.hold-ring').count()], [true, 0, 1, 0])
+  await release()
+  t.equal('hold: letting go in the middle keeps the wheel open', [await win.locator('.quick-wheel').count(), await win.locator('.context-menu').count(), await win.locator('.quick-wheel-middle').innerText()], [1, 0, 'Click a command'])
+  await win.keyboard.press('1'); await wait(200)
+  t.equal('hold: key 1 runs the first slot (Copy) and closes the wheel', await win.locator('.quick-wheel').count(), 0)
+  await win.keyboard.press('Control+v')
+  t.ok('hold: Copy really copied', await until(() => shapes() === 2))
+  await s.menu('undo'); await until(() => shapes() === 1)
+  await win.keyboard.press('Escape'); await win.mouse.click(x, y); await wait(150)
+
+  await hold(); await release()
+  await win.locator('.quick-wheel button[aria-label="Duplicate"]').hover()
+  t.equal('hold: the slot under the pointer is marked', await win.locator('.quick-wheel button.on').getAttribute('aria-label'), 'Duplicate')
+  await win.mouse.down(); await win.mouse.up()
+  t.ok('hold: a click on a slot runs it', await until(() => shapes() === 2))
+  t.equal('hold: the wheel is gone after the click', await win.locator('.quick-wheel').count(), 0)
+  await s.menu('undo'); await until(() => shapes() === 1)
+  await win.keyboard.press('Escape'); await win.mouse.click(x, y); await wait(150)
+
+  await hold(); await release()
+  const before = readFileSync(file, 'utf8')
+  await win.mouse.click(...(await at(300, 1000))); await wait(1200)
+  t.ok('hold: a click outside closes the wheel and changes nothing', (await win.locator('.quick-wheel').count()) === 0 && readFileSync(file, 'utf8') === before)
+  await win.mouse.click(x, y); await wait(150)
+
+  await win.mouse.click(x, y, { button: 'right', delay: 100 })
+  t.ok('a right-click of 100 ms still opens the list', await until(() => win.locator('.context-menu').isVisible()))
+  t.equal('a right-click of 100 ms: no wheel, no ring', [await win.locator('.quick-wheel').count(), await win.locator('.hold-ring').count()], [0, 0])
+  await win.keyboard.press('Escape')
+}
 // Color: a ring of the theme's colours.
 await rightDrag(MID, -90, 0); await release()
 t.ok('wheel: Color opens a ring of theme colours', await until(async () => (await win.locator('.quick-wheel button.color').count()) >= 8))
@@ -181,10 +224,10 @@ t.ok('wheel colour: sets the fill of the shape', !!(await savedShape((c) => c.pr
 t.equal('wheel colour: gone after the pick', await win.locator('.quick-wheel').count(), 0)
 await s.menu('undo')
 t.ok('wheel colour: one undo step', !!(await savedShape((c) => c.props.fill === 'theme:accent1')))
-t.equal('the wheel counts its uses', await win.evaluate(() => localStorage.getItem('scistage.wheel.uses')), '3')
+t.equal('the wheel counts its uses', await win.evaluate(() => localStorage.getItem('scistage.wheel.uses')), '5') // three by dragging and the colour ring, two after a hold
 await win.mouse.click(...(await at(...MID))); await wait(150)
 await win.mouse.click(...(await at(...MID)), { button: 'right' }); await win.waitForSelector('.context-menu')
-t.equal('after three uses the list stops pointing to the wheel', await win.locator('.context-menu .ui-menu-footer').count(), 0)
+t.equal('after three uses or more the list stops pointing to the wheel', await win.locator('.context-menu .ui-menu-footer').count(), 0)
 await win.keyboard.press('Escape')
 
 // ---------- the colour wheel

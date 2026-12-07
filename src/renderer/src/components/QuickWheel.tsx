@@ -24,12 +24,14 @@ const RADIUS = 120
 const BUTTON = 56
 /**
  * The quick wheel: eight commands around the point where the right mouse button went down.
- * It opens while that button is held, so letting go over a slot runs it and letting go in the
- * middle cancels. The slots never move, so a direction always means the same command. Keys 1 to 8
- * pick a slot too, and Esc cancels. Everything here is also in the right-click list.
+ * It opens while that button is held, so letting go over a slot runs it. Letting go in the middle
+ * cancels after a drag; after a hold (`held`) the wheel stays open instead, and a click on a slot
+ * runs it while a click elsewhere closes it. The slots never move, so a direction always means the
+ * same command. Keys 1 to 8 pick a slot too, and Esc cancels. Everything here is also in the
+ * right-click list.
  */
-export function QuickWheel(props: { x: number; y: number; slots: WheelSlot[]; colors: WheelColor[]; onUsed: () => void; onClose: () => void }): React.JSX.Element {
-  const { slots, colors, onClose, onUsed } = props
+export function QuickWheel(props: { x: number; y: number; held?: boolean; slots: WheelSlot[]; colors: WheelColor[]; onUsed: () => void; onClose: () => void }): React.JSX.Element {
+  const { slots, colors, onClose, onUsed, held } = props
   // Keep the whole wheel inside the window.
   const reach = RADIUS + BUTTON / 2 + 6
   const cx = Math.min(Math.max(props.x, reach), window.innerWidth - reach)
@@ -38,8 +40,10 @@ export function QuickWheel(props: { x: number; y: number; slots: WheelSlot[]; co
   /** After "Color" was chosen the ring shows colours, and waits for a click. */
   const [picking, setPicking] = useState(false)
   const [hoverColor, setHoverColor] = useState<number | null>(null)
-  const state = useRef({ hover, picking })
-  state.current = { hover, picking }
+  /** The right button was let go in the middle after a hold: the wheel waits for a click or a key. */
+  const [resting, setResting] = useState(false)
+  const state = useRef({ hover, picking, resting })
+  state.current = { hover, picking, resting }
 
   useEffect(() => {
     const choose = (i: number | null): void => {
@@ -50,17 +54,31 @@ export function QuickWheel(props: { x: number; y: number; slots: WheelSlot[]; co
       onClose()
       slot.run?.()
     }
+    /** While the wheel rests, only a pointer on the ring itself means a slot: a click farther out closes it. */
+    const slotUnder = (e: PointerEvent): number | null => {
+      const dx = e.clientX - cx
+      const dy = e.clientY - cy
+      return state.current.resting && Math.hypot(dx, dy) > reach ? null : slotAt(dx, dy)
+    }
     const move = (e: PointerEvent): void => {
-      if (!state.current.picking) setHover(slotAt(e.clientX - cx, e.clientY - cy))
+      if (!state.current.picking) setHover(slotUnder(e))
     }
     const up = (e: PointerEvent): void => {
-      if (state.current.picking || e.button !== 2) return
+      if (state.current.picking || state.current.resting || e.button !== 2) return
       e.preventDefault()
-      choose(slotAt(e.clientX - cx, e.clientY - cy))
+      const slot = slotAt(e.clientX - cx, e.clientY - cy)
+      if (slot === null && held) return setResting(true)
+      choose(slot)
     }
     const down = (e: PointerEvent): void => {
       // While colours are shown, a press anywhere else closes the wheel.
-      if (state.current.picking && !(e.target instanceof Element && e.target.closest('.quick-wheel button'))) onClose()
+      if (state.current.picking) {
+        if (!(e.target instanceof Element && e.target.closest('.quick-wheel button'))) onClose()
+      } else if (state.current.resting) {
+        e.preventDefault()
+        e.stopPropagation()
+        choose(e.button === 0 ? slotUnder(e) : null)
+      }
     }
     const key = (e: KeyboardEvent): void => {
       e.preventDefault()
@@ -83,14 +101,14 @@ export function QuickWheel(props: { x: number; y: number; slots: WheelSlot[]; co
       window.removeEventListener('contextmenu', menu, true)
       window.removeEventListener('blur', onClose)
     }
-  }, [cx, cy, slots, onClose, onUsed])
+  }, [cx, cy, reach, held, slots, onClose, onUsed])
 
   const place = (i: number, n: number): React.CSSProperties => {
     const a = (i / n) * 2 * Math.PI
     return { left: RADIUS * Math.sin(a), top: -RADIUS * Math.cos(a) }
   }
   const over = hover === null ? null : slots[hover]
-  const middle = picking ? (hoverColor === null ? 'Pick a color' : colors[hoverColor]!.label) : over ? (over.disabled ? (over.why ?? over.label) : over.label) : 'Let go to cancel'
+  const middle = picking ? (hoverColor === null ? 'Pick a color' : colors[hoverColor]!.label) : over ? (over.disabled ? (over.why ?? over.label) : over.label) : resting ? 'Click a command' : held ? 'Let go, then pick' : 'Let go to cancel'
 
   return (
     <div className={'quick-wheel' + (picking ? ' picking' : '')} style={{ left: cx, top: cy }} role="menu" aria-label="Quick wheel" onContextMenu={(e) => e.preventDefault()}>

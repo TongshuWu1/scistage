@@ -90,6 +90,11 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .quick-wheel button.color:hover, .quick-wheel button.color:focus-visible { scale: 1.2; outline: none; }
 .quick-wheel-middle { position: absolute; left: 0; top: 0; translate: -50% -50%; width: 150px; padding: 6px var(--sp-2); border-radius: var(--r-md); background: var(--bg-surface); box-shadow: var(--shadow-pop); border: 1px solid var(--border); color: var(--text); font: 600 12px/1.35 var(--font-ui); text-align: center; pointer-events: none; }
 .quick-wheel-middle.off { color: var(--text-muted); font-weight: 500; }
+/* Holding the right button: a ring fills around the pointer until the wheel opens. Not shown with reduced motion. */
+.hold-ring { position: fixed; z-index: 119; translate: -50% -50%; rotate: -90deg; pointer-events: none; }
+.hold-ring circle { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; animation: hold-fill var(--hold-ms) linear forwards; }
+@keyframes hold-fill { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .hold-ring { display: none; } }
 /* The mini toolbar above the selection. */
 .mini-toolbar { position: fixed; z-index: 40; display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); box-shadow: var(--shadow-pop); animation: ui-menu-in var(--t-fast); }
 .mini-toolbar .ui-btn.danger { color: var(--danger); }

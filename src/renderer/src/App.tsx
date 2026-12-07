@@ -60,6 +60,9 @@ const MINI_KEY = 'scistage.miniToolbar'
 const LEFT_TAB_KEY = 'scistage.leftTab'
 /** How often the quick wheel was used on this computer. The right-click list stops pointing to it after three times. */
 const WHEEL_KEY = 'scistage.wheel.uses'
+/** Holding the right button still on an object this long opens the quick wheel; the ring that shows the hold starts earlier. */
+const WHEEL_HOLD_MS = 350
+const WHEEL_HOLD_RING_MS = 150
 const wheelUses = (): number => Number(localStorage.getItem(WHEEL_KEY)) || 0
 
 export function App(): React.JSX.Element {
@@ -123,8 +126,10 @@ export function App(): React.JSX.Element {
   /** Something is being dragged on the slide: the mini toolbar stays out of the way. */
   const [stageBusy, setStageBusy] = useState(false)
   /** The quick wheel, centred where the right mouse button went down. */
-  const [wheel, setWheel] = useState<{ x: number; y: number } | null>(null)
+  const [wheel, setWheel] = useState<{ x: number; y: number; held: boolean } | null>(null)
   const closeWheel = useCallback(() => setWheel(null), [])
+  /** While the right button is held on an object: a small ring that fills until the wheel opens. */
+  const [holdRing, setHoldRing] = useState<{ x: number; y: number } | null>(null)
   const wheelUsed = useCallback(() => localStorage.setItem(WHEEL_KEY, String(wheelUses() + 1)), [])
   /** View > Mini Toolbar. */
   const [miniOn, setMiniOn] = useState(() => localStorage.getItem(MINI_KEY) !== 'off')
@@ -1182,31 +1187,51 @@ export function App(): React.JSX.Element {
 
   const closeMenu = useCallback(() => setMenu(null), [])
 
-  // ---- the right mouse button on the slide: click for the list, drag for the quick wheel ----
+  // ---- the right mouse button on the slide: click for the list, hold or drag for the quick wheel ----
   const rightPress = useRef<{ x: number; y: number; onObject: boolean; wheel: boolean } | null>(null)
+  const holdTimers = useRef<number[]>([])
   const rightLive = useRef({ selectedIds, canWheel: false })
   rightLive.current = { selectedIds, canWheel: view === 'editor' && !show && !preview && editingId === null && croppingId === null && tool === null }
   useEffect(() => {
+    const stopHold = (): void => {
+      holdTimers.current.forEach((t) => window.clearTimeout(t))
+      holdTimers.current = []
+      setHoldRing(null)
+    }
+    const open = (p: { x: number; y: number; wheel: boolean }, held: boolean): void => {
+      stopHold()
+      p.wheel = true
+      setMenu(null)
+      setWheel({ x: p.x, y: p.y, held })
+    }
     const down = (e: PointerEvent): void => {
       rightPress.current = null
+      stopHold()
       if (e.button !== 2 || !(e.target instanceof Element) || !e.target.closest('main.canvas .stage-outer')) return
       // Inside a text box that is being typed in, the right button belongs to the text.
       if (e.target.closest('[contenteditable=true]')) return
       const id = e.target.closest<HTMLElement>('.comp.editable')?.dataset['id'] ?? null
       if (id && !rightLive.current.selectedIds.includes(id)) setSelectedIds([id])
-      rightPress.current = { x: e.clientX, y: e.clientY, onObject: id !== null, wheel: false }
+      const p = { x: e.clientX, y: e.clientY, onObject: id !== null, wheel: false }
+      rightPress.current = p
+      // Holding still opens the wheel too: a drag is hard to discover. A plain click is over long before.
+      if (p.onObject && rightLive.current.canWheel) {
+        holdTimers.current = [
+          window.setTimeout(() => rightPress.current === p && setHoldRing({ x: p.x, y: p.y }), WHEEL_HOLD_RING_MS),
+          window.setTimeout(() => rightPress.current === p && !p.wheel && rightLive.current.canWheel && open(p, true), WHEEL_HOLD_MS)
+        ]
+      }
     }
     const move = (e: PointerEvent): void => {
       const p = rightPress.current
       if (!p || p.wheel || !p.onObject || !rightLive.current.canWheel || Math.hypot(e.clientX - p.x, e.clientY - p.y) <= 8) return
-      p.wheel = true
-      setMenu(null)
-      setWheel({ x: p.x, y: p.y })
+      open(p, false)
     }
     const up = (e: PointerEvent): void => {
       const p = rightPress.current
       if (e.button !== 2 || !p) return
       rightPress.current = null
+      stopHold()
       // The wheel handles its own release.
       if (!p.wheel) setMenu({ x: e.clientX, y: e.clientY, kind: p.onObject ? 'object' : 'canvas' })
     }
@@ -1217,6 +1242,7 @@ export function App(): React.JSX.Element {
       window.removeEventListener('pointerdown', down, true)
       window.removeEventListener('pointermove', move, true)
       window.removeEventListener('pointerup', up, true)
+      stopHold()
     }
   }, [])
 
@@ -1826,7 +1852,12 @@ export function App(): React.JSX.Element {
           }}
         />
       )}
-      {wheel && <QuickWheel x={wheel.x} y={wheel.y} slots={wheelSlots} colors={wheelColors} onUsed={wheelUsed} onClose={closeWheel} />}
+      {holdRing && !wheel && (
+        <svg className="hold-ring" style={{ left: holdRing.x, top: holdRing.y, ['--hold-ms' as string]: `${WHEEL_HOLD_MS - WHEEL_HOLD_RING_MS}ms` }} viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
+          <circle cx="18" cy="18" r="15" pathLength="100" />
+        </svg>
+      )}
+      {wheel && <QuickWheel key={`${wheel.x},${wheel.y}`} x={wheel.x} y={wheel.y} held={wheel.held} slots={wheelSlots} colors={wheelColors} onUsed={wheelUsed} onClose={closeWheel} />}
       {menu && (
         <ContextMenu
           x={menu.x}
@@ -1843,7 +1874,7 @@ export function App(): React.JSX.Element {
                     : objectMenu(menu.kind === 'object' && selectedItems.length > 0)
           }
           quick={menu.kind === 'object' || menu.kind === 'canvas' ? quickRow(menu.kind === 'object' && selectedItems.length > 0) : undefined}
-          footer={(menu.kind === 'object' || menu.kind === 'canvas') && wheelUses() < 3 ? 'Tip: hold right-click and drag for the quick wheel' : undefined}
+          footer={(menu.kind === 'object' || menu.kind === 'canvas') && wheelUses() < 3 ? 'Tip: hold the right mouse button for the quick wheel' : undefined}
           onClose={closeMenu}
         />
       )}
