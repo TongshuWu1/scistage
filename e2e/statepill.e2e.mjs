@@ -28,7 +28,8 @@ const deck = {
       components: [shape('card', 200, 200, 600, 400, 'Vacuum', { name: 'Vacuum card' }), shape('answer', 240, 420, 520, 140, 'It may learn to dump dirt'), shape('other', 1000, 200, 400, 200, 'Plain')],
       beats: [],
       triggers: [{ id: 'tc', on: { click: 'card' }, mode: 'toggle', items: [{ id: 'i1', target: 'answer', clip: 'fade-in', at: 0 }] }]
-    }
+    },
+    { id: 's2', components: [shape('two', 200, 200, 400, 200, 'Slide two')], beats: [] }
   ]
 }
 const dir = join(library, 'Pill')
@@ -71,11 +72,24 @@ await at(300, 260); await win.waitForTimeout(250)
 await win.locator('.state-pill').getByRole('button', { name: 'Open' }).click(); await win.waitForTimeout(250)
 await win.locator('.state-pill').getByRole('button', { name: 'Closed' }).click(); await win.waitForTimeout(250)
 t.equal('the Animation tab follows the pill', await showAs.getByRole('radio', { name: 'Closed' }).isChecked(), true)
-t.equal('Closed on the pill: the banner goes too', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.mode-banner').count()], [0, 0])
+t.equal('Closed on the pill: the banner goes too', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.mode-banner').count(), await win.locator('.state-pill button.on').innerText()], [0, 0, 'Closed'])
 await win.locator('.state-pill').getByRole('button', { name: 'Open' }).click(); await win.waitForTimeout(250)
 await win.keyboard.press('Escape'); await win.waitForTimeout(150)
 await win.keyboard.press('Escape'); await win.waitForTimeout(150)
 t.equal('Esc (after leaving the selection) shows it closed', await win.locator('.canvas-stage.at-trigger').count(), 0)
+// Open never outlives the slide's view in the editor: thumbnail, slide show, another slide.
+const thumbClosed = await win.locator('.thumb').first().innerHTML()
+await at(300, 260); await win.waitForTimeout(250)
+await win.locator('.state-pill').getByRole('button', { name: 'Open' }).click(); await win.waitForTimeout(400)
+t.equal('Open: the slide thumbnail still shows the slide closed', await win.locator('.thumb').first().innerHTML(), thumbClosed)
+await s.menu('presentCurrent'); await win.waitForSelector('.presenter .stage')
+await win.waitForTimeout(300)
+t.equal('Open, then Present: the show starts with the answer out of sight', await win.locator('.presenter .stage').evaluate((st) => { const a = st.querySelector('[data-id="answer"]'); if (!a) return 'absent'; const cs = getComputedStyle(a); return cs.visibility === 'hidden' || Number(cs.opacity) === 0 || cs.display === 'none' ? 'hidden' : 'shown' }).then((v) => v !== 'shown'), true)
+await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
+await win.locator('.thumb').nth(1).click(); await win.waitForTimeout(250)
+await win.locator('.thumb').first().click(); await win.waitForTimeout(250)
+await at(300, 260); await win.waitForTimeout(250)
+t.equal('another slide and back: shown closed again, no banner; selecting the card shows Closed', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.mode-banner').count(), await win.locator('.state-pill button.on').innerText()], [0, 0, 'Closed'])
 t.equal('the pill changes no file: Show as is a view', read().slides[0].triggers, deck.slides[0].triggers)
 t.equal('no errors', s.errors, [])
 await s.close()

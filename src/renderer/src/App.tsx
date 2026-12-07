@@ -272,6 +272,8 @@ export function App(): React.JSX.Element {
     // realSlide changes with every edit; only a new selection or another slide picks the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownTrigger, realSlide.id])
+  // Shown open is a view of one visit to the slide: another slide closes it, so coming back shows the slide closed (C2.1).
+  useEffect(() => setTrig((t) => (t && t.slideId !== realSlide.id ? null : t)), [realSlide.id])
   /** A click trigger shown closed: what only it brings in is not on the slide yet, so it is drawn as a ghost (spec A3). */
   const closedTrigger = trigView?.kind === 'click' && !trigView.open ? clickTrigger(realSlide, trigView.objectId) : null
   /** What only the trigger shown closed brings in: drawn as dashed ghosts (C2.1). */
