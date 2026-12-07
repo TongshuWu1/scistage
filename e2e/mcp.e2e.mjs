@@ -225,9 +225,10 @@ r = await call(client, 'select', { slideId, ids: [added[1]] })
 t.ok('select: shows the slide and selects the object', !r.isError && (await until(async () => /^Slide 2 of \d$/.test(await win.locator('.status span').first().innerText()))))
 
 // ---------- create_presentation
-r = await call(client, 'create_presentation', { title: 'Q-learning intro', theme: 'Clean Dark' })
+r = await call(client, 'create_presentation', { title: 'Q-learning: intro', theme: 'Clean Dark' })
 t.ok('create_presentation: made and opened', !r.isError && json(r).open === true, textOf(r))
-t.ok('create_presentation: a new folder in the library', existsSync(join(library, 'Q-learning intro', 'Q-learning intro.scistage')))
+t.ok('create_presentation: a new folder in the library (the name without the ":")', existsSync(join(library, 'Q-learning intro', 'Q-learning intro.scistage')))
+t.equal('create_presentation: the title keeps the ":"', json(await call(client, 'get_deck')).title, 'Q-learning: intro')
 r = await call(client, 'create_presentation', { title: 'Q-learning intro' })
 const secondName = json(r).created
 t.ok('create_presentation: never overwrites, the second gets its own name', !r.isError && json(r).created !== 'Q-learning intro' && readdirSync(library).filter((n) => n.startsWith('Q-learning intro')).length === 2, textOf(r))
@@ -368,6 +369,58 @@ await call(client, 'run_commands', { label: 'Remove the test clicks', commands: 
   const first = win.locator('ol.ai-activity li').first()
   t.equal('AI activity: the undo is the latest entry, and "Undo this" is off for it', [await first.locator('.ai-label').innerText(), await first.getByRole('button', { name: 'Undo this' }).isDisabled()], ['Undid: Name it C', true])
   await win.getByRole('button', { name: 'Close', exact: true }).click()
+}
+// ---------- never overwrite what Claude has not seen (AI trial 2, request f)
+{
+  const para = (text) => ({ type: 'p', list: null, level: 0, runs: [{ text }] })
+  r = await call(client, 'run_commands', { label: 'Two boxes', commands: [{ id: 'objects.add', params: { slideId: firstSlide, objects: [
+    { type: 'text', layout: { x: 200, y: 300, w: 700, h: 120 }, props: { fontSize: 40, content: [para('was 12 %')] } },
+    { type: 'text', layout: { x: 1000, y: 300, w: 700, h: 120 }, props: { fontSize: 40, content: [para('other box')] } }
+  ] } }] })
+  const [boxA, boxB] = json(r).results[0].ids
+  const textIn = (id) => objectsNow().find((c) => c.id === id)?.props.content.map((p) => p.runs.map((x) => x.text).join('')).join('\n')
+  t.ok('guard: Claude changes its own new boxes without reading them', !(await call(client, 'run_commands', { label: 'Bigger', commands: [{ id: 'objects.update', params: { slideId: firstSlide, ids: [boxA, boxB], patch: [{ path: 'props.fontSize', value: 44 }] } }] })).isError)
+  // The person types into box A, by hand.
+  await win.locator(`.stage > .comp.editable[data-id="${boxA}"]`).dblclick()
+  await win.keyboard.press('Control+End')
+  await win.keyboard.type(' with the baseline')
+  await win.keyboard.press('Escape')
+  t.ok('guard: the person typed into box A', await until(() => textIn(boxA) === 'was 12 % with the baseline'), textIn(boxA))
+  // Claude rewrites box A from what it knew: refused, nothing changed, and the answer shows the typed text.
+  r = await call(client, 'run_commands', { label: 'Smaller', commands: [{ id: 'objects.update', params: { slideId: firstSlide, ids: [boxA], patch: [{ path: 'props.content', value: [{ ...para('was 12 %'), runs: [{ text: 'was 12 %', size: 30 }] }] }] } }] })
+  t.ok('guard: a rewrite from a stale read is refused and names the object', r.isError && /^Nothing was changed/.test(textOf(r)) && textOf(r).includes(`${boxA} changed since you read it`), textOf(r))
+  t.ok('…its answer carries the box as it is now', textOf(r).includes('was 12 % with the baseline'))
+  t.ok('…and nothing changed', textIn(boxA) === 'was 12 % with the baseline')
+  // Box B on the same slide is not in the way.
+  r = await call(client, 'run_commands', { label: 'Change B', commands: [{ id: 'objects.update', params: { slideId: firstSlide, ids: [boxB], patch: [{ path: 'props.content', value: [para('Claude changed B')] }] } }] })
+  t.ok('guard: Claude may change another box of the same slide', !r.isError && (await until(() => textIn(boxB) === 'Claude changed B')), textOf(r))
+  // Built on what the refusal showed, the change goes ahead and the typed words stay.
+  r = await call(client, 'run_commands', { label: 'Smaller', commands: [{ id: 'objects.update', params: { slideId: firstSlide, ids: [boxA], patch: [{ path: 'props.content', value: [{ ...para(''), runs: [{ text: 'was 12 % with the baseline', size: 30 }] }] }] } }] })
+  t.ok('guard: sent again on the shown state, it goes ahead and keeps the typed words', !r.isError && (await until(() => objectsNow().find((c) => c.id === boxA)?.props.content[0].runs[0].size === 30)) && textIn(boxA) === 'was 12 % with the baseline', textOf(r))
+  // A box Claude never read (made by the person) can be moved, but not rewritten.
+  const ids0 = new Set(objectsNow().map((c) => c.id))
+  await s.menu('addText')
+  t.ok('guard: the person adds a text box', await until(() => objectsNow().some((c) => !ids0.has(c.id))))
+  await win.keyboard.type('typed by hand')
+  await win.keyboard.press('Escape')
+  const boxC = objectsNow().find((c) => !ids0.has(c.id)).id
+  await until(() => textIn(boxC) === 'typed by hand')
+  r = await call(client, 'run_commands', { label: 'Move it', commands: [{ id: 'objects.update', params: { slideId: firstSlide, ids: [boxC], patch: [{ path: 'layout', value: { x: 120, y: 820 } }] } }] })
+  t.ok('guard: a box never read can be moved ("layout" as one value works)', !r.isError && (await until(() => objectsNow().find((c) => c.id === boxC)?.layout.y === 820)), textOf(r))
+  r = await call(client, 'run_commands', { label: 'Rewrite it', commands: [{ id: 'objects.update', params: { slideId: firstSlide, ids: [boxC], patch: [{ path: 'props.content', value: [para('Claude')] }] } }] })
+  t.ok('…but not rewritten before it is read', r.isError && textOf(r).includes(`${boxC} not read yet`) && textIn(boxC) === 'typed by hand', textOf(r))
+  // A drag by hand is a "Move" in the history (and in Claude's undo refusal).
+  await win.locator(`.stage > .comp.editable[data-id="${boxB}"]`).click()
+  const bb = await win.locator(`.stage > .comp.editable[data-id="${boxB}"]`).boundingBox()
+  await win.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2)
+  await win.mouse.down()
+  await win.mouse.move(bb.x + bb.width / 2 + 30, bb.y + bb.height / 2 + 30, { steps: 8 })
+  await win.mouse.up()
+  t.match('guard: a drag by hand is named "Move" in the history', await win.locator('.toolbar button[aria-label^="Undo"]').getAttribute('aria-label'), /^Undo: Move$/)
+  r = await call(client, 'undo')
+  t.ok('…and Claude\'s undo names it so', r.isError && /"Move", was not made by you/.test(textOf(r)), textOf(r))
+  await call(client, 'get_slide', { slideId: firstSlide })
+  await call(client, 'run_commands', { label: 'Clean up', commands: [{ id: 'objects.delete', params: { slideId: firstSlide, ids: [boxA, boxB, boxC] } }] })
 }
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" onload="alert(1)"><script>alert(2)</script><rect width="400" height="300" fill="#1f6feb"/><image href="https://example.com/x.png"/></svg>'
 r = await call(client, 'add_image', { slideId: firstSlide, data: Buffer.from(svg).toString('base64'), mime: 'image/svg+xml', name: 'diagram', box: { x: 100, y: 100, w: 400, h: 300 } })

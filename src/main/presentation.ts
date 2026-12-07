@@ -440,12 +440,15 @@ export function setupPresentations(o: {
   /** Write a new presentation folder (never over an existing one) and return its file. */
   async function makeFolder(outer: string, deck: Deck): Promise<string> {
     await fs.mkdir(outer, { recursive: true })
-    const name = uniqueName(safeFileName(deck.title), await fs.readdir(outer))
+    const want = safeFileName(deck.title)
+    const name = uniqueName(want, await fs.readdir(outer))
     const dir = join(outer, name)
     await fs.mkdir(dir)
     await fs.mkdir(join(dir, 'assets'))
     const file = join(dir, name + DECK_EXT)
-    await atomicWrite(file, serializeDeck({ ...deck, title: name }))
+    // The title keeps what a file name cannot hold (a ':' from Claude's create_presentation); only a number added to
+    // tell it from another presentation ("Untitled 2") goes into the title too.
+    await atomicWrite(file, serializeDeck({ ...deck, title: name === want ? deck.title.trim().slice(0, 80) || name : name }))
     return file
   }
 

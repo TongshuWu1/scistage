@@ -730,7 +730,8 @@ export function Stage(props: {
 
   const end = (): void => {
     if (!drag) return
-    if (drag.moved) editing?.onChange(drag.cur, drag.mode === 'rotate' ? 'Rotate' : drag.together ? 'Resize' : undefined)
+    // Named for what the hand did, in the undo list and in Claude's answers ("Move", not "Change objects").
+    if (drag.moved) editing?.onChange(drag.cur, drag.mode === 'rotate' ? 'Rotate' : drag.mode === 'move' ? 'Move' : drag.mode === 'p0' || drag.mode === 'p1' ? undefined : 'Resize')
     setDrag(null)
   }
 
