@@ -59,6 +59,28 @@ export function triggerProblem(slide: Slide, lib: MotionLib): string | null {
   return null
 }
 
+/**
+ * A click trigger that does nothing yet: no animations, or only the change a new "Opens and closes" starts with
+ * before anything was edited into it. It is not kept once its object is no longer selected (cleanup C1.2).
+ */
+export function isEmptyClickTrigger(t: Trigger): boolean {
+  return isClick(t) && t.items.every((i) => i.clip === 'change' && Object.keys(i.set ?? {}).length === 0)
+}
+
+/** The slides without empty click triggers, except on the objects in `keep` (selected, or shown in the editor). */
+export function dropEmptyClickTriggers(slides: Slide[], keep: (slideId: string, objectId: string) => boolean): Slide[] {
+  let changed = false
+  const out = slides.map((s) => {
+    const all = s.triggers ?? []
+    const kept = all.filter((t) => !isEmptyClickTrigger(t) || (isClick(t) && keep(s.id, t.on.click)))
+    if (kept.length === all.length) return s
+    changed = true
+    const { triggers: _, ...rest } = s
+    return kept.length > 0 ? { ...s, triggers: kept } : (rest as Slide)
+  })
+  return changed ? out : slides
+}
+
 /** Without triggers on objects that are gone, and without items that animate them (deleting an object takes its trigger along). */
 export function dropTriggerOrphans(slide: Slide): Slide {
   const triggers = slide.triggers

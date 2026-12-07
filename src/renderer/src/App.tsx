@@ -13,7 +13,7 @@ import { StepStrip } from './components/StepStrip'
 import { Timeline, type ClipEdit, type Moment } from './components/Timeline'
 import { clipDef } from '@core/clips'
 import { customClip, usesOfEase } from '@core/clipEdit'
-import { commit, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
+import { commit, dropLastStep, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
 import { boundsOf, intoGroup, moveBy, outOfGroup, setBounds, turn } from '@core/geometry'
 import type { AlignMode } from '@core/arrange'
 import { runCommandAt, runCommandInTrigger, type CommandId, type CommandOutcome, type ParamsOf, type ResultOf } from '@core/commands'
@@ -39,7 +39,7 @@ import { kindOf, Properties } from './properties/Properties'
 import { ObjectsList } from './components/ObjectsList'
 import type { MediaActions, PropsCtx, TabId, TriggerView } from './properties/types'
 import { wordsOfImported } from './properties/panels/animation'
-import { clickTrigger, isOpen, openTrigger, triggersOf, viewWithTrigger } from '@core/triggers'
+import { clickTrigger, dropEmptyClickTriggers, isOpen, openTrigger, triggersOf, viewWithTrigger } from '@core/triggers'
 import { clipKind } from '@core/clips'
 import { playTrigger, type TriggerRun } from './motion/play'
 import { MiniToolbar } from './components/MiniToolbar'
@@ -51,6 +51,8 @@ import { HtmlTextEditor } from './html/HtmlTextEditor'
 import { isHtmlSlide } from './html/HtmlSlide'
 import { staticSlide } from './html/staticSlide'
 import { editedElement } from './html/computed'
+import { nudgeBaseOf } from './html/HtmlEditing'
+import { nudgeStyle } from '@core/html'
 import { boxInBlock, flowTargetUnder } from './html/flowDrag'
 import { flowParentOf, isPlaced } from './properties/panels/flow'
 import { clearMark } from '@core/richtext'
@@ -274,6 +276,24 @@ export function App(): React.JSX.Element {
   }, [ownTrigger, realSlide.id])
   // Shown open is a view of one visit to the slide: another slide closes it, so coming back shows the slide closed (C2.1).
   useEffect(() => setTrig((t) => (t && t.slideId !== realSlide.id ? null : t)), [realSlide.id])
+  // An "If clicked" that was chosen and left with nothing in it is not kept once its object is no longer
+  // selected or shown (cleanup C1.2): when the person's latest step did only that, the step is taken away.
+  // Anything else (an older deck, a step that did more, Claude's step, nothing to undo) is left as it is.
+  const keepTriggerOf = trigView?.kind === 'click' ? trigView.objectId : null
+  useEffect(() => {
+    const h = histRef.current
+    if (previewRef.current) return
+    // The trigger shown in the editor is kept while something else is selected: that object may be added to it.
+    const keep = (slideId: string, objectId: string): boolean => slideId === realSlide.id && (selectedIds.includes(objectId) || (objectId === keepTriggerOf && selectedIds.length > 0))
+    const slides = dropEmptyClickTriggers(h.present.slides, keep)
+    if (slides === h.present.slides) return
+    const next = dropLastStep(h, { ...h.present, slides }, (a, b) => JSON.stringify(a) === JSON.stringify(b), (label) => !(label ?? '').startsWith('Claude: '))
+    if (next === h) return
+    histRef.current = next
+    setHist(next)
+    // Only a new selection, another trigger shown or another slide: not every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedIds.join(' '), keepTriggerOf, realSlide.id])
   /** A click trigger shown closed: what only it brings in is not on the slide yet, so it is drawn as a ghost (spec A3). */
   const closedTrigger = trigView?.kind === 'click' && !trigView.open ? clickTrigger(realSlide, trigView.objectId) : null
   /** What only the trigger shown closed brings in: drawn as dashed ghosts (C2.1). */
@@ -1074,7 +1094,21 @@ export function App(): React.JSX.Element {
   const nudge = (dx: number, dy: number): void => {
     if (selectedItems.length === 0) return
     const free = unlocked()
-    if (free.length > 0) execute('objects.move', { ...scope, ids: free.map((c) => c.id), dx, dy }, { key: `${selectedIds.join(',')}:nudge` })
+    const key = `${selectedIds.join(',')}:nudge`
+    // Items of a flow layout (imported decks) are nudged by their style; the layout stays as it is (C2.2).
+    const inFlow = free.filter((c) => c.html && c.html.style?.['position'] !== 'absolute' && flowParentOf(slide, c))
+    const rest = free.filter((c) => !inFlow.includes(c))
+    for (const c of inFlow) {
+      const el = editedElement(c.id)
+      if (!el) continue
+      const set = nudgeStyle(nudgeBaseOf(el), dx, dy)
+      if ('refused' in set) {
+        setToast(set.refused as string)
+        continue
+      }
+      execute('html.setStyle', { slideId: slide.id, ids: [c.id], set }, { label: 'Nudge', key })
+    }
+    if (rest.length > 0) execute('objects.move', { ...scope, ids: rest.map((c) => c.id), dx, dy }, { key })
   }
   const toggleText = (key: 'bold' | 'italic'): void => {
     const texts = selectedItems.filter((c) => c.type === 'text' || c.type === 'shape')

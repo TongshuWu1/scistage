@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { runCommand, runCommandInTrigger } from '@core/commands'
 import { stateAt } from '@core/motion'
 import { parseDeck, SCHEMA_VERSION, serializeDeck, type Deck, type Slide } from '@core/schema'
-import { clickables, dropTriggerOrphans, enteringByTrigger, LOOP_REFUSED, stateWithTrigger, triggerEnds, triggerProblem } from '@core/triggers'
+import { clickables, dropEmptyClickTriggers, dropTriggerOrphans, isEmptyClickTrigger, enteringByTrigger, LOOP_REFUSED, stateWithTrigger, triggerEnds, triggerProblem } from '@core/triggers'
 
 // Spec A3: triggers. What plays when the slide opens, and when an object is clicked in the show.
 
@@ -87,6 +87,24 @@ describe('trigger commands (spec A3 section 4)', () => {
     d = run(d, 'triggers.setOpen', { loop: true })
     expect(slideOf(d).triggers?.[0]).toMatchObject({ loop: true, items: [{ id: 'arrow-pulse' }] })
     expect(slideOf(run(d, 'triggers.setOpen', { items: [] })).triggers).toBeUndefined()
+  })
+  it('cleanup C1.2: an If clicked with nothing in it', () => {
+    let d = run(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'toggle' })
+    const t = slideOf(d).triggers![0]!
+    // A new "Opens and closes" starts with a change that sets nothing yet: empty.
+    expect(isEmptyClickTrigger(t)).toBe(true)
+    expect(isEmptyClickTrigger(slideOf(run(d, 'triggers.updateItem', { trigger: t.id, itemId: t.items[0]!.id, patch: { set: { 'layout.y': 50 } } })).triggers![0]!)).toBe(false)
+    expect(isEmptyClickTrigger(slideOf(run(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'replay' })).triggers![0]!)).toBe(false)
+    // Swept unless its object is kept (selected or shown).
+    expect(dropEmptyClickTriggers(d.slides, () => true)).toBe(d.slides)
+    expect(dropEmptyClickTriggers(d.slides, () => false)[0]!.triggers).toBeUndefined()
+    // Removing the last animation of a click trigger removes the trigger.
+    d = run(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'replay' })
+    const r = slideOf(d).triggers![0]!
+    expect(slideOf(run(d, 'triggers.removeItem', { trigger: r.id, itemId: r.items[0]!.id })).triggers).toBeUndefined()
+    // The open trigger is left alone by both.
+    d = run(deckWith(), 'triggers.setOpen', { items: [{ target: 'card', clip: 'pulse' }, { target: 'late', clip: 'pulse' }] })
+    expect(dropEmptyClickTriggers(d.slides, () => false)).toBe(d.slides)
   })
   it('add, change, move and remove items', () => {
     let d = run(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'toggle', items: [{ target: 'card', clip: 'change', set: { 'layout.y': 50 } }] })
