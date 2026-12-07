@@ -20,8 +20,9 @@ export function usePresentKeys(active: boolean, send: Send): string {
     setDigits('')
     const onKey = (e: KeyboardEvent): void => {
       // Enter or Space on a focused control presses that control, as everywhere else.
-      const target = e.composedPath()[0]
-      if ((e.key === 'Enter' || e.key === ' ') && !buffer.current && target instanceof Element && target.closest('button, [data-action]') && target.closest('[data-controls]')) return
+      // composedPath also looks inside a custom skin's shadow root.
+      const path = e.composedPath().filter((n): n is Element => n instanceof Element)
+      if ((e.key === 'Enter' || e.key === ' ') && !buffer.current && path.some((n) => n.localName === 'button' || n.hasAttribute('data-action')) && path.some((n) => n.hasAttribute('data-controls'))) return
       const r = presentKey(e, buffer.current)
       if (!r.handled) return
       e.preventDefault()

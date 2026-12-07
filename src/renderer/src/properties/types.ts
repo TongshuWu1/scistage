@@ -54,6 +54,8 @@ export interface PropsCtx {
     openNotes(): void
     /** Start the slide show from the open slide. */
     presentHere(): void
+    /** Open the custom controls (HTML and CSS) editor. */
+    editSkin(): void
   }
   media: MediaActions
   /** Ask for a picture file and add it to the presentation. Resolves to its "assets/…" name, or null. */

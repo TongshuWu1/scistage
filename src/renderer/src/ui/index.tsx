@@ -452,7 +452,7 @@ export function ContextMenu({ x, y, items, quick, footer, onClose }: { x: number
 // ---------------------------------------------------------------- Dialog, toast, banner
 
 /** A question or a form in the middle of the window. Buttons go in `actions`, the main one last. Escape calls onClose. */
-export function Dialog({ title, children, actions, onClose }: { title: string; children: ReactNode; actions: ReactNode; onClose: () => void }): React.JSX.Element {
+export function Dialog({ title, children, actions, onClose, wide }: { title: string; children: ReactNode; actions: ReactNode; onClose: () => void; wide?: boolean }): React.JSX.Element {
   const id = useId()
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -465,7 +465,7 @@ export function Dialog({ title, children, actions, onClose }: { title: string; c
     <div className="ui-scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
         ref={ref}
-        className="ui-dialog"
+        className={cx('ui-dialog', wide && 'wide')}
         role="dialog"
         aria-modal="true"
         aria-labelledby={id}

@@ -20,6 +20,7 @@ import type { ImportedAsset, MenuAction, PresentBroadcast, UpdateStatus } from '
 import type { Intent } from '@core/present'
 import { NotesPane } from './components/Notes'
 import { NameDialog } from './components/NameDialog'
+import { SkinDialog } from './components/SkinDialog'
 import { AudienceView, PresenterView, usePresentKeys } from './components/Present'
 import { Stage, type Drawn, type StageEditing, type Tool } from './components/Stage'
 import { Dock, storedDockWidth, type DockTab } from './properties/Dock'
@@ -152,6 +153,8 @@ export function App(): React.JSX.Element {
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
   /** The "Start a section here" / "Rename section" dialog. */
   const [sectionAsk, setSectionAsk] = useState<{ slide: number; initial: string; rename: boolean } | null>(null)
+  /** The custom controls editor is open. */
+  const [skinOpen, setSkinOpen] = useState(false)
   /** Objects copied inside the app, in slide coordinates. */
   const clipboard = useRef<Component[]>([])
 
@@ -925,7 +928,8 @@ export function App(): React.JSX.Element {
       remove: deleteSelected,
       openNotes: () => document.querySelector<HTMLTextAreaElement>('.notes-pane textarea')?.focus(),
       // present is declared further down; this runs only on a click, long after.
-      presentHere: () => present(index)
+      presentHere: () => present(index),
+      editSkin: () => setSkinOpen(true)
     },
     media: mediaActions,
     pickImage: pickBackgroundImage,
@@ -1944,6 +1948,17 @@ export function App(): React.JSX.Element {
         </svg>
       )}
       {wheel && <QuickWheel key={`${wheel.x},${wheel.y}`} x={wheel.x} y={wheel.y} held={wheel.held} slots={wheelSlots} colors={wheelColors} onUsed={wheelUsed} onClose={closeWheel} />}
+      {skinOpen && (
+        <SkinDialog
+          deck={deck}
+          slide={index}
+          onSave={(custom) => {
+            execute('deck.set', { controls: { style: 'custom', custom } }, { label: 'Change controls' })
+            setSkinOpen(false)
+          }}
+          onClose={() => setSkinOpen(false)}
+        />
+      )}
       {sectionAsk && (
         <NameDialog
           title={sectionAsk.rename ? 'Rename section' : 'Start a section here'}

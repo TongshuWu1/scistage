@@ -139,6 +139,7 @@
 /* ---- Dialog ---- */
 .ui-scrim { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; background: var(--scrim); }
 .ui-dialog { width: min(440px, calc(100vw - 48px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-surface); color: var(--text); box-shadow: var(--shadow-pop); }
+.ui-dialog.wide { width: min(1040px, calc(100vw - 48px)); }
 .ui-dialog-title { margin: 0; padding: var(--sp-4) var(--sp-6) 0; font: 600 18px/1.4 var(--font-ui); }
 .ui-dialog-body { padding: var(--sp-2) var(--sp-6) var(--sp-4); font: 400 13px/1.5 var(--font-ui); color: var(--text-muted); overflow-y: auto; }
 .ui-dialog-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); padding: 0 var(--sp-6) var(--sp-4); }
