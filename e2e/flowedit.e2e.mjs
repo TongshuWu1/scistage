@@ -115,7 +115,7 @@ await pick('h3-b', 1)
 const [na0, nb0, nc0] = [await rectOf('card-a'), await rectOf('card-b'), await rectOf('card-c')]
 const sc = nb0.w / (await inSlide((root, el) => el('card-b').offsetWidth))
 let nudgeHint = ''
-await dragFrom([nb0.x + nb0.w / 2, nb0.y + 20], [nb0.x + nb0.w / 2 + 30, nb0.y + 20 + 12], { during: async () => { nudgeHint = await win.locator('main.canvas [data-flow-hint]').innerText().catch(() => '') } })
+await dragFrom([nb0.x + nb0.w / 2, nb0.y + 20], [nb0.x + nb0.w / 2 + 30, nb0.y + 20 + 12], { during: async () => { nudgeHint = await win.locator('main.canvas [data-flow-hint]').innerText().catch(() => ''); await shot('flow-nudging.png') } })
 t.equal('while nudging, the hint says the layout stays, and how to move it to another slot', nudgeHint, 'Nudged: the layout stays as it is · hold Alt to move it to another slot')
 t.ok('a plain drag nudges: an inline translate in slide pixels', await until(() => /^-?[\d.]+px -?[\d.]+px$/.test(node('card-b').html.style?.translate ?? '')), JSON.stringify(node('card-b').html.style))
 const nb1 = await rectOf('card-b')
@@ -125,6 +125,7 @@ t.equal('nothing of the drag is left (no copy, nothing faint)', await rawInSlide
 await pickTab('Object')
 const nudgedRow = win.locator('.props [data-nudged]')
 t.ok('Properties says it is nudged, by how much', await until(async () => /^-?\d+(\.\d)?, -?\d+(\.\d)? px$/.test(await nudgedRow.innerText())), await nudgedRow.innerText().catch(() => ''))
+await shot('flow-nudged.png')
 const tx = () => (node('card-b').html.style?.translate ?? '0px 0px').split(' ').map(parseFloat)
 const [tx0, ty0] = tx()
 t.ok('it is the drag in slide pixels', Math.abs(tx0 - 30 / sc) < 1 && Math.abs(ty0 - 12 / sc) < 1, JSON.stringify({ tx0, ty0, sc }))
