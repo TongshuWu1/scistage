@@ -207,7 +207,8 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .ord-n { flex: none; width: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .ord .ord-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; text-align: left; }
 .ord-name svg { flex: none; color: var(--text-muted); }
-.ord .ord-name { gap: 0; }
+/* Two lines (object, effect): the row grows with them instead of the fixed button height cutting the second line. */
+.ord .ord-name { gap: 0; height: auto; }
 .ord-name svg { margin-right: 4px; }
 .ord-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; padding: 2px 0; }
 .ord-obj { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
