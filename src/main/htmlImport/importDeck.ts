@@ -134,6 +134,7 @@ export async function importHtmlDeck(file: string, o: DeckImportOptions): Promis
       editable: mapping.editable,
       keptAsHtml: mapping.keptAsHtml,
       clicks: d.report.steps,
+      beats: mapping.clicks.beats,
       copied: d.report.resources.copied,
       missing: d.report.resources.failed.map((f) => f.url),
       different: different.sort((a, b) => b.differs - a.differs),
@@ -145,8 +146,8 @@ export async function importHtmlDeck(file: string, o: DeckImportOptions): Promis
       keptBecause: Object.entries(mapping.htmlBecause)
         .map(([why, count]) => ({ why, count }))
         .sort((a, b) => b.count - a.count),
-      // The deck's own code is not brought in yet (I3): every script is left out of the SciStage deck.
-      scripts: { kept: 0, dropped: d.scripts.map((s) => (s.src ? (s.src.split(/[/\\]/).pop() ?? s.src) : 'a script written in the page')) },
+      // The deck's own code (spec I3): what the mapping kept in deck.code, and what it left out with why.
+      scripts: mapping.code,
       notMapped: mapping.notMapped
     }
     say('Done')

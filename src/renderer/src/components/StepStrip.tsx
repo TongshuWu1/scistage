@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Play, Plus } from 'lucide-react'
+import { Eye, EyeOff, GanttChart, Play, Plus } from 'lucide-react'
 import { clickCount } from '@core/motion'
 import type { Slide } from '@core/schema'
 import { Button, IconButton, Tooltip } from '../ui'
@@ -19,6 +19,9 @@ export function StepStrip(props: {
   onAdd: () => void
   onPlay: (step: number) => void
   onToggleGhosts: () => void
+  /** Is the timeline drawer open? */
+  timeline: boolean
+  onTimeline: () => void
   /** The pointer is over a click's chip (or left it: null). */
   onHover: (step: number | null) => void
   onMenu: (step: number, at: { x: number; y: number }) => void
@@ -89,6 +92,9 @@ export function StepStrip(props: {
       <span className="step-space" />
       {/* On (the default): what comes on a later click is drawn faintly, so that it can be placed. */}
       <IconButton label="Show later clicks" icon={props.hideGhosts ? <EyeOff size={14} /> : <Eye size={14} />} selected={!props.hideGhosts} className="step-eye" disabled={step === 0} onClick={props.onToggleGhosts} />
+      <Button className="step-timeline" icon={<GanttChart size={13} />} selected={props.timeline} tooltip={props.timeline ? 'Close the timeline' : 'Show when each animation of the click starts and ends'} shortcut="T" onClick={props.onTimeline}>
+        Timeline
+      </Button>
       {props.play ? (
         <Button className="step-play" icon={<Play size={13} />} tooltip="Play it on the slide" disabled={props.play.disabled} onClick={props.play.onPlay}>
           {props.play.label}

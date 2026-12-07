@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { checker, FORMAT, launchApp, launchBrowser, outputDir } from './helpers.mjs'
+import { checker, launchApp, launchBrowser, outputDir, FORMAT } from './helpers.mjs'
 
 const t = checker('motion')
 const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))

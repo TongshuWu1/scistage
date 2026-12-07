@@ -1,4 +1,4 @@
-import { clipDef, clipKind, type ClipKind } from './clips'
+import { clipDef, clipKind, type ClipKind, type MotionLib } from './clips'
 import { ANIMATABLE, appearsOn, changedPaths, drawnByPage, freeMotionId, isVisibleAt, leavesOn, objectAt, PAGE_OWNED, viewAt } from './motion'
 import { getPath, setPath } from './paths'
 import type { ClickTrigger, ClipUse, Component, OpenTrigger, Slide, Trigger } from './schema'
@@ -20,7 +20,7 @@ const kindOf = (item: ClipUse): ClipKind | null => clipKind(item.clip)
 export const LOOP_REFUSED = "Looping can't make things appear or leave. Use a click step for that."
 
 /** What is wrong with a slide's triggers, in plain words, or null when all is well (spec A3 1.2). */
-export function triggerProblem(slide: Slide): string | null {
+export function triggerProblem(slide: Slide, lib: MotionLib): string | null {
   const triggers = triggersOf(slide)
   if (triggers.length === 0) return null
   const top = new Set(slide.components.map((c) => c.id))
@@ -43,7 +43,7 @@ export function triggerProblem(slide: Slide): string | null {
       if (leaves !== null && leaves <= appearsOn(slide, obj)) return `"${obj}" is never on the slide long enough to be clicked.`
     }
     for (const item of t.items) {
-      const def = clipDef(item.clip)
+      const def = clipDef(item.clip, lib)
       if (!def) return `There is no animation called "${item.clip}".`
       if (!top.has(item.target)) return `"${item.target}" is not an object of this slide. Objects inside a group are animated as one, through their group.`
       if (item.set && def.kind !== 'change') return `Only the "change" animation can set new values ("${def.name}" has some).`

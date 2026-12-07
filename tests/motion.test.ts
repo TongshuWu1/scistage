@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CLIPS, clipDef, EASES } from '@core/clips'
+import { CLIPS, clipDef, EASES, NO_LIB, type ClipDef } from '@core/clips'
 import { runCommand, runCommandAt } from '@core/commands'
 import { boundsOf } from '@core/geometry'
 import {
@@ -155,7 +155,7 @@ describe('bullets one by one', () => {
     expect(clickCount(s)).toBe(4)
     const shown = (n: number): number => (stateAt(s, n).find((c) => c.id === 'list') as { props: { content: unknown[] } } | undefined)?.props.content.length ?? 0
     expect([0, 1, 2, 3, 4].map(shown)).toEqual([0, 1, 2, 3, 4])
-    expect(motionProblem(s)).toBeNull()
+    expect(motionProblem(s, NO_LIB)).toBeNull()
     // A box that already comes in on a click keeps it, and switching off moves nothing.
     const on2 = deckWith([{ id: 'c1', items: [] }, { id: 'c2', items: [item('j', 'list', 'fade-in')] }])
     const kept = runCommand(on2, 'objects.update', { slideId: 's', ids: ['list'], patch: [{ path: 'props.reveal', value: 'paragraphs' }] })
@@ -196,7 +196,7 @@ describe.each([3, 5])('opening a presentation from before clicks were lists (for
     expect(s.components.every((c) => !('step' in c))).toBe(true)
     expect(r.deck.slides[1]!.beats).toEqual([])
     expect(r.deck.clips).toEqual([])
-    expect(motionProblem(s)).toBeNull()
+    expect(motionProblem(s, NO_LIB)).toBeNull()
   })
 
   it('shows exactly what it showed before on every click', () => {
@@ -243,7 +243,7 @@ describe('adding, removing and moving clicks', () => {
     expect(box(s, 2)).toEqual(box(slide, 3))
     // Its other animations go: the dot is there from the start now.
     expect(appearsOn(s, 'dot')).toBe(0)
-    expect(motionProblem(s)).toBeNull()
+    expect(motionProblem(s, NO_LIB)).toBeNull()
   })
 
   it('removing the first click writes what it changed onto the object', () => {
@@ -371,7 +371,7 @@ describe('editing with a click selected (recordEdits and runCommandAt)', () => {
     if (!r.ok) throw new Error(r.error)
     const id = (r.result as { ids: string[] }).ids[0]!
     expect(appearsOn(r.deck.slides[0]!, id)).toBe(2)
-    expect(motionProblem(r.deck.slides[0]!)).toBeNull()
+    expect(motionProblem(r.deck.slides[0]!, NO_LIB)).toBeNull()
   })
 
   it('deleting takes the animations along, and stacking order is kept', () => {
@@ -406,7 +406,7 @@ describe('editing with a click selected (recordEdits and runCommandAt)', () => {
     // The group's box follows what is inside it, at its stored size and on the click.
     expect(boundsOf(of(s, 'pair'))).toEqual({ x: 850, y: 100, w: 250, h: 100 })
     expect(boundsOf(stateAt(s, 2).find((c) => c.id === 'pair')!)).toEqual({ x: 900, y: 100, w: 500, h: 100 })
-    expect(motionProblem(s)).toBeNull()
+    expect(motionProblem(s, NO_LIB)).toBeNull()
     // Typing a position for an object inside works the same way.
     const typed = run(wide, at2, 'objects.update', { slideId: 's', groupId: 'pair', ids: ['p2'], patch: [{ path: 'layout.y', value: 50 }] })
     expect(kids(typed.slides[0]!, 2)[1]).toEqual({ x: 400, y: 50, w: 200, h: 100 })
@@ -435,7 +435,7 @@ describe('clicks follow the objects', () => {
     const g = s.components.find((c) => c.type === 'group' && c.id !== 'pair')!
     expect(s.beats[0]!.items[0]).toMatchObject({ id: 'i1', target: g.id, clip: 'fade-in' })
     expect(s.beats.flatMap((b) => b.items).map((i) => i.id)).toEqual(['i1', 'i2', 'i5'])
-    expect(motionProblem(s)).toBeNull()
+    expect(motionProblem(s, NO_LIB)).toBeNull()
   })
 
   it('a group with a member that is there from the start is there from the start', () => {
@@ -450,7 +450,7 @@ describe('clicks follow the objects', () => {
     expect([appearsOn(s, 'p1'), appearsOn(s, 'p2'), leavesOn(s, 'p1'), leavesOn(s, 'p2')]).toEqual([1, 1, 2, 2])
     expect(s.beats[0]!.items.map((i) => `${i.target}:${i.clip}`)).toEqual(['box:fade-in', 'p1:fly-in', 'p2:fly-in'])
     expect(new Set(s.beats.flatMap((b) => b.items).map((i) => i.id)).size).toBe(7)
-    expect(motionProblem(s)).toBeNull()
+    expect(motionProblem(s, NO_LIB)).toBeNull()
   })
 
   it('deleting an object removes its animations', () => {
@@ -561,7 +561,7 @@ describe('what a click plays', () => {
     if (!d.ok) throw new Error(d.error)
     const s2 = d.deck.slides[0]!
     const use = s2.beats[1]!.items.find((i) => i.target === 'pair')!
-    const anims = keyframesFor(use, CLIPS.find((c) => c.id === 'change')!, objectAt(s2, 'pair', 1), objectAt(s2, 'pair', 2))
+    const anims = keyframesFor(use, CLIPS.find((c) => c.id === 'change')!, objectAt(s2, 'pair', 1), objectAt(s2, 'pair', 2), NO_LIB)
     expect(anims.map((a) => [a.inside?.join('/') ?? '', a.css, a.keyframes.map((k) => k.value).join(' > ')])).toEqual([
       ['', 'width', '300px > 600px'],
       ['p1', 'width', '100px > 200px'],
@@ -573,7 +573,7 @@ describe('what a click plays', () => {
   it('Pulse and Flash color run their curve once out and once back, so the peak is in the middle', () => {
     for (const id of ['pulse', 'flash-color']) {
       const def = CLIPS.find((c) => c.id === id)!
-      for (const a of keyframesFor({ id: 'i', target: 'box', clip: id, at: 0, ease: 'slowDown' }, def, box, box)) {
+      for (const a of keyframesFor({ id: 'i', target: 'box', clip: id, at: 0, ease: 'slowDown' }, def, box, box, NO_LIB)) {
         expect(a.easing).toBe('linear')
         expect(a.keyframes.map((k) => [k.offset, k.easing])).toEqual([[0, EASES.slowDown.css], [0.5, EASES.slowDown.css], [1, undefined]])
       }
@@ -586,62 +586,99 @@ describe('what a click plays', () => {
       const after = def.kind === 'change' ? ({ ...box, layout: { ...box.layout, x: 400, w: 300 }, rotation: 45, props: { ...(box as { props: object }).props, fill: 'theme:accent3', opacity: 0.5 } } as Component) : box
       const from = def.kind === 'enter' ? null : box
       const to = def.kind === 'exit' ? null : after
-      expect(keyframesFor(use, def, from, to)).toMatchSnapshot(def.id)
+      expect(keyframesFor(use, def, from, to, NO_LIB)).toMatchSnapshot(def.id)
     }
   })
 
+  it('a key is reached at its own time: the curve shapes each stretch between keys, not the clip as a whole', () => {
+    // A clip of one's own with three keys and the Smooth curve: up 80 at 75% of the clip, then back.
+    const hop = { id: 'c-emphasis-1', name: 'Hop', kind: 'emphasis', ms: 1000, ease: 'smooth', params: [], custom: true, tracks: [{ prop: 'y', keys: [{ t: 0, v: '$from' }, { t: 0.75, v: { $from: true, add: -80 } }, { t: 1, v: '$from' }] }] } as unknown as ClipDef
+    const [a] = keyframesFor({ id: 'i', target: 'box', clip: hop.id, at: 0 }, hop, box, box, NO_LIB)
+    const smooth = 'cubic-bezier(.4,0,.2,1)'
+    expect(a!.easing).toBe('linear')
+    expect(a!.keyframes).toEqual([{ offset: 0, value: '100px', easing: smooth }, { offset: 0.75, value: '20px', easing: smooth }, { offset: 1, value: '100px' }])
+    // Played as a browser plays keyframes: where is the object at a share of the clip's time?
+    const bezier = (css: string, x: number): number => {
+      if (css === 'linear') return x
+      const [x1, y1, x2, y2] = css.match(/-?[\d.]+/g)!.map(Number) as [number, number, number, number]
+      let [lo, hi] = [0, 1]
+      for (let n = 0; n < 60; n++) {
+        const s = (lo + hi) / 2
+        if (3 * (1 - s) ** 2 * s * x1 + 3 * (1 - s) * s * s * x2 + s ** 3 < x) lo = s
+        else hi = s
+      }
+      const s = (lo + hi) / 2
+      return 3 * (1 - s) ** 2 * s * y1 + 3 * (1 - s) * s * s * y2 + s ** 3
+    }
+    const topAt = (time: number): number => {
+      const progress = bezier(a!.easing, time)
+      let i = 0
+      a!.keyframes.forEach((k, n) => { if (k.offset <= progress) i = n })
+      const [k0, k1] = [a!.keyframes[i]!, a!.keyframes[Math.min(i + 1, a!.keyframes.length - 1)]!]
+      if (k0 === k1) return parseFloat(String(k0.value))
+      const local = bezier(k0.easing ?? 'linear', (progress - k0.offset) / (k1.offset - k0.offset))
+      return parseFloat(String(k0.value)) + (parseFloat(String(k1.value)) - parseFloat(String(k0.value))) * local
+    }
+    expect(topAt(0.75)).toBeCloseTo(20, 6)
+    expect(topAt(0)).toBeCloseTo(100, 6)
+    expect(topAt(1)).toBeCloseTo(100, 6)
+    // Halfway through the time of the first stretch, the object is as far as Smooth is at half its time.
+    expect(topAt(0.375)).toBeCloseTo(100 - 80 * bezier(smooth, 0.5), 6)
+    // With one curve over the whole clip (how it was), 75% of the time would be 96% of the way: far past the key.
+    expect(bezier(smooth, 0.75)).toBeGreaterThan(0.95)
+  })
   it('knobs, length, delay and curve of one use', () => {
-    const fly = clipDef('fly-in')!
-    const a = keyframesFor({ id: 'i', target: 'box', clip: 'fly-in', at: 300, ms: 1000, ease: 'bounce', params: { direction: 'bottom', distance: 50 } }, fly, null, box)
+    const fly = clipDef('fly-in', NO_LIB)!
+    const a = keyframesFor({ id: 'i', target: 'box', clip: 'fly-in', at: 300, ms: 1000, ease: 'bounce', params: { direction: 'bottom', distance: 50 } }, fly, null, box, NO_LIB)
     expect(a.map((x) => x.css)).toEqual(['top', 'opacity'])
-    expect(a[0]!.keyframes).toEqual([{ offset: 0, value: '150px' }, { offset: 1, value: '100px' }])
-    expect(a[0]).toMatchObject({ delay: 300, duration: 1000, iterations: 1 })
-    expect(a[0]!.easing.startsWith('linear(')).toBe(true)
+    // The curve of the use (Bounce) shapes the stretch from the first key to the last; the clip as a whole runs evenly.
+    expect(a[0]!.keyframes).toEqual([{ offset: 0, value: '150px', easing: expect.stringMatching(/^linear\(/) }, { offset: 1, value: '100px' }])
+    expect(a[0]).toMatchObject({ delay: 300, duration: 1000, iterations: 1, easing: 'linear' })
     // A knob with a value it cannot have falls back to the clip's own.
-    expect(keyframesFor({ id: 'i', target: 'box', clip: 'fly-in', at: 0, params: { direction: 'up' } }, fly, null, box)[0]!.css).toBe('left')
-    const pulse = keyframesFor({ id: 'i', target: 'box', clip: 'pulse', at: 0, params: { count: 3 } }, clipDef('pulse')!, box, box)
+    expect(keyframesFor({ id: 'i', target: 'box', clip: 'fly-in', at: 0, params: { direction: 'up' } }, fly, null, box, NO_LIB)[0]!.css).toBe('left')
+    const pulse = keyframesFor({ id: 'i', target: 'box', clip: 'pulse', at: 0, params: { count: 3 } }, clipDef('pulse', NO_LIB)!, box, box, NO_LIB)
     expect(pulse[0]!.iterations).toBe(3)
   })
 
   it('Draw runs along a line or an outline, and fades in what has neither', () => {
-    const draw = clipDef('draw')!
+    const draw = clipDef('draw', NO_LIB)!
     const use: ClipUse = { id: 'i', target: 'x', clip: 'draw', at: 0 }
-    expect(keyframesFor(use, draw, null, arrow).map((a) => `${a.part}:${a.css}`)).toEqual(['outline:strokeDashoffset'])
-    expect(keyframesFor(use, draw, null, box).map((a) => `${a.part}:${a.css}`)).toEqual(['outline:strokeDashoffset'])
-    expect(keyframesFor(use, draw, null, label).map((a) => `${a.part}:${a.css}`)).toEqual(['box:opacity'])
+    expect(keyframesFor(use, draw, null, arrow, NO_LIB).map((a) => `${a.part}:${a.css}`)).toEqual(['outline:strokeDashoffset'])
+    expect(keyframesFor(use, draw, null, box, NO_LIB).map((a) => `${a.part}:${a.css}`)).toEqual(['outline:strokeDashoffset'])
+    expect(keyframesFor(use, draw, null, label, NO_LIB).map((a) => `${a.part}:${a.css}`)).toEqual(['box:opacity'])
   })
 
   it('Flash color uses whatever colour the object has', () => {
-    const flash = clipDef('flash-color')!
+    const flash = clipDef('flash-color', NO_LIB)!
     const use: ClipUse = { id: 'i', target: 'x', clip: 'flash-color', at: 0 }
-    expect(keyframesFor(use, flash, label, label).map((a) => a.part)).toEqual(['text'])
-    expect(keyframesFor(use, flash, arrow, arrow).map((a) => a.part)).toEqual(['stroke'])
-    expect(keyframesFor(use, flash, label, label)[0]!.keyframes[1]!.value).toBe('theme:accent3')
+    expect(keyframesFor(use, flash, label, label, NO_LIB).map((a) => a.part)).toEqual(['text'])
+    expect(keyframesFor(use, flash, arrow, arrow, NO_LIB).map((a) => a.part)).toEqual(['stroke'])
+    expect(keyframesFor(use, flash, label, label, NO_LIB)[0]!.keyframes[1]!.value).toBe('theme:accent3')
   })
 
   it('Change animates only what differs', () => {
-    const change = clipDef('change')!
+    const change = clipDef('change', NO_LIB)!
     const use: ClipUse = { id: 'i', target: 'box', clip: 'change', at: 0 }
-    expect(keyframesFor(use, change, box, box)).toEqual([])
+    expect(keyframesFor(use, change, box, box, NO_LIB)).toEqual([])
     const moved = { ...box, layout: { ...box.layout, y: 300 } } as Component
-    expect(keyframesFor(use, change, box, moved)).toEqual([{ part: 'box', css: 'top', keyframes: [{ offset: 0, value: '100px' }, { offset: 1, value: '300px' }], delay: 0, duration: 600, easing: 'cubic-bezier(.4,0,.2,1)', iterations: 1 }])
+    expect(keyframesFor(use, change, box, moved, NO_LIB)).toEqual([{ part: 'box', css: 'top', keyframes: [{ offset: 0, value: '100px' }, { offset: 1, value: '300px' }], delay: 0, duration: 600, easing: 'cubic-bezier(.4,0,.2,1)', iterations: 1 }])
   })
 
   it('Appear and Disappear play nothing, but wait for their moment when they start late', () => {
-    expect(keyframesFor({ id: 'i', target: 'box', clip: 'appear', at: 0 }, clipDef('appear')!, null, box)).toEqual([])
-    const late = keyframesFor({ id: 'i', target: 'box', clip: 'appear', at: 400 }, clipDef('appear')!, null, box)
+    expect(keyframesFor({ id: 'i', target: 'box', clip: 'appear', at: 0 }, clipDef('appear', NO_LIB)!, null, box, NO_LIB)).toEqual([])
+    const late = keyframesFor({ id: 'i', target: 'box', clip: 'appear', at: 400 }, clipDef('appear', NO_LIB)!, null, box, NO_LIB)
     expect(late).toEqual([{ part: 'box', css: 'opacity', keyframes: [{ offset: 0, value: 0 }, { offset: 1, value: 1 }], delay: 400, duration: 0, easing: 'linear', iterations: 1 }])
-    expect(keyframesFor({ id: 'i', target: 'box', clip: 'disappear', at: 400 }, clipDef('disappear')!, box, null)[0]!.keyframes.map((k) => k.value)).toEqual([1, 0])
+    expect(keyframesFor({ id: 'i', target: 'box', clip: 'disappear', at: 400 }, clipDef('disappear', NO_LIB)!, box, null, NO_LIB)[0]!.keyframes.map((k) => k.value)).toEqual([1, 0])
   })
 
   it('a click lasts until its last animation ends', () => {
     const s = slideWith([{ id: 'c1', items: [item('a', 'box', 'fade-in'), item('b', 'dot', 'pulse', { at: 200, params: { count: 3 } }), item('c', 'label', 'appear')] }])
-    expect(beatLength(s, 1)).toBe(1700)
-    expect(beatLength(s, 2)).toBe(0)
+    expect(beatLength(s, 1, NO_LIB)).toBe(1700)
+    expect(beatLength(s, 2, NO_LIB)).toBe(0)
   })
 
   it('an object that is not on the slide before and after plays nothing', () => {
-    expect(keyframesFor({ id: 'i', target: 'box', clip: 'fade-in', at: 0 }, clipDef('fade-in')!, null, null)).toEqual([])
+    expect(keyframesFor({ id: 'i', target: 'box', clip: 'fade-in', at: 0 }, clipDef('fade-in', NO_LIB)!, null, null, NO_LIB)).toEqual([])
   })
 
   it('objectAt gives one object at a click whether it is on the slide or not', () => {
@@ -670,7 +707,7 @@ describe('part 2: leaving, the build order, paragraphs and lines', () => {
     s = ok(runCommand(moved, 'motion.leaveOn', { slideId: 's', ids: ['box', 'dot'], click: null })).slides[0]!
     // The click that is left empty at the end goes; the first one was there before.
     expect([leavesOn(s, 'box'), leavesOn(s, 'dot'), s.beats.length]).toEqual([null, null, 1])
-    expect(motionProblem(s)).toBeNull()
+    expect(motionProblem(s, NO_LIB)).toBeNull()
   })
 
   it('leaving is refused before or on the click an object appears, and with a clip that is not a way of leaving', () => {
@@ -684,9 +721,9 @@ describe('part 2: leaving, the build order, paragraphs and lines', () => {
   it('says how each animation of a click starts, and gives the delay for "with" and "after"', () => {
     const s = slideWith([{ id: 'c1', items: [item('a', 'box', 'fade-in'), item('b', 'dot', 'fade-in'), item('c', 'label', 'pulse', { at: 500, params: { count: 2 } }), item('d', 'arrow', 'draw', { at: 1500 }), item('e', 'pair', 'fade-in', { at: 1700 })] }])
     const beat = s.beats[0]!
-    expect([0, 1, 2, 3, 4].map((i) => startsOf(beat, i))).toEqual(['with', 'with', 'after', 'after', 'delay'])
-    expect([delayFor(beat, 0, 'after'), delayFor(beat, 3, 'with'), delayFor(beat, 3, 'after'), delayFor(beat, 4, 'after')]).toEqual([0, 500, 1500, 2000])
-    expect(itemLength(beat.items[2]!)).toBe(1000)
+    expect([0, 1, 2, 3, 4].map((i) => startsOf(beat, i, NO_LIB))).toEqual(['with', 'with', 'after', 'after', 'delay'])
+    expect([delayFor(beat, 0, 'after', NO_LIB), delayFor(beat, 3, 'with', NO_LIB), delayFor(beat, 3, 'after', NO_LIB), delayFor(beat, 4, 'after', NO_LIB)]).toEqual([0, 500, 1500, 2000])
+    expect(itemLength(beat.items[2]!, NO_LIB)).toBe(1000)
   })
 
   it('stagger: the picked animations of one click start one after the other, in the order of the list', () => {
@@ -699,14 +736,14 @@ describe('part 2: leaving, the build order, paragraphs and lines', () => {
   it('a paragraph that comes on a later click comes in the way its box did, and the click lasts as long', () => {
     const s = slideWith([{ id: 'c1', items: [item('j', 'list', 'fly-in', { at: 300, ms: 400 })] }], { reveal: 'paragraphs' })
     const list = of(s, 'list')
-    expect(paragraphEnter(s, list, 1)).toBeNull()
-    expect(paragraphEnter(s, list, 2)).toEqual({ item: { id: 'j', target: 'list', clip: 'fly-in', at: 0, ms: 400 }, paragraph: 1 })
-    expect(paragraphEnter(s, list, 4)?.paragraph).toBe(3)
-    expect(paragraphEnter(s, list, 5)).toBeNull()
-    expect([beatLength(s, 1), beatLength(s, 2), beatLength(s, 5)]).toEqual([700, 400, 0])
+    expect(paragraphEnter(s, list, 1, NO_LIB)).toBeNull()
+    expect(paragraphEnter(s, list, 2, NO_LIB)).toEqual({ item: { id: 'j', target: 'list', clip: 'fly-in', at: 0, ms: 400 }, paragraph: 1 })
+    expect(paragraphEnter(s, list, 4, NO_LIB)?.paragraph).toBe(3)
+    expect(paragraphEnter(s, list, 5, NO_LIB)).toBeNull()
+    expect([beatLength(s, 1, NO_LIB), beatLength(s, 2, NO_LIB), beatLength(s, 5, NO_LIB)]).toEqual([700, 400, 0])
     // A box that just appears: its paragraphs just appear.
     const plain = slideWith([{ id: 'c1', items: [item('j', 'list', 'appear')] }], { reveal: 'paragraphs' })
-    expect(paragraphEnter(plain, of(plain, 'list'), 2)).toBeNull()
+    expect(paragraphEnter(plain, of(plain, 'list'), 2, NO_LIB)).toBeNull()
   })
 
   it('a line that turns or grows carries its ends; a line that only moves goes as a box does', () => {
@@ -715,9 +752,9 @@ describe('part 2: leaving, the build order, paragraphs and lines', () => {
     const arrow = of(s, 'arrow') as Component & { type: 'line' }
     const use: ClipUse = { id: 'i', target: 'arrow', clip: 'change', at: 0 }
     const turned = { ...arrow, props: { ...arrow.props, points: [[300, 150], [500, 400]] } } as Component
-    expect(keyframesFor(use, def, arrow, turned).map((a) => [a.part, a.css, a.keyframes.map((k) => k.value)])).toEqual([['line', 'points', ['[[300,150],[500,150]]', '[[300,150],[500,400]]']]])
+    expect(keyframesFor(use, def, arrow, turned, NO_LIB).map((a) => [a.part, a.css, a.keyframes.map((k) => k.value)])).toEqual([['line', 'points', ['[[300,150],[500,150]]', '[[300,150],[500,400]]']]])
     const moved = { ...arrow, props: { ...arrow.props, points: [[350, 250], [550, 250]] } } as Component
-    expect(keyframesFor(use, def, arrow, moved).map((a) => [a.part, a.css])).toEqual([['box', 'left'], ['box', 'top']])
+    expect(keyframesFor(use, def, arrow, moved, NO_LIB).map((a) => [a.part, a.css])).toEqual([['box', 'left'], ['box', 'top']])
   })
 
   it('a group resized on two clicks stays whole on every click after an edit inside it', () => {
@@ -746,7 +783,7 @@ describe('part 2: leaving, the build order, paragraphs and lines', () => {
     expect([0, 1, 2].map((n) => boundsOf(group(n)).w)).toEqual([400, 800, 1200])
     expect(group(1).children.map((k) => boundsOf(k).x)).toEqual([0, 600])
     expect(boundsOf(group(2)).x).toBe(100)
-    expect(motionProblem(s)).toBeNull()
+    expect(motionProblem(s, NO_LIB)).toBeNull()
   })
 })
 
@@ -766,7 +803,7 @@ describe('a format 5 file written for the HTML deck release', () => {
     expect(serializeDeck(r.deck)).not.toContain('"step"')
     const s = r.deck.slides[1]!
     expect([isVisibleAt(s, 'arrow-2', 0), isVisibleAt(s, 'arrow-2', 1), isVisibleAt(s, 'tbl-2', 0), clickCount(s)]).toEqual([false, true, true, 1])
-    expect(motionProblem(s)).toBeNull()
+    expect(motionProblem(s, NO_LIB)).toBeNull()
     // The HTML parts of the file come through unchanged.
     expect(r.deck.styles?.css.length).toBeGreaterThan(0)
     expect(s.root).toBeDefined()
