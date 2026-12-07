@@ -1,0 +1,157 @@
+// Clip timelines, part 3 (spec A2, section 3): inside a clip. A block of the timeline opens into lanes, one
+// per property the clip animates, with its keys as diamonds. Keys are added, dragged in time and deleted.
+// A built-in animation is never changed: the first change asks to make one's own version of it.
+// Checked in the file that autosave writes and in what the slide show plays.
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { checker, FORMAT, launchApp, outputDir } from './helpers.mjs'
+
+const t = checker('clip keys')
+const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
+const shape = (id, name, x, y, w, h, text) => ({ id, name, type: 'shape', layout: { x, y, w, h }, props: { shape: 'roundRect', content: [{ type: 'p', runs: [{ text }] }] } })
+const hop = { id: 'c-emphasis-1', name: 'Hop', kind: 'emphasis', ms: 600, ease: 'smooth', params: [], custom: true, tracks: [{ prop: 'y', keys: [{ t: 0, v: '$from' }, { t: 0.5, v: { $from: true, add: -40 } }, { t: 1, v: '$from' }] }] }
+const deck = {
+  schemaVersion: FORMAT,
+  title: 'Keys',
+  clips: [hop],
+  slides: [
+    {
+      id: 'one',
+      components: [shape('a', 'Agent', 300, 300, 300, 160, 'Agent'), shape('b', 'World', 1100, 300, 300, 160, 'World')],
+      beats: [
+        { id: 'click-1', items: [{ id: 'i1', target: 'a', clip: 'fly-in', ms: 1000 }, { id: 'i2', target: 'b', clip: 'fly-in', at: 200 }] },
+        { id: 'click-2', items: [{ id: 'j1', target: 'a', clip: 'c-emphasis-1' }, { id: 'j2', target: 'b', clip: 'c-emphasis-1' }, { id: 'j3', target: 'b', clip: 'change', set: { 'layout.x': 1200 } }] }
+      ]
+    }
+  ]
+}
+const dir = join(library, 'Keys')
+mkdirSync(dir, { recursive: true })
+const file = join(dir, 'Keys.scistage')
+writeFileSync(file, JSON.stringify(deck))
+
+const s = await launchApp({}, { library, home: true, args: [file] })
+const { win } = s
+await win.waitForSelector('.thumb')
+const read = () => JSON.parse(readFileSync(file, 'utf8'))
+const item = (id) => read().slides[0].beats.flatMap((b) => b.items).find((x) => x.id === id)
+const clip = (id) => read().clips.find((c) => c.id === id)
+const until = async (fn, ms = 5000) => {
+  const end = Date.now() + ms
+  for (;;) {
+    try { if (await fn()) return true } catch { /* not yet */ }
+    if (Date.now() > end) return false
+    await new Promise((r) => setTimeout(r, 50))
+  }
+}
+const wait = (ms) => win.waitForTimeout(ms)
+const undo = async () => { const before = readFileSync(file, 'utf8'); await win.keyboard.press('Control+z'); await until(() => readFileSync(file, 'utf8') !== before, 3000) }
+const chip = (n) => win.locator(`.step-chip[data-click="${n}"]`)
+const block = (id) => win.locator(`.tl-block[data-item="${id}"]`)
+const laneNames = () => win.locator('.tl-name.lane').allInnerTexts()
+const keys = (prop) => win.locator(`.tl-lane.keylane[data-lane="${prop}"] .tl-key`).evaluateAll((els) => els.map((e) => [Number(e.dataset.t), e.classList.contains('locked') ? 'fixed' : 'free'].join(' ')))
+const key = (prop, at) => win.locator(`.tl-lane.keylane[data-lane="${prop}"] .tl-key[data-t="${at}"]`)
+const crumb = () => win.getByTestId('timeline-clip').innerText().then((x) => x.replace(/\s+/g, ' ').trim())
+/** A point of a lane, at a share of the clip's own time. */
+const onLane = async (prop, share) => { const r = await win.locator(`.tl-lane.keylane[data-lane="${prop}"] .tl-keyspan`).boundingBox(); return [r.x + r.width * share, r.y + r.height / 2] }
+const xLane = (c) => c.tracks.find((x) => x.prop === 'x' && x.when?.is === 'left')
+
+await chip(1).click(); await wait(150)
+await win.locator('.step-timeline').click(); await wait(200)
+
+// ============================================================ opening
+t.equal('closed: no lanes', [await laneNames(), await win.getByTestId('timeline-clip').count()], [[], 0])
+await block('i1').dblclick(); await wait(200)
+t.equal('double-click a block: its row grows into the lanes this animation plays (it flies in from the left)', await laneNames(), ['Position X', 'Opacity'])
+t.equal('the header says which clip is open, and that it is a built-in one', await crumb(), '› Fly in Built in')
+t.equal('the last key of a lane of an entrance is fixed (the object as it is on the slide), the first is free', [await keys('x'), await keys('opacity')], [['0 free', '1 fixed'], ['0 free', '1 fixed']])
+t.ok('a fixed key says why', (await key('x', 1).getAttribute('title')).includes('ends as it is on the slide'))
+{
+  const [b, lane] = [await block('i1').boundingBox(), await win.locator('.tl-lane.keylane[data-lane="x"] .tl-keyspan').boundingBox()]
+  t.ok('the lanes are drawn on the clip\'s own time, inside the block\'s span', Math.abs(b.x - lane.x) < 1.5 && Math.abs(b.width - lane.width) < 1.5, JSON.stringify([b, lane]))
+}
+await key('x', 0).click(); await wait(100)
+t.equal('a key is selected with a click', [await key('x', 0).getAttribute('aria-pressed'), await key('x', 0).getAttribute('aria-label')], ['true', 'Position X key at 0%: End − knob Distance'])
+
+// ============================================================ a built-in clip is never changed
+await win.mouse.dblclick(...(await onLane('x', 0.5))); await wait(200)
+const ask = win.getByRole('dialog')
+t.equal('double-click the lane of a built-in clip: it asks first', await ask.getByRole('heading').innerText(), 'Make your own version of Fly in?')
+await win.screenshot({ path: join(outputDir, 'a2c-make-my-own.png') })
+await ask.getByRole('button', { name: 'Cancel' }).click(); await wait(300)
+t.equal('Cancel: nothing changed', [read().clips.length, item('i1').clip, await keys('x')], [1, 'fly-in', ['0 free', '1 fixed']])
+await win.mouse.dblclick(...(await onLane('x', 0.5))); await wait(200)
+await ask.getByRole('button', { name: 'Make my own' }).click()
+t.ok('Make my own: a copy is saved in the presentation and this animation plays it', await until(() => item('i1').clip === 'c-enter-1'), String(item('i1').clip))
+{
+  const mine = clip('c-enter-1')
+  t.equal('the copy is called "Fly in (mine)" and knows what it came from', [mine.name, mine.from, mine.kind, mine.custom], ['Fly in (mine)', 'fly-in', 'enter', true])
+  t.equal('the key that was asked for is in it, as a copy of the key before it', xLane(mine).keys.map((k) => [k.t, JSON.stringify(k.v)]), [[0, '{"$to":true,"add":{"$param":"distance"},"times":-1}'], [0.5, '{"$to":true,"add":{"$param":"distance"},"times":-1}'], [1, '"$to"']])
+  t.equal('the other animation still plays the built-in one', item('i2').clip, 'fly-in')
+}
+t.equal('the drawer shows the new key, selected, and the clip as one\'s own', [await keys('x'), await key('x', 0.5).getAttribute('aria-pressed'), await crumb()], [['0 free', '0.5 free', '1 fixed'], 'true', '› Fly in (mine) Used once · on slide 1'])
+await undo()
+t.ok('the copy and the key are one undo step', await until(() => read().clips.length === 1 && item('i1').clip === 'fly-in'), JSON.stringify([read().clips.length, item('i1').clip]))
+await win.keyboard.press('Control+y')
+t.ok('and come back with Redo', await until(() => item('i1').clip === 'c-enter-1' && xLane(clip('c-enter-1')).keys.length === 3))
+
+// ============================================================ keys of one's own clip
+{
+  const from = await key('x', 0.5).boundingBox()
+  const to = await onLane('x', 0.8)
+  await win.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await win.mouse.down()
+  await win.mouse.move(to[0] - 20, to[1], { steps: 3 }); await win.mouse.move(to[0], to[1], { steps: 3 }); await win.mouse.up()
+  t.ok('drag a key in time: it is at 80% of the clip now, with its value', await until(() => xLane(clip('c-enter-1')).keys.map((k) => k.t).join() === '0,0.8,1'), JSON.stringify(xLane(clip('c-enter-1')).keys))
+  t.equal('no question this time: the clip is one\'s own', await ask.count(), 0)
+  await undo()
+  t.ok('the drag is one undo step', await until(() => xLane(clip('c-enter-1')).keys.map((k) => k.t).join() === '0,0.5,1'))
+  await win.keyboard.press('Control+y')
+  await until(() => xLane(clip('c-enter-1')).keys.map((k) => k.t).join() === '0,0.8,1')
+}
+{
+  const end = await key('x', 1).boundingBox()
+  await win.mouse.move(end.x + end.width / 2, end.y + end.height / 2); await win.mouse.down(); await win.mouse.move(end.x - 80, end.y, { steps: 4 }); await win.mouse.up(); await wait(400)
+  t.equal('the first and last key of a lane stay where they are', xLane(clip('c-enter-1')).keys.map((k) => k.t), [0, 0.8, 1])
+}
+await key('x', 0.8).focus(); await win.keyboard.press('ArrowLeft')
+t.ok('Left arrow on a key: a hundredth of the clip earlier', await until(() => xLane(clip('c-enter-1')).keys[1].t === 0.79), JSON.stringify(xLane(clip('c-enter-1')).keys))
+await win.mouse.dblclick(...(await onLane('opacity', 0.3)))
+t.ok('a new key between two numbers starts as what the lane is there', await until(() => { const k = clip('c-enter-1').tracks.find((x) => x.prop === 'opacity').keys; return k.length === 3 && k[1].t === 0.3 && k[1].v === 0.3 }), JSON.stringify(clip('c-enter-1').tracks.find((x) => x.prop === 'opacity')))
+await key('opacity', 0.3).focus(); await win.keyboard.press('Delete')
+t.ok('Delete takes the selected key away', await until(() => clip('c-enter-1').tracks.find((x) => x.prop === 'opacity').keys.length === 2))
+await key('opacity', 1).focus(); await win.keyboard.press('Delete'); await wait(400)
+t.equal('but never the first or last key of a lane', clip('c-enter-1').tracks.find((x) => x.prop === 'opacity').keys.length, 2)
+await key('x', 0.79).click(); await wait(150)
+await win.screenshot({ path: join(outputDir, 'a2c-open-clip.png') })
+await block('i1').focus(); await win.keyboard.press('Enter'); await wait(150)
+t.equal('Enter on the block closes the clip', [await laneNames(), await win.getByTestId('timeline-clip').count()], [[], 0])
+
+// ============================================================ a clip used by several animations
+await chip(2).click(); await wait(200)
+await block('j1').focus(); await win.keyboard.press('Enter'); await wait(200)
+t.equal('Enter opens it too. A clip of one\'s own says how often it is used', [await laneNames(), await crumb()], [['Position Y'], '› Hop Used 2 times · on slide 1 Make separate copy'])
+t.equal('an emphasis starts and ends as the object is: both ends are fixed', await keys('y'), ['0 fixed', '0.5 free', '1 fixed'])
+{
+  const from = await key('y', 0.5).boundingBox()
+  const to = await onLane('y', 0.25)
+  await win.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await win.mouse.down(); await win.mouse.move(to[0] + 10, to[1], { steps: 3 }); await win.mouse.move(to[0], to[1], { steps: 3 }); await win.mouse.up()
+  t.ok('a change to a linked clip changes it for every animation that plays it', await until(() => clip('c-emphasis-1').tracks[0].keys[1].t === 0.25 && item('j1').clip === 'c-emphasis-1' && item('j2').clip === 'c-emphasis-1'), JSON.stringify(clip('c-emphasis-1').tracks[0].keys))
+}
+await win.getByRole('button', { name: 'Make separate copy' }).click()
+t.ok('Make separate copy: this animation gets a clip of its own, the other keeps the first', await until(() => item('j1').clip === 'c-emphasis-2' && item('j2').clip === 'c-emphasis-1'), JSON.stringify([item('j1').clip, item('j2').clip]))
+t.equal('the copy is used once, so the button is gone', await crumb(), '› Hop copy Used once · on slide 1')
+await block('j3').dblclick(); await wait(200)
+t.equal('a plain Change has no lanes, and says why', [await laneNames(), (await win.locator('.tl-nolanes').innerText()).startsWith('This change works out by itself')], [['No lanes'], true])
+await block('j3').dblclick(); await wait(150)
+
+// ============================================================ the show plays the keys
+await s.menu('present'); await win.waitForSelector('.presenter .stage')
+await win.keyboard.press('ArrowRight')
+await until(async () => (await win.locator('.presenter').evaluate((p) => Number(p.dataset.step))) === 1)
+const frames = await win.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest('.presenter .stage > .comp')?.dataset.id === 'a').map((a) => a.effect.getKeyframes().map((k) => k.offset)))
+t.ok('the show plays the Agent\'s entrance with the key at 79%', frames.some((f) => f.includes(0.79)), JSON.stringify(frames))
+await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
+t.equal('no errors', s.errors, [])
+await s.close()
+t.finish()

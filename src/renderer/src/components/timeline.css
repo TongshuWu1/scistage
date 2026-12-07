@@ -56,3 +56,23 @@
 .held-chip { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
 .held-chip button { height: 16px; padding: 0 6px; border: 0; border-radius: 3px; background: var(--on-accent); color: var(--accent); font: 600 10.5px var(--font-ui); cursor: pointer; }
 .held-chip button:focus-visible { outline: 2px solid var(--on-accent); outline-offset: 1px; }
+
+/* Inside a clip (spec A2, section 3): the open animation's row grows into lanes with keys. */
+.tl-crumb { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: 4px; font: 500 12px var(--font-ui); color: var(--text); white-space: nowrap; }
+.timeline .tl-back { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.timeline .tl-back:hover { background: var(--bg-hover); color: var(--text); }
+.tl-crumb-uses { font-weight: 400; font-size: 11px; color: var(--text-muted); }
+.timeline .tl-name.lane { padding-left: 32px; background: var(--bg-sunken); color: var(--text-muted); font-size: 11px; cursor: default; box-sizing: border-box; }
+.tl-lane.open { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.tl-lane.keylane { background: var(--bg-sunken); }
+.tl-keyspan { position: absolute; top: 0; bottom: 0; }
+.tl-keyspan::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--border-control); }
+.timeline .tl-key { position: absolute; top: 50%; width: 9px; height: 9px; min-width: 0; margin: -4.5px 0 0 -4.5px; padding: 0; display: grid; place-items: center; border: 1.5px solid var(--accent); border-radius: 1.5px; background: var(--bg-sunken); rotate: 45deg; cursor: ew-resize; box-sizing: border-box; }
+.timeline .tl-key::after { content: ''; position: absolute; inset: -3px; }
+.timeline .tl-key:hover:not(.sel) { background: var(--bg-sunken); }
+.timeline .tl-key.sel:hover { background: var(--accent); }
+.timeline .tl-key.sel { background: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.timeline .tl-key.locked { border-color: var(--text-muted); cursor: default; }
+.timeline .tl-key.locked.sel { background: var(--text-muted); }
+.timeline .tl-key:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.tl-nolanes { position: absolute; top: 0; line-height: 25px; padding: 0 8px; font-size: 11px; color: var(--text-muted); white-space: nowrap; }

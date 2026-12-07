@@ -8,7 +8,9 @@ import { retryDelayMs, UNTITLED, type OpenResult, type PresInfo } from '@core/li
 import { next, prev, maxStep, type Position } from '@core/steps'
 import { badgeOf, beatLength, changedPaths, clickCount, isVisibleAt, appearsOn, viewAt } from '@core/motion'
 import { StepStrip } from './components/StepStrip'
-import { Timeline, type Moment } from './components/Timeline'
+import { Timeline, type ClipEdit, type Moment } from './components/Timeline'
+import { clipDef } from '@core/clips'
+import { customClip } from '@core/clipEdit'
 import { commit, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
 import { boundsOf, intoGroup, moveBy, outOfGroup, setBounds, turn } from '@core/geometry'
 import type { AlignMode } from '@core/arrange'
@@ -200,6 +202,8 @@ export function App(): React.JSX.Element {
   const [playingClick, setPlayingClick] = useState<{ slideId: string; click: number; token: number } | null>(null)
   /** The timeline drawer under the slide (spec A2). Remembered, like the left panel's tab. */
   const [timelineOpen, setTimelineOpen] = useState(() => localStorage.getItem(TIMELINE_KEY) === '1')
+  /** A change to a built-in animation's keys that waits for the answer to "Make your own version?". */
+  const [ownClip, setOwnClip] = useState<{ itemId: string; edits: ClipEdit[]; label: string } | null>(null)
   /** The moment of the click that the timeline's playhead shows on the slide. null = the click's end state, which can be edited. */
   const [moment, setMoment] = useState<Moment | null>(null)
   /** The click whose chip the pointer is over: its objects are outlined. */
@@ -1284,6 +1288,14 @@ export function App(): React.JSX.Element {
     setEnteredGroupId(groupId)
     setSelectedIds(left ? [left.id] : [])
   }
+  /** Changes to the keys of one of the presentation's own animations, as one undo step (the same key joins them). */
+  const editClip = (clipId: string, edits: ClipEdit[], label: string, key: string): void => {
+    for (const e of edits) {
+      const where = { clipId, prop: e.prop, t: e.t, ...(e.when ? { when: e.when } : {}) }
+      const r = e.op === 'remove' ? execute('clips.removeKey', where, { key, label }) : execute('clips.setKey', { ...where, ...(e.value !== undefined ? { value: e.value } : {}), ...(e.ease !== undefined ? { ease: e.ease } : {}) }, { key, label })
+      if (!r.ok) break
+    }
+  }
   const toggleTimeline = (): void => {
     const open = !timelineOpen
     setTimelineOpen(open)
@@ -2224,8 +2236,42 @@ export function App(): React.JSX.Element {
                 for (const c of changes) if (!execute('motion.update', { slideId: realSlide.id, itemId: c.itemId, patch: c.patch }, { key, label }).ok) break
               }}
               onStagger={(itemIds, gap, order) => execute('motion.stagger', { slideId: realSlide.id, itemIds, gap, order }, { label: 'Stagger animations' })}
+              onClipEdit={(itemId, edits, label) => {
+                const item = realSlide.beats[editStep - 1]?.items.find((i) => i.id === itemId)
+                if (!item) return
+                // A built-in animation is never changed: the first change asks to make one's own version of it.
+                if (customClip(deck, item.clip)) editClip(item.clip, edits, label, `clip:${Date.now()}`)
+                else setOwnClip({ itemId, edits, label })
+              }}
+              onSeparate={(itemId) => execute('clips.separate', { slideId: realSlide.id, itemId }, { label: 'Make separate copy' })}
               onClose={toggleTimeline}
             />
+          )}
+          {ownClip && (
+            <Dialog
+              title={`Make your own version of ${clipDef(realSlide.beats.flatMap((b) => b.items).find((i) => i.id === ownClip.itemId)?.clip ?? '', deck)?.name ?? 'this animation'}?`}
+              onClose={() => setOwnClip(null)}
+              actions={
+                <>
+                  <Button onClick={() => setOwnClip(null)}>Cancel</Button>
+                  <Button
+                    variant="primary"
+                    onClick={() => {
+                      const { itemId, edits, label } = ownClip
+                      setOwnClip(null)
+                      // The copy and the change that asked for it are one undo step.
+                      const key = `clip:${Date.now()}`
+                      const made = execute('clips.separate', { slideId: realSlide.id, itemId }, { key, label })
+                      if (made.ok) editClip(made.result.clipId, edits, label, key)
+                    }}
+                  >
+                    Make my own
+                  </Button>
+                </>
+              }
+            >
+              <p>It is saved in this presentation, and this animation plays it from now on. The built-in one stays as it is for every other animation.</p>
+            </Dialog>
           )}
           <NotesPane
             value={slide.notes}
