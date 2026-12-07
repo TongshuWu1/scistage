@@ -476,7 +476,7 @@ function coversLatin(range: string | undefined): boolean {
 }
 
 /** The first heading's words, for a section name. */
-function headingOf(n: CapturedElementNode): string | null {
+export function headingOf(n: CapturedElementNode): string | null {
   if (/^h[1-6]$/.test(n.tag)) return textOf(n).replace(/\s+/g, ' ').trim() || null
   for (const c of elementsOf(n)) {
     const t = headingOf(c)

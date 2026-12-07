@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Flag, Folder, FolderOpen, FolderPlus, House, LayoutGrid, Library, List, MoreHorizontal, Pin, Plus, Search, SearchX } from 'lucide-react'
+import { ChevronDown, ChevronRight, Flag, FileCode, Folder, FolderOpen, FolderPlus, House, LayoutGrid, Library, List, MoreHorizontal, Pin, Plus, Search, SearchX } from 'lucide-react'
 import { matchesQuery, timeAgo, type FolderNode, type FolderView, type HomeData, type HomeItem, type HomeResult } from '@core/library'
 import { sampleDeck } from '@core/sample'
 import { Banner, Button, ContextMenu, Dialog, Icon, IconButton, Segmented, Toast, Toasts, type MenuItem } from '../ui'
@@ -260,6 +260,8 @@ export function Home(props: {
   error: string | null
   onNew: (kind: 'blank' | 'sample', folder: string | null) => void
   onOpen: () => void
+  /** Import an HTML deck (spec I2). */
+  onImport: () => void
   /** `version`: a version file to look at right away (a milestone). */
   onOpenItem: (path: string, version?: string) => void
   onOpenDropped: (files: File[]) => void
@@ -504,6 +506,9 @@ export function Home(props: {
             {inFolder && <IconButton size={32} label="New folder" icon={<Icon of={FolderPlus} />} onClick={() => setAsk({ kind: 'newFolder', parent: place })} />}
             <Button variant="outline" size={32} icon={<Icon of={FolderOpen} />} tooltip="Open a presentation from anywhere on this computer" shortcut="Ctrl+O" disabled={props.busy} onClick={props.onOpen}>
               Open…
+            </Button>
+            <Button variant="outline" size={32} icon={<Icon of={FileCode} />} tooltip="Make a SciStage presentation from an HTML slide deck" disabled={props.busy} onClick={props.onImport}>
+              Import HTML…
             </Button>
             <Button variant="primary" size={32} icon={<Icon of={Plus} />} tooltip={inFolder ? 'New presentation in this folder' : 'New presentation'} shortcut="Ctrl+N" disabled={props.busy} onClick={() => props.onNew('blank', place)}>
               New presentation

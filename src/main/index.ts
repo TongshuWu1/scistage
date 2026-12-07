@@ -19,7 +19,7 @@ import { setupPrintExport } from './exportPrint'
 import { setupAppearance } from './appearance'
 import { deckArg } from '../core/library'
 import { setupPresentations } from './presentation'
-import { devImportShown, runDevImport } from './htmlImport'
+import { devImportShown, runDevImport, setupHtmlImport } from './htmlImport'
 import { setupHelp } from './help'
 import { acceleratorFor } from '../core/shortcuts'
 import { openLogFolder, setupLogging } from './logging'
@@ -53,6 +53,9 @@ const presentations = setupPresentations({
     if (app.isReady()) buildMenu()
   }
 })
+
+// The HTML import dialog's calls (spec I2): the import draws its slides with the print window for the check.
+setupHtmlImport({ render: printing.renderSlides, open: (f) => presentations.requestOpen(f) })
 
 // ---- closing ----------------------------------------------------------------
 // Work is saved as you go, so closing never asks. The page gets a moment to write its last
@@ -210,6 +213,7 @@ function buildMenu(): void {
       submenu: [
         { label: 'New Presentation', accelerator: 'CmdOrCtrl+N', click: act('new') },
         { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: act('open') },
+        { label: 'Import HTML…', click: act('importHtml') },
         {
           label: 'Open Recent',
           enabled: recent.length > 0,
@@ -351,7 +355,7 @@ function buildMenu(): void {
         { label: 'Check for Updates…', click: () => updater.check(true) },
         { label: 'SciStage on GitHub', click: () => void shell.openExternal(REPO_URL) },
         { label: 'Open Log Folder', click: () => void openLogFolder() },
-        // Spec I2: the capture half of the HTML deck importer, until the import has a screen of its own.
+        // The HTML import without its dialog, for tests and scripts (SCISTAGE_DEV_IMPORT=1).
         ...(devImportShown() ? ([{ label: 'Import HTML (developer)…', click: () => void runDevImport(mainWindow, { render: printing.renderSlides, open: (f) => presentations.requestOpen(f) }) }] as MenuItemConstructorOptions[]) : []),
         { type: 'separator' },
         { label: 'About SciStage', click: act('about') }
