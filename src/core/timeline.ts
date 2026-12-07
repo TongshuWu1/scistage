@@ -2,14 +2,12 @@
 // has labels, and where a dragged edge comes to rest. Pure, so it can be tested without a window.
 
 import { clipDef, paramOf, type ClipDef, type ClipKind, type ClipParam, type ClipTrack, type MotionLib, type TrackProp, type Value } from './clips'
+import { clipLabel } from './motion'
 import type { ClipUse } from './schema'
 
 /** The name of what a row animates, such as "Pulse x2" for a pulse that plays twice. */
 export function clipTitle(item: ClipUse, lib: MotionLib): string {
-  const def = clipDef(item.clip, lib)
-  if (!def) return item.clip
-  const times = timesOf(item, lib)
-  return times > 1 ? `${def.name} x${times}` : def.name
+  return clipLabel(item, lib)
 }
 
 /** How many times in a row an animation plays (Pulse x2 = 2). */
@@ -278,7 +276,8 @@ export interface KnobUse {
 export function knobOf(v: Value, prop: TrackProp): KnobUse | null {
   if (typeof v !== 'object') return null
   if ('$param' in v) return { name: v.$param, form: COLOR_PROPS.includes(prop) ? 'color' : 'number', times: 1 }
-  if ('add' in v && typeof v.add === 'object') return { name: v.add.$param, form: v.$to ? 'toAdd' : 'fromAdd', times: v.times ?? 1 }
+  if ('$mix' in v || 'scale' in v) return null
+  if (typeof v.add === 'object') return { name: v.add.$param, form: v.$to ? 'toAdd' : 'fromAdd', times: v.times ?? 1 }
   return null
 }
 

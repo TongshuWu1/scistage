@@ -210,7 +210,8 @@ function Obj({ c, parent }: { c: Component; parent: Arrange }): React.JSX.Elemen
       if (state.editingId === c.id && state.renderEditor) return <EditingText c={c} tag={tag} props={p} render={state.renderEditor} />
       return (
         <Element tag={tag} props={p}>
-          <TextContent content={c.props.content} tag={tag} shown={state.paragraphs?.[c.id] ?? c.props.content.length} />
+          {/* Only a text shown one paragraph per click gets its paragraphs numbered: a mark is an extra element around plain words, and the deck's CSS counts and styles children. */}
+          <TextContent content={c.props.content} tag={tag} shown={c.props.reveal === 'paragraphs' ? (state.paragraphs?.[c.id] ?? c.props.content.length) : undefined} />
         </Element>
       )
     case 'latex':

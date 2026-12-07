@@ -1,19 +1,19 @@
 import { useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, GripVertical, Play, Trash2 } from 'lucide-react'
 import { CLIPS, clipDef, paramOf, type ClipDef, type ClipKind, type EaseId, type MotionLib } from '@core/clips'
-import { appearsOn, clickCount, delayFor, drawnByPage, isVisibleAt, itemLength, leavesOn, startsOf } from '@core/motion'
+import { appearsOn, clickCount, clipLabel, delayFor, drawnByPage, findObject, isVisibleAt, itemLength, leavesOn, startsOf } from '@core/motion'
 import type { ClipUse, Component } from '@core/schema'
-import { clipTitle as clipName } from '@core/timeline'
 import { usesOfEase } from '@core/clipEdit'
+import { toPlain } from '@core/richtext'
 import { Icon, Tooltip } from '../../ui'
 import type { PanelDef, PropsCtx } from '../types'
-import { ColorField, CurveField, Hint, NumberField, Row, RowButton, SelectField } from '../widgets'
+import { ColorField, CurveField, Hint, NumberField, Row, RowButton, SelectField, TextField } from '../widgets'
 
 // The Animation tab (spec A1, 3.3). "This object" says when the selected object appears and leaves and
 // what it does on the selected click; "On click N" is the build order of that click. Both only call
 // the motion commands: the rules (one entrance, entrance before exit) live in core/motion.ts.
 
-const clipsOf = (kind: ClipKind): ClipDef[] => CLIPS.filter((c) => c.kind === kind)
+const clipsOf = (kind: ClipKind): ClipDef[] => CLIPS.filter((c) => c.kind === kind && !c.importOnly)
 const seconds = (ms: number): number => Math.round(ms) / 1000
 const TIME = { min: 0, max: 60, step: 0.1, decimals: 2 }
 
@@ -48,6 +48,8 @@ function Knobs({ ctx, item, prefix = '', of = '' }: { ctx: PropsCtx; item: ClipU
           <Row key={p.name} label={label} keywords="animation effect knob">
             {p.type === 'choice' ? (
               <SelectField label={label + of} value={String(value)} options={p.choices ?? []} onChange={(v) => set(p.name, v)} />
+            ) : p.type === 'text' ? (
+              <TextField code label={label + of} value={String(value)} onChange={(v) => set(p.name, v.trim().split(/\s+/).filter(Boolean).join(' '))} />
             ) : p.type === 'color' ? (
               <ColorField label={label + of} value={String(value)} plainOnly onChange={(v) => set(p.name, v)} />
             ) : (
@@ -157,7 +159,20 @@ export const objectMotionPanel: PanelDef = {
 }
 
 /** The text at the right of a row: how long it takes, or when it starts after the click. */
-const timeOf = (item: ClipUse, lib: MotionLib): string => (item.at > 0 ? `+${seconds(item.at).toFixed(2)}` : `${seconds(itemLength(item, lib)).toFixed(2)} s`)
+const timeOf = (item: ClipUse, lib: MotionLib): string => (item.at > 0 ? `+${seconds(item.at).toFixed(2)}` : item.clip === 'classes' ? '' : `${seconds(itemLength(item, lib)).toFixed(2)} s`)
+
+/** An imported object has no name of its own: its first words tell rows apart ("Q-table card"), else its kind. */
+function wordsOfImported(c: Component): string {
+  const text = (x: Component): string =>
+    x.type === 'text' ? toPlain(x.props.content) : x.type === 'group' ? x.children.map(text).join(' ') : x.type === 'html' ? x.props.code.replace(/<[^>]*>/g, ' ') : ''
+  const t = text(c).replace(/\s+/g, ' ').trim()
+  return t.length > 28 ? t.slice(0, 27).trimEnd() + '…' : t
+}
+
+/** The name of what a row animates, such as "Pulse x2" for a pulse that plays twice. */
+function clipName(item: ClipUse, lib: MotionLib): string {
+  return clipLabel(item, lib)
+}
 
 /** The build order of the selected click: one row per animation, in the order they are listed and start. */
 function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
@@ -170,7 +185,8 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
   const [drag, setDrag] = useState<{ id: string; to: number } | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const selected = new Set(ctx.items.map((c) => c.id))
-  const objectOf = (item: ClipUse): Component | undefined => ctx.slide.components.find((c) => c.id === item.target)
+  // An imported object can be animated inside its group (spec I 8).
+  const objectOf = (item: ClipUse): Component | undefined => findObject(ctx.slide.components, item.target) ?? undefined
   const move = (item: ClipUse, to: number): void => {
     const from = items.indexOf(item)
     const at = Math.max(0, Math.min(items.length - 1, to))
@@ -199,7 +215,7 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
           const c = objectOf(item)
           const def = clipDef(item.clip, ctx.deck)
           const kind = c ? ctx.kind(c) : null
-          const name = c?.name ?? kind?.label ?? item.target
+          const name = c?.name ?? ((c && drawnByPage(c) && wordsOfImported(c)) || kind?.label) ?? item.target
           const isOpen = open === item.id
           const starts = startsOf(beat!, index, ctx.deck)
           const timed = !!def && (def.tracks === 'auto' || def.tracks.length > 0)
@@ -234,11 +250,14 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
                   </button>
                 </Tooltip>
                 <span className="ord-n">{index + 1}</span>
-                {/* Only the object's name shortens: the effect and the time are what the row is for. */}
-                <button type="button" className="ord-name" title={`${name} · ${clipName(item, ctx.deck)}, ${timeOf(item, ctx.deck)}. Click to select ${name}.`} onClick={() => ctx.select([item.target])}>
+                {/* The object's name on the first line, whole where it fits; the effect on a second, muted line, so neither hides the other. */}
+                <button type="button" className="ord-name" title={`${name} · ${clipName(item, ctx.deck)}${timeOf(item, ctx.deck) ? `, ${timeOf(item, ctx.deck)}` : ''}. Click to select ${name}.`} onClick={() => ctx.select([item.target])}>
                   {kind && <Icon of={kind.icon} size={13} />}
-                  <span className="ord-obj">{name}</span>
-                  <span className="ord-clip"> · {clipName(item, ctx.deck)}</span>
+                  <span className="ord-lines">
+                    <span className="ord-obj">{name}</span>
+                    <span className="ord-sep"> · </span>
+                    <span className="ord-clip">{clipName(item, ctx.deck)}</span>
+                  </span>
                 </button>
                 <span className="ord-time">{timeOf(item, ctx.deck)}</span>
                 <button type="button" className="ord-more" aria-expanded={isOpen} aria-label={`${isOpen ? 'Hide' : 'Show'} the details of ${name}, ${clipName(item, ctx.deck)}`} onClick={() => setOpen(isOpen ? null : item.id)}>
@@ -247,7 +266,9 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
               </div>
               {isOpen && def && (
                 <div className="ord-detail">
-                  {def.kind === 'change' ? (
+                  {item.clip === 'classes' ? (
+                    <Hint>On this click the deck's own style changes, and the deck's transition plays. Imported from the HTML file.</Hint>
+                  ) : def.kind === 'change' ? (
                     <Hint>It moves, resizes or recolors to how it looks on this click. To change where it ends, select click {click} and move or recolor it.</Hint>
                   ) : (
                     <Row label="Effect" keywords="clip animation kind">

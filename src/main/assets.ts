@@ -102,7 +102,9 @@ export async function importBytes(name: string, data: Uint8Array): Promise<Impor
 export function registerAssetScheme(): void {
   protocol.registerSchemesAsPrivileged([
     // corsEnabled lets the app read a video frame back ("Use current frame as poster").
-    { scheme: 'asset', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }
+    { scheme: 'asset', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
+    // The slide show's frame for decks with code (spec I 7.4, main/player.ts): a page with its own URL and CSP.
+    { scheme: 'player', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }
   ])
 }
 
@@ -118,8 +120,12 @@ export function handleAssetProtocol(): void {
  * The answer to one asset: request, from the given assets folder. Also used by windows of their own
  * session that draw a deck which is not the open one (the HTML import's check against the original).
  */
-export async function assetResponse(request: Request, dir: string | null): Promise<Response> {
-  const name = assetNameFromUrlPath(new URL(request.url).pathname)
+export function assetResponse(request: Request, dir: string | null): Promise<Response> {
+  return serveAsset(assetNameFromUrlPath(new URL(request.url).pathname), request, dir)
+}
+
+/** One file of an assets folder (the open project's by default), by its name there. Also used by the slide show's frame (player.ts). */
+export async function serveAsset(name: string | null, request: Request, dir: string | null = assetDir): Promise<Response> {
   if (!name || !dir) return new Response('Not found', { status: 404 })
   const file = join(dir, name)
   let size: number

@@ -80,6 +80,19 @@ const api = {
   /** Pick the file of a missing picture or video again. */
   relinkMedia: (src: string) => ipcRenderer.invoke('asset:relink', src),
   missingMedia: (srcs: string[]) => ipcRenderer.invoke('asset:missing', srcs),
+  // ---- HTML import (spec I2): a job id stands for the file picked and what the import wrote ----
+  importPick: () => ipcRenderer.invoke('import:pick'),
+  importProbe: (id: string) => ipcRenderer.invoke('import:probe', id),
+  importStart: (id: string, size: { width: number; height: number } | null) => ipcRenderer.invoke('import:start', id, size),
+  importCancel: (id: string) => ipcRenderer.invoke('import:cancel', id),
+  importOpenReport: (id: string) => ipcRenderer.invoke('import:openReport', id),
+  importEdit: (id: string) => ipcRenderer.invoke('import:edit', id),
+  importClose: (id: string) => ipcRenderer.invoke('import:close', id),
+  onImportEvent: (cb: (id: string, ev: unknown) => void) => {
+    const fn = (_e: unknown, id: string, ev: unknown): void => cb(id, ev)
+    ipcRenderer.on('import:event', fn)
+    return () => ipcRenderer.removeListener('import:event', fn)
+  },
   // ---- Help ----
   aboutInfo: () => ipcRenderer.invoke('about:info'),
   aboutLicence: (which: string) => ipcRenderer.invoke('about:licence', which),
@@ -94,6 +107,9 @@ const api = {
   startPresenting: (deckJson: string, slide: number) => ipcRenderer.invoke('present:start', deckJson, slide),
   presentInfo: () => ipcRenderer.invoke('present:info'),
   presentIntent: (intent: unknown) => ipcRenderer.send('present:intent', intent),
+  /** Where the deck's code runs in this show (spec I3): a player:// address, or null. */
+  presentPlayer: () => ipcRenderer.invoke('present:player'),
+  presentCodeError: (problem: unknown) => ipcRenderer.send('present:codeError', problem),
   onPresentState: (cb: (s: unknown) => void) => {
     const fn = (_e: unknown, s: unknown): void => cb(s)
     ipcRenderer.on('present:state', fn)

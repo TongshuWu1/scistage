@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import katex from 'katex'
-import { normalizeRotation, SHAPES, type ClipUse, type Component, type Deck, type Layout, type Slide } from '@core/schema'
+import { allIds, normalizeRotation, SHAPES, type ClipUse, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 import { clipKind } from '@core/clips'
 import { badgeOf, clickCount, isVisibleAt, itemLength, leavesOn, objectAt, stateAt, viewAt } from '@core/motion'
 import { playClick, type Playing } from '../motion/play'
@@ -646,7 +646,8 @@ export function Stage(props: {
             paused={editing?.pauseAnimations}
             state={{
               step,
-              hidden: step === null ? [] : slide.components.filter((c) => !isVisibleAt(slide, c.id, step) && !leaving(c.id)).map((c) => c.id),
+              // At any depth: an imported object inside a group can appear and leave on its own (spec I 8).
+              hidden: step === null ? [] : allIds(slide.components).filter((id) => !isVisibleAt(slide, id, step) && !leaving(id)),
               ghosts: editing?.ghostIds && editing.ghostIds.length > 0 ? { ids: editing.ghostIds, hide: !!editing.hideGhosts } : undefined,
               offsets: htmlOffsets,
               paragraphs: htmlParagraphs,

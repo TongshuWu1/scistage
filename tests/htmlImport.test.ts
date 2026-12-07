@@ -133,6 +133,35 @@ describe('mapCapturedDeck', () => {
     expect(report.objects).toEqual({ text: 1 })
   })
 
+  it("keeps the deck's own code in order, with stubs for the ids the import left out (spec I3)", () => {
+    const d = deckOf([[h('h1', {}, 'Hello')]])
+    d.scripts = [{ file: 'assets/reveal.js', src: 'file:///x/reveal.js' }, { file: 'assets/chart.umd.js', src: 'file:///x/chart.umd.js' }, { file: null, text: 'draw()' }]
+    d.removedIds = ['prev', 'progress']
+    const { deck, report } = mapCapturedDeck(d)
+    expect(deck.code).toEqual([
+      { id: 'code-1', name: 'chart.umd.js', file: 'assets/chart.umd.js' },
+      { id: 'code-2', name: 'Inline script 1', text: 'draw()' }
+    ])
+    expect(deck.codeStubs).toEqual(['prev', 'progress'])
+    expect(report.code).toEqual({ kept: 2, data: 0, dropped: [{ name: 'reveal.js', why: 'reveal.js, the presentation framework' }] })
+  })
+  it('a data block stays with the code that reads it; data alone is no code', () => {
+    const d = deckOf([[h('h1', {}, 'Hello')]])
+    d.scripts = [{ file: null, text: '[1,2]', type: 'application/json', id: 'pts' }, { file: null, text: 'plot()' }]
+    const a = mapCapturedDeck(d)
+    expect(a.deck.code?.map((c) => [c.name, c.type ?? null, c.elementId ?? null])).toEqual([['Data #pts', 'application/json', 'pts'], ['Inline script 1', null, null]])
+    expect(a.report.code).toMatchObject({ kept: 1, data: 1 })
+    d.scripts = [d.scripts[0]!]
+    expect(mapCapturedDeck(d).deck.code).toBeUndefined()
+  })
+  it('a deck whose scripts were all replaced has no code, so its show draws as usual', () => {
+    const d = deckOf([[h('h1', {}, 'Hello')]])
+    d.scripts = [{ file: 'assets/reveal.js', src: 'file:///x/reveal.js' }]
+    d.removedIds = ['controls']
+    const { deck } = mapCapturedDeck(d)
+    expect([deck.code, deck.codeStubs]).toEqual([undefined, undefined])
+  })
+
   it('turns headings and paragraphs into text, with plain marks, links and styled spans', () => {
     const [h1, p] = one([h('h1', {}, 'Title'), h('p', { class: 'lead' }, 'A ', h('b', {}, 'bold'), ' and ', h('a', { href: 'https://x.org' }, 'link'), ' and ', h('span', { class: 'hl' }, 'marked'), '.')])
     expect([h1!.type, words(h1!)]).toEqual(['text', 'Title'])
