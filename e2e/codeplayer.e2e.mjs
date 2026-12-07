@@ -141,4 +141,15 @@ await win.waitForSelector('.presenter', { state: 'detached' })
 
 t.equal('no errors in the app', s.errors.filter((e) => !/Autofill|DevTools|plot\.js failed on purpose/.test(e)), [])
 await s.close()
+
+// ---------- with no show page to play the code (the app as it ships until I6): no frame and no notice
+{
+  const n = await launchApp({}, { library, home: true, args: [file] })
+  await n.win.waitForSelector('.thumb')
+  await n.menu('present')
+  await n.win.waitForSelector('.presenter .stage')
+  await n.win.waitForTimeout(1500)
+  t.equal('no show page: the slides are drawn, with no code frame and no notice that code runs', [await n.win.locator('iframe.code-frame').count(), await n.win.locator('.code-notice').count()], [0, 0])
+  await n.close()
+}
 t.finish()

@@ -195,7 +195,7 @@ function CodeBox({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
         />
       </label>
       {error !== null && <Hint>{error}</Hint>}
-      <Hint>Scripts, event handlers and addresses outside the presentation are left out when it is drawn. The deck’s own code runs in the slide show only.</Hint>
+      <Hint>Scripts, event handlers and addresses outside the presentation are left out when it is drawn. The deck’s own code is kept with it, and never runs in the editor.</Hint>
     </div>
   )
 }
