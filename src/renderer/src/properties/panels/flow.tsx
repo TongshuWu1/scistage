@@ -334,7 +334,7 @@ function PlacementRows({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
       )}
       {inFlow && !placed && nudged && (
         <Row label="Nudged" keywords="nudge offset translate moved reset">
-          <span className="prop-static prop-half" data-nudged="">{`${nudged.x}, ${nudged.y} px`}</span>
+          <span className="prop-static prop-half" style={{ whiteSpace: 'nowrap' }} title={`${nudged.x} px across, ${nudged.y} px down`} data-nudged="">{`${Math.round(nudged.x)}, ${Math.round(nudged.y)}`}</span>
           <RowButton icon={RotateCcw} disabled={ctx.disabled} title="Back to the place the layout gives it" onClick={() => ctx.execute('html.setStyle', { slideId: ctx.slide.id, ids: [c.id], set: unnudge(nudged.by) }, { label: 'Reset nudge' })}>
             Reset
           </RowButton>
