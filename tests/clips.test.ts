@@ -99,7 +99,8 @@ describe('curves', () => {
     d = run(d, 'eases.save', { name: 'Snap', bezier: 'cubic-bezier(0.3, 0, 0, 1)' })
     expect(d.eases.map((e) => e.bezier)).toEqual([[0.3, 0, 0, 1]])
     d = run(d, 'motion.update', { slideId: 's', itemId: 'i1', patch: { ease: saved.result.easeId } })
-    expect(keyframesFor(d.slides[0]!.beats[0]!.items[0]!, clipDef('fade-in', d)!, null, box(d), d)[0]!.easing).toBe('cubic-bezier(0.3,0,0,1)')
+    // The saved curve shapes the stretch between the fade's two keys.
+    expect(keyframesFor(d.slides[0]!.beats[0]!.items[0]!, clipDef('fade-in', d)!, null, box(d), d)[0]!.keyframes[0]!.easing).toBe('cubic-bezier(0.3,0,0,1)')
     expect(error(d, 'eases.remove', { easeId: saved.result.easeId })).toContain('still used once')
     d = run(d, 'motion.update', { slideId: 's', itemId: 'i1', patch: { ease: null } })
     expect(run(d, 'eases.remove', { easeId: saved.result.easeId }).eases).toEqual([])

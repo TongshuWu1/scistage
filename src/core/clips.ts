@@ -76,7 +76,7 @@ export interface ClipDef {
   tracks: ClipTrack[] | 'auto'
   /** How many times it plays in a row (a knob's name), each taking `ms`. */
   repeat?: ParamRef
-  /** Out and back: the curve runs once on each stretch between two keys, so the peak sits in the middle of the time. */
+  /** Out and back: the curve runs once on each stretch between two keys, so the peak sits in the middle of the time. Every clip plays so now (keyframesFor); the mark is kept for files that have it. */
   easeEachPart?: boolean
   /** A clip saved in the presentation (deck.clips), and what it was copied from. Built-in clips have neither. */
   custom?: true
