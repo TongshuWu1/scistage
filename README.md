@@ -18,7 +18,7 @@ A portable **.zip** is attached to each release too. It runs without installing,
 
 The editor follows the habits of PowerPoint, Google Slides and Canva, so there is little to learn:
 
-- **Layout:** slides on the left, the slide in the middle, a Format panel on the right, formatting in the toolbar
+- **Layout:** slides on the left, the slide in the middle, a Format panel on the right, and a text formatting row that appears while text is selected
 - **Direct editing:** click to select, drag to move, drag a handle to resize, double-click text to type. Objects snap to the slide centre and to each other, with guide lines (hold **Alt** to move freely).
 - **Text and equations:** format single words or whole boxes (font, size, bold, italic, underline, strikethrough, superscript, subscript, colour, highlight); bulleted and numbered lists with Tab to indent; alignment, line spacing and vertical position; inline math by typing `$...$`; links to web pages or to another slide; text that shrinks to fit or boxes that grow with the text; pasted text keeps paragraphs, lists, bold and italic and drops other styling. Standalone LaTeX equations are rendered with KaTeX
 - **Images and video:** insert from the Insert menu or toolbar, drag files in from Explorer, or paste a screenshot with Ctrl+V. Double-click a picture to crop it; drag a corner to resize in proportion (hold **Shift** to change the shape). Video (mp4, webm) can autoplay, loop, be trimmed to a start and stop time, and is played or paused with a click while presenting.
@@ -32,6 +32,7 @@ The editor follows the habits of PowerPoint, Google Slides and Canva, so there i
 - **Presenting:** fullscreen, with click, arrow keys, Space, Page Up/Down (so clickers work), Home/End, a slide number then Enter, and B or W for a black or white screen. With a second screen, the slides fill that screen and the SciStage window becomes a presenter view with the current slide, the next step, your notes, a timer and the clock. With one screen, Alt+P opens the presenter view in a window. Videos play on the audience screen only, and a video can keep one of its frames as a poster
 - **Export to a web page:** **File → Export → Single HTML File…** writes one `.html` file with the slides, pictures, video and fonts inside. It opens in any modern browser with a double-click, with no internet and without SciStage, and can be emailed or put on a website. Arrow keys, Space or a click move through it, **F** is full screen, **N** shows the notes, and adding `#7` to the address opens slide 7. A presentation that would be larger than about 100 MB can be exported as a folder instead
 - **Export to PDF and pictures:** **File → Export → PDF…** makes one page per slide, or one page per click for slides that build up, at the slide's exact shape with the fonts inside. **File → Export → PNG Images…** writes one 1920 × 1080 picture per slide (`talk-01.png`, `talk-02.png`…). A video appears as its poster or its first frame
+- **Light and dark:** **View → Appearance** switches the app between Light, Dark and Match Windows. Only the app changes; slides always look the way their own theme says
 - **Projects:** new, open and save a project folder (`project.json` plus `assets/`). Files are validated on open, saves are atomic, and closing with unsaved changes asks first.
 - **Update reminders** from GitHub Releases
 
@@ -76,6 +77,7 @@ npm run dev
 | `npm run dev` | Runs the app with live reload |
 | `npm test` | Unit tests for the file format, click steps and editing helpers |
 | `npm run typecheck` | TypeScript check |
+| `npm run check:colors` | Fails if an interface colour is written outside `src/renderer/src/theme/` (the app's look is defined by the tokens there) |
 | `npm run build` | Builds the app and the player used by HTML export into `out/` |
 | `npm run e2e` | End-to-end tests in `e2e/`: they start the built app and drive it like a user (run `npm run build` first; on Linux without a screen use `xvfb-run -a npm run e2e`). Set `CHROMIUM_PATH` to an installed Chrome or Edge for the checks that open exported files in a browser |
 | `npm run dist:win` | Builds the installer and zip into `dist/` without publishing (run on Windows) |

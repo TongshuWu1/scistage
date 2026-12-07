@@ -1,4 +1,6 @@
+import { CircleAlert, Download } from 'lucide-react'
 import type { UpdateStatus } from '../env'
+import { Banner, Button, Icon } from '../ui'
 
 /** Reminder strip shown under the toolbar when a new version exists. Nothing installs without a click. */
 export function UpdateBanner(props: { status: UpdateStatus; onDismiss: () => void }): React.JSX.Element | null {
@@ -6,47 +8,47 @@ export function UpdateBanner(props: { status: UpdateStatus; onDismiss: () => voi
   switch (status.state) {
     case 'available':
       return (
-        <div className="banner">
-          <span>
-            <strong>SciStage {status.version}</strong> is available.
-          </span>
-          <button className="primary" onClick={() => window.scistage.downloadUpdate()}>
-            Download update
-          </button>
-          <button className="ghost" onClick={onDismiss}>
-            Later
-          </button>
-        </div>
+        <Banner
+          icon={<Icon of={Download} />}
+          actions={
+            <>
+              <Button onClick={onDismiss}>Later</Button>
+              <Button variant="primary" onClick={() => window.scistage.downloadUpdate()}>
+                Download update
+              </Button>
+            </>
+          }
+        >
+          <strong>SciStage {status.version}</strong> is available.
+        </Banner>
       )
     case 'downloading':
       return (
-        <div className="banner">
-          <span>Downloading SciStage {status.version}… {status.percent}%</span>
-          <progress max={100} value={status.percent} />
-        </div>
+        <Banner icon={<Icon of={Download} />} actions={<progress max={100} value={status.percent} />}>
+          Downloading SciStage {status.version}… {status.percent}%
+        </Banner>
       )
     case 'ready':
       return (
-        <div className="banner">
-          <span>
-            <strong>SciStage {status.version}</strong> is ready to install. Save your work first.
-          </span>
-          <button className="primary" onClick={() => window.scistage.installUpdate()}>
-            Restart and install
-          </button>
-          <button className="ghost" onClick={onDismiss}>
-            Later
-          </button>
-        </div>
+        <Banner
+          icon={<Icon of={Download} />}
+          actions={
+            <>
+              <Button onClick={onDismiss}>Later</Button>
+              <Button variant="primary" onClick={() => window.scistage.installUpdate()}>
+                Restart and install
+              </Button>
+            </>
+          }
+        >
+          <strong>SciStage {status.version}</strong> is ready to install. Save your work first.
+        </Banner>
       )
     case 'error':
       return (
-        <div className="banner error">
-          <span>Update: {status.message}</span>
-          <button className="ghost" onClick={onDismiss}>
-            Dismiss
-          </button>
-        </div>
+        <Banner tone="danger" icon={<Icon of={CircleAlert} />} actions={<Button onClick={onDismiss}>Dismiss</Button>}>
+          Update: {status.message}
+        </Banner>
       )
     default:
       return null

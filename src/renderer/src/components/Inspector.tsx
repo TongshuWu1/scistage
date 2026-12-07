@@ -1,3 +1,4 @@
+import { DEFAULT_SHAPE_FILL } from '@core/theme'
 import { useEffect, useRef } from 'react'
 import { SHAPES, type Component, type Deck, type Slide, type Stroke } from '@core/schema'
 import { maxStep } from '@core/steps'
@@ -98,7 +99,7 @@ export function Inspector(props: {
             <input
               type="checkbox"
               checked={comp.props.fill === 'transparent'}
-              onChange={(e) => onChange({ ...comp, props: { ...comp.props, fill: e.target.checked ? 'transparent' : '#dbe7fb' } }, `${comp.id}:nofill`)}
+              onChange={(e) => onChange({ ...comp, props: { ...comp.props, fill: e.target.checked ? 'transparent' : DEFAULT_SHAPE_FILL } }, `${comp.id}:nofill`)}
             />
             No fill
           </label>

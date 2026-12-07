@@ -1,0 +1,23 @@
+/*
+ * Fixed colours of slide content. They belong to the slide, not to the app's look, so they are
+ * the same in the light and dark app themes and in exported files (the exported player loads
+ * this file, and not tokens.css). Most slide colours come from the deck's own theme; these are
+ * only fallbacks and the few marks SciStage draws inside a slide.
+ */
+:root {
+  --deck-paper: #ffffff;
+  --deck-link: #1a5fb4;
+  --deck-muted: #7b838e;
+  --deck-placeholder: #9aa2ad;
+  --deck-placeholder-line: #b8c0cb;
+  --deck-missing-bg: #f1f3f5;
+  --deck-missing-text: #7a828c;
+  --deck-badge-bg: rgba(0, 0, 0, .6);
+  --deck-badge-text: #ffffff;
+  --deck-highlight: #fff3a3;
+  --deck-highlight-ink: #1b1f24;
+  /* Around the slide while presenting: always black, whatever the app theme. */
+  --show-black: #000000;
+  --show-white: #ffffff;
+  --show-hud: #6f7885;
+}

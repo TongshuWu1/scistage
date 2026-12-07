@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { COLOR_LABELS, THEME_COLORS, colorLabel, resolveColor, themeColorName, themeRef } from '@core/theme'
+import { BLANK_HEX, COLOR_LABELS, EXAMPLE_HEX, THEME_COLORS, colorLabel, resolveColor, themeColorName, themeRef } from '@core/theme'
 import { useTheme } from './Theme'
 
 // ---- recently used colours: remembered on this computer, not in the project -----
@@ -171,7 +171,7 @@ export function ColorPicker(props: {
             <input
               type="color"
               aria-label="Choose any color"
-              value={shown && isHex(shown) ? shown : '#ffffff'}
+              value={shown && isHex(shown) ? shown : BLANK_HEX}
               onChange={(e) => {
                 setHexText(e.target.value)
                 pickCustom(e.target.value)
@@ -180,7 +180,7 @@ export function ColorPicker(props: {
             <input
               type="text"
               aria-label="Color code"
-              placeholder="#1f2328"
+              placeholder={EXAMPLE_HEX}
               spellCheck={false}
               maxLength={7}
               value={hexText}

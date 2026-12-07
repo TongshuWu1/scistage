@@ -183,7 +183,7 @@ export function FormatBar(props: { comps: Component[]; slides: string[]; onChang
         onChange={(v) => style({ highlight: v })}
         onClear={() => style({ highlight: null })}
       >
-        <span className="color-a" style={{ background: e?.highlight ? resolveColor(e.highlight, theme) : '#fff3a3', color: '#1b1f24', padding: '0 3px', borderRadius: 2 }}>
+        <span className="color-a highlight-sample" style={e?.highlight ? { background: resolveColor(e.highlight, theme) } : undefined}>
           ab
         </span>
       </ColorPicker>

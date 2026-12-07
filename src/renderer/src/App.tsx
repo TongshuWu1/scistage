@@ -38,7 +38,9 @@ import { clearMark } from '@core/richtext'
 import { FormatBar } from './components/FormatBar'
 import { ContextMenu, type MenuItem } from './components/ContextMenu'
 import { UpdateBanner } from './components/UpdateBanner'
+import { Check, CircleDot, Palette } from 'lucide-react'
 import { IconArrange, IconArrow, IconChevron, IconEquation, IconImage, IconLine, IconOpen, IconPlay, IconRedo, IconSave, IconShape, IconSlide, IconText, IconUndo, IconVideo } from './components/Icons'
+import { Button, Chip, Icon, IconButton, Tabs, Thumbnail } from './ui'
 
 type Status = { kind: 'info' | 'error'; text: string } | null
 
@@ -797,95 +799,107 @@ export function App(): React.JSX.Element {
   return (
     <ThemeContext.Provider value={deck.theme}>
     <div className="app">
+      <div className="topbar">
+        <svg className="app-mark" role="img" aria-label="SciStage" width="22" height="22" viewBox="0 0 24 24">
+          <rect width="24" height="24" rx="6" fill="currentColor" />
+          <path className="mark-line" d="M5 14c3 0 3-7 6-7s3 9 6 9 2-3 3-3" fill="none" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+        <span className="wordmark">SciStage</span>
+        <span className="deck-title" title={deck.title}>
+          {deck.title}
+        </span>
+        <div className="center">
+          {/* Only workspaces that exist are listed. More tabs come with the Animation Studio. */}
+          <Tabs label="Workspace" value="slides" tabs={[{ id: 'slides', label: 'Slides' }]} onChange={() => undefined} />
+        </div>
+        <div className="right">
+          {dirty ? (
+            <Chip tone="warning" icon={<Icon of={CircleDot} size={14} />} title={folder ?? 'Not saved to a folder yet'}>
+              Unsaved changes
+            </Chip>
+          ) : folder ? (
+            <Chip tone="success" icon={<Icon of={Check} size={14} />} title={folder}>
+              Saved
+            </Chip>
+          ) : null}
+          <Button variant="primary" size={32} icon={<IconPlay />} tooltip="Present from this slide" shortcut="Shift+F5" onClick={() => present(index)}>
+            Present
+          </Button>
+        </div>
+      </div>
+
       <header className="toolbar">
-        <div className="group">
-          <button className="icon-btn" title="Open (Ctrl+O)" aria-label="Open" onClick={actions.open}>
-            <IconOpen />
-          </button>
-          <button className="icon-btn" title="Save (Ctrl+S)" aria-label="Save" onClick={actions.save}>
-            <IconSave />
-          </button>
-          <button className="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={hist.past.length === 0} onClick={doUndo}>
-            <IconUndo />
-          </button>
-          <button className="icon-btn" title="Redo (Ctrl+Y)" aria-label="Redo" disabled={hist.future.length === 0} onClick={doRedo}>
-            <IconRedo />
-          </button>
-        </div>
-        <div className="group">
-          <div className="split">
-            <button title="New slide (Ctrl+M)" onClick={() => insertSlide()}>
-              <IconSlide />
-              New slide
-            </button>
-            <button
-              className="split-arrow"
-              title="Choose a slide layout"
-              aria-label="Choose a slide layout"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                const r = e.currentTarget.parentElement!.getBoundingClientRect()
-                setMenu({ x: r.left, y: r.bottom + 2, kind: 'layouts' })
-              }}
-            >
-              <IconChevron />
-            </button>
-          </div>
-        </div>
-        <div className="group">
-          <button title="Add a text box" onClick={() => insert('text')}>
-            <IconText />
-            Text
-          </button>
-          <button title="Add a LaTeX equation" onClick={() => insert('latex')}>
-            <IconEquation />
-            Equation
-          </button>
-          <button title="Add an image from your computer" onClick={actions.addImage}>
-            <IconImage />
-            Image
-          </button>
-          <button title="Add a video (mp4 or webm)" onClick={actions.addVideo}>
-            <IconVideo />
-            Video
-          </button>
-          <button
-            className={tool?.kind === 'shape' ? 'toggle-on' : ''}
-            title="Draw a shape"
+        <IconButton size={32} label="Open" shortcut="Ctrl+O" icon={<IconOpen />} onClick={actions.open} />
+        <IconButton size={32} label="Save" shortcut="Ctrl+S" icon={<IconSave />} onClick={actions.save} />
+        <span className="sep" />
+        <div className="split">
+          <Button size={32} icon={<IconSlide />} tooltip="New slide" shortcut="Ctrl+M" onClick={() => insertSlide()}>
+            New slide
+          </Button>
+          <Button
+            size={32}
+            className="split-arrow"
+            tooltip="Choose a slide layout"
+            aria-label="Choose a slide layout"
+            icon={<IconChevron />}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
-              const r = e.currentTarget.getBoundingClientRect()
-              setMenu({ x: r.left, y: r.bottom + 2, kind: 'shapes' })
+              const r = e.currentTarget.parentElement!.getBoundingClientRect()
+              setMenu({ x: r.left, y: r.bottom + 2, kind: 'layouts' })
             }}
-          >
-            <IconShape />
-            Shape
-            <IconChevron />
-          </button>
-          <button className={'icon-btn' + (tool?.kind === 'line' && !tool.arrow ? ' toggle-on' : '')} title="Draw a line" aria-label="Line" onClick={actions.addLine}>
-            <IconLine />
-          </button>
-          <button className={'icon-btn' + (tool?.kind === 'line' && tool.arrow ? ' toggle-on' : '')} title="Draw an arrow" aria-label="Arrow" onClick={actions.addArrow}>
-            <IconArrow />
-          </button>
+          />
         </div>
-        <div className="group">
-          <button
-            title="Themes and slide backgrounds. They are in the panel on the right when nothing is selected."
-            onClick={() => {
-              commitActiveEditor()
-              setEditingId(null)
-              setCroppingId(null)
-              setEnteredGroupId(null)
-              setSelectedId(null)
-            }}
-          >
-            Design
-          </button>
-        </div>
-        <FormatBar comps={selectedItems} slides={deck.slides.map((x) => x.id)} onChange={(changed, key) => changeItems(changed, key)} />
-        <button
-          title="Align, distribute and group"
+        <span className="sep" />
+        <Button size={32} icon={<IconText />} tooltip="Add a text box" onClick={() => insert('text')}>
+          Text
+        </Button>
+        <Button size={32} icon={<IconEquation />} tooltip="Add a LaTeX equation" onClick={() => insert('latex')}>
+          Equation
+        </Button>
+        <Button size={32} icon={<IconImage />} tooltip="Add an image from your computer" onClick={actions.addImage}>
+          Image
+        </Button>
+        <Button size={32} icon={<IconVideo />} tooltip="Add a video (mp4 or webm)" onClick={actions.addVideo}>
+          Video
+        </Button>
+        <Button
+          size={32}
+          icon={<IconShape />}
+          selected={tool?.kind === 'shape' ? true : undefined}
+          tooltip="Draw a shape"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            setMenu({ x: r.left, y: r.bottom + 2, kind: 'shapes' })
+          }}
+        >
+          Shape
+          <IconChevron />
+        </Button>
+        <IconButton size={32} label="Draw a line" icon={<IconLine />} selected={tool?.kind === 'line' && !tool.arrow} onClick={actions.addLine} />
+        <IconButton size={32} label="Draw an arrow" icon={<IconArrow />} selected={tool?.kind === 'line' && tool.arrow} onClick={actions.addArrow} />
+        <span className="sep" />
+        <IconButton size={32} label="Undo" shortcut="Ctrl+Z" icon={<IconUndo />} disabled={hist.past.length === 0} onClick={doUndo} />
+        <IconButton size={32} label="Redo" shortcut="Ctrl+Y" icon={<IconRedo />} disabled={hist.future.length === 0} onClick={doRedo} />
+        <span className="sep" />
+        <Button
+          size={32}
+          icon={<Icon of={Palette} />}
+          tooltip="Themes and slide backgrounds, in the panel on the right"
+          onClick={() => {
+            commitActiveEditor()
+            setEditingId(null)
+            setCroppingId(null)
+            setEnteredGroupId(null)
+            setSelectedId(null)
+          }}
+        >
+          Design
+        </Button>
+        <Button
+          size={32}
+          icon={<IconArrange />}
+          tooltip="Align, distribute and group"
           disabled={selectedItems.length === 0}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
@@ -893,24 +907,26 @@ export function App(): React.JSX.Element {
             setMenu({ x: r.left, y: r.bottom + 2, kind: 'arrange' })
           }}
         >
-          <IconArrange />
           Arrange
           <IconChevron />
-        </button>
-        <span className="spacer" />
-        <button className="primary" title="Present from this slide (Shift+F5). F5 starts from the first slide." onClick={() => present(index)}>
-          <IconPlay />
-          Present
-        </button>
+        </Button>
       </header>
+      {/* The text format row is always there, with its controls greyed out when no text is selected.
+          Showing it only for text made the slide jump down on the first click of a double-click,
+          so the second click missed the text box. */}
+      <div className="toolbar format-row" role="toolbar" aria-label="Text format">
+        <FormatBar comps={selectedItems} slides={deck.slides.map((x) => x.id)} onChange={(changed, key) => changeItems(changed, key)} />
+      </div>
 
       <UpdateBanner status={update} onDismiss={() => setUpdate({ state: 'idle' })} />
 
       <div className="workspace">
-        <aside className="slides" aria-label="Slides">
+        <aside className="slides" role="listbox" aria-label="Slides">
           {deck.slides.map((s, i) => (
-            <div
+            <Thumbnail
               key={s.id}
+              number={i + 1}
+              selected={i === index}
               className={'thumb' + (i === index ? ' active' : '')}
               onClick={() => goToSlide(i)}
               onContextMenu={(e) => {
@@ -919,11 +935,8 @@ export function App(): React.JSX.Element {
                 setMenu({ x: e.clientX, y: e.clientY, kind: 'slide', slide: i })
               }}
             >
-              <span className="num">{i + 1}</span>
-              <div className="thumb-frame">
-                <Stage deck={deck} slide={s} number={i + 1} step={null} />
-              </div>
-            </div>
+              <Stage deck={deck} slide={s} number={i + 1} step={null} />
+            </Thumbnail>
           ))}
         </aside>
 
@@ -980,7 +993,6 @@ export function App(): React.JSX.Element {
         <span className={status?.kind ?? ''}>{status?.text ?? ''}</span>
         <span className="spacer" />
         <span title={folder ?? undefined}>{folder ?? 'Not saved to a folder yet'}</span>
-        {(dirty || folder) && <span>{dirty ? 'Unsaved changes' : 'All changes saved'}</span>}
         <span>v{version}</span>
       </footer>
 

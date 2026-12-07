@@ -54,7 +54,7 @@ export function PrintWindow(): React.JSX.Element {
     if (!job) return
     const { width, height } = job.deck.canvas
     const style = document.createElement('style')
-    style.textContent = `@page { size: ${width}px ${height}px; margin: 0 } html, body, #root { width: ${width}px; height: auto; margin: 0; padding: 0; overflow: visible; background: #fff } .print-page { width: ${width}px; height: ${height}px }`
+    style.textContent = `@page { size: ${width}px ${height}px; margin: 0 } html, body, #root { width: ${width}px; height: auto; margin: 0; padding: 0; overflow: visible; background: var(--deck-paper) } .print-page { width: ${width}px; height: ${height}px }`
     document.head.append(style)
     return () => style.remove()
   }, [job])

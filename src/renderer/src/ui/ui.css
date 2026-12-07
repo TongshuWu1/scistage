@@ -1,0 +1,159 @@
+/*
+ * The shared components of SciStage's interface (spec V3). Colours, spacing and radii come only
+ * from theme/tokens.css. Every control has the states rest, hover, pressed, focus-visible and
+ * disabled, and "selected" where that applies.
+ */
+
+/* ---- Button and IconButton ---- */
+.ui-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: var(--h-control); padding: 0 10px; border: 1px solid transparent; border-radius: var(--r-md); background: transparent; color: var(--text); font: 500 12px/1 var(--font-ui); cursor: pointer; white-space: nowrap; transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast); }
+.ui-btn:hover:not(:disabled) { background: var(--bg-hover); }
+.ui-btn:active:not(:disabled) { background: var(--bg-active); }
+.ui-btn:disabled { color: var(--text-disabled); cursor: default; opacity: 1; }
+.ui-btn.size-32 { height: var(--h-bar-control); font-size: 13px; padding: 0 10px; gap: 7px; }
+.ui-btn.outline { border-color: var(--border-control); }
+.ui-btn.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; padding: 0 14px; }
+.ui-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
+.ui-btn.primary:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 78%, var(--text)); }
+.ui-btn.primary:disabled { background: var(--bg-active); color: var(--text-disabled); }
+.ui-btn.danger { color: var(--danger); }
+.ui-btn.danger:hover:not(:disabled) { background: var(--danger-soft, var(--bg-hover)); }
+.ui-btn.danger:disabled { color: var(--text-disabled); }
+.ui-btn.selected, .ui-btn[aria-pressed=true] { background: var(--bg-active); color: var(--on-accent-soft); }
+.ui-btn.icon-only { width: var(--h-control); padding: 0; border-radius: var(--r-sm); }
+.ui-btn.icon-only.size-32 { width: var(--h-bar-control); border-radius: 7px; }
+
+/* ---- Field (text and number), Select ---- */
+.ui-field-wrap { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.ui-field { display: flex; align-items: center; gap: 6px; height: var(--h-control); padding: 0 var(--sp-2); border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); min-width: 0; transition: border-color var(--t-fast); }
+.ui-field:hover:not(.disabled) { border-color: var(--text-muted); }
+.ui-field:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ui-field .ui-field-label, .ui-field .ui-field-unit { flex: none; font-size: 11px; font-weight: 500; color: var(--text-muted); }
+.ui-field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: inherit; font: 500 12px var(--font-ui); font-variant-numeric: tabular-nums; }
+.ui-field input[type=number] { appearance: textfield; }
+.ui-field.invalid { border-color: var(--danger); }
+.ui-field.disabled { color: var(--text-disabled); }
+.ui-field.disabled .ui-field-label, .ui-field.disabled .ui-field-unit { color: var(--text-disabled); }
+.ui-field-message { font-size: 11px; color: var(--danger); }
+.ui-select { height: var(--h-control); padding: 0 var(--sp-1) 0 var(--sp-2); border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); font: 500 12px var(--font-ui); min-width: 0; }
+.ui-select:hover:not(:disabled) { border-color: var(--text-muted); }
+.ui-select:disabled { color: var(--text-disabled); }
+
+/* ---- Segmented ---- */
+.ui-segmented { display: inline-flex; height: var(--h-control); padding: 2px; gap: 2px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--bg-sunken); }
+.ui-segmented button { height: 100%; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; color: var(--text-muted); font: 500 12px var(--font-ui); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
+.ui-segmented button:hover:not(:disabled):not([aria-checked=true]) { background: var(--bg-hover); color: var(--text); }
+.ui-segmented button[aria-checked=true] { background: var(--accent-soft); color: var(--on-accent-soft); font-weight: 600; }
+.ui-segmented button:disabled { color: var(--text-disabled); cursor: default; }
+
+/* ---- Toggle and Checkbox ---- */
+.ui-check, .ui-toggle { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--h-compact); font: 400 12px var(--font-ui); color: var(--text); cursor: pointer; }
+.ui-check input, .ui-toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
+.ui-check .box { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1px solid var(--border-control); border-radius: 4px; background: var(--bg-sunken); color: transparent; transition: background var(--t-fast), border-color var(--t-fast); }
+.ui-check:hover input:not(:disabled) + .box { border-color: var(--text-muted); }
+.ui-check input:checked + .box { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.ui-check input:focus-visible + .box, .ui-toggle input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ui-check input:disabled ~ *, .ui-toggle input:disabled ~ * { color: var(--text-disabled); cursor: default; }
+.ui-check input:disabled + .box { border-color: var(--border); }
+.ui-check input:disabled:checked + .box { background: var(--text-disabled); border-color: var(--text-disabled); color: var(--bg-surface); }
+.ui-toggle .track { flex: none; position: relative; width: 30px; height: 16px; border: 1px solid var(--border-control); border-radius: var(--r-pill); background: var(--bg-sunken); transition: background var(--t-fast), border-color var(--t-fast); }
+.ui-toggle .track::after { content: ''; position: absolute; left: 2px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--border-control); transition: translate var(--t-fast), background var(--t-fast); }
+.ui-toggle:hover input:not(:disabled) + .track { border-color: var(--text-muted); }
+.ui-toggle input:checked + .track { background: var(--accent); border-color: var(--accent); }
+.ui-toggle input:checked + .track::after { translate: 14px 0; background: var(--on-accent); }
+.ui-toggle input:disabled + .track { border-color: var(--border); }
+.ui-toggle input:disabled:checked + .track { background: var(--text-disabled); }
+
+/* ---- Slider: a filled bar with the label and value inside ---- */
+.ui-slider { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); height: var(--h-control); padding: 0 var(--sp-2); border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--bg-sunken); overflow: hidden; font: 500 12px var(--font-ui); color: var(--text); }
+.ui-slider .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent-soft); pointer-events: none; }
+.ui-slider .ui-slider-label, .ui-slider .ui-slider-value { position: relative; pointer-events: none; }
+.ui-slider .ui-slider-label { font-size: 11px; color: var(--text-muted); }
+.ui-slider .ui-slider-value { font-variant-numeric: tabular-nums; }
+.ui-slider input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.ui-slider:hover:not(.disabled) { border-color: var(--text-muted); }
+.ui-slider:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ui-slider.disabled { color: var(--text-disabled); }
+.ui-slider.disabled .fill { background: var(--bg-hover); }
+.ui-slider.disabled .ui-slider-label { color: var(--text-disabled); }
+.ui-slider.disabled input { cursor: default; }
+
+/* ---- Tabs: workspace pills and the vertical icon rail ---- */
+.ui-tabs { display: flex; gap: var(--sp-1); }
+.ui-tabs button { height: 30px; padding: 0 14px; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); font: 500 13px var(--font-ui); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
+.ui-tabs button:hover:not(:disabled):not([aria-selected=true]) { background: var(--bg-hover); color: var(--text); }
+.ui-tabs button[aria-selected=true] { background: var(--bg-active); color: var(--text); font-weight: 600; }
+.ui-tabs button:disabled { color: var(--text-disabled); cursor: default; }
+.ui-tabrail { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); width: 44px; padding-top: 10px; }
+.ui-tabrail button { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
+.ui-tabrail button:hover:not(:disabled):not([aria-selected=true]) { background: var(--bg-hover); color: var(--text); }
+.ui-tabrail button[aria-selected=true] { background: var(--accent-soft); color: var(--on-accent-soft); }
+.ui-tabrail button:disabled { color: var(--text-disabled); cursor: default; }
+
+/* ---- Panel: a collapsible section ---- */
+.ui-panel { border-top: 1px solid var(--border); }
+.ui-panel-head { display: flex; align-items: center; }
+.ui-panel-title { flex: 1; display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 var(--sp-3); border: 0; border-radius: 0; background: transparent; color: var(--text); font: 600 12px var(--font-ui); text-align: left; justify-content: flex-start; cursor: pointer; }
+.ui-panel-title:hover { background: var(--bg-hover); }
+.ui-panel-title svg { transition: rotate var(--t-panel); }
+.ui-panel.closed .ui-panel-title svg { rotate: -90deg; }
+.ui-panel-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: 2px var(--sp-3) 14px; }
+
+/* ---- Menu ---- */
+.ui-menu { min-width: 200px; padding: var(--sp-1); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); box-shadow: var(--shadow-pop); color: var(--text); outline: none; }
+.ui-menu [role=menuitem] { display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: var(--h-control); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font: 500 13px var(--font-ui); text-align: left; justify-content: flex-start; cursor: pointer; }
+.ui-menu [role=menuitem] .ui-menu-icon { flex: none; display: inline-flex; width: 16px; color: var(--text-muted); }
+.ui-menu [role=menuitem] .ui-menu-label { flex: 1; }
+.ui-menu [role=menuitem] kbd { margin-left: var(--sp-6); font: 400 12px var(--font-ui); color: var(--text-muted); }
+.ui-menu [role=menuitem]:hover:not(:disabled), .ui-menu [role=menuitem].active:not(:disabled) { background: var(--bg-hover); }
+.ui-menu [role=menuitem]:active:not(:disabled) { background: var(--bg-active); }
+.ui-menu [role=menuitem]:focus-visible { outline: none; background: var(--bg-hover); }
+.ui-menu [role=menuitem].danger, .ui-menu [role=menuitem].danger .ui-menu-icon { color: var(--danger); }
+.ui-menu [role=menuitem]:disabled, .ui-menu [role=menuitem]:disabled .ui-menu-icon, .ui-menu [role=menuitem]:disabled kbd { color: var(--text-disabled); cursor: default; }
+.ui-menu .menu-sep { height: 1px; margin: var(--sp-1) 0; background: var(--border); }
+.context-menu { position: fixed; z-index: 100; }
+
+/* ---- Tooltip ---- */
+.ui-tooltip { position: fixed; z-index: 300; display: flex; align-items: center; gap: var(--sp-2); max-width: 320px; padding: 5px var(--sp-2); border-radius: var(--r-sm); background: var(--text); color: var(--bg-surface); font: 500 12px/1.35 var(--font-ui); box-shadow: var(--shadow-pop); pointer-events: none; }
+.ui-tooltip kbd { font: 400 11px var(--font-ui); color: inherit; opacity: .75; }
+
+/* ---- Dialog ---- */
+.ui-scrim { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; background: var(--scrim); }
+.ui-dialog { width: min(440px, calc(100vw - 48px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-surface); color: var(--text); box-shadow: var(--shadow-pop); }
+.ui-dialog-title { margin: 0; padding: var(--sp-4) var(--sp-6) 0; font: 600 18px/1.4 var(--font-ui); }
+.ui-dialog-body { padding: var(--sp-2) var(--sp-6) var(--sp-4); font: 400 13px/1.5 var(--font-ui); color: var(--text-muted); overflow-y: auto; }
+.ui-dialog-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); padding: 0 var(--sp-6) var(--sp-4); }
+
+/* ---- Toast and Banner ---- */
+.ui-toasts { position: fixed; left: var(--sp-4); bottom: 42px; z-index: 250; display: flex; flex-direction: column; gap: var(--sp-2); pointer-events: none; }
+.ui-toast { display: flex; align-items: center; gap: var(--sp-2); max-width: 420px; min-height: 36px; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); color: var(--text); font: 500 12px/1.4 var(--font-ui); box-shadow: var(--shadow-pop); pointer-events: auto; }
+.ui-toast.success svg { color: var(--success); }
+.ui-toast.danger svg { color: var(--danger); }
+.ui-banner { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px var(--sp-3); border-bottom: 1px solid var(--border); background: var(--accent-soft); color: var(--on-accent-soft); font: 500 13px/1.4 var(--font-ui); }
+.ui-banner .ui-banner-text { flex: 1; }
+.ui-banner.danger { background: var(--danger-soft, var(--bg-surface)); color: var(--danger); }
+.ui-banner.warning { background: var(--warning-soft, var(--bg-surface)); color: var(--warning); }
+.ui-banner .ui-btn { color: inherit; }
+.ui-banner .ui-btn.primary { color: var(--on-accent); }
+.ui-banner progress { width: 220px; accent-color: var(--accent); }
+
+/* ---- Chip, ColorSwatch, StepPill, Thumbnail ---- */
+.ui-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--text-muted); font: 500 12px var(--font-ui); white-space: nowrap; }
+.ui-chip.success svg { color: var(--success); }
+.ui-chip.warning svg { color: var(--warning); }
+.ui-chip.danger { color: var(--danger); }
+.ui-swatch { flex: none; width: 22px; height: 22px; padding: 0; border: 1px solid var(--border-control); border-radius: 5px; cursor: pointer; transition: scale var(--t-fast); }
+.ui-swatch:hover:not(:disabled) { scale: 1.12; }
+.ui-swatch.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ui-swatch:disabled { opacity: .4; cursor: default; }
+.ui-steppill { min-width: 34px; height: 26px; padding: 0 10px; border: 1px solid var(--border-control); border-radius: var(--r-pill); background: var(--bg-surface); color: var(--text); font: 600 12px var(--font-ui); cursor: pointer; transition: background var(--t-fast), border-color var(--t-fast); }
+.ui-steppill:hover:not(:disabled):not(.selected) { background: var(--bg-hover); }
+.ui-steppill.selected { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.ui-steppill:disabled { color: var(--text-disabled); border-color: var(--border); cursor: default; }
+.ui-thumb { display: flex; gap: var(--sp-2); align-items: flex-start; cursor: pointer; }
+.ui-thumb .num { width: 16px; padding-top: 2px; text-align: right; font: 500 11px var(--font-ui); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ui-thumb.selected .num { color: var(--text); font-weight: 600; }
+.ui-thumb .thumb-frame { flex: 1; aspect-ratio: 16 / 9; border-radius: 5px; overflow: hidden; background: var(--deck-paper); box-shadow: 0 0 0 1px var(--border); transition: box-shadow var(--t-fast); }
+.ui-thumb:hover .thumb-frame { box-shadow: 0 0 0 1px var(--border-control); }
+.ui-thumb.selected .thumb-frame { box-shadow: 0 0 0 2px var(--accent); }
+.ui-thumb:focus-visible { outline: none; }
+.ui-thumb:focus-visible .thumb-frame { outline: 2px solid var(--accent); outline-offset: 3px; }

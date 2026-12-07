@@ -1,5 +1,20 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
+// The app's look (light or dark) is put on the page before anything is drawn, so a dark window never flashes light.
+const firstTheme: unknown = ipcRenderer.sendSync('theme:get')
+const applyTheme = (t: unknown): boolean => {
+  if ((t !== 'light' && t !== 'dark') || !document.documentElement) return false
+  document.documentElement.dataset['theme'] = t
+  return true
+}
+if (!applyTheme(firstTheme)) {
+  const wait = new MutationObserver(() => {
+    if (applyTheme(firstTheme)) wait.disconnect()
+  })
+  wait.observe(document, { childList: true })
+}
+ipcRenderer.on('theme:changed', (_e, t: unknown) => void applyTheme(t))
+
 /** The only capabilities the page gets. No Node, no file paths. */
 const api = {
   openProject: () => ipcRenderer.invoke('project:open'),

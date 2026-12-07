@@ -1,7 +1,8 @@
 // Shared pieces for the end-to-end tests: they start the real app with playwright-core and drive it like a user.
 import { _electron as electron, chromium } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -14,13 +15,15 @@ mkdirSync(outputDir, { recursive: true })
  * Start SciStage. By default the built app in out/ (run `npm run build` first);
  * set SCISTAGE_APP to a packaged executable to test that instead.
  */
-export async function launchApp(env = {}) {
+export async function launchApp(env = {}, { userData } = {}) {
   const packed = process.env.SCISTAGE_APP
+  // A fresh settings folder for every start, so tests never see each other's (or a person's) settings.
+  const data = `--user-data-dir=${userData ?? mkdtempSync(join(tmpdir(), 'scistage-userdata-'))}`
   const electronPath = createRequire(import.meta.url)('electron')
   const app = await electron.launch(
     packed
-      ? { executablePath: packed, args: ['--no-sandbox'], env: { ...process.env, ...env } }
-      : { executablePath: electronPath, args: [root, '--no-sandbox'], cwd: root, env: { ...process.env, ...env } }
+      ? { executablePath: packed, args: ['--no-sandbox', data], env: { ...process.env, ...env } }
+      : { executablePath: electronPath, args: [root, '--no-sandbox', data], cwd: root, env: { ...process.env, ...env } }
   )
   const win = await app.firstWindow()
   const errors = []
@@ -50,6 +53,18 @@ export async function launchApp(env = {}) {
         const bmp = img.toBitmap() // BGRA
         return { width, height, colors: points.map(([x, y]) => { const i = (y * width + x) * 4; return [bmp[i + 2], bmp[i + 1], bmp[i]] }) }
       }, { file, points }),
+    /** Click an item of the app's menu bar, by its labels, such as ['View', 'Appearance', 'Dark']. */
+    clickMenu: (path) =>
+      app.evaluate(({ Menu }, path) => {
+        let items = Menu.getApplicationMenu()?.items ?? []
+        let found = null
+        for (const label of path) {
+          found = items.find((i) => i.label.replace('&', '') === label) ?? null
+          if (!found) throw new Error(`No menu item "${label}" in ${items.map((i) => i.label).join(', ')}`)
+          items = found.submenu?.items ?? []
+        }
+        found.click()
+      }, path),
     status: () => win.locator('.status').innerText().then((t) => t.split('\n')[1] ?? t),
     // app.exit, because closing the window would stop at the "unsaved changes" question.
     close: () => app.evaluate(({ app }) => app.exit(0)).catch(() => undefined)

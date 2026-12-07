@@ -23,7 +23,7 @@ interface Session {
  * person asked for ("next", "black screen"); the new position goes back to all of them,
  * so the audience screen and the presenter view can never disagree.
  */
-export function setupPresenting(getMain: () => BrowserWindow | null): { end: () => void; active: () => boolean } {
+export function setupPresenting(getMain: () => BrowserWindow | null, appBackground: () => string | undefined): { end: () => void; active: () => boolean } {
   let session: Session | null = null
 
   const extraWindow = (role: PresentRole, options: Electron.BrowserWindowConstructorOptions): BrowserWindow => {
@@ -32,7 +32,8 @@ export function setupPresenting(getMain: () => BrowserWindow | null): { end: () 
       show: false,
       title: role === 'audience' ? 'SciStage slide show' : 'SciStage presenter view',
       icon: join(__dirname, '../../build/icon.png'),
-      backgroundColor: role === 'audience' ? '#000000' : '#16181d',
+      // The audience screen is black around the slide whatever the app's look; the presenter view follows the app.
+      backgroundColor: role === 'audience' ? '#000000' : appBackground(),
       webPreferences: {
         preload: join(__dirname, '../preload/index.js'),
         contextIsolation: true,

@@ -57,7 +57,7 @@ export function AudienceView({ deck, state, send, digits, hint = 'Esc to exit' }
       }}
     >
       <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} />
-      {state.black && <div className="blank-screen" data-blank={state.black} style={{ background: state.black === 'white' ? '#fff' : '#000' }} />}
+      {state.black && <div className="blank-screen" data-blank={state.black} />}
       <div className="presenter-hud">
         {digits ? `Go to slide ${digits} · Enter` : `Slide ${state.slide + 1} of ${deck.slides.length}${maxStep(slide) > 0 ? ` · click ${state.step} of ${maxStep(slide)}` : ''} · ${hint}`}
       </div>

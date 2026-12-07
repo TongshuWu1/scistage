@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useReducer, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import '../renderer/src/styles.css'
+import '../renderer/src/theme/deck.css'
+import '../renderer/src/stage.css'
 import './player.css'
 import { parseDeck, type Deck } from '@core/schema'
 import { applyIntent, type Intent, type PresentState } from '@core/present'

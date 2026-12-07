@@ -18,6 +18,8 @@ import { setupUpdater } from './updater'
 import { setupPresenting } from './present'
 import { setupHtmlExport } from './exportHtml'
 import { setupPrintExport } from './exportPrint'
+import { setupAppearance } from './appearance'
+import { APPEARANCES } from '../core/appearance'
 
 const PROJECT_FILE = 'project.json'
 const REPO_URL = 'https://github.com/TongshuWu1/scistage'
@@ -32,7 +34,11 @@ let mainWindow: BrowserWindow | null = null
 let dirty = false
 
 const updater = setupUpdater(() => mainWindow)
-const presenting = setupPresenting(() => mainWindow)
+let appearance: ReturnType<typeof setupAppearance> | null = null
+const presenting = setupPresenting(
+  () => mainWindow,
+  () => appearance?.background()
+)
 setupHtmlExport()
 setupPrintExport()
 
@@ -81,7 +87,7 @@ function createWindow(): BrowserWindow {
     show: false,
     title: 'SciStage',
     icon: join(__dirname, '../../build/icon.png'),
-    backgroundColor: '#f3f4f6',
+    backgroundColor: appearance?.background(),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -250,6 +256,11 @@ function buildMenu(): void {
     {
       label: '&View',
       submenu: [
+        {
+          label: 'Appearance',
+          submenu: APPEARANCES.map((a) => ({ label: a.label, type: 'radio' as const, checked: appearance?.get() === a.value, click: () => appearance?.set(a.value) }))
+        },
+        { type: 'separator' },
         { role: 'togglefullscreen' },
         ...(app.isPackaged ? [] : ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[]))
       ]
@@ -447,6 +458,12 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     app.setAppUserModelId('io.github.tongshuwu1.scistage')
     handleAssetProtocol()
+    appearance = setupAppearance(() => {
+      // The radio mark in View > Appearance, and the colour behind the page while it redraws.
+      buildMenu()
+      const bg = appearance?.background()
+      if (bg && mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(bg)
+    })
     buildMenu()
     mainWindow = createWindow()
     // Quiet background check a few seconds after launch.

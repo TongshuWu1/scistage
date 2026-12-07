@@ -8,10 +8,17 @@ import '@fontsource-variable/source-serif-4/wght.css'
 import '@fontsource-variable/source-serif-4/wght-italic.css'
 import '@fontsource-variable/source-code-pro/wght.css'
 import '@fontsource-variable/source-code-pro/wght-italic.css'
-import './styles.css'
+// The interface's own font and the wordmark font, also from local files only.
+import '@fontsource-variable/inter/wght.css'
+import '@fontsource/space-grotesk/latin-700.css'
+import './theme/tokens.css'
+import './theme/deck.css'
+import './stage.css'
+import './app.css'
 import { App } from './App'
 import { PresentWindow } from './components/Present'
 import { PrintWindow } from './components/Print'
+import { Gallery } from './components/Gallery'
 import { AssetUrlContext } from './components/Theme'
 import { assetUrl } from './mediaTools'
 
@@ -22,6 +29,6 @@ const extra = mode === 'audience' || mode === 'presenter'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AssetUrlContext.Provider value={assetUrl}>{mode === 'print' ? <PrintWindow /> : extra ? <PresentWindow /> : <App />}</AssetUrlContext.Provider>
+    <AssetUrlContext.Provider value={assetUrl}>{mode === 'gallery' ? <Gallery /> : mode === 'print' ? <PrintWindow /> : extra ? <PresentWindow /> : <App />}</AssetUrlContext.Provider>
   </StrictMode>
 )

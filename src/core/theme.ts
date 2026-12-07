@@ -252,3 +252,9 @@ export function backgroundCss(slideBackground: Background, theme: Theme, urlOf: 
 export function sameTheme(a: Theme, b: Theme): boolean {
   return JSON.stringify({ ...a, name: '' }) === JSON.stringify({ ...b, name: '' })
 }
+
+/** What the "any colour" box shows before a colour is chosen, and the example in its text field. */
+export const BLANK_HEX = '#ffffff'
+export const EXAMPLE_HEX = '#1f2328'
+/** The fill a shape gets back when "No fill" is switched off. */
+export const DEFAULT_SHAPE_FILL = '#dbe7fb'

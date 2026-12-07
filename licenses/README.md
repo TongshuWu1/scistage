@@ -10,3 +10,13 @@ They are licensed under the SIL Open Font License 1.1, which allows bundling and
 | Source Code Pro | [source-code-pro-OFL.txt](source-code-pro-OFL.txt) |
 
 The font files come from the `@fontsource-variable` npm packages.
+
+The app's own interface (not the slides) uses:
+
+| What | Licence | Text |
+| --- | --- | --- |
+| Inter, the interface font | SIL Open Font License 1.1 | [inter-OFL.txt](inter-OFL.txt) |
+| Space Grotesk, for the word "SciStage" | SIL Open Font License 1.1 | [space-grotesk-OFL.txt](space-grotesk-OFL.txt) |
+| Lucide icons | ISC | [lucide-ISC.txt](lucide-ISC.txt) |
+
+They come from the `@fontsource-variable/inter`, `@fontsource/space-grotesk` and `lucide-react` npm packages.
