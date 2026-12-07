@@ -223,7 +223,7 @@ export const htmlCommands = {
           if (c.type === 'line') return fail('A line has no place in a flow.')
           if (p.arrange === 'flow') return withIdentity(c, { ...h, style: patchStyle(h.style, { ...PLACEMENT, width: null, height: null, 'box-sizing': null }) })
           const box = p.at ?? c.layout
-          const placed = withIdentity(c, { ...h, style: patchStyle(h.style, { position: 'absolute', left: px(box.x), top: px(box.y), width: px(box.w), height: px(box.h), margin: '0', 'box-sizing': 'border-box' }) })
+          const placed = withIdentity(c, { ...h, style: patchStyle(h.style, { position: 'absolute', left: px(box.x), top: px(box.y), width: px(box.w), height: px(box.h), margin: '0', 'box-sizing': 'border-box', translate: null }) })
           return { ...placed, layout: { ...box } } as Component
         }),
         result: null

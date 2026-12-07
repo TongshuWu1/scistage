@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { AlignJustify, ArrowRightLeft, Columns2, Grid2x2, Rows2, type LucideIcon } from 'lucide-react'
+import { AlignJustify, ArrowRightLeft, Columns2, Grid2x2, RotateCcw, Rows2, type LucideIcon } from 'lucide-react'
 import type { Component, Slide } from '@core/schema'
-import { alignOf, alignStyle, canFill, COLUMN_CHOICES, columnsChoice, columnsCss, directionStyle, findInTree, flowKind, sizeModeOf, sizeStyle, type FlowKind, type Place, type SizeMode } from '@core/html'
+import { alignOf, alignStyle, canFill, COLUMN_CHOICES, columnsChoice, columnsCss, directionStyle, findInTree, flowKind, nudgeOf, sizeModeOf, unnudge, sizeStyle, type FlowKind, type Place, type SizeMode } from '@core/html'
 import type { PanelDef, PropsCtx } from '../types'
 import { ChoiceField, Hint, NumberField, Row, RowButton, SelectField } from '../widgets'
 import { Icon } from '../../ui'
@@ -311,6 +311,7 @@ function PlacementRows({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
   if (!c || c.type === 'line') return null
   const placed = isPlaced(c)
   const inFlow = flowParentOf(ctx.slide, c) !== null
+  const nudged = nudgeOf(c.html?.style)
   const scale = (): number => {
     const el = editedElement(c.id)
     return el && el.offsetWidth > 0 ? el.getBoundingClientRect().width / el.offsetWidth : 1
@@ -331,6 +332,14 @@ function PlacementRows({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
           <NumberField label="Top" inner="Y" value={px(c.html?.style?.['top'])} onChange={(v) => set('top', v)} />
         </Row>
       )}
+      {inFlow && !placed && nudged && (
+        <Row label="Nudged" keywords="nudge offset translate moved reset">
+          <span className="prop-static prop-half" style={{ whiteSpace: 'nowrap' }} title={`${nudged.x} px across, ${nudged.y} px down`} data-nudged="">{`${Math.round(nudged.x)}, ${Math.round(nudged.y)}`}</span>
+          <RowButton icon={RotateCcw} disabled={ctx.disabled} title="Back to the place the layout gives it" onClick={() => ctx.execute('html.setStyle', { slideId: ctx.slide.id, ids: [c.id], set: unnudge(nudged.by) }, { label: 'Reset nudge' })}>
+            Reset
+          </RowButton>
+        </Row>
+      )}
       {(placed || inFlow) && (
         <Row label="Placement" keywords="free flow absolute position layout">
           <RowButton icon={ArrowRightLeft} disabled={ctx.disabled} title={placed ? 'Let the layout place it again' : 'Keep it where it is now, outside the layout'} onClick={() => (placed ? ctx.execute('objects.setArrange', { slideId: ctx.slide.id, id: c.id, arrange: 'flow' }, { label: 'Put back in flow' }) : placeFreely())}>
@@ -338,7 +347,7 @@ function PlacementRows({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
           </RowButton>
         </Row>
       )}
-      <Hint>{placed ? 'Placed freely: it sits where you put it, and the layout leaves room for nothing.' : 'Or hold Alt while you drag it.'}</Hint>
+      <Hint>{placed ? 'Placed freely: it sits where you put it, and the layout leaves room for nothing.' : 'Drag it to nudge it; hold Alt while you drag to move it to another slot.'}</Hint>
     </>
   )
 }

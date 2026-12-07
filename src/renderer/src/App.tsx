@@ -51,6 +51,8 @@ import { HtmlTextEditor } from './html/HtmlTextEditor'
 import { isHtmlSlide } from './html/HtmlSlide'
 import { staticSlide } from './html/staticSlide'
 import { editedElement } from './html/computed'
+import { nudgeBaseOf } from './html/HtmlEditing'
+import { nudgeStyle } from '@core/html'
 import { boxInBlock, flowTargetUnder } from './html/flowDrag'
 import { flowParentOf, isPlaced } from './properties/panels/flow'
 import { clearMark } from '@core/richtext'
@@ -1084,7 +1086,21 @@ export function App(): React.JSX.Element {
   const nudge = (dx: number, dy: number): void => {
     if (selectedItems.length === 0) return
     const free = unlocked()
-    if (free.length > 0) execute('objects.move', { ...scope, ids: free.map((c) => c.id), dx, dy }, { key: `${selectedIds.join(',')}:nudge` })
+    const key = `${selectedIds.join(',')}:nudge`
+    // Items of a flow layout (imported decks) are nudged by their style; the layout stays as it is (C2.2).
+    const inFlow = free.filter((c) => c.html && c.html.style?.['position'] !== 'absolute' && flowParentOf(slide, c))
+    const rest = free.filter((c) => !inFlow.includes(c))
+    for (const c of inFlow) {
+      const el = editedElement(c.id)
+      if (!el) continue
+      const set = nudgeStyle(nudgeBaseOf(el), dx, dy)
+      if ('refused' in set) {
+        setToast(set.refused as string)
+        continue
+      }
+      execute('html.setStyle', { slideId: slide.id, ids: [c.id], set }, { label: 'Nudge', key })
+    }
+    if (rest.length > 0) execute('objects.move', { ...scope, ids: rest.map((c) => c.id), dx, dy }, { key })
   }
   const toggleText = (key: 'bold' | 'italic'): void => {
     const texts = selectedItems.filter((c) => c.type === 'text' || c.type === 'shape')

@@ -1,5 +1,5 @@
 import { authorCss, authorSelector, originalUnits, parseCss, rewriteSelector, type CssNode } from './css'
-import { DEFAULT_TAG, walkTree } from './html'
+import { DEFAULT_TAG, nudgeOf, walkTree } from './html'
 import type { Deck } from './schema'
 
 /**
@@ -168,7 +168,7 @@ export function forAgent<T>(value: T): T {
     if (v === null || typeof v !== 'object') return v
     const o = v as Record<string, unknown>
     const styled = key === 'html' || key === 'span'
-    return Object.fromEntries(
+    const out = Object.fromEntries(
       Object.entries(o).map(([k, x]) => {
         if (styled && k === 'style' && x !== null && typeof x === 'object' && !Array.isArray(x)) {
           return [k, Object.fromEntries(Object.entries(x as Record<string, unknown>).map(([p, val]) => [p, typeof val === 'string' ? originalUnits(val) : val]))]
@@ -176,6 +176,9 @@ export function forAgent<T>(value: T): T {
         return [k, walk(x, k)]
       })
     )
+    // An item of a flow drawn a few pixels from its place (C2.2): said plainly, in px as the author writes them.
+    const nudge = key === 'html' ? nudgeOf(o['style'] as Record<string, string> | undefined) : null
+    return nudge ? { ...out, nudge: { x: nudge.x, y: nudge.y, unit: 'px', by: nudge.by === 'translate' ? 'translate' : 'position: relative; left/top' } } : out
   }
   return walk(value, null) as T
 }

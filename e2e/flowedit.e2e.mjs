@@ -1,5 +1,5 @@
-// Editing flow layouts by hand (spec I5) on the HTML deck fixture: reorder, place freely, resize, sizes,
-// the Layout panel, class styles, and text that grows its box.
+// Editing flow layouts by hand (spec I5, cleanup C2.2) on the HTML deck fixture: what a press picks, nudge,
+// reorder with Alt, place freely, resize, sizes, the Layout panel, class styles, and text that grows its box.
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -58,11 +58,19 @@ const slide2 = () => read().slides[1]
 const node = (id, list = slide2().components) => { for (const c of list) { if (c.id === id) return c; if (c.children) { const f = node(id, c.children); if (f) return f } } return null }
 const kids = (id) => node(id).children.map((c) => c.id)
 const rectOf = (id) => inSlide((root, el, a) => { const b = el(a).getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height } }, id)
-/** From the top level: a double click per level down to the object (1 = a card of the grid, 2 = inside a card). */
+/**
+ * From the top level: 1 = a press (it passes through the grid, which draws nothing, and picks the card),
+ * 2 = a double click (one level further in: the object inside the card).
+ */
 const pick = async (id, depth) => {
   for (let i = 0; i < 4; i++) { await win.keyboard.press('Escape'); await wait(60) }
-  for (let i = 0; i < depth; i++) { await win.mouse.dblclick(...(await middle(id))); await wait(250) }
+  if (depth === 1) await win.mouse.click(...(await middle(id)))
+  if (depth === 2) await win.mouse.dblclick(...(await middle(id)))
+  await wait(250)
 }
+const hovered = () => win.locator('main.canvas .html-overlay .html-hover').evaluateAll((els) => els.map((e) => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height } }))
+const near = (r, q, d = 1.5) => Math.abs(r.x - q.x) < d && Math.abs(r.y - q.y) < d && Math.abs(r.w - q.w) < d && Math.abs(r.h - q.h) < d
+const crumbs = () => win.locator('.breadcrumb').innerText().catch(() => '')
 const shot = (name) => win.screenshot({ path: join(outputDir, name) })
 /** Press, move in small steps, and either release or call `during` first. */
 const dragFrom = async ([x0, y0], [x1, y1], { alt = false, during, steps = 12 } = {}) => {
@@ -84,14 +92,84 @@ await win.locator('.thumb').nth(1).click()
 await until(async () => (await rawInSlide((root) => !!root?.querySelector('[data-ss-id="card-c"]'))) === true)
 await wait(300)
 
-// ---------- reorder: the cards of the grid
+// ---------- what a press picks (C2.2): it passes through wrappers that draw nothing
+await win.mouse.move(...(await middle('h3-b')))
+await wait(200)
+const hov = await hovered()
+t.ok('before the press, the hover outline shows the card a press would pick, not the grid', hov.length === 1 && near(hov[0], await rectOf('card-b')), JSON.stringify(hov))
+await win.mouse.click(...(await middle('h3-b')))
+await wait(300)
+t.equal('a press on the heading of a card picks the card (the grid draws nothing)', await selected(), ['card-b'])
+t.match('the breadcrumb shows the group it passed through (the grid)', await crumbs(), /^Slide 2\s*›\s*Group$/)
 await win.mouse.dblclick(...(await middle('h3-b')))
 await wait(300)
-t.equal('a double click enters the grid with the card selected', await selected(), ['card-b'])
+t.equal('a double click goes one level in: the heading', await selected(), ['h3-b'])
+await win.keyboard.press('Escape'); await wait(200)
+t.equal('Esc goes one level out: the card', await selected(), ['card-b'])
+await win.keyboard.press('Escape'); await wait(200)
+t.equal('Esc again: the grid it passed through', await selected(), ['grid-2'])
+await win.keyboard.press('Escape'); await wait(200)
+
+// ---------- nudge (C2.2): a plain drag moves a card a few pixels; the layout stays as it is
+await pick('h3-b', 1)
+const [na0, nb0, nc0] = [await rectOf('card-a'), await rectOf('card-b'), await rectOf('card-c')]
+const sc = nb0.w / (await inSlide((root, el) => el('card-b').offsetWidth))
+let nudgeHint = ''
+await dragFrom([nb0.x + nb0.w / 2, nb0.y + 20], [nb0.x + nb0.w / 2 + 30, nb0.y + 20 + 12], { during: async () => { nudgeHint = await win.locator('main.canvas [data-flow-hint]').innerText().catch(() => ''); await shot('flow-nudging.png') } })
+t.equal('while nudging, the hint says the layout stays, and how to move it to another slot', nudgeHint, 'Nudged: the layout stays as it is · hold Alt to move it to another slot')
+t.ok('a plain drag nudges: an inline translate in slide pixels', await until(() => /^-?[\d.]+px -?[\d.]+px$/.test(node('card-b').html.style?.translate ?? '')), JSON.stringify(node('card-b').html.style))
+const nb1 = await rectOf('card-b')
+t.ok('the card is drawn where it was dropped', Math.abs(nb1.x - (nb0.x + 30)) < 2 && Math.abs(nb1.y - (nb0.y + 12)) < 2, JSON.stringify({ nb0, nb1 }))
+t.ok('the order and the other cards stay as they were', kids('grid-2').join() === 'card-a,card-b,card-c' && near(await rectOf('card-a'), na0) && near(await rectOf('card-c'), nc0))
+t.equal('nothing of the drag is left (no copy, nothing faint)', await rawInSlide((root) => root.querySelectorAll('[data-ss-ghost], [data-ss-lifted]').length), 0)
+await pickTab('Object')
+const nudgedRow = win.locator('.props [data-nudged]')
+t.ok('Properties says it is nudged, by how much', await until(async () => /^-?\d+, -?\d+$/.test(await nudgedRow.innerText())), await nudgedRow.innerText().catch(() => ''))
+await nudgedRow.scrollIntoViewIfNeeded()
+await shot('flow-nudged.png')
+const tx = () => (node('card-b').html.style?.translate ?? '0px 0px').split(' ').map(parseFloat)
+const [tx0, ty0] = tx()
+t.ok('it is the drag in slide pixels', Math.abs(tx0 - 30 / sc) < 1 && Math.abs(ty0 - 12 / sc) < 1, JSON.stringify({ tx0, ty0, sc }))
+await win.mouse.move(5, 5)
+await win.keyboard.press('ArrowRight')
+t.ok('the arrow key nudges it 10 slide pixels, as with every object', await until(() => Math.abs(tx()[0] - (tx0 + 10)) < 0.2), JSON.stringify(tx()))
+await win.keyboard.press('Shift+ArrowDown')
+t.ok('Shift with an arrow key: 1 pixel', await until(() => Math.abs(tx()[1] - (ty0 + 1)) < 0.2), JSON.stringify(tx()))
+await win.locator('.props').getByRole('button', { name: 'Reset' }).click()
+t.ok('Reset takes the nudge away', await until(() => node('card-b').html.style === undefined))
+t.ok('and the card is back in its place', await until(async () => near(await rectOf('card-b'), nb0)))
+// Several at once: one drag, one undo step.
+await win.keyboard.down('Shift'); await win.mouse.click(...(await middle('h3-a'))); await win.keyboard.up('Shift')
+await wait(200)
+const selNow = (await selected()).sort()
+t.ok('Shift adds the first card to the selection', selNow.join() === 'card-a,card-b', JSON.stringify(selNow))
+const nb2 = await rectOf('card-b')
+await dragFrom([nb2.x + nb2.w / 2, nb2.y + 20], [nb2.x + nb2.w / 2 - 20, nb2.y + 20 + 16])
+t.ok('a selection nudges together', await until(() => !!node('card-a').html.style?.translate && node('card-a').html.style.translate === node('card-b').html.style?.translate), JSON.stringify([node('card-a').html.style, node('card-b').html.style]))
+await s.menu('undo')
+t.ok('one undo takes back both', await until(() => node('card-a').html.style === undefined && node('card-b').html.style === undefined))
+// Place freely on a nudged card: it starts from where it is drawn, and the nudge goes.
+await pick('h3-a', 1)
+const na1 = await rectOf('card-a')
+await dragFrom([na1.x + na1.w / 2, na1.y + 20], [na1.x + na1.w / 2 + 24, na1.y + 20 + 24])
+await until(() => !!node('card-a').html.style?.translate)
+const na2 = await rectOf('card-a')
+await pickTab('Object')
+await win.locator('.props').getByRole('button', { name: 'Place freely' }).click()
+t.ok('Place freely on a nudged card: placed freely, the nudge dropped', await until(() => node('card-a').html.style?.position === 'absolute' && node('card-a').html.style?.translate === undefined), JSON.stringify(node('card-a').html.style))
+t.ok('it stays where it was drawn', await until(async () => near(await rectOf('card-a'), na2, 2)), JSON.stringify({ na2, now: await rectOf('card-a') }))
+await shot('flow-nudge.png')
+await s.menu('undo'); await s.menu('undo')
+t.ok('undo twice: back in the grid, not nudged', await until(() => node('card-a').html.style === undefined))
+
+// ---------- reorder with Alt: the cards of the grid
+await pick('h3-b', 1)
+t.equal('a press picks the card', await selected(), ['card-b'])
 const a = await rectOf('card-a')
 const b = await rectOf('card-b')
 let during = {}
 await dragFrom([b.x + b.w / 2, b.y + 20], [a.x + 30, a.y + a.h / 2], {
+  alt: true,
   during: async () => {
     during = {
       line: await win.locator('main.canvas [data-flow-line]').count(),
@@ -105,7 +183,7 @@ await dragFrom([b.x + b.w / 2, b.y + 20], [a.x + 30, a.y + a.h / 2], {
 })
 t.equal('while dragging: the insertion line shows', during.line, 1)
 t.equal('the group says what layout it is', during.tag, 'Grid · 3 columns')
-t.match('a hint says where it goes and that Alt places it freely', during.hint, /^Drop to move it to place 1 · hold Alt to place it freely$/)
+t.equal('a hint says where it goes', during.hint, 'Drop to move it to place 1')
 t.equal('a copy is lifted off and its place stays faint', [during.ghost, during.lifted], [1, 'card-b'])
 t.ok('dropping before the first card moves it there', await until(() => kids('grid-2').join() === 'card-b,card-a,card-c'))
 t.equal('nothing of the drag is left on the slide', await rawInSlide((root) => root.querySelectorAll('[data-ss-ghost], [data-ss-lifted]').length), 0)
@@ -114,10 +192,11 @@ await s.menu('undo')
 t.ok('undo puts it back in one step', await until(() => kids('grid-2').join() === 'card-a,card-b,card-c'))
 
 // ---------- a drag that is interrupted (Tony, Windows: a screenshot tool took the pointer mid-drag)
-/** Press on card B and carry it a little, without releasing. */
+/** Press on card B and carry it a little with Alt (a lifted copy), without releasing. */
 const pressAndCarry = async () => {
   const bb = await rectOf('card-b')
   await win.mouse.move(bb.x + bb.w / 2, bb.y + 20); await win.mouse.down()
+  await win.keyboard.down('Alt')
   for (let i = 1; i <= 6; i++) { await win.mouse.move(bb.x + bb.w / 2 - i * 20, bb.y + 20 + i * 4); await wait(16) }
   await wait(120)
 }
@@ -128,7 +207,7 @@ for (const [what, fire] of [['the window loses focus', () => win.evaluate(() => 
   const lifted = await leftOver()
   await fire(); await wait(150)
   const left = await leftOver()
-  await win.mouse.up(); await wait(250)
+  await win.mouse.up(); await win.keyboard.up('Alt'); await wait(250)
   t.equal(`interrupted (${what}): the drag ends as Esc does, nothing is left and nothing moved`, [lifted, left, kids('grid-2').join()], [2, 0, 'card-a,card-b,card-c'])
 }
 // Another slide mid-drag: the lifted copy belongs to the slide it started on, and never shows on another.
@@ -137,7 +216,7 @@ await pressAndCarry()
 await win.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true })))
 await win.locator('.thumb').first().evaluate((e) => e.click()); await wait(300)
 t.equal('another slide mid-drag: nothing of the drag shows there', await leftOver(), 0)
-await win.mouse.up(); await wait(200)
+await win.mouse.up(); await win.keyboard.up('Alt'); await wait(200)
 await win.locator('.thumb').nth(1).click(); await wait(400)
 t.equal('and nothing is left on the slide it started on', [await leftOver(), kids('grid-2').join()], [0, 'card-a,card-b,card-c'])
 // Safety net: a lifted copy left in the slide by anything else goes at the next drawing when no drag is on.
@@ -147,21 +226,21 @@ t.equal('a stray lifted copy is taken away at the next drawing', await leftOver(
 // The next drag works as before.
 const a2 = await rectOf('card-a')
 const b2 = await rectOf('card-b')
-await dragFrom([b2.x + b2.w / 2, b2.y + 20], [a2.x + 30, a2.y + a2.h / 2])
+await dragFrom([b2.x + b2.w / 2, b2.y + 20], [a2.x + 30, a2.y + a2.h / 2], { alt: true })
 t.ok('after an interrupted drag, the next one works', await until(() => kids('grid-2').join() === 'card-b,card-a,card-c'))
 await s.menu('undo')
 await until(() => kids('grid-2').join() === 'card-a,card-b,card-c')
 
 // ---------- between groups: a heading from one card into another
 await pick('h3-a', 2)
-t.equal('two double clicks reach the heading in the first card', await selected(), ['h3-a'])
+t.equal('a double click reaches the heading in the first card', await selected(), ['h3-a'])
 const pc = await rectOf('p-c')
-await dragFrom(await middle('h3-a'), [pc.x + pc.w / 2, pc.y + 4])
+await dragFrom(await middle('h3-a'), [pc.x + pc.w / 2, pc.y + 4], { alt: true })
 t.ok('dragged onto the third card, the heading moves into it, before its text', await until(() => kids('card-c').join() === 'icon-c,h3-c,h3-a,p-c' && kids('card-a').join() === 'icon-a,p-a'))
 await s.menu('undo')
 t.ok('undo takes it back to its own card', await until(() => kids('card-a').join() === 'icon-a,h3-a,p-a'))
 
-// ---------- Alt: out of the flow, where it was dropped
+// ---------- Alt-drag: the Windows menu bar; then Place freely (in Properties only)
 await pick('h3-c', 1)
 t.equal('the third card is selected', await selected(), ['card-c'])
 // Alt on Windows: the main process swallows the Alt key-up that ends an Alt-drag (before-input-event), so the
@@ -176,14 +255,22 @@ const altInput = (type) => s.app.evaluate(({ BrowserWindow }, type) => {
 }, type)
 const c0 = await rectOf('card-c')
 let altHint = ''
-await dragFrom([c0.x + c0.w / 2, c0.y + c0.h / 2], [c0.x + c0.w / 2 - 60, c0.y + c0.h / 2 + 260], { alt: true, during: async () => { altHint = await win.locator('main.canvas [data-flow-hint]').innerText().catch(() => ''); await altInput('keyDown') } })
-t.equal('holding Alt, the hint says it will be placed freely', altHint, 'Drop to place it here, outside the layout')
-t.ok('dropped with Alt, it is placed freely (left/top)', await until(() => node('card-c').html.style?.position === 'absolute'))
+// Carried a little within its own place: Alt shows where it would go, and dropping there changes nothing.
+await dragFrom([c0.x + c0.w / 2, c0.y + c0.h / 2], [c0.x + c0.w / 2 + 40, c0.y + c0.h / 2 + 10], { alt: true, during: async () => { altHint = await win.locator('main.canvas [data-flow-hint]').innerText().catch(() => ''); await altInput('keyDown') } })
+t.match('holding Alt, the hint says which slot it goes to', altHint, /^Drop to move it to place \d+$/)
+t.equal('dropped in its own slot: nothing changes', [kids('grid-2').join(), node('card-c').html.style], ['card-a,card-b,card-c', undefined])
 t.equal('the Alt key-up after an Alt-drag is swallowed, so the Windows menu bar does not take focus', await altInput('keyUp'), true)
 await altInput('keyDown')
 t.equal('outside a drag, Alt passes as usual (it still opens the menu)', await altInput('keyUp'), false)
+await pickTab('Object')
+await win.locator('.props').getByRole('button', { name: 'Place freely' }).click()
+t.ok('Place freely in Properties: placed freely (left/top)', await until(() => node('card-c').html.style?.position === 'absolute'))
+t.ok('it stays where it was', await until(async () => near(await rectOf('card-c'), c0, 2)))
+const top0 = node('card-c').html.style.top
+await dragFrom(await middle('card-c'), [(await middle('card-c'))[0] - 60, (await middle('card-c'))[1] + 260])
+await until(() => node('card-c').html.style.top !== top0)
 const c1 = await rectOf('card-c')
-t.ok('it shows where it was dropped', Math.abs(c1.x - (c0.x - 60)) < 3 && Math.abs(c1.y - (c0.y + 260)) < 3, JSON.stringify({ c0, c1 }))
+t.ok('dragged, it shows where it was dropped', Math.abs(c1.x - (c0.x - 60)) < 3 && Math.abs(c1.y - (c0.y + 260)) < 3, JSON.stringify({ c0, c1 }))
 t.ok('it keeps its size', Math.abs(c1.w - c0.w) < 1.5 && Math.abs(c1.h - c0.h) < 1.5)
 t.ok('the other cards close the gap', await until(async () => (await rectOf('card-a')).x < c0.x))
 await shot('flow-placed.png')
@@ -191,7 +278,7 @@ await shot('flow-placed.png')
 // ---------- a placed card moves by left/top
 const left0 = parseFloat(node('card-c').html.style.left)
 await dragFrom(await middle('card-c'), [(await middle('card-c'))[0] + 80, (await middle('card-c'))[1]])
-t.ok('dragging a placed card changes its left', await until(() => Math.abs(parseFloat(node('card-c').html.style.left) - (left0 + 80 / (c0.w / 432 * 1))) < 30))
+t.ok('dragging a placed card changes its left', await until(() => Math.abs(parseFloat(node('card-c').html.style.left) - (left0 + 80 / (c0.w / 432 * 1))) < 30), JSON.stringify({ left0, now: node('card-c').html.style, w: c0.w, sel: await selected() }))
 const c2 = await rectOf('card-c')
 t.ok('and it shows there', Math.abs(c2.x - (c1.x + 80)) < 3, JSON.stringify({ c1, c2 }))
 
@@ -209,16 +296,14 @@ t.ok('the width is now fixed, in slide pixels, counting its padding', await unti
 const b1 = await rectOf('card-b')
 t.ok('and the card is that much narrower', Math.abs(b1.w - (b0.w - 100)) < 3, JSON.stringify({ b0: b0.w, b1: b1.w, scale }))
 
-await s.menu('undo')
-await s.menu('undo')
-await s.menu('undo')
-t.ok('undo three times: the card is back in the grid, unmoved and its own width gone', await until(() => node('card-c').html.style === undefined && node('card-b').html.style === undefined))
+for (let i = 0; i < 4; i++) { await s.menu('undo'); await wait(80) }
+t.ok('undo four times: the card is back in the grid, unmoved and its own width gone', await until(() => node('card-c').html.style === undefined && node('card-b').html.style === undefined))
 
 // ---------- the Layout panel of a flow group
-await pick('h3-a', 0)
-await win.mouse.click(...(await middle('h3-a')))
+await pick('h3-a', 1)
+await win.keyboard.press('Escape')
 await wait(300)
-t.equal('a click selects the grid', await selected(), ['grid-2'])
+t.equal('a click picks the card, Esc goes out to the grid', await selected(), ['grid-2'])
 await pickTab('Object')
 const panel = (title) => win.locator('.props .prop-panel').filter({ has: win.locator('.prop-panel-head', { hasText: title }) })
 t.ok('the Layout panel shows, from the style sheet', await until(async () => (await panel('Layout').count()) === 1 && /from the style sheet/.test(await panel('Layout').innerText())))

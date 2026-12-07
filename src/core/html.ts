@@ -283,3 +283,66 @@ export function sizeModeOf(style: Record<string, string> | undefined, dim: 'widt
   const self = parent === 'grid' && dim === 'width' ? 'justify-self' : 'align-self'
   return s[self] === 'stretch' ? 'fill' : null
 }
+
+/**
+ * A nudge (cleanup C2.2): an item of a flow layout drawn a few pixels from its place, without changing the
+ * layout. A box moves with `translate`; an inline box, which `translate` does not move, with position:
+ * relative and left/top. One with its own position (absolute, fixed, sticky) is not nudged: Place freely is for that.
+ */
+export interface NudgeBase {
+  display: string
+  position: string
+  translate: string
+  left: string
+  top: string
+}
+
+export const NUDGE_REFUSED = 'This one has its own position. Use Place freely in Properties to move it.'
+
+const pxOf = (v: string | undefined): number | null => {
+  if (v === undefined || v === '' || v === 'auto' || v === 'none') return 0
+  const m = /^(-?[\d.]+)px$/.exec(v.trim())
+  return m ? parseFloat(m[1]!) : null
+}
+const round1 = (n: number): number => Math.round(n * 10) / 10
+
+/** Where an item is nudged to, from its inline style; null when it is not nudged. */
+export function nudgeOf(style: Record<string, string> | undefined): { x: number; y: number; by: 'translate' | 'offset' } | null {
+  const t = style?.['translate']
+  if (t) {
+    const [a, b] = t.trim().split(/\s+/)
+    const x = pxOf(a)
+    const y = pxOf(b ?? '0px')
+    if (x !== null && y !== null && (x !== 0 || y !== 0)) return { x, y, by: 'translate' }
+  }
+  if (style?.['position'] === 'relative' && (style['left'] || style['top'])) {
+    const x = pxOf(style['left'])
+    const y = pxOf(style['top'])
+    if (x !== null && y !== null && (x !== 0 || y !== 0)) return { x, y, by: 'offset' }
+  }
+  return null
+}
+
+/** The style overrides that nudge an item by dx, dy slide pixels more, from what it shows now (its computed style). */
+export function nudgeStyle(now: NudgeBase, dx: number, dy: number): Record<string, string | null> | { refused: string } {
+  if (now.position === 'absolute' || now.position === 'fixed' || now.position === 'sticky' || now.display === 'contents' || now.display === 'none') return { refused: NUDGE_REFUSED }
+  if (now.display === 'inline') {
+    const rel = now.position === 'relative'
+    const x = rel ? pxOf(now.left) : 0
+    const y = rel ? pxOf(now.top) : 0
+    if (x === null || y === null) return { refused: NUDGE_REFUSED }
+    const nx = round1(x + dx)
+    const ny = round1(y + dy)
+    return nx === 0 && ny === 0 ? { left: null, top: null } : { position: 'relative', left: `${nx}px`, top: `${ny}px` }
+  }
+  const [a, b] = now.translate.trim().split(/\s+/)
+  const x = pxOf(a)
+  const y = pxOf(now.translate === 'none' ? '0px' : (b ?? '0px'))
+  if (x === null || y === null) return { refused: 'Its move is not in pixels, so it cannot be nudged here. Change it in Properties.' }
+  const nx = round1(x + dx)
+  const ny = round1(y + dy)
+  return nx === 0 && ny === 0 ? { translate: null } : { translate: `${nx}px ${ny}px` }
+}
+
+/** The overrides that take a nudge away. */
+export const unnudge = (by: 'translate' | 'offset'): Record<string, null> => (by === 'translate' ? { translate: null } : { left: null, top: null })
