@@ -114,6 +114,16 @@ const tray = (app, fn) => app.evaluate((_e, f) => {
   await s.menu('addSlide')
   t.ok("the person's own change closes the note", await until(async () => !(await toast.isVisible())))
 
+  // Claude changes something while hidden, then takes it back with its undo tool: undo goes back through the
+  // history, so the deck on return is the very one from the hide, and the note says so.
+  await s.closeWindow()
+  await until(async () => (await visible(app)) === false)
+  const r3 = await call('add_image', { slideId, data: PNG, mime: 'image/png', name: 'undone in the tray' })
+  const u = await call('undo')
+  t.ok('in the tray: Claude changes, then undoes its change', !r3.isError && !u.isError && JSON.parse(u.content[0].text).undone === 'add picture undone in the tray', textOf(u))
+  await tray(app, 'open')
+  t.ok('back: the note says the presentation is as it was before', await until(async () => (await toast.isVisible()) && /The presentation is as it was before\./.test(await toast.innerText())), await toast.innerText().catch(() => ''))
+
   // R8: a question that needs the person brings the window back.
   const figures = mkdtempSync(join(tmpdir(), 'scistage-figures-'))
   writeFileSync(join(figures, 'fig.png'), Buffer.from(PNG, 'base64'))

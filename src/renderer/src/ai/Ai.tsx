@@ -7,6 +7,7 @@ import { measureMedia } from '../mediaTools'
 import { batchLabel, changedObjects, runBatch, touchedSlides, type BatchCommand } from '../../../mcp/batch'
 import type { DesktopInfo, McpInfo, McpState } from '../../../mcp/protocol'
 import { consentRefusal, waitText } from '../../../mcp/consent'
+import { claudeUndo } from '../../../mcp/undo'
 import { trayChanges, trayToast, type TrayChanges } from '@core/tray'
 import { Button, Chip, ContextMenu, Dialog, Icon, Toggle, type MenuItem } from '../ui'
 import { activeEditor } from '../components/RichEditor'
@@ -48,6 +49,8 @@ export interface ActivityEntry {
   /** The deck right after the batch: "Undo this" works while this is still what is showing. */
   after: Deck
   owner: number | null
+  /** Claude's undo of an earlier change: shown, but nothing to take back ("Undo this" stays off). */
+  undid?: true
 }
 
 /** Writes wait this long for the user to finish typing or dragging, then give up (spec M1, section 3). */
@@ -85,6 +88,8 @@ export function useAi(host: AiHost) {
   }
   /** The deck from before Claude's first change since it connected, for "Undo everything since Claude connected". */
   const mark = useRef<{ deck: Deck; owner: number | null } | null>(null)
+  /** The deck after each change Claude made in this connection, oldest first: what its `undo` tool may take back. */
+  const mine = useRef<{ decks: Deck[]; owner: number | null }>({ decks: [], owner: null })
   const editTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const nextKey = useRef(1)
   /** "Claude wants to use a picture from your PC" (spec M2, 1.2), while it waits for the person. */
@@ -103,7 +108,10 @@ export function useAi(host: AiHost) {
     return window.scistage.onMcpState((s) => {
       setState((old) => {
         // A new connection starts a new "since Claude connected".
-        if ((old?.clients ?? 0) === 0 && s.clients > 0) mark.current = null
+        if ((old?.clients ?? 0) === 0 && s.clients > 0) {
+          mark.current = null
+          mine.current = { decks: [], owner: null }
+        }
         return s
       })
     })
@@ -149,6 +157,8 @@ export function useAi(host: AiHost) {
     const next = commit(before, r.deck, null, Date.now(), label)
     h.histRef.current = next
     h.setHist(next)
+    if (mine.current.owner !== before.owner) mine.current = { decks: [], owner: before.owner }
+    mine.current.decks.push(r.deck)
     const t = tray.current
     if (t) {
       t.changes = trayChanges(t.changes, { type: 'change' })
@@ -169,6 +179,40 @@ export function useAi(host: AiHost) {
     if (editTimer.current) clearTimeout(editTimer.current)
     editTimer.current = setTimeout(() => setEditing(null), 1800)
     return { ok: true, deckJson: serializeDeck(r.deck), results: r.results, touched }
+  }, [])
+
+  /** The `undo` tool: Claude's own latest change in this connection, through the history (claudeUndo). */
+  const undoMine = useCallback(async (): Promise<unknown> => {
+    const start = Date.now()
+    while (hostRef.current.busy || activeEditor()) {
+      if (Date.now() - start > BUSY_WAIT_MS) return { ok: false, error: 'The user is editing right now, try again in a moment.' }
+      await sleep(100)
+    }
+    const h = hostRef.current
+    if (h.view !== 'editor') return { ok: false, error: 'No presentation is open in SciStage.' }
+    if (h.viewingMessage) return { ok: false, error: `${h.viewingMessage} (The user is looking at an old version; ask them to go back to the current one.)` }
+    if (h.readOnly) return { ok: false, error: 'This presentation is read-only here, so nothing can be undone.' }
+    const before = h.histRef.current
+    const decks = mine.current.owner === before.owner ? mine.current.decks : []
+    const r = claudeUndo(before, decks)
+    if (!r.ok) return r
+    mine.current = { decks: r.mine, owner: before.owner }
+    h.histRef.current = r.history
+    h.setHist(r.history)
+    // In the tray, an undo is one more change by Claude: it goes back through the history, so undoing everything
+    // done while hidden ends on the very deck from hide time, and the note says the presentation is as before.
+    const t = tray.current
+    if (t) {
+      t.changes = trayChanges(t.changes, { type: 'change' })
+      window.scistage.trayChanges(t.changes.count)
+    }
+    setTrayReturn((n) => (n && n.owner === before.owner && n.after === before.present ? { ...n, count: n.count + 1, after: r.history.present } : n))
+    const touched = touchedSlides(before.present, r.history.present)
+    const numbers = touched.map((id) => r.history.present.slides.findIndex((s) => s.id === id) + 1 || before.present.slides.findIndex((s) => s.id === id) + 1)
+    // In the Activity list, where the person sees Claude's changes: the undo is a change of its own.
+    setActivity((a) => [{ key: nextKey.current++, time: new Date(), label: `Undid: ${r.label}`, slides: numbers, after: r.history.present, owner: before.owner, undid: true as const }, ...a].slice(0, 100))
+    h.notify(`Claude undid: ${r.label}`)
+    return { ok: true, undone: r.label, deckJson: serializeDeck(r.history.present), touched }
   }, [])
 
   useEffect(
@@ -224,6 +268,7 @@ export function useAi(host: AiHost) {
           return
         }
         if (kind === 'run') return void run((args ?? {}) as { label?: unknown; commands?: unknown }).then(reply)
+        if (kind === 'undo') return void undoMine().then(reply)
         if (kind === 'select') {
           const a = (args ?? {}) as { slideId?: unknown; ids?: unknown }
           if (h.view !== 'editor') return reply({ ok: false, error: 'No presentation is open in SciStage.' })
@@ -240,12 +285,13 @@ export function useAi(host: AiHost) {
         }
         reply(null)
       }),
-    [run]
+    [run, undoMine]
   )
 
   const h = host
   const latest = activity[0]
-  const canUndoLatest = !!latest && h.histRef.current.present === latest.after
+  // An entry for Claude's own undo has nothing to take back: Ctrl+Y (redo) brings the change back.
+  const canUndoLatest = !!latest && !latest.undid && h.histRef.current.present === latest.after
   const undoLatest = (): void => {
     if (!canUndoLatest) return
     const next = undo(h.histRef.current)
@@ -457,7 +503,7 @@ export function AiActivityDialog({ ai, onClose }: { ai: Ai; onClose: () => void 
               <span className="ai-label">{e.label.replace(/^Claude: /, '')}</span>
               <span className="ai-slides">{e.slides.length === 0 ? 'Presentation' : e.slides.length === 1 ? `Slide ${e.slides[0]}` : `Slides ${e.slides.join(', ')}`}</span>
               {i === 0 && (
-                <Button variant="outline" size={28} disabled={!ai.canUndoLatest} onClick={ai.undoLatest} tooltip={ai.canUndoLatest ? 'Take back this change' : 'Something changed after this, so use Ctrl+Z instead'}>
+                <Button variant="outline" size={28} disabled={!ai.canUndoLatest} onClick={ai.undoLatest} tooltip={ai.canUndoLatest ? 'Take back this change' : e.undid ? 'Claude already took this change back; Ctrl+Y brings it back' : 'Something changed after this, so use Ctrl+Z instead'}>
                   Undo this
                 </Button>
               )}

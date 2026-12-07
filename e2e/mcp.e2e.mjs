@@ -58,7 +58,7 @@ t.ok('off by default: no connection file', !existsSync(connection))
 const client = await newClient()
 const tools = (await client.listTools()).tools.map((x) => x.name)
 // Without an imported HTML deck open (here SciStage can't even be asked yet), get_styles is not offered (N2).
-t.equal('the bridge lists the tools', tools, ['get_guide', 'get_deck', 'get_slide', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'create_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
+t.equal('the bridge lists the tools', tools, ['get_guide', 'get_deck', 'get_slide', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'undo', 'create_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
 let r = await call(client, 'get_deck')
 t.ok('off: a call says SciStage is not reachable', r.isError && /not reachable/.test(textOf(r)), textOf(r))
 
@@ -302,7 +302,7 @@ await call(client, 'run_commands', { label: 'Remove the test clicks', commands: 
 // ---------- fixes from the AI trial (design/ai-build-trial.md): the guide's limits are check_slide's, the results
 // example fills a layout's boxes in one batch, titles are drawn semibold, cards line up, replace_media keeps the name.
 {
-  t.ok('get_guide: the limits are filled in, the same numbers check_slide uses', !guideText.includes('{{') && /never below 28 px/.test(guideText) && /at least 80 px on every side/.test(guideText) && /top 40% of the slide/.test(guideText))
+  t.ok('get_guide: the limits are filled in, the same numbers check_slide uses', !guideText.includes('{{') && /never below 28 px/.test(guideText) && /at least 80 px on every side/.test(guideText) && /top 50% of the slide/.test(guideText))
   const blocks = [...guideText.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1])
   const results = blocks.find((b) => b.includes('$1.placeholders.title'))
   r = await call(client, 'run_commands', { label: 'Add results slide', commands: JSON.parse(results.replaceAll('<id>', firstSlide)) })
@@ -338,6 +338,36 @@ await call(client, 'run_commands', { label: 'Remove the test clicks', commands: 
   r = await call(client, 'replace_media', { objectId: robot.id, data: Buffer.from(readFileSync(fixture('photo.png'))).toString('base64'), mime: 'image/png' })
   t.ok('replace_media without a name keeps the name given at add_image', !r.isError && /-Robot-setup\.png$/.test(json(r).src), textOf(r))
   await call(client, 'run_commands', { label: 'Remove the trial slides', commands: [{ id: 'slides.delete', params: { slideId: made.slideId } }, { id: 'slides.delete', params: { slideId: json(await call(client, 'get_deck')).slides[2].id } }] })
+}
+
+// ---------- undo for Claude: only its own latest change, never across the person's
+{
+  const titleNow = () => deckNow().title
+  const t0 = titleNow()
+  await call(client, 'run_commands', { label: 'Name it A', commands: [{ id: 'deck.set', params: { title: 'Title A' } }] })
+  await call(client, 'run_commands', { label: 'Name it B', commands: [{ id: 'deck.set', params: { title: 'Title B' } }] })
+  t.ok('Claude made two changes', await until(() => titleNow() === 'Title B'))
+  r = await call(client, 'undo')
+  t.ok('undo takes back Claude\'s latest change and names it', !r.isError && json(r).undone === 'Name it B' && (await until(() => titleNow() === 'Title A')), textOf(r))
+  r = await call(client, 'undo')
+  t.ok('…and again the one before', !r.isError && json(r).undone === 'Name it A' && (await until(() => titleNow() === t0)), textOf(r))
+  // A person's change on top: refused, and nothing changes.
+  await call(client, 'run_commands', { label: 'Name it C', commands: [{ id: 'deck.set', params: { title: 'Title C' } }] })
+  const slides = deckNow().slides.length
+  await s.menu('addSlide')
+  t.ok('the person adds a slide after Claude\'s change', await until(() => deckNow().slides.length === slides + 1))
+  r = await call(client, 'undo')
+  t.ok('undo refuses while the person\'s change is on top, and says so', r.isError && /", was not made by you/.test(textOf(r)) && deckNow().title === 'Title C' && deckNow().slides.length === slides + 1, textOf(r))
+  await s.menu('undo')
+  t.ok('once the person undoes their own change, Claude\'s is on top again', await until(() => deckNow().slides.length === slides))
+  r = await call(client, 'undo')
+  t.ok('…and Claude can take it back', !r.isError && json(r).undone === 'Name it C' && (await until(() => titleNow() === t0)), textOf(r))
+  // The person sees it where they see Claude's changes: an entry in AI activity, with nothing more to take back.
+  await win.locator('.ai-chip').click()
+  await win.getByRole('menuitem', { name: /^AI activity/ }).click()
+  const first = win.locator('ol.ai-activity li').first()
+  t.equal('AI activity: the undo is the latest entry, and "Undo this" is off for it', [await first.locator('.ai-label').innerText(), await first.getByRole('button', { name: 'Undo this' }).isDisabled()], ['Undid: Name it C', true])
+  await win.getByRole('button', { name: 'Close', exact: true }).click()
 }
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" onload="alert(1)"><script>alert(2)</script><rect width="400" height="300" fill="#1f6feb"/><image href="https://example.com/x.png"/></svg>'
 r = await call(client, 'add_image', { slideId: firstSlide, data: Buffer.from(svg).toString('base64'), mime: 'image/svg+xml', name: 'diagram', box: { x: 100, y: 100, w: 400, h: 300 } })

@@ -60,9 +60,9 @@ describe('the request format', () => {
 
 describe('the tool list', () => {
   it('has the tools of spec M1, each with an object schema', () => {
-    expect(TOOLS.map((t) => t.name)).toEqual(['get_guide', 'get_deck', 'get_slide', 'get_styles', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'create_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
+    expect(TOOLS.map((t) => t.name)).toEqual(['get_guide', 'get_deck', 'get_slide', 'get_styles', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'undo', 'create_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
     for (const t of TOOLS) expect(t.inputSchema.type).toBe('object')
-    expect(TOOLS.filter((t) => !t.readOnly).map((t) => t.name)).toEqual(['run_commands', 'create_presentation', 'add_image', 'add_video', 'replace_media', 'select'])
+    expect(TOOLS.filter((t) => !t.readOnly).map((t) => t.name)).toEqual(['run_commands', 'undo', 'create_presentation', 'add_image', 'add_video', 'replace_media', 'select'])
   })
 })
 
@@ -193,11 +193,14 @@ describe('check_slide rules', () => {
     const { d, s } = slide([text('n', 40, 300, 600, 100), text('b', 120, 260, 1680, 600)])
     expect(checkSlide(d, s).find((p) => p.id === 'n')?.message).toMatch(/closer than 80 px to the left edge/)
   })
-  it('advice: everything in the top 40 %, by where the words end when measured', () => {
+  it('advice: everything in the top half (TOP_SHARE), by where the words end when measured', () => {
     const title = { ...text('t', 120, 80, 1680, 110), role: 'title' }
     // Bullets in a tall box: the box reaches y 940, but its words end at y 380.
     expect(advice([title, text('b', 120, 240, 1680, 700)], { t: 180, b: 380 })).toEqual(['b:topHeavy'])
     expect(advice([title, text('b', 120, 240, 1680, 700)], { t: 180, b: 700 })).toEqual([])
+    // The first AI trial's outline: its words ended at 43 % of the slide (y 464), which 40 % missed.
+    expect(advice([title, text('b', 120, 240, 1680, 700)], { t: 180, b: 464 })).toEqual(['b:topHeavy'])
+    expect(advice([title, text('b', 120, 240, 1680, 700)], { t: 180, b: 541 })).toEqual([])
     // Unmeasured: the box counts.
     expect(advice([title, text('b', 120, 240, 1680, 700)])).toEqual([])
     // A slide with only its title is not "top-heavy".
