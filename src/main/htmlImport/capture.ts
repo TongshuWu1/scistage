@@ -72,6 +72,8 @@ export type ImportResult = { ok: true; deck: CapturedDeck; jsonFile: string; rep
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 /** How long a slide may keep moving (a fade, a build-up) before it is read anyway. */
 const QUIET_MS = 1500
+/** Files read at the same time while copying a deck's pictures, fonts and code. */
+const READ_AHEAD = 6
 
 /** The window the deck is opened in: hidden, sandboxed, no Node, no preload, nothing it may navigate to. */
 interface Hidden {
@@ -514,7 +516,8 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       // The clip is in page coordinates, so a deck that scrolls from slide to slide needs its scroll position.
       const at = await h.js<{ x: number; y: number }>('({ x: window.scrollX, y: window.scrollY })')
       const clip = { x: at.x, y: at.y, width: size.width, height: size.height, scale: 1 }
-      const shot = (await h.cdp('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: false })) as { data: string }
+      // optimizeForSpeed: still lossless PNG, about 3× quicker to make, about 2× bigger.
+      const shot = (await h.cdp('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, clip, captureBeyondViewport: false })) as { data: string }
       await h.js('window.__ss.showChrome()')
       shots.push(Buffer.from(shot.data, 'base64'))
       if (o.onEvent) {
@@ -550,6 +553,8 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     const copied = new Map<string, string>()
     const taken = new Set<string>()
     /** `always`: a data: address on an element (img src, video poster) becomes a file however small, so it can be a picture object. */
+    /** Files read ahead, several at a time; bring() still names and writes them one by one, in order, so names stay the same. */
+    const prefetched = new Map<string, ReturnType<typeof readUrl>>()
     async function bring(rawUrl: string, kindHint?: CapturedResource['kind'], always = false): Promise<string | null> {
       const key = rawUrl
       if (copied.has(key)) return copied.get(key)!
@@ -560,7 +565,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       // Flat in assets/: an asset reference in a deck is a file directly inside assets/ (AssetRef).
       const folder = ''
       try {
-        const { bytes, type } = await readUrl(rawUrl)
+        const { bytes, type } = await (prefetched.get(rawUrl) ?? readUrl(rawUrl))
         const ext = rawUrl.startsWith('data:') ? `.${(type.split('/')[1] ?? 'bin').replace(/[^\w]/g, '')}` : ''
         const name = assetName(rawUrl.startsWith('data:') ? `inline${ext}` : nameHint(rawUrl), taken, `file${ext}`)
         const rel = posix.join('assets', folder, name)
@@ -628,6 +633,18 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
 
     begin('copying resources')
     say('Copying pictures, fonts and code')
+    const ahead = [...new Set([...cssUrls, ...pageSlides.flatMap((p) => p.urls)])].filter((u) => !u.startsWith('data:'))
+    let next = 0
+    const reader = async (): Promise<void> => {
+      while (next < ahead.length) {
+        const u = ahead[next++]!
+        const p = readUrl(u)
+        p.catch(() => undefined)
+        prefetched.set(u, p)
+        await p.catch(() => undefined)
+      }
+    }
+    void Promise.all(Array.from({ length: READ_AHEAD }, reader))
     for (const u of cssUrls) await bring(u)
     for (const s of pageSlides) for (const u of s.urls) await bring(u, undefined, u.startsWith('data:'))
 

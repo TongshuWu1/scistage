@@ -294,7 +294,8 @@ export function setupPrintExport(): PrintExport {
           for (let i = 0; i < deck.slides.length; i++) {
             win.webContents.send('print:show', i)
             await ready(i)
-            const shot = (await win.webContents.debugger.sendCommand('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width, height, scale: 1 }, captureBeyondViewport: true })) as { data: string }
+            // For the import's pixel check only: still lossless, about 3× quicker, never kept in a deck.
+            const shot = (await win.webContents.debugger.sendCommand('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, clip: { x: 0, y: 0, width, height, scale: 1 }, captureBeyondViewport: true })) as { data: string }
             out.push(Buffer.from(shot.data, 'base64'))
           }
           return out
