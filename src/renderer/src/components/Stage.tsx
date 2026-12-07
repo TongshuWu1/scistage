@@ -294,7 +294,7 @@ export function Stage(props: {
   const still = (c: Component, extra = ''): React.JSX.Element => {
     const l = boundsOf(c)
     return (
-      <div key={c.id} className={`comp type-${c.type}${extra}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c) }}>
+      <div key={c.id} data-id={c.id} className={`comp type-${c.type}${extra}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c) }}>
         <Node c={c} turn={rotationOf(c)} showPlaceholder={false} videoMode={videoMode(c)} />
       </div>
     )
@@ -594,7 +594,7 @@ function Body({ c, turn, showPlaceholder, videoMode, onPreviewEnd }: { c: Compon
           {c.children.map((k) => {
             const l = boundsOf(k)
             return (
-              <div key={k.id} className={`comp type-${k.type}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(k) }}>
+              <div key={k.id} data-id={k.id} className={`comp type-${k.type}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(k) }}>
                 <Node c={k} turn={turn + rotationOf(k)} showPlaceholder={false} videoMode={videoMode === 'preview' ? 'still' : videoMode} />
               </div>
             )

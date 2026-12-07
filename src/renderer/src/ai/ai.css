@@ -1,0 +1,35 @@
+/* The AI connection: status chip, activity list, Connect dialog (spec M1). Colours come from theme/tokens.css. */
+
+.ai-chip.live .ui-chip svg { color: var(--accent); }
+.ai-chip.busy .ui-chip { border-color: var(--accent); color: var(--text); }
+.ai-chip.busy .ui-chip svg { animation: ai-pulse 0.9s ease-in-out infinite alternate; }
+@keyframes ai-pulse { from { opacity: 0.45; } }
+
+/* Objects Claude just changed: one accent outline that fades. */
+.comp.ai-flash { animation: ai-flash 1.2s ease-out; }
+@keyframes ai-flash {
+  0%, 35% { outline: calc(3px * var(--inv, 1)) solid var(--accent); outline-offset: calc(4px * var(--inv, 1)); }
+  100% { outline: calc(3px * var(--inv, 1)) solid transparent; outline-offset: calc(10px * var(--inv, 1)); }
+}
+
+.ai-empty { margin: 0; color: var(--text-muted); line-height: 1.5; }
+.ai-activity { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; }
+.ai-activity li { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: var(--sp-3); min-height: 40px; padding: 0 var(--sp-2); border-bottom: 1px solid var(--border); }
+.ai-activity li:last-child { border-bottom: 0; }
+.ai-time { color: var(--text-muted); font: 12px var(--font-code); white-space: nowrap; }
+.ai-label { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-slides { color: var(--text-muted); font-size: 12px; }
+
+.ui-dialog:has(.ai-connect), .ui-dialog:has(.ai-activity) { width: min(580px, calc(100vw - 48px)); }
+.ai-connect { display: flex; flex-direction: column; gap: var(--sp-3); }
+.ai-what, .ai-hint, .ai-note { margin: 0; color: var(--text-muted); line-height: 1.5; }
+.ai-error { margin: 0; color: var(--danger); }
+.ai-way { align-self: stretch; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-sunken); }
+.ai-way.off { opacity: 0.55; }
+.ai-way h3 { margin: 0; color: var(--text); font: 600 13px var(--font-ui); }
+.ai-way p { margin: 0; color: var(--text-muted); }
+.ai-command { display: flex; align-items: flex-start; gap: var(--sp-2); width: 100%; }
+.ai-command code { flex: 1; min-width: 0; padding: var(--sp-2); border-radius: var(--r-sm); background: var(--bg-app); color: var(--text); font: 12px/1.45 var(--font-code); word-break: break-all; user-select: text; }
+
+/* "Connect an AI app…" at the bottom of the Home sidebar. */
+.home-side .home-ai { width: 100%; border: 0; background: none; text-align: left; margin-bottom: var(--sp-2); }

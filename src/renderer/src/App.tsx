@@ -27,6 +27,7 @@ import type { MediaActions, PropsCtx, TabId } from './properties/types'
 import { MiniToolbar } from './components/MiniToolbar'
 import { QuickWheel, type WheelColor, type WheelSlot } from './components/QuickWheel'
 import { captureVideoFrame, measureMedia } from './mediaTools'
+import { AiActivityDialog, AiChip, AiConnectDialog, useAi } from './ai/Ai'
 import { activeEditor, commitActiveEditor, onEditorChange, peekActiveEditor, RichEditor, type Committed } from './components/RichEditor'
 import { clearMark } from '@core/richtext'
 import { FormatBar } from './components/FormatBar'
@@ -164,6 +165,26 @@ export function App(): React.JSX.Element {
   const selectedItems = items.filter((c) => selectedIds.includes(c.id))
   /** The one selected object, or null when none or several are selected. */
   const selected = selectedItems.length === 1 ? selectedItems[0]! : null
+
+  // ---- the AI connection (spec M1): Claude's edits arrive through the main process ----
+  const [aiDialog, setAiDialog] = useState<'connect' | 'activity' | null>(null)
+  const ai = useAi({
+    view,
+    folder: pres?.folder ?? null,
+    readOnly: !!pres?.readOnly,
+    viewingMessage: preview ? `Viewing ${preview.entry.kind === 'manual' ? `V${preview.entry.n}` : 'an automatic version'}. Restore it to edit.` : null,
+    histRef,
+    setHist,
+    slideIndex: index,
+    selectedIds,
+    groupId: entered,
+    busy: stageBusy || editingId !== null || croppingId !== null,
+    goTo: (i, ids) => {
+      setSlideIndex(i)
+      setEnteredGroupId(null)
+      setSelectedIds(ids)
+    }
+  })
 
   /**
    * The one way the deck changes: run a command from src/core/commands.ts. The command is checked, run,
@@ -1068,7 +1089,9 @@ export function App(): React.JSX.Element {
     slideUp: () => slideMove(index, index - 1),
     slideDown: () => slideMove(index, index + 1),
     present: () => present(0),
-    presentCurrent: () => present(index)
+    presentCurrent: () => present(index),
+    aiConnect: () => setAiDialog('connect'),
+    aiActivity: () => setAiDialog('activity')
   }
 
   // Refs let the long-lived listeners below always call the latest handlers.
@@ -1104,7 +1127,7 @@ export function App(): React.JSX.Element {
     () =>
       window.scistage.onMenuAction((a) => {
         // On the Home screen only New and Open mean anything.
-        if (!live.current.presenting && (live.current.view === 'editor' || a === 'new' || a === 'open')) actionsRef.current[a]?.()
+        if (!live.current.presenting && (live.current.view === 'editor' || a === 'new' || a === 'open' || a === 'aiConnect')) actionsRef.current[a]?.()
       }),
     []
   )
@@ -1502,14 +1525,22 @@ export function App(): React.JSX.Element {
     </Dialog>
   )
 
+  const aiDialogs =
+    aiDialog === 'connect' ? (
+      <AiConnectDialog onClose={() => setAiDialog(null)} onState={ai.setState} />
+    ) : aiDialog === 'activity' ? (
+      <AiActivityDialog ai={ai} onClose={() => setAiDialog(null)} />
+    ) : null
+
   if (starting) return <div className="app" />
 
   if (view === 'home')
     return (
       <>
         <UpdateBanner status={update} onDismiss={() => setUpdate({ state: 'idle' })} />
-        <Home version={version} busy={opening} error={homeError} onNew={newPresentation} onOpen={open} onOpenItem={openListed} onOpenDropped={openDropped} />
+        <Home version={version} busy={opening} error={homeError} onNew={newPresentation} onOpen={open} onOpenItem={openListed} onOpenDropped={openDropped} onConnectAi={() => setAiDialog('connect')} />
         {dialogs}
+        {aiDialogs}
       </>
     )
 
@@ -1549,6 +1580,7 @@ export function App(): React.JSX.Element {
         {/* The workspace tabs come back when there is a second workspace (the Animation Studio). */}
         <div className="center" />
         <div className="right">
+          <AiChip ai={ai} onActivity={() => setAiDialog('activity')} onSettings={() => setAiDialog('connect')} />
           {pres?.readOnly ? (
             <Chip tone="warning" icon={<Icon of={Lock} size={14} />} title={pres.folder}>
               {unsaved ? 'Read-only · changes not saved' : 'Read-only'}
@@ -1840,6 +1872,7 @@ export function App(): React.JSX.Element {
         </Toasts>
       )}
       {dialogs}
+      {aiDialogs}
 
       {miniOn && !wheel && selectedItems.length > 0 && !stageBusy && editingId === null && croppingId === null && tool === null && !preview && (
         <MiniToolbar

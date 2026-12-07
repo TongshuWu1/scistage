@@ -20,3 +20,7 @@ The app's own interface (not the slides) uses:
 | Lucide icons | ISC | [lucide-ISC.txt](lucide-ISC.txt) |
 
 They come from the `@fontsource-variable/inter`, `@fontsource/space-grotesk` and `lucide-react` npm packages.
+
+The AI connector (Help > Connect an AI App…, a separate small program that Claude Desktop or Claude Code runs)
+has these packages built into it: the MCP TypeScript SDK, Ajv, ajv-formats, Zod, fast-deep-equal and
+json-schema-traverse (MIT) and fast-uri (BSD-3-Clause). Their licence texts are in [mcp-bridge-NOTICES.txt](mcp-bridge-NOTICES.txt).
