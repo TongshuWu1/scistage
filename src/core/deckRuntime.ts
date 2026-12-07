@@ -26,7 +26,11 @@
 /** What the runtime tells its host. */
 export type RuntimeMessage =
   | { type: 'ss:ready'; slides: number }
-  | { type: 'ss:error'; message: string; where: string }
+  /**
+   * Something went wrong in the deck's code. kind 'missing': it looked for an element id (message) the page
+   * does not have. kind 'error': message is the error text, where its file:line or what ran it. slide: 0-based, -1 before the first.
+   */
+  | { type: 'ss:error'; kind: 'error' | 'missing'; message: string; where: string; slide: number }
   | { type: 'ss:shown'; slide: number; step: number }
   | { type: 'ss:key'; key: string; code: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean }
   | { type: 'ss:wheel'; deltaY: number }
@@ -34,6 +38,17 @@ export type RuntimeMessage =
   | { type: 'ss:click'; button: 'left' | 'right' }
   /** The pointer moved (at most every 100 ms): the app shows its controls, as over any slide. */
   | { type: 'ss:move'; screenX: number; screenY: number }
+
+/** A problem in the deck's code, as the presenter view lists it. */
+export type CodeProblem = Omit<Extract<RuntimeMessage, { type: 'ss:error' }>, 'type'>
+
+/** Check a problem that arrived from a window. */
+export function parseCodeProblem(raw: unknown): CodeProblem | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const r = raw as Record<string, unknown>
+  if ((r['kind'] !== 'error' && r['kind'] !== 'missing') || typeof r['message'] !== 'string' || typeof r['where'] !== 'string' || typeof r['slide'] !== 'number' || !Number.isFinite(r['slide'])) return null
+  return { kind: r['kind'], message: r['message'].slice(0, 300), where: r['where'].slice(0, 120), slide: Math.trunc(r['slide']) }
+}
 
 /** What the host tells the runtime. */
 export type HostMessage = { type: 'ss:goto'; slide: number; step: number }
@@ -65,7 +80,9 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
   const on = (type: string, fn: (e: Event) => void, capture = false): void => add.call(w, type, fn as EventListener, capture)
 
   // ---- errors: before anything else, so even the shim's own failures are reported
-  const report = (message: string, where: string): void => opts.post({ type: 'ss:error', message, where })
+  // The slide showing when it happened (api.slide once the lifecycle below exists).
+  let current = -1
+  const report = (message: string, where: string, kind: 'error' | 'missing' = 'error'): void => opts.post({ type: 'ss:error', kind, message, where, slide: current })
   on('error', (e) => {
     const ev = e as ErrorEvent
     report(ev.message || String(ev.error ?? 'Error'), ev.filename ? `${ev.filename.split('/').pop() ?? ''}:${ev.lineno}` : '')
@@ -141,7 +158,7 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
     const el = byId(id)
     if (!el && typeof id === 'string' && !missing.has(id)) {
       missing.add(id)
-      report(`The deck's code looked for #${id}, which this presentation does not have.`, 'getElementById')
+      report(id, 'getElementById', 'missing')
     }
     return el
   }
@@ -190,6 +207,7 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
       }
       all.forEach((r, i) => (i === to ? r.removeAttribute('data-ss-off') : r.setAttribute('data-ss-off', '')))
       api.slide = to
+      current = to
       fire(all[to], 'ss:enter', to)
       call(enterFns, to, 'onEnter')
     }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { parseDeck, type Deck } from '@core/schema'
 import { maxStep, next } from '@core/steps'
 import { presentKey, type Intent, type PresentState } from '@core/present'
-import type { RuntimeMessage } from '@core/deckRuntime'
+import type { CodeProblem, RuntimeMessage } from '@core/deckRuntime'
 import type { PresentBroadcast } from '../env'
 import { Stage } from './Stage'
 import { Controls, useMouseActivity, type PlayerButtons } from './Controls'
@@ -56,13 +56,13 @@ export function useCodeFrame(deck: Deck | null, active: boolean): CodeFrameInfo 
       live = false
     }
   }, [hasCode])
-  return url ? { url, onError: (text) => window.scistage.presentCodeError(text) } : null
+  return url ? { url, onError: (problem) => window.scistage.presentCodeError(problem) } : null
 }
 
 /** A deck page to show in the frame, and where its errors go. */
 export interface CodeFrameInfo {
   url: string
-  onError: (text: string) => void
+  onError: (problem: CodeProblem) => void
 }
 
 /**
@@ -70,7 +70,7 @@ export interface CodeFrameInfo {
  * access to this page. It shows the position it is told; keys, clicks and pointer moves inside it come back
  * here, because a focused frame would keep them, and SciStage owns navigation.
  */
-function CodeFrame({ url, state, send, onReady, onError }: { url: string; state: PresentState; send: Send; onReady: () => void; onError: (text: string) => void }): React.JSX.Element {
+function CodeFrame({ url, state, send, onReady, onError }: { url: string; state: PresentState; send: Send; onReady: () => void; onError: (problem: CodeProblem) => void }): React.JSX.Element {
   const ref = useRef<HTMLIFrameElement>(null)
   const [ready, setReady] = useState(false)
   const latest = useRef({ send, onReady, onError })
@@ -99,7 +99,7 @@ function CodeFrame({ url, state, send, onReady, onError }: { url: string; state:
           latest.current.send({ type: m.button === 'left' ? 'next' : 'prev' })
           break
         case 'ss:error':
-          latest.current.onError(m.where ? `${m.message} (${m.where})` : m.message)
+          latest.current.onError({ kind: m.kind, message: m.message, where: m.where, slide: m.slide })
           break
       }
     }
@@ -170,7 +170,7 @@ function elapsed(ms: number): string {
 }
 
 /** What the speaker looks at: this slide, what comes next, the notes, a timer and the clock. */
-export function PresenterView({ deck, state, send, digits, codeErrors = [] }: { deck: Deck; state: PresentState; send: Send; digits: string; codeErrors?: string[] }): React.JSX.Element {
+export function PresenterView({ deck, state, send, digits, codeErrors = [] }: { deck: Deck; state: PresentState; send: Send; digits: string; codeErrors?: CodeProblem[] }): React.JSX.Element {
   const [now, setNow] = useState(() => Date.now())
   const [startedAt, setStartedAt] = useState(() => Date.now())
   useEffect(() => {
@@ -235,7 +235,7 @@ export function PresenterView({ deck, state, send, digits, codeErrors = [] }: { 
 }
 
 /** Errors in the deck's code, in the corner of the presenter view: a small count that opens the list. Never a dialog during a talk. */
-function CodeErrors({ errors }: { errors: string[] }): React.JSX.Element {
+function CodeErrors({ errors }: { errors: CodeProblem[] }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   return (
     <span className="pv-code-errors">
@@ -243,11 +243,36 @@ function CodeErrors({ errors }: { errors: string[] }): React.JSX.Element {
         {errors.length === 1 ? '1 code problem' : `${errors.length} code problems`}
       </button>
       {open && (
-        <ul className="pv-code-errors-list" role="list">
-          {errors.map((e) => (
-            <li key={e}>{e}</li>
-          ))}
-        </ul>
+        <div className="pv-code-errors-panel" role="dialog" aria-label="Code problems">
+          <div className="pv-code-errors-head">
+            <span>Code problems</span>
+            <button type="button" className="pv-code-errors-close" aria-label="Close" title="Close" onClick={() => setOpen(false)}>
+              ×
+            </button>
+          </div>
+          <ul className="pv-code-errors-list" role="list">
+            {errors.map((p, i) => (
+              <li key={i}>
+                <span className="pv-code-errors-slide">{p.slide >= 0 ? `Slide ${p.slide + 1}` : 'On load'}</span>
+                {p.kind === 'missing' ? (
+                  <span>
+                    The deck's code looked for <code>#{p.message}</code>, which this presentation does not have.
+                  </span>
+                ) : (
+                  <span>
+                    <code>{p.message}</code>
+                    {p.where && (
+                      <>
+                        {' '}
+                        in <code>{p.where}</code>
+                      </>
+                    )}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </span>
   )

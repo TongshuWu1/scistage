@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { parseDeck, type Deck } from '../core/schema'
 import { applyIntent, parseIntent, type PresentState } from '../core/present'
 import { closePlayerDocument, fixtureDocument, openPlayerDocument } from './player'
+import { parseCodeProblem, type CodeProblem } from '../core/deckRuntime'
 
 /** What a window shows during a slide show: the slides for the audience, or the presenter's view with notes. */
 export type PresentRole = 'audience' | 'presenter'
@@ -20,7 +21,7 @@ interface Session {
   /** Frames opened for the deck's code (spec I3), closed when the show ends. */
   players: string[]
   /** What went wrong in the deck's code during this show, newest last, for the presenter view's corner. */
-  codeErrors: string[]
+  codeErrors: CodeProblem[]
 }
 
 /**
@@ -120,7 +121,7 @@ export function setupPresenting(getMain: () => BrowserWindow | null, appBackgrou
   })
 
   /** An extra window asks for the deck and the current position when it has loaded. */
-  ipcMain.handle('present:info', (e): { deckJson: string; state: PresentState; role: PresentRole; codeErrors: string[] } | null => {
+  ipcMain.handle('present:info', (e): { deckJson: string; state: PresentState; role: PresentRole; codeErrors: CodeProblem[] } | null => {
     if (!session) return null
     if (e.sender === session.audience?.webContents) return { deckJson: session.json, state: session.state, role: 'audience', codeErrors: session.codeErrors }
     if (e.sender === session.presenter?.webContents) return { deckJson: session.json, state: session.state, role: 'presenter', codeErrors: session.codeErrors }
@@ -142,11 +143,12 @@ export function setupPresenting(getMain: () => BrowserWindow | null, appBackgrou
 
   /** Something went wrong in the deck's code: shown in the presenter view's corner, never as a dialog. */
   ipcMain.on('present:codeError', (e, raw: unknown) => {
-    if (!session || !fromShow(e.sender) || typeof raw !== 'string') return
-    const text = raw.slice(0, 300)
-    // The same error from the audience window and the main window counts once.
-    if (session.codeErrors.includes(text)) return
-    session.codeErrors = [...session.codeErrors, text].slice(-20)
+    const problem = parseCodeProblem(raw)
+    if (!session || !fromShow(e.sender) || !problem) return
+    // The same problem on the same slide counts once.
+    const same = (p: CodeProblem): boolean => p.kind === problem.kind && p.message === problem.message && p.where === problem.where && p.slide === problem.slide
+    if (session.codeErrors.some(same)) return
+    session.codeErrors = [...session.codeErrors, problem].slice(-20)
     broadcast()
   })
 

@@ -68,7 +68,7 @@ describe('deck runtime: frame stubs', () => {
   it('invents nothing for other ids, so checks in deck code stay honest, and reports the miss once', () => {
     expect(document.getElementById('chart')).toBeNull()
     expect(document.getElementById('chart')).toBeNull()
-    expect(messages.filter((m) => m.type === 'ss:error')).toEqual([{ type: 'ss:error', message: "The deck's code looked for #chart, which this presentation does not have.", where: 'getElementById' }])
+    expect(messages.filter((m) => m.type === 'ss:error')).toEqual([{ type: 'ss:error', kind: 'missing', message: 'chart', where: 'getElementById', slide: -1 }])
   })
 })
 
@@ -105,7 +105,7 @@ describe('deck runtime: lifecycle', () => {
       throw new Error('chart is not defined')
     })
     rt.goto(1, 0)
-    expect(messages).toContainEqual({ type: 'ss:error', message: 'chart is not defined', where: 'onEnter' })
+    expect(messages).toContainEqual({ type: 'ss:error', kind: 'error', message: 'chart is not defined', where: 'onEnter', slide: 1 })
     expect(document.querySelector('[data-ss-slide="1"]')!.hasAttribute('data-ss-off')).toBe(false)
   })
 })

@@ -458,5 +458,12 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 /* Problems in the deck's own code (spec I3): a quiet count in the bar, never a dialog. */
 .pv-code-errors { position: relative; }
 .pv-bar .pv-code-errors-count { border-color: transparent; background: transparent; color: var(--warning); }
-.pv-code-errors-list { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 2; width: 420px; max-height: 240px; overflow: auto; margin: 0; padding: var(--sp-2) var(--sp-3); list-style: none; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); box-shadow: var(--shadow-pop); font: 400 13px/1.45 var(--font-code); color: var(--text); }
-.pv-code-errors-list li + li { margin-top: 6px; }
+.pv-code-errors-panel { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 2; width: 440px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); box-shadow: var(--shadow-pop); color: var(--text); font: 400 13px/1.45 var(--font-ui); }
+.pv-code-errors-head { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--border); font-weight: 600; }
+.pv-bar .pv-code-errors-close { width: 24px; height: 24px; padding: 0; border-color: transparent; background: transparent; color: var(--text-muted); font-size: 16px; line-height: 1; }
+.pv-bar .pv-code-errors-close:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.pv-code-errors-list { max-height: 240px; overflow: auto; margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-3); list-style: none; }
+.pv-code-errors-list li { display: grid; grid-template-columns: 64px 1fr; gap: var(--sp-2); }
+.pv-code-errors-list li + li { margin-top: 8px; }
+.pv-code-errors-slide { color: var(--text-muted); white-space: nowrap; }
+.pv-code-errors-list code { font: 400 12.5px/1.45 var(--font-code); color: var(--text); background: var(--bg-hover); padding: 0 4px; border-radius: 3px; overflow-wrap: anywhere; }
