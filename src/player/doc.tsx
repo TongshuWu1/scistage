@@ -109,6 +109,20 @@ export function stripIndentation(root: Element): void {
   for (const t of drop) t.remove()
 }
 
+/** Nothing drawn on the canvas yet (every pixel transparent). */
+function blank(c: HTMLCanvasElement, x: CanvasRenderingContext2D): boolean {
+  if (c.width === 0 || c.height === 0) return true
+  let data: ImageData
+  try {
+    data = x.getImageData(0, 0, c.width, c.height)
+  } catch {
+    return false // tainted: the code drew a picture from another origin on it
+  }
+  const px = new Uint32Array(data.data.buffer)
+  for (let i = 0; i < px.length; i++) if (px[i] !== 0) return false
+  return true
+}
+
 function prepare(deck: Deck): Map<string, string> {
   const { width: W, height: H } = deck.canvas
   const sheet = document.getElementById('ss-deck-css')
@@ -122,10 +136,20 @@ function prepare(deck: Deck): Map<string, string> {
   document.body.classList.add('ss-body', 'ss-frame')
   for (const el of document.querySelectorAll('[data-ss-frame]')) el.classList.add('ss-frame')
   stripIndentation(document.body)
-  // Canvases show their poster until the deck's code (I3) draws them.
+  // Canvases show their poster until the deck's code draws them. The code has already run (the player is a
+  // module, so it runs after the deck's classic scripts): a canvas it drew keeps its drawing, and a blank
+  // one (a demo that draws when started) shows the poster.
   for (const c of document.querySelectorAll<HTMLCanvasElement>('canvas[data-ss-poster]')) {
     const img = new Image()
-    img.onload = () => c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height)
+    img.onload = () => {
+      const x = c.getContext('2d')
+      if (!x || !blank(c, x)) return
+      // The poster fills the canvas's pixels, whatever transform the deck's code set on its context.
+      x.save()
+      x.setTransform(1, 0, 0, 1, 0, 0)
+      x.drawImage(img, 0, 0, c.width, c.height)
+      x.restore()
+    }
     img.src = c.dataset['ssPoster'] ?? ''
   }
   const fit = (): void => {

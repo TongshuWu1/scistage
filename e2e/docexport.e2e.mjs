@@ -36,9 +36,17 @@ const deckCode = [
   "const card = document.querySelector('[data-ss-id=\"card-a\"]')",
   "const mark = document.createElement('span'); mark.id = 'code-made'; mark.textContent = ' (made by code)'; card.appendChild(mark)",
   "document.addEventListener('keydown', () => { window.deckKeys = (window.deckKeys || 0) + 1 })",
-  "window.entered = []; scistage.onEnter((n) => window.entered.push(n))"
+  "window.entered = []; scistage.onEnter((n) => window.entered.push(n))",
+  // A canvas drawn as RL draws its demos: twice the pixels, a scaled context, drawn at load.
+  "const cx = document.getElementById('cv-test').getContext('2d'); cx.setTransform(2, 0, 0, 2, 0, 0); cx.fillStyle = 'rgb(255, 0, 0)'; cx.fillRect(0, 0, 200, 100)",
+  // One it draws only when its demo starts: blank at load, so it shows its poster.
+  "document.getElementById('cv-later').getContext('2d').setTransform(2, 0, 0, 2, 0, 0)"
 ].join('\n')
-writeFileSync(codeFile, JSON.stringify({ ...deck, schemaVersion: SCHEMA_VERSION, title: 'Deck with code', code: [{ id: 'code-1', name: 'Inline script 1', text: deckCode }], codeStubs: ['parts', 'count', 'prev', 'next'] }))
+const canvas = { id: 'cv-1', layout: { x: 0, y: 0, w: 200, h: 100 }, step: 0, rotation: 0, locked: false, hidden: false, html: { tag: 'canvas', id: 'cv-test', style: { width: '200px', height: '100px', display: 'block' } }, type: 'canvas', props: { poster: 'assets/photo.png', width: 400, height: 200 } }
+const later = { ...canvas, id: 'cv-2', html: { ...canvas.html, id: 'cv-later' } }
+const codeSlides = deck.slides.map((x, i) => (i === 0 ? { ...x, components: [...x.components, canvas, later] } : x))
+copyFileSync(fixture('photo.png'), join(codeDir, 'assets', 'photo.png'))
+writeFileSync(codeFile, JSON.stringify({ ...deck, slides: codeSlides, schemaVersion: SCHEMA_VERSION, title: 'Deck with code', code: [{ id: 'code-1', name: 'Inline script 1', text: deckCode }], codeStubs: ['parts', 'count', 'prev', 'next'] }))
 for (const f of ['photo.png', 'clip.mp4']) if (existsSync(join(dir, 'assets', f))) copyFileSync(join(dir, 'assets', f), join(codeDir, 'assets', f))
 
 // A low size limit, so the app asks each time: one file first, then a folder.
@@ -206,6 +214,17 @@ for (const [name, url] of [['one file', pathToFileURL(codeOne).href], ['folder',
   await p.waitForTimeout(300)
   t.equal(`${name}: no errors from the deck's code`, codeErrors, [])
   t.equal(`${name}: what the code made is there (in a slide, and in stubs found by getElementById or querySelector('#id'))`, await p.evaluate(() => [document.getElementById('code-made')?.closest('[data-ss-root]')?.dataset.ssSlide ?? null, !!document.getElementById('code-made-part'), document.getElementById('count')?.textContent ?? null, document.getElementById('prev')?.dataset.seen ?? null]), [deck.slides.find((x) => JSON.stringify(x).includes('"card-a"')).id, true, '2', 'yes'])
+  // What the code drew stays: no poster is painted over it afterwards (RL's demos showed their posters at twice the size).
+  t.equal(`${name}: the canvas shows what the code drew`, await p.evaluate(() => { const c = document.getElementById('cv-test'); const x = c.getContext('2d'); return [[5, 5], [395, 195], [200, 100]].map(([a, b]) => [...x.getImageData(a, b, 1, 1).data].join()) }), ['255,0,0,255', '255,0,0,255', '255,0,0,255'])
+  // Pixels can only be read back in the one file: in the folder, opened from file://, a poster taints the canvas.
+  if (name === 'one file') t.equal(`${name}: a canvas the code has not drawn yet shows its poster, filling it`, await p.evaluate(async () => {
+    const c = document.getElementById('cv-later')
+    const img = new Image(); img.src = c.dataset.ssPoster ?? c.getAttribute('data-ss-poster'); await img.decode()
+    const ref = document.createElement('canvas'); ref.width = c.width; ref.height = c.height
+    ref.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+    const at = (cv, a, b) => [...cv.getContext('2d').getImageData(a, b, 1, 1).data]
+    return [[20, 20], [200, 100], [380, 180]].every(([a, b]) => at(c, a, b).every((v, i) => Math.abs(v - at(ref, a, b)[i]) <= 2))
+  }), true)
   await p.keyboard.press('ArrowRight'); await p.waitForTimeout(150)
   for (let i = 0; i < 10 && (await p.evaluate(() => document.documentElement.dataset.ssSlide)) === '1'; i++) { await p.keyboard.press('ArrowRight'); await p.waitForTimeout(100) }
   t.equal(`${name}: the arrow keys still move the show`, await p.evaluate(() => document.documentElement.dataset.ssSlide), '2')
