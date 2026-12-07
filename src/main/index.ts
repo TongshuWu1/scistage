@@ -198,10 +198,12 @@ function createWindow(): BrowserWindow {
     if (mainWindow === win) mainWindow = null
   })
 
+  // Editing inside an animation is hidden until the Animation Studio exists; tests turn it on (see renderer features.ts).
+  const studio = process.env['SCISTAGE_STUDIO_IN_EDITOR'] === '1'
   if (process.env['ELECTRON_RENDERER_URL']) {
-    void win.loadURL(process.env['ELECTRON_RENDERER_URL'])
+    void win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}${studio ? '?studio=1' : ''}`)
   } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'))
+    void win.loadFile(join(__dirname, '../renderer/index.html'), studio ? { query: { studio: '1' } } : undefined)
   }
   return win
 }

@@ -57,6 +57,26 @@ export function parseHello(line: string): string | null {
   }
 }
 
+/** What a bridge says about itself in its greeting (spec M3). Older bridges say nothing; every field is optional. */
+export interface HelloMeta {
+  /** The bridge's own name and version, e.g. "scistage-mcp 0.24.0". */
+  client?: string
+  /** The AI app that started the bridge, from MCP's initialize (Claude Desktop says "claude-ai"). */
+  mcpClient?: string
+  /** How the bridge was set up: "claude-desktop-config" when SciStage added it to Claude Desktop's settings. */
+  route?: string
+}
+
+export function parseHelloMeta(line: string): HelloMeta {
+  try {
+    const h = JSON.parse(line) as Record<string, unknown>
+    const str = (k: string): string | undefined => (typeof h[k] === 'string' && (h[k] as string).length <= 200 ? (h[k] as string) : undefined)
+    return { client: str('client'), mcpClient: str('mcpClient'), route: str('route') }
+  } catch {
+    return {}
+  }
+}
+
 /** Check a request line. Returns the request, or a message saying what is wrong with it. */
 export function parseRequest(line: string): ToolRequest | { error: string; id: number | null } {
   let v: unknown
@@ -116,6 +136,11 @@ export interface McpState {
   /** Stop was pressed: closed until the user reconnects, even though the setting is on. */
   stopped: boolean
   error: string | null
+  /**
+   * Claude Desktop has connected since SciStage started (spec M3): through SciStage's entry in its settings, or
+   * through the extension. Settings wins when both have.
+   */
+  desktop: 'settings' | 'extension' | null
 }
 
 export interface McpInfo extends McpState {
@@ -123,4 +148,18 @@ export interface McpInfo extends McpState {
   claudeCode: string
   /** The Claude Desktop extension file exists (it is built with the app). */
   bundle: boolean
+}
+
+/** The Claude Desktop card in Help > Connect an AI app (spec M3). */
+export interface DesktopInfo {
+  /** Which Claude Desktop is installed: the Microsoft Store build, the classic one, both, or none found. */
+  install: 'msix' | 'classic' | 'both' | 'none'
+  /** SciStage's entry is in one of Claude Desktop's settings files. */
+  added: boolean
+  /** Claude Desktop has connected since SciStage started, and how. */
+  connected: McpState['desktop']
+  /** The SciStage extension is installed in Claude Desktop (then SciStage never adds a settings entry too). */
+  extension: boolean
+  /** How long to wait for Claude Desktop, once it is open again, before offering the extension instead. */
+  waitMs: number
 }

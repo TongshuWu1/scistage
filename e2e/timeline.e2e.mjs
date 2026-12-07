@@ -288,11 +288,11 @@ t.equal('another click: its own animations', (await win.getByTestId('timeline-su
   t.ok('a press on the ruler holds that moment', held && Math.abs(ms - 250) <= 10, `${ms} ${held}`)
   const mid = await place(win, 'main.canvas .stage > .comp[data-id="env"]')
   t.ok('scrub to the middle: the object is half-way in', Math.abs(mid[0] - (1220 + 300 * (1 - ms / 500))) < 2 && mid[2] > 0.3 && mid[2] < 0.7, mid.join())
-  t.match('the slide says which moment it shows, and offers the way back', await win.locator('.held-chip').innerText(), /^Click 1 at 0\.2[45] s\s*Back to editing$/)
+  t.match('the slide says which moment it shows, and offers the way back', await win.locator('.held-chip').innerText(), /^Click 1 at 0\.2[45] s\s*a picture of this moment · can’t be edited\s*Back to the end of click 1$/)
   {
     const [chipBox, stageBox] = [await win.locator('.held-chip').boundingBox(), await win.locator('main.canvas .stage').first().boundingBox()]
     t.ok('it sits above the slide, where the click label was', chipBox.y + chipBox.height <= stageBox.y && Math.abs(chipBox.x - stageBox.x) < 20, JSON.stringify([chipBox, stageBox]))
-    t.equal('the click label itself is away meanwhile', await win.locator('.click-label:not(.note)').count(), 0)
+    t.equal('the click label itself is away meanwhile', await win.locator('.click-label:not(.held-chip)').count(), 0)
   }
   await wait(300)
   t.equal('it is held: a moment later it is still there', await place(win, 'main.canvas .stage > .comp[data-id="env"]'), mid)
@@ -312,8 +312,8 @@ t.equal('another click: its own animations', (await win.getByTestId('timeline-su
   t.equal('Esc: back to the end of the click', [(await place(win, 'main.canvas .stage > .comp[data-id="env"]'))[0], await head(), await chip(1).getAttribute('aria-selected')], [1220, [500, false], 'true'])
 
   await win.mouse.click(b.x + b.width / 2, ruler.y + ruler.height / 2); await wait(150)
-  await win.getByRole('button', { name: 'Back to editing', exact: true }).click(); await wait(150)
-  t.equal('Back to editing does the same', [(await head())[1], await win.locator('.held-chip').count()], [false, 0])
+  await win.getByRole('button', { name: 'Back to the end of click 1', exact: true }).click(); await wait(150)
+  t.equal('Back to the end of click 1 does the same', [(await head())[1], await win.locator('.held-chip').count()], [false, 0])
 
   // Space plays from the playhead and ends by itself.
   await win.mouse.click(b.x + b.width * 0.4, ruler.y + ruler.height / 2); await wait(150)

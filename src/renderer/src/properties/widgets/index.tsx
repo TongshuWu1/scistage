@@ -161,7 +161,7 @@ export function NumberField(props: {
         onKeyDown={(e) => {
           e.stopPropagation()
           if (e.key === 'Enter') {
-            finish()
+            // Leaving the field takes what was typed (onBlur), once. Taking it here too would take it twice.
             e.currentTarget.blur()
           } else if (e.key === 'Escape') {
             setText(null)

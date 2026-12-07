@@ -17,6 +17,7 @@ mkdirSync(outputDir, { recursive: true })
  * Start SciStage. By default the built app in out/ (run `npm run build` first);
  * set SCISTAGE_APP to a packaged executable to test that instead.
  */
+// The editor window's address ends in ?studio=1 when SCISTAGE_STUDIO_IN_EDITOR=1 (see src/renderer/src/features.ts).
 export async function launchApp(env = {}, { userData, library, home = false, args = [] } = {}) {
   const packed = process.env.SCISTAGE_APP
   // Presentations go to a folder of the test's own, never to the real Documents folder.
@@ -50,13 +51,13 @@ export async function launchApp(env = {}, { userData, library, home = false, arg
     library: lib,
     // The app's own window is found by its address: unseen helper windows (thumbnails, export) load the same page with ?mode=…, and have no address at all while they start.
     /** What a click on a menu item does. */
-    menu: (action) => app.evaluate(({ BrowserWindow }, a) => BrowserWindow.getAllWindows().find((w) => /index\.html$|^http[^?]*$/.test(w.webContents.getURL()))?.webContents.send('menu:action', a), action),
+    menu: (action) => app.evaluate(({ BrowserWindow }, a) => BrowserWindow.getAllWindows().find((w) => /(index\.html|^http[^?]*)(\?studio=1)?$/.test(w.webContents.getURL()))?.webContents.send('menu:action', a), action),
     /** The title of the app's window, as the taskbar shows it. */
-    title: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => /index\.html$|^http[^?]*$/.test(w.webContents.getURL()))?.getTitle()),
+    title: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => /(index\.html|^http[^?]*)(\?studio=1)?$/.test(w.webContents.getURL()))?.getTitle()),
     /** The colour the app's window shows behind its page. */
-    background: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => /index\.html$|^http[^?]*$/.test(w.webContents.getURL()))?.getBackgroundColor().toLowerCase()),
+    background: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => /(index\.html|^http[^?]*)(\?studio=1)?$/.test(w.webContents.getURL()))?.getBackgroundColor().toLowerCase()),
     /** Close the app's window the way the X button does. (Unseen helper windows may exist too, so it is looked up by its address.) */
-    closeWindow: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => /index\.html$|^http[^?]*$/.test(w.webContents.getURL()))?.close()),
+    closeWindow: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => /(index\.html|^http[^?]*)(\?studio=1)?$/.test(w.webContents.getURL()))?.close()),
     /** The next "Open" dialogs answer with these paths. */
     stubOpen: (paths) => app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: p }) }, paths),
     /** The next "Save" dialogs answer with this path. */
@@ -84,7 +85,8 @@ export async function launchApp(env = {}, { userData, library, home = false, arg
         }
         found.click()
       }, path),
-    status: () => win.locator('.status').innerText().then((t) => t.split('\n')[1] ?? t),
+    // The status text is the footer's second item: after "Slide n of m", or after the breadcrumb inside a group.
+    status: () => win.locator('.status > :nth-child(2)').innerText(),
     // app.exit ends the app at once, like Task Manager would; tests of a normal close use win.close().
     close: () => app.evaluate(({ app }) => app.exit(0)).catch(() => undefined)
   }

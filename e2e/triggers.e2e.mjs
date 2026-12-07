@@ -186,13 +186,16 @@ await shot('editor-shown-closed')
 
 // Show as: Open
 await panel('When Q-table card is clicked').getByRole('radio', { name: 'Open' }).click(); await win.waitForTimeout(150)
-t.equal('shown open: the slide is framed in violet and labelled', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.click-label').innerText()], [1, '☝ Q-table card clicked · shown open'])
+t.equal('shown open: the slide is framed in violet, with the banner of that mode (C1.3)', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.mode-banner.mode-trigger .mode-name').innerText(), await win.locator('.mode-banner .mode-says').innerText()], [1, 'Shown open: Q-table card clicked', 'changes you make here happen when it is clicked'])
 t.equal('shown open: the card is drawn as it is once clicked', await win.locator('main.canvas .stage > .comp[data-id="card"]').evaluate((e) => e.style.height), '340px')
 await shot('editor-shown-open')
 // A move while shown open becomes part of opening, not of the card itself.
 await win.mouse.click(...(await at(400, 150))); await win.waitForTimeout(100)
 await win.keyboard.press('Shift+ArrowRight'); await win.waitForTimeout(200)
 t.ok('shown open: a nudge is recorded into the trigger', await until(() => { const c = trigOf('card').items.find((i) => i.target === 'card'); return c.set['layout.x'] > 100 && c.set['layout.h'] === 340 && read().slides[0].components[0].layout.x === 100 }))
+await win.locator('.mode-banner .mode-back').click(); await win.waitForTimeout(150)
+t.equal('Show closed: shown closed again, no banner', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.mode-banner').count()], [0, 0])
+await panel('When Q-table card is clicked').getByRole('radio', { name: 'Open' }).click(); await win.waitForTimeout(150)
 await win.keyboard.press('Escape'); await win.keyboard.press('Escape'); await win.waitForTimeout(150)
 t.equal('Esc: the trigger is shown closed again', await win.locator('.canvas-stage.at-trigger').count(), 0)
 
@@ -207,6 +210,8 @@ t.ok('When clicked: Nothing removes its trigger', await until(() => !read().slid
 // The Opens chip and "When the slide opens"
 await win.locator('.step-chip.opens').click(); await win.waitForTimeout(150)
 t.equal('Opens: the panel and the loop', [await panel('When the slide opens').count() > 0, await field('Loop').inputValue()], [true, 'forever'])
+t.equal('Opens: the banner names it (C1.3)', [await win.locator('.mode-banner.mode-trigger .mode-name').innerText(), await win.locator('.mode-banner .mode-back').innerText()], ['When the slide opens', 'Back to Start'])
+await shot('mode-opens')
 t.equal('Opens: Play plays when the slide opens', await win.locator('.step-play').innerText(), 'Play “when the slide opens”')
 await field('Loop').selectOption('times')
 t.ok('Loop: N times saves 2', await until(() => trigOf('open').loop === 2))
@@ -215,6 +220,31 @@ await win.locator('.step-play').click(); await win.waitForTimeout(100)
 t.ok('Play: the loop plays in the editor', await win.evaluate(() => document.getAnimations().some((a) => a.effect.target.closest('[data-id]')?.dataset.id === 'spinner')))
 await win.locator('.step-chip[data-click="0"]').click(); await win.waitForTimeout(100)
 t.equal('Start: picking another chip stops it', await win.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest?.('[data-id]')?.dataset.id === 'spinner').length), 0)
+
+// An "If clicked" left with nothing in it is not kept (cleanup C1.2).
+{
+  const undoLabel = () => win.evaluate(() => [...document.querySelectorAll('button')].find((b) => /^Undo/.test(b.getAttribute('aria-label') ?? ''))?.getAttribute('aria-label') ?? '')
+  const before = await undoLabel()
+  await win.mouse.click(...(await at(1200, 200))); await win.waitForTimeout(150)
+  await field('When clicked in the show').selectOption('toggle')
+  t.ok('Reward: Opens and closes makes a trigger with nothing edited into it yet', await until(() => trigOf('reward')?.mode === 'toggle'))
+  await win.mouse.click(...(await at(1000, 1000))); await win.waitForTimeout(300)
+  t.ok('select nothing: the empty "If clicked" is gone', await until(() => !(read().slides[0].triggers ?? []).some((x) => x.on.click === 'reward')), JSON.stringify(read().slides[0].triggers))
+  t.equal('and its step with it: undo is where it was before', await undoLabel(), before)
+  await win.keyboard.press('Control+y'); await win.waitForTimeout(300)
+  t.ok('Redo brings nothing back', !(read().slides[0].triggers ?? []).some((x) => x.on.click === 'reward') && (await undoLabel()) === before)
+  // Removing the last animation of an "If clicked" removes it, in the same step.
+  await win.mouse.click(...(await at(1200, 200))); await win.waitForTimeout(150)
+  await field('When clicked in the show').selectOption('replay')
+  t.ok('Plays each time: it pulses', await until(() => trigOf('reward')?.items.length === 1))
+  await win.locator('.ord .ord-more').last().click(); await win.waitForTimeout(150)
+  await win.getByRole('button', { name: 'Remove this animation' }).click(); await win.waitForTimeout(250)
+  t.ok('remove its only animation: the trigger is gone from the file', await until(() => !(read().slides[0].triggers ?? []).some((x) => x.on.click === 'reward')), JSON.stringify(read().slides[0].triggers))
+  t.equal('If clicked is back to Nothing, no empty panel', [await field('When clicked in the show').inputValue(), await panel('When Reward is clicked').count()], ['none', 0])
+  await win.keyboard.press('Control+z')
+  t.ok('one undo step brings the pulse back', await until(() => trigOf('reward')?.items.length === 1))
+  await field('When clicked in the show').selectOption('none'); await win.waitForTimeout(150)
+}
 
 t.equal('no errors', s.errors, [])
 await s.close()

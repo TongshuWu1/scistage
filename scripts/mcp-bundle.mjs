@@ -37,7 +37,7 @@ const manifest = {
   server: {
     type: 'node',
     entry_point: 'server/scistage-mcp.js',
-    mcp_config: { command: 'node', args: ['${__dirname}/server/scistage-mcp.js'] }
+    mcp_config: { command: 'node', args: ['${__dirname}/server/scistage-mcp.js'], env: { SCISTAGE_MCP_ROUTE: 'claude-desktop-extension' } }
   },
   tools: TOOLS.map((t) => ({ name: t.name, description: t.description })),
   keywords: ['presentation', 'slides', 'science', 'scistage'],

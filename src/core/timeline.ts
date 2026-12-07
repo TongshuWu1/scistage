@@ -1,7 +1,7 @@
 // The arithmetic of the timeline drawer (spec A2, section 2): how wide a millisecond is, where the ruler
 // has labels, and where a dragged edge comes to rest. Pure, so it can be tested without a window.
 
-import { clipDef, paramOf, type MotionLib } from './clips'
+import { clipDef, paramOf, type ClipDef, type ClipKind, type ClipParam, type ClipTrack, type MotionLib, type TrackProp, type Value } from './clips'
 import { clipLabel } from './motion'
 import type { ClipUse } from './schema'
 
@@ -100,4 +100,247 @@ export function snapMove(start: number, length: number, delta: number, edges: re
   const byEnd = b.guide !== null ? Math.abs(b.ms - (start + length + wanted)) : Infinity
   if (byEnd < byStart && b.ms - length - start >= least) return { delta: b.ms - length - start, guide: b.guide }
   return { delta: Math.max(least, a.ms - start), guide: a.guide }
+}
+
+// ---------------------------------------------------------------- inside a clip (spec A2, section 3)
+
+/** What a lane is called in the drawer. */
+export const LANE_NAMES: Record<TrackProp, string> = {
+  x: 'Position X',
+  y: 'Position Y',
+  w: 'Width',
+  h: 'Height',
+  scale: 'Size',
+  rotate: 'Turn',
+  opacity: 'Opacity',
+  fill: 'Fill',
+  color: 'Text color',
+  stroke: 'Outline',
+  clip: 'Reveal',
+  draw: 'Draw'
+}
+
+/**
+ * The lanes of the clip an animation plays, as that animation plays them: a lane that belongs to another
+ * value of a choice knob (Fly in from the left, while this one comes from the right) is left out.
+ * null: the clip works out by itself what changes (a plain Change), so it has no lanes.
+ */
+export function lanesOf(def: ClipDef, item: ClipUse): ClipTrack[] | null {
+  if (def.tracks === 'auto') return null
+  return def.tracks.filter((t) => !t.when || paramOf(def, item.params, t.when.param) === t.when.is)
+}
+
+const num = (n: number): string => String(Math.round(n * 100) / 100)
+const signed = (n: number): string => (n < 0 ? `− ${num(-n)}` : `+ ${num(n)}`)
+/** A key's value in plain words: "as on the slide", "start + 40", "110% of the way". */
+export function valueWords(v: Value, def: ClipDef): string {
+  if (v === '$from') return 'As before'
+  if (v === '$to') return 'As on the slide'
+  if (typeof v === 'number') return num(v)
+  if (typeof v === 'string') return v
+  const knob = (name: string): string => def.params.find((p) => p.name === name)?.label ?? name
+  if ('$param' in v) return `Knob: ${knob(v.$param)}`
+  if ('$mix' in v) return `${num(v.$mix * 100)}% of the way${v.add ? ` ${signed(v.add)}` : ''}`
+  if ('scale' in v) return `Start × ${num(v.scale)}`
+  const base = v.$to ? 'End' : 'Start'
+  if (typeof v.add === 'object') return `${base} ${v.times !== undefined && v.times < 0 ? '−' : '+'} knob ${knob(v.add.$param)}${v.times !== undefined && Math.abs(v.times) !== 1 ? ` × ${num(Math.abs(v.times))}` : ''}`
+  return `${base} ${signed(v.add * (v.times ?? 1))}`
+}
+
+/**
+ * The value a new key gets at moment t of a lane, between the keys around it: halfway between two numbers
+ * is their mean, between "start + 40" and "start + 0" it is "start + 20", and in a change between "as
+ * before" and "as after" it is that share of the way. Where the two cannot be mixed (a colour, a knob),
+ * the new key starts as a copy of the key before it, so that adding it changes nothing.
+ */
+export function valueBetween(track: ClipTrack, t: number, kind: ClipKind): Value {
+  const after = track.keys.findIndex((k) => k.t > t)
+  const [a, b] = [track.keys[Math.max(0, after - 1)]!, track.keys[after < 0 ? track.keys.length - 1 : after]!]
+  if (after <= 0 || a === b) return a.v
+  const f = (t - a.t) / (b.t - a.t)
+  const mix = (p: number, q: number): number => Math.round((p + (q - p) * f) * 1000) / 1000
+  if (typeof a.v === 'number' && typeof b.v === 'number') return mix(a.v, b.v)
+  // An offset from the start or the end, with the token itself as an offset of 0.
+  const offset = (v: Value): { base: '$from' | '$to'; add: number } | null => {
+    if (v === '$from' || v === '$to') return { base: v, add: 0 }
+    if (typeof v === 'object' && 'add' in v && !('$mix' in v) && typeof v.add === 'number') return { base: v.$to ? '$to' : '$from', add: v.add * (v.times ?? 1) }
+    return null
+  }
+  const [oa, ob] = [offset(a.v), offset(b.v)]
+  if (oa && ob && oa.base === ob.base) return oa.base === '$to' ? { $to: true, add: mix(oa.add, ob.add) } : { $from: true, add: mix(oa.add, ob.add) }
+  // How far along a change: "as before" is 0, "as after" is 1.
+  const share = (v: Value): { mix: number; add: number } | null => {
+    if (v === '$from') return { mix: 0, add: 0 }
+    if (v === '$to') return { mix: 1, add: 0 }
+    if (typeof v === 'object' && '$mix' in v) return { mix: v.$mix, add: v.add ?? 0 }
+    return null
+  }
+  const [sa, sb] = [share(a.v), share(b.v)]
+  if (kind === 'change' && sa && sb) {
+    const add = mix(sa.add, sb.add)
+    return { $mix: mix(sa.mix, sb.mix), ...(add !== 0 ? { add } : {}) }
+  }
+  return a.v
+}
+
+/** How far a key may be dragged in time: it stays between its neighbours, a hundredth of the clip away from each. */
+export function keyRoom(track: ClipTrack, index: number): { min: number; max: number } {
+  const gap = 0.01
+  return { min: (track.keys[index - 1]?.t ?? -gap) + gap, max: (track.keys[index + 1]?.t ?? 1 + gap) - gap }
+}
+
+/** The ways a key's value can be said in the key panel. */
+export type ValueForm = 'from' | 'to' | 'fromAdd' | 'toAdd' | 'mix' | 'scale' | 'number' | 'color' | 'knob' | 'other'
+const COLOR_PROPS: readonly TrackProp[] = ['fill', 'color', 'stroke']
+const PLACE_PROPS: readonly TrackProp[] = ['x', 'y', 'w', 'h', 'rotate']
+
+/** Which form a value has. A value with a knob in it, or one the panel has no field for, is only shown. */
+export function formOf(v: Value, prop: TrackProp): ValueForm {
+  if (v === '$from') return 'from'
+  if (v === '$to') return 'to'
+  if (typeof v === 'number') return 'number'
+  if (typeof v === 'string') return COLOR_PROPS.includes(prop) ? 'color' : 'other'
+  if ('$param' in v) return 'knob'
+  if ('$mix' in v) return 'mix'
+  if ('scale' in v) return 'scale'
+  if (typeof v.add === 'object') return 'knob'
+  return v.$to ? 'toAdd' : 'fromAdd'
+}
+
+/** The forms a key of this lane can be given, in the order of the list. Place and size are said relative, so that a clip works on any object. */
+export function formsFor(prop: TrackProp, kind: ClipKind): ValueForm[] {
+  if (COLOR_PROPS.includes(prop)) return ['from', 'to', 'color']
+  if (PLACE_PROPS.includes(prop)) return ['from', 'to', 'fromAdd', 'toAdd', ...(kind === 'change' ? (['mix'] as const) : []), ...(prop === 'w' || prop === 'h' ? (['scale'] as const) : []), 'number']
+  if (prop === 'clip') return ['from', 'to']
+  return ['number', 'from', 'to']
+}
+
+export const FORM_NAMES: Record<ValueForm, string> = {
+  from: 'As before',
+  to: 'As on the slide',
+  fromAdd: 'Before, plus',
+  toAdd: 'On the slide, plus',
+  mix: 'Part of the way',
+  scale: 'Before, times',
+  number: 'Exactly',
+  color: 'A color',
+  knob: 'A knob',
+  other: 'Other'
+}
+
+/** The number a form carries: the offset, the percentage of the way, the factor, or the value itself. null for forms without one. */
+export function amountOf(v: Value): number | null {
+  if (typeof v === 'number') return v
+  if (typeof v !== 'object') return null
+  if ('$mix' in v) return Math.round(v.$mix * 1000) / 10
+  if ('scale' in v) return v.scale
+  if ('add' in v && typeof v.add === 'number') return v.add * (v.times ?? 1)
+  return null
+}
+
+/** A value of a form, with its number (or colour). Changing the form keeps the number where it still means something. */
+export function valueOfForm(form: ValueForm, amount: number, color: string): Value {
+  if (form === 'from') return '$from'
+  if (form === 'to') return '$to'
+  if (form === 'fromAdd') return { $from: true, add: amount }
+  if (form === 'toAdd') return { $to: true, add: amount }
+  if (form === 'mix') return { $mix: Math.round(amount * 10) / 1000 }
+  if (form === 'scale') return { $from: true, scale: amount }
+  if (form === 'color') return color
+  return amount
+}
+
+/** What a key starts with when its form is changed to one that needs a number or a colour it did not have. */
+export function startAmount(form: ValueForm, prop: TrackProp, old: Value): number {
+  const had = amountOf(old)
+  const fromForm = typeof old === 'object' && ('$mix' in old ? 'mix' : 'scale' in old ? 'scale' : 'add') || 'number'
+  // An offset stays an offset (before + 40 to on the slide + 40); other numbers do not carry over.
+  if (had !== null && (form === 'fromAdd' || form === 'toAdd') && fromForm === 'add') return had
+  if (form === 'mix') return 50
+  if (form === 'scale') return 1
+  if (form === 'number') return prop === 'opacity' || prop === 'scale' ? 1 : 0
+  return 0
+}
+export const START_KEY_COLOR = '#f5a623'
+
+// ============================================================ knobs (spec A2, 3.4)
+
+/** How a value follows a knob: which knob, the form the value has without it, and what an offset is multiplied by. */
+export interface KnobUse {
+  name: string
+  form: 'fromAdd' | 'toAdd' | 'number' | 'color'
+  times: number
+}
+
+/** The knob a key's value follows, or null. An offset can follow a number knob ("before, plus Height"); a plain value is the knob itself. */
+export function knobOf(v: Value, prop: TrackProp): KnobUse | null {
+  if (typeof v !== 'object') return null
+  if ('$param' in v) return { name: v.$param, form: COLOR_PROPS.includes(prop) ? 'color' : 'number', times: 1 }
+  if ('$mix' in v || 'scale' in v) return null
+  if (typeof v.add === 'object') return { name: v.add.$param, form: v.$to ? 'toAdd' : 'fromAdd', times: v.times ?? 1 }
+  return null
+}
+
+/** The value that follows a knob in a form. */
+export function knobValue(use: KnobUse): Value {
+  if (use.form === 'number' || use.form === 'color') return { $param: use.name }
+  return { ...(use.form === 'toAdd' ? { $to: true as const } : { $from: true as const }), add: { $param: use.name }, ...(use.times !== 1 ? { times: use.times } : {}) }
+}
+
+/** The knobs of a clip that a value of this form can follow: number knobs for numbers and offsets, colour knobs for colours. */
+export function knobsFor(def: ClipDef, form: ValueForm): ClipParam[] {
+  const type = form === 'color' ? 'color' : form === 'fromAdd' || form === 'toAdd' || form === 'number' ? 'number' : null
+  return type ? def.params.filter((p) => p.type === type) : []
+}
+
+/** A new knob for a clip, with a name no other knob of it has. The name is what keys refer to, so it never changes; the label is what people see. */
+export function newKnob(def: ClipDef, type: 'number' | 'color'): ClipParam {
+  const base = type === 'number' ? 'amount' : 'color'
+  let name = base
+  for (let n = 2; def.params.some((p) => p.name === name); n++) name = `${base}-${n}`
+  const label = (type === 'number' ? 'Amount' : 'Color') + (name === base ? '' : ` ${name.slice(base.length + 1)}`)
+  return { name, label, type, default: type === 'number' ? 40 : START_KEY_COLOR }
+}
+
+/** How many keys of a clip follow a knob. */
+export function usesOfKnob(def: ClipDef, name: string): number {
+  if (def.tracks === 'auto') return 0
+  return def.tracks.reduce((n, t) => n + t.keys.filter((k) => knobOf(k.v, t.prop)?.name === name).length, 0)
+}
+
+
+// ---------------------------------------------------------------- recording (spec A2, 3.2 and the rule in 1.2)
+
+const tenth = (n: number): number => Math.round(n * 10) / 10
+/** How far along a change a lane is at moment t, between the keys around it (0 = as before, 1 = as after). Without a lane: t itself. */
+function shareAt(track: ClipTrack | undefined, t: number): number {
+  if (!track) return t
+  const v = valueBetween(track, t, 'change')
+  return v === '$from' ? 0 : v === '$to' ? 1 : typeof v === 'object' && '$mix' in v ? v.$mix : t
+}
+
+/**
+ * The value of a key that is recorded by moving, resizing or turning the object at the playhead, written
+ * relative to the object so that the clip works on another object too:
+ * - a clip that brings an object in: the end value plus an offset;
+ * - one that takes it away, and an emphasis: the start value plus an offset;
+ * - a change: a share of the way from before to after, plus an offset.
+ *
+ * `offset` is how far the object is, at the playhead, from where the slide draws it without the animation
+ * (as it is after the click; for an object that leaves, as it was before), plus how far it was just moved.
+ * `travel` is how much the click itself changes the value (after minus before), needed only for a change.
+ */
+export function recordedValue(kind: ClipKind, track: ClipTrack | undefined, t: number, offset: number, travel = 0): Value {
+  if (kind === 'enter') return { $to: true, add: tenth(offset) }
+  if (kind === 'exit' || kind === 'emphasis') return { $from: true, add: tenth(offset) }
+  const share = Math.round(shareAt(track, t) * 1000) / 1000
+  const add = tenth(offset + (1 - share) * travel)
+  return { $mix: share, ...(add !== 0 ? { add } : {}) }
+}
+
+/** The moment of its clip that the playhead is at, for an animation that starts at `at` and takes `length` ms once: 0..1 in hundredths, or null when the playhead is not inside it. */
+export function clipMoment(ms: number, at: number, length: number): number | null {
+  if (length <= 0) return null
+  const t = Math.round(((ms - at) / length) * 100) / 100
+  return t > 0 && t < 1 ? t : null
 }

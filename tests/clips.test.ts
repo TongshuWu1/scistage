@@ -249,6 +249,21 @@ describe('clips of one\'s own, through the commands', () => {
     const item = d.slides[0]!.beats[0]!.items[0]!
     expect(values(anim(keyframesFor(item, clipDef(clipId, d)!, box(d), box(d), d), 'top'))).toEqual(['500px', '440px', '500px'])
   })
+  it('a knob of a clip of one\'s own, as the command help says it', () => {
+    const made = result<{ clipId: string }>(deckOf(), 'clips.create', { kind: 'emphasis', name: 'Hop' })
+    const id = made.result.clipId
+    let d = run(made.deck, 'clips.update', { clipId: id, patch: { params: [{ name: 'height', label: 'Height', type: 'number', default: 60 }] } })
+    d = run(d, 'clips.setKey', { clipId: id, prop: 'y', t: 0.5, value: { $from: true, add: { $param: 'height' }, times: -1 } })
+    d = run(d, 'motion.add', { slideId: 's', click: 'new', item: { target: 'box', clip: id } })
+    const item = (): ClipUse => d.slides[0]!.beats[0]!.items[0]!
+    const tops = (): (string | number)[] => values(anim(keyframesFor(item(), clipDef(id, d)!, box(d), box(d), d), 'top'))
+    const y = (box(d) as { layout: { y: number } }).layout.y
+    expect(tops()).toEqual([`${y}px`, `${y - 60}px`, `${y}px`])
+    d = run(d, 'motion.update', { slideId: 's', itemId: item().id, patch: { params: { height: 90 } } })
+    expect(tops()).toEqual([`${y}px`, `${y - 90}px`, `${y}px`])
+    // A knob that a key follows cannot be taken away.
+    expect(error(d, 'clips.update', { clipId: id, patch: { params: [] } })).toMatch(/uses a knob the clip does not have/)
+  })
   it('does not copy the clip that belongs to imported HTML slides', () => {
     expect(error(deckOf(), 'clips.create', { from: 'classes' })).toBe("This change comes from the imported deck's own styles and can't be saved as your own animation.")
   })

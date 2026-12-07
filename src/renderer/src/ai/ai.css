@@ -28,6 +28,56 @@
 .ai-way.off { opacity: 0.55; }
 .ai-way h3 { margin: 0; color: var(--text); font: 600 13px var(--font-ui); }
 .ai-way p { margin: 0; color: var(--text-muted); }
+/* Spec M3: the Claude Desktop card (look-mockups/claude-desktop-connect-m3.html) and the folded rows under it. */
+.ai-desktop { align-self: stretch; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-sunken); }
+.ai-desktop.off { opacity: 0.55; }
+.ai-desktop header { display: flex; align-items: center; gap: var(--sp-3); width: 100%; }
+.ai-desktop h3 { margin: 0; flex: 1; color: var(--text); font: 600 14px var(--font-ui); }
+.ai-desktop-icon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--r-sm); background: var(--bg-active); color: var(--text-muted); }
+.ai-desktop p { margin: 0; color: var(--text-muted); line-height: 1.5; }
+.ai-status { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+.ai-status i { width: 7px; height: 7px; border-radius: 50%; background: var(--text-disabled); }
+.ai-status.found i, .ai-status.ok i { background: var(--success); }
+.ai-status.wait i { background: var(--warning); }
+.ai-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.ai-actions.ai-foot { align-self: stretch; padding-top: var(--sp-3); border-top: 1px solid var(--border); }
+.ai-link { padding: 0 var(--sp-1); border: 0; background: none; color: var(--accent); font: 13px var(--font-ui); cursor: pointer; }
+.ai-link:hover:not(:disabled) { text-decoration: underline; }
+.ai-link:disabled { color: var(--text-disabled); cursor: default; }
+.ai-link.quiet { color: var(--text-muted); padding: 0; }
+.ai-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); width: 100%; }
+.ai-steps li { display: flex; align-items: flex-start; gap: var(--sp-3); color: var(--text); line-height: 1.45; }
+.ai-steps li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ai-steps li > div .ai-actions { margin-top: var(--sp-2); }
+.ai-steps small, .ai-ok small { color: var(--text-muted); font-size: 12.5px; }
+.ai-steps.numbered li > div { display: block; }
+.ai-step-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-top: 1px; border: 1.5px solid var(--border-control); border-radius: 50%; color: var(--text-muted); font: 600 11px var(--font-ui); }
+.ai-steps li.done .ai-step-mark { border-color: var(--success); color: var(--success); }
+.ai-steps li.now .ai-step-mark { border-color: var(--accent); color: var(--accent); }
+.ai-step-mark.spin { border-color: var(--border); border-top-color: var(--accent); animation: imp-spin 0.9s linear infinite; }
+.ai-warn { display: flex; align-items: flex-start; gap: var(--sp-2); align-self: stretch; margin: 0; padding: var(--sp-2) var(--sp-3); border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); border-radius: var(--r-sm); background: var(--warning-soft); color: var(--warning) !important; }
+.ai-warn i { flex: none; width: 7px; height: 7px; margin-top: 7px; border-radius: 50%; background: var(--warning); }
+.ai-warn-text { color: var(--warning) !important; }
+.ai-ok { display: flex; align-items: flex-start; gap: var(--sp-3); align-self: stretch; padding: var(--sp-3); border: 1px solid color-mix(in srgb, var(--success) 45%, transparent); border-radius: var(--r-sm); background: color-mix(in srgb, var(--success) 14%, var(--bg-sunken)); }
+.ai-ok > div { display: flex; flex-direction: column; gap: 2px; color: var(--text); }
+.ai-ok .ai-step-mark { width: 26px; height: 26px; border: 0; background: var(--success); color: var(--bg-app); }
+.ai-try { align-self: stretch; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-app); color: var(--text); font: 13px var(--font-code); user-select: text; }
+.ai-chip-file { display: inline-flex; align-items: center; gap: var(--sp-2); padding: 6px var(--sp-3) 6px var(--sp-2); border: 1px dashed var(--accent); border-radius: var(--r-sm); background: var(--accent-soft); color: var(--text-muted); cursor: grab; user-select: none; }
+.ai-chip-file[aria-disabled='true'] { opacity: 0.5; cursor: default; }
+.ai-chip-file > span:last-child { display: flex; flex-direction: column; }
+.ai-chip-file b { color: var(--text); font-weight: 600; }
+.ai-chip-file small { font-size: 12px; }
+.ai-file-badge { padding: 3px 4px; border: 1px solid var(--border-control); border-radius: 4px; background: var(--bg-app); color: var(--text); font: 600 9px var(--font-ui); letter-spacing: 0.02em; }
+.ai-row { align-self: stretch; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-sunken); }
+.ai-row.off { opacity: 0.55; }
+.ai-row-head { display: flex; align-items: center; gap: var(--sp-3); width: 100%; height: 44px; padding: 0 var(--sp-4); border: 0; background: none; color: var(--text-muted); font: 13px var(--font-ui); text-align: left; cursor: pointer; }
+.ai-row-head b { color: var(--text); font-weight: 600; }
+.ai-row-head span { flex: 1; }
+.ai-row-head svg { transition: transform var(--t-fast); }
+.ai-row.open .ai-row-head svg { transform: rotate(90deg); }
+.ai-row-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-4) var(--sp-3); }
+.ai-row-body p { margin: 0; color: var(--text-muted); }
+@keyframes imp-spin { to { transform: rotate(360deg); } }
 .ai-command { display: flex; align-items: flex-start; gap: var(--sp-2); width: 100%; }
 .ai-command code { flex: 1; min-width: 0; padding: var(--sp-2); border-radius: var(--r-sm); background: var(--bg-app); color: var(--text); font: 12px/1.45 var(--font-code); word-break: break-all; user-select: text; }
 
@@ -50,3 +100,8 @@
 .ai-folders li svg { flex: none; }
 .ai-folder-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font: 12px var(--font-code); }
 .ai-consent .ai-wait { margin: 0; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+/* Spec M3 fix: the extension, offered from the start as a quiet second way while SciStage waits. */
+.ai-alt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-3); color: var(--text-muted); font-size: 13px; }
+.ai-alt > span:first-child { flex-basis: 100%; }
+.ai-where { margin: var(--sp-1) 0 0; color: var(--text-muted); font-size: 12px; }
+.ai-alt .ai-where { flex-basis: 100%; margin: 0; }

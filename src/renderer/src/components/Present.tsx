@@ -201,10 +201,50 @@ function elapsed(ms: number): string {
   return `${h > 0 ? `${h}:` : ''}${h > 0 ? two(Math.floor(s / 60) % 60) : Math.floor(s / 60)}:${two(s % 60)}`
 }
 
+/**
+ * The presenter's Now on a deck with code (cleanup C3.3): pictures of the audience's own slide, sent by the main
+ * process at most 30 a second and no larger than the preview, so what the deck's code draws shows here too and no
+ * second copy of the code runs. Null until the first picture comes; `paused` when the audience's window stopped
+ * painting and could not be asked for a picture.
+ */
+function useMirror(on: boolean, box: React.RefObject<HTMLDivElement | null>): { url: string | null; paused: boolean } {
+  const [url, setUrl] = useState<string | null>(null)
+  const [paused, setPaused] = useState(false)
+  useEffect(() => {
+    if (!on) return
+    // A JPEG picture as a data: address (the window's content rules allow data: pictures).
+    const off = window.scistage.onPresentMirror((frame, p) => {
+      if (!frame) return setPaused(p)
+      if (frame.startsWith('data:image/jpeg;base64,')) setUrl(frame)
+      setPaused(false)
+    })
+    let width = 0
+    const ask = (): void => {
+      const w = Math.round((box.current?.clientWidth ?? 0) * devicePixelRatio)
+      if (w > 0 && Math.abs(w - width) > 8) {
+        width = w
+        window.scistage.presentMirror(w)
+      }
+    }
+    ask()
+    const watch = new ResizeObserver(ask)
+    if (box.current) watch.observe(box.current)
+    return () => {
+      watch.disconnect()
+      off()
+      window.scistage.presentMirror(0)
+      setUrl(null)
+    }
+  }, [on, box])
+  return { url, paused }
+}
+
 /** What the speaker looks at: this slide, what comes next, the notes, a timer and the clock. */
 export function PresenterView({ deck, state, send, digits, codeErrors = [], codeNotice = false }: { deck: Deck; state: PresentState; send: Send; digits: string; codeErrors?: CodeProblem[]; codeNotice?: boolean }): React.JSX.Element {
   // The audience never sees the notice that code runs while a presenter view is open: it is said here.
   const notice = useCodeNotice(deck, codeNotice, `${state.slide}:${state.step}`)
+  const nowBox = useRef<HTMLDivElement>(null)
+  const mirror = useMirror(hasCode(deck), nowBox)
   const [now, setNow] = useState(() => Date.now())
   const [startedAt, setStartedAt] = useState(() => Date.now())
   useEffect(() => {
@@ -226,8 +266,21 @@ export function PresenterView({ deck, state, send, digits, codeErrors = [], code
             Now{steps > 0 ? ` · click ${state.step} of ${steps}` : ''}
             {state.black ? ` · the audience sees a ${state.black} screen` : ''}
           </div>
-          <div className="pv-stage">
-            <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} stillVideos handBadges />
+          <div className="pv-stage" ref={nowBox}>
+            <Stage
+              deck={deck}
+              slide={slide}
+              number={state.slide + 1}
+              step={state.step}
+              stillVideos
+              handBadges
+              live={mirror.url ? <img className={'stage-live' + (mirror.paused ? ' paused' : '')} src={mirror.url} alt="" draggable={false} /> : undefined}
+            />
+            {mirror.paused && (
+              <div className="pv-paused" role="status">
+                Preview paused: the audience&apos;s window isn&apos;t drawing
+              </div>
+            )}
           </div>
         </div>
         <div className="pv-side">
