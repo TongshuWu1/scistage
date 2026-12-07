@@ -127,6 +127,11 @@ await pv.getByRole('button', { name: 'Close', exact: true }).click()
 t.equal('the close button closes the list, the count stays', [await pv.locator('.pv-code-errors-panel').count(), await pv.locator('.pv-code-errors-count').count()], [0, 1])
 await pv.close()
 
+// Back to the show window, as a person would be once the presenter window is gone. Under Xvfb there is no
+// window manager to give focus back, and a key sent then once hung until the runner's limit (release thread,
+// Dec 7); the step is logged so that, if it ever happens again, the log says where.
+await win.bringToFront()
+console.log('  presenter window closed; pressing Escape in the show window')
 await win.keyboard.press('Escape')
 await win.waitForSelector('.presenter', { state: 'detached' })
 t.equal('the page is gone after the show', await s.app.evaluate(async ({ net }, u) => (await net.fetch(u).then((r) => r.status).catch(() => 'error')), attrs.src), 404)
