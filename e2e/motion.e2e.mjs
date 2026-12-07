@@ -444,8 +444,13 @@ const halfway = await win.evaluate(async () => {
 t.ok('show: halfway, a shape that grows is drawn at the size its box has then, not at its end size', halfway.box > 110 && halfway.box < 190 && Math.abs(halfway.svg - halfway.box) < 0.5 && Math.abs(halfway.path - halfway.box) < 6, JSON.stringify(halfway))
 await win.evaluate(async () => { for (const a of document.getAnimations()) a.finish(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))) })
 t.equal('show: and at its end size when the click is over', await win.evaluate(() => { const el = document.querySelector('.presenter .comp[data-id="pair"] [data-id="p1"]'); return [parseFloat(getComputedStyle(el).width), Number(el.querySelector('svg').getAttribute('width'))] }), [200, 200])
+// Leaving the show while the shape is still growing: nothing is drawn for a shape that is no longer there.
+await win.keyboard.press('ArrowLeft'); await until(async () => (await stepOf(win))[1] === 0)
+await win.keyboard.press('ArrowRight'); await until(async () => (await stepOf(win))[1] === 1)
+await win.evaluate(() => { for (const a of document.getAnimations()) a.pause() })
 await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
-t.equal('no errors with the group', s.errors, [])
+await win.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+t.equal('no errors with the group, also after leaving the show halfway through the click', s.errors, [])
 await s.close()
 
 t.finish()
