@@ -15,6 +15,8 @@ const MIN_H = 160
 const MAX_H = 480
 /** The names column. */
 const NAMES = 200
+/** Room at both ends of the time area, so that a key or a block's edge at 0 s is never under the names column. */
+const PAD = 8
 const MIN_SCALE = 0.02
 const MAX_SCALE = 2
 /** A block is never drawn narrower than this, so that Appear (no time at all) can still be seen and taken. */
@@ -145,7 +147,7 @@ export function Timeline(props: {
 
   // Only animations that are still there stay selected (after an undo, or on another click).
   const selected = picked.filter((id) => items.some((i) => i.id === id))
-  const laneWidth = Math.max(100, width - NAMES)
+  const laneWidth = Math.max(100, width - NAMES - 2 * PAD)
   const scale = zoom ?? fitScale(total, laneWidth - 12)
   const trackWidth = Math.max(laneWidth, Math.ceil(total * 1.25 * scale))
 
@@ -170,7 +172,7 @@ export function Timeline(props: {
       e.preventDefault()
       const now = zoomRef.current.scale
       const next = Math.max(MIN_SCALE, Math.min(MAX_SCALE, now * (e.deltaY < 0 ? 1.2 : 1 / 1.2)))
-      const x = e.clientX - el.getBoundingClientRect().left - NAMES
+      const x = e.clientX - el.getBoundingClientRect().left - NAMES - PAD
       const at = (el.scrollLeft + x) / now
       zoomRef.current.setZoom(next)
       requestAnimationFrame(() => (el.scrollLeft = Math.max(0, at * next - x)))
@@ -361,8 +363,11 @@ export function Timeline(props: {
       const [l, r, t, b] = [Math.min(drag.x0, drag.x1), Math.max(drag.x0, drag.x1), Math.min(drag.y0, drag.y1), Math.max(drag.y0, drag.y1)]
       pick(
         items
-          .filter((i, row) => {
-            const [bl, br] = [i.at * scale, i.at * scale + Math.max(MIN_BLOCK, length(i) * scale)]
+          .filter((i, n) => {
+            // The lanes of an open clip push the rows under it down.
+            const openAt = open ? items.indexOf(open) : -1
+            const row = n + (openAt >= 0 && n > openAt ? Math.max(1, openLanes?.length ?? 0) : 0)
+            const [bl, br] = [PAD + i.at * scale, PAD + i.at * scale + Math.max(MIN_BLOCK, length(i) * scale)]
             const [bt, bb] = [row * ROW + 4, row * ROW + ROW - 2]
             return bl <= r && br >= l && bt <= b && bb >= t
           })
@@ -373,7 +378,7 @@ export function Timeline(props: {
   }
 
   // The playhead: pressed or dragged on the ruler, the slide shows that moment.
-  const headAt = (e: React.PointerEvent): void => hold(lanesX(e.clientX) / scale)
+  const headAt = (e: React.PointerEvent): void => hold((lanesX(e.clientX) - PAD) / scale)
   const onRulerDown = (e: React.PointerEvent): void => {
     if (e.button !== 0 || total === 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -414,7 +419,7 @@ export function Timeline(props: {
           setKeySel({ ...lane, t })
         }}
       >
-        <div className="tl-keyspan" style={{ left: at * scale, width: span }}>
+        <div className="tl-keyspan" style={{ left: PAD + at * scale, width: span }}>
           {track.keys.map((k, i) => {
             const locked = isLockedKey(def.kind, track, i)
             const end = i === 0 || i === track.keys.length - 1
@@ -575,12 +580,12 @@ export function Timeline(props: {
       ) : (
         <div className="tl-main">
         <div className="tl-scroll" ref={setScroll}>
-          <div className="tl-grid" style={{ width: NAMES + trackWidth }}>
+          <div className="tl-grid" style={{ width: NAMES + trackWidth + 2 * PAD }}>
             <div className="tl-corner">Object</div>
             <div className="tl-ruler">
               <div className="tl-ticks" role="slider" aria-label="Playhead" aria-valuemin={0} aria-valuemax={Math.round(total)} aria-valuenow={Math.round(head)} aria-valuetext={inSeconds(head)} onPointerDown={onRulerDown} onPointerMove={(e) => drag?.kind === 'head' && headAt(e)} onPointerUp={() => drag?.kind === 'head' && setDrag(null)}>
                 {ticks.map((t) => (
-                  <span key={t} className="tl-tick" style={{ left: t * scale }}>
+                  <span key={t} className="tl-tick" style={{ left: PAD + t * scale }}>
                     {tickLabel(t)}
                   </span>
                 ))}
@@ -641,7 +646,7 @@ export function Timeline(props: {
                     <div className={'tl-lane' + (isOpen ? ' open' : '')}>
                       <div
                         className={'tl-block' + (on ? ' sel' : '') + (timed ? '' : ' instant')}
-                        style={{ left: at * scale, width: Math.max(MIN_BLOCK, len * scale) }}
+                        style={{ left: PAD + at * scale, width: Math.max(MIN_BLOCK, len * scale) }}
                         role="button"
                         tabIndex={0}
                         aria-pressed={on}
@@ -675,7 +680,7 @@ export function Timeline(props: {
                     </div>
                     {isOpen && def && (openLanes && openLanes.length > 0 ? openLanes.map((track, n) => keyLane(item, def, track, n, at, len / timesOf(item, deck))) : (
                       <div className="tl-lane keylane none" onPointerDown={(e) => e.stopPropagation()}>
-                        <span className="tl-nolanes" style={{ left: at * scale }}>
+                        <span className="tl-nolanes" style={{ left: PAD + at * scale }}>
                           {openLanes === null ? 'This change works out by itself what moves, from how the object is before and after the click.' : 'This animation has no time, so there is nothing to shape.'}
                         </span>
                       </div>
@@ -686,8 +691,8 @@ export function Timeline(props: {
                 {drag?.kind === 'box' && drag.moved && <div className="tl-box" style={{ left: Math.min(drag.x0, drag.x1), top: Math.min(drag.y0, drag.y1), width: Math.abs(drag.x1 - drag.x0), height: Math.abs(drag.y1 - drag.y0) }} />}
               </div>
             </div>
-            {guide !== null && <div className="tl-guide" style={{ left: NAMES + guide * scale }} />}
-            <div className={'tl-playhead' + (moment ? ' held' : '')} style={{ left: NAMES + head * scale }} data-ms={Math.round(head)}>
+            {guide !== null && <div className="tl-guide" style={{ left: NAMES + PAD + guide * scale }} />}
+            <div className={'tl-playhead' + (moment ? ' held' : '')} style={{ left: NAMES + PAD + head * scale }} data-ms={Math.round(head)}>
               <b style={{ marginLeft: -Math.min(25, head * scale + 1) }}>{inSeconds(head)}</b>
             </div>
           </div>

@@ -161,6 +161,20 @@ await ask.getByRole('button', { name: 'Cancel' }).click(); await wait(300)
 t.equal('Cancel: World still plays the built-in Fly in', [item('i2').clip, read().clips.length], ['fly-in', 2])
 await block('i1').dblclick(); await wait(200)
 await key('x', 0.79).click(); await wait(150)
+{
+  // The small bar over the selection never lies on its own object, also when the slide shrank with the drawer.
+  await wait(300)
+  const lies = await win.evaluate(() => {
+    const bar = document.querySelector('.mini-toolbar')
+    if (!bar || getComputedStyle(bar).visibility === 'hidden') return 'hidden'
+    const [b, o] = [bar.getBoundingClientRect(), document.querySelector('main.canvas .overlay .selection').getBoundingClientRect()]
+    return b.left < o.right && b.right > o.left && b.top < o.bottom && b.bottom > o.top ? 'on its object' : 'clear'
+  })
+  t.ok('with a key selected the mini toolbar is clear of its object, or out of the way', lies === 'clear' || lies === 'hidden', lies)
+  const k0 = await key('x', 0).boundingBox()
+  const names = await win.locator('.tl-names').boundingBox()
+  t.ok('a key at the very start of the click is in full view, not under the names', k0.x >= names.x + names.width, JSON.stringify([k0, names]))
+}
 await win.screenshot({ path: join(outputDir, 'a2c-open-clip.png') })
 await block('i1').focus(); await win.keyboard.press('Enter'); await wait(150)
 t.equal('Enter on the block closes the clip', [await laneNames(), await win.getByTestId('timeline-clip').count()], [[], 0])
