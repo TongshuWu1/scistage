@@ -6,6 +6,7 @@ import { sanitizeSvg, type Removed } from '@core/skin'
 import { measureMedia } from '../mediaTools'
 import { batchLabel, changedObjects, runBatch, touchedSlides, type BatchCommand } from '../../../mcp/batch'
 import type { McpInfo, McpState } from '../../../mcp/protocol'
+import { consentRefusal, waitText } from '../../../mcp/consent'
 import { Button, Chip, ContextMenu, Dialog, Icon, Toggle, type MenuItem } from '../ui'
 import { activeEditor } from '../components/RichEditor'
 import './ai.css'
@@ -33,6 +34,8 @@ export interface AiHost {
   /** A slide show is running: Claude's questions to the person wait (spec M2). */
   presenting: boolean
   goTo: (slideIndex: number, select: string[]) => void
+  /** A short note at the bottom of the window. */
+  notify: (text: string) => void
 }
 
 export interface ActivityEntry {
@@ -84,7 +87,7 @@ export function useAi(host: AiHost) {
   const editTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const nextKey = useRef(1)
   /** "Claude wants to use a picture from your PC" (spec M2, 1.2), while it waits for the person. */
-  const [consent, setConsent] = useState<{ name: string; folder: string; answer: (a: 'once' | 'always' | 'no') => void } | null>(null)
+  const [consent, setConsent] = useState<{ name: string; folder: string; total: number; deadline: number; answer: (a: 'once' | 'always' | 'no') => void } | null>(null)
   const consentOpen = useRef(false)
 
   useEffect(() => {
@@ -165,8 +168,8 @@ export function useAi(host: AiHost) {
         }
         if (kind === 'consent') {
           const a = (args ?? {}) as { name?: unknown; folder?: unknown; ms?: unknown }
-          if (h.presenting) return reply('presenting')
-          if (consentOpen.current) return reply('busy')
+          const refused = consentRefusal({ presenting: h.presenting, asking: consentOpen.current })
+          if (refused) return reply(refused)
           consentOpen.current = true
           let done = false
           const finish = (v: string): void => {
@@ -177,8 +180,13 @@ export function useAi(host: AiHost) {
             setConsent(null)
             reply(v)
           }
-          const timer = setTimeout(() => finish('timeout'), typeof a.ms === 'number' ? a.ms : 50_000)
-          setConsent({ name: String(a.name ?? ''), folder: String(a.folder ?? ''), answer: finish })
+          const total = typeof a.ms === 'number' ? a.ms : 50_000
+          const name = String(a.name ?? '')
+          const timer = setTimeout(() => {
+            finish('timeout')
+            hostRef.current.notify(`Claude stopped waiting for ${name}. Ask again in Claude.`)
+          }, total)
+          setConsent({ name, folder: String(a.folder ?? ''), total, deadline: Date.now() + total, answer: finish })
           return
         }
         if (kind === 'run') return void run((args ?? {}) as { label?: unknown; commands?: unknown }).then(reply)
@@ -238,6 +246,20 @@ export type Ai = ReturnType<typeof useAi>
 
 // ---------------------------------------------------------------- "Claude wants to use a picture from your PC"
 
+/** How long Claude still waits; counts down in the last 10 seconds. */
+function WaitLine({ total, deadline }: { total: number; deadline: number }): React.JSX.Element {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 250)
+    return () => clearInterval(t)
+  }, [])
+  return (
+    <p className="ai-wait" aria-live={deadline - now <= 10_000 ? 'polite' : 'off'}>
+      {waitText(total, deadline - now)}
+    </p>
+  )
+}
+
 /** Asked when Claude names a file in a folder the person has not allowed yet (spec M2, 1.2). Closing it is a no. */
 export function AiConsentDialog({ ai }: { ai: Ai }): React.JSX.Element | null {
   const c = ai.consent
@@ -265,6 +287,7 @@ export function AiConsentDialog({ ai }: { ai: Ai }): React.JSX.Element | null {
           <span>in {c.folder}</span>
         </p>
         <p className="ai-hint">SciStage copies the file into this presentation. Claude cannot see other files in the folder unless you choose “Always allow this folder”.</p>
+        <WaitLine total={c.total} deadline={c.deadline} />
       </div>
     </Dialog>
   )
@@ -464,9 +487,11 @@ export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onS
             </Button>
           </div>
         </section>
-        {folders.length > 0 && (
-          <section className="ai-way">
-            <h3>Folders Claude may always use</h3>
+        <section className="ai-way">
+          <h3>Folders Claude may always use</h3>
+          {folders.length === 0 ? (
+            <p className="ai-folders-empty">None yet. Claude asks the first time it needs a picture from a folder.</p>
+          ) : (
             <ul className="ai-folders" aria-label="Folders Claude may always use">
               {folders.map((f) => (
                 <li key={f}>
@@ -480,8 +505,8 @@ export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onS
                 </li>
               ))}
             </ul>
-          </section>
-        )}
+          )}
+        </section>
         {note && <p className="ai-note">{note}</p>}
         {!on && <p className="ai-hint">Turn on the switch above first. While it is off, no AI app can reach SciStage.</p>}
       </div>

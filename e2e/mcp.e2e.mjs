@@ -70,6 +70,8 @@ await win.waitForTimeout(200)
 await win.screenshot({ path: join(outputDir, 'mcp-connect-on.png') })
 t.match('on: the Claude Code line', await win.locator('.ai-connect code').innerText(), /^claude mcp add --scope user scistage -e ELECTRON_RUN_AS_NODE=1 -- ".+" ".+scistage-mcp\.js"$/)
 t.ok('on: remembered in settings.json', await until(() => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')).aiAccess === true))
+t.equal('no allowed folders yet: says so', await win.locator('.ai-folders-empty').innerText(), 'None yet. Claude asks the first time it needs a picture from a folder.')
+await win.screenshot({ path: join(outputDir, 'm2-connect-empty.png') })
 await win.getByRole('button', { name: 'Done' }).click()
 
 // ---------- the wrong token is refused
@@ -262,10 +264,13 @@ async function asked(args, button, tool = 'add_image') {
 let a = await asked({ slideId: firstSlide, path: join(figures, 'fig3_results.png') }, null)
 t.ok('a new folder: SciStage asks', a.shown)
 t.ok('no answer: Claude is told to ask in the chat first', a.r.isError && /didn't answer\. Ask them in the chat first/.test(textOf(a.r)), textOf(a.r))
+t.equal('no answer: a note says Claude stopped waiting', await win.locator('.ui-toast').innerText(), 'Claude stopped waiting for fig3_results.png. Ask again in Claude.')
 t.ok('…and the question goes away', await until(async () => !(await win.locator('.ai-consent').isVisible())))
 const pending = call(client, 'add_image', { slideId: firstSlide, path: join(figures, 'fig3_results.png') })
 await until(() => win.locator('.ai-consent').isVisible(), 8000)
 await win.screenshot({ path: join(outputDir, 'm2-consent.png') })
+// Here Claude waits only 6 s, so the line counts down from the start (the 50 s wording is a unit test).
+t.match('the question says how long Claude waits', await win.locator('.ai-consent .ai-wait').innerText(), /^Claude stops waiting in [1-6] s$/)
 t.equal('the question names the file and its folder', [await win.locator('.ai-consent .ai-file').innerText(), await win.locator('.ai-consent .ai-folder').innerText()], ['fig3_results.png', `in ${figures}`])
 t.ok('the first focus is on Don\'t allow', await until(() => win.evaluate(() => document.activeElement?.textContent === 'Don’t allow')))
 await win.getByRole('button', { name: 'Allow this time', exact: true }).click()

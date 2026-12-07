@@ -198,3 +198,21 @@ describe('objects.add without props (spec M2, 2.1)', () => {
     expect(!img.ok && img.error).toMatch(/src/)
   })
 })
+
+describe('the folder question (spec M2, 1.2)', () => {
+  it('is never asked during a slide show, and one at a time', async () => {
+    const { consentRefusal } = await import('../src/mcp/consent')
+    expect(consentRefusal({ presenting: true, asking: false })).toBe('presenting')
+    expect(consentRefusal({ presenting: true, asking: true })).toBe('presenting')
+    expect(consentRefusal({ presenting: false, asking: true })).toBe('busy')
+    expect(consentRefusal({ presenting: false, asking: false })).toBe(null)
+  })
+  it('says how long Claude waits, and counts down in the last 10 seconds', async () => {
+    const { waitText } = await import('../src/mcp/consent')
+    expect(waitText(50_000, 50_000)).toBe('Claude waits 50 s for your answer')
+    expect(waitText(50_000, 10_500)).toBe('Claude waits 50 s for your answer')
+    expect(waitText(50_000, 10_000)).toBe('Claude stops waiting in 10 s')
+    expect(waitText(50_000, 2_100)).toBe('Claude stops waiting in 3 s')
+    expect(waitText(50_000, -500)).toBe('Claude stops waiting in 0 s')
+  })
+})

@@ -208,6 +208,7 @@ export function App(): React.JSX.Element {
     groupId: entered,
     busy: stageBusy || editingId !== null || croppingId !== null,
     presenting: presenting !== null,
+    notify: (text) => setToast(text),
     goTo: (i, ids) => {
       setSlideIndex(i)
       setEnteredGroupId(null)
