@@ -1,7 +1,7 @@
 import { CopyCheck, ImagePlus, NotebookPen } from 'lucide-react'
 import type { Background } from '@core/theme'
 import type { PanelDef } from '../types'
-import { ColorField, Half, Hint, NumberField, Row, RowButton, SelectField } from '../widgets'
+import { ColorField, Half, Hint, NumberField, Row, RowButton, SelectField, SwitchField, TextField } from '../widgets'
 
 const KIND_LABELS: Record<Background['kind'], string> = { theme: 'From the theme', color: 'One color', gradient: 'Gradient', image: 'Picture' }
 
@@ -106,4 +106,24 @@ export const slideNotesPanel: PanelDef = {
       <Hint>Only you see the notes, in the presenter view.</Hint>
     </>
   )
+}
+
+/** Where a section starts, and whether the footer shows here (spec C). */
+export const slideSectionPanel: PanelDef = {
+  id: 'slide.section',
+  tab: 'slide',
+  title: 'Section and footer',
+  render: (ctx) => {
+    const id = ctx.slide.id
+    return (
+      <>
+        <Row label="Section" keywords="section part chapter start">
+          <TextField label="Section that starts here" placeholder="None" value={ctx.slide.section ?? ''} onChange={(v) => ctx.execute('slides.set', { slideId: id, section: v === '' ? null : v }, { key: `${id}:section`, label: v === '' ? 'Remove section' : 'Name section' })} />
+        </Row>
+        <Row label="Footer" keywords="footer slide number bottom">
+          <SwitchField label="Footer on this slide" value={ctx.slide.showFooter} on="Shown on this slide" off="Hidden on this slide" onChange={(v) => ctx.execute('slides.set', { slideId: id, showFooter: v }, { label: v ? 'Show footer on slide' : 'Hide footer on slide' })} />
+        </Row>
+      </>
+    )
+  }
 }

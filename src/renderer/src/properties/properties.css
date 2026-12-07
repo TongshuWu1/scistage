@@ -156,3 +156,27 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 
 /* The theme gallery keeps its cards; two to a row at any dock width. */
 .props .theme-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+
+/* Segmented choices written as words (Bottom | Top). */
+.prop-seg.words button { font: 500 12px var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 var(--sp-1); }
+/* A short heading inside a panel (Footer, Buttons in the exported file). */
+.prop-subhead { margin: var(--sp-1) 0 0; font-size: 11px; font-weight: 600; color: var(--text-muted); }
+
+/* ---- Controls while presenting: four small drawn previews of the styles ---- */
+.ctl-styles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.ctl-tile { height: auto; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) 5px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); color: var(--text); font: 500 11px var(--font-ui); text-align: center; cursor: pointer; }
+.ctl-tile:hover:not(:disabled) { border-color: var(--border-control); }
+.ctl-tile[aria-checked=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.ctl-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ctl-tile:disabled { color: var(--text-disabled); cursor: default; }
+.ctl-pic { display: block; position: relative; aspect-ratio: 16 / 9; border-radius: 3px; overflow: hidden; background: var(--bg-hover); }
+.ctl-pic i { position: absolute; display: block; background: var(--tile-accent); }
+.ctl-pic .pill { right: 4px; width: 16px; height: 5px; border-radius: 2px; }
+.ctl-pic .bar { left: 0; right: 0; height: 6px; opacity: .85; }
+.ctl-pic .line { left: 0; width: 60%; height: 2px; }
+.ctl-pic .slide-lines { left: 8px; top: 8px; width: 40%; height: 3px; border-radius: 1px; background: var(--border-control); box-shadow: 0 6px 0 var(--border-control), 0 12px 0 var(--border-control); }
+.ctl-pic.bottom .pill { bottom: 4px; }
+.ctl-pic.top .pill { top: 4px; }
+.ctl-pic.bottom .bar, .ctl-pic.bottom .line { bottom: 0; }
+.ctl-pic.top .bar, .ctl-pic.top .line { top: 0; }
+.ctl-pic.top .slide-lines { top: 12px; }

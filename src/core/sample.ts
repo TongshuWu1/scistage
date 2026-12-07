@@ -1,6 +1,7 @@
 import { SCHEMA_VERSION, type Component, type Deck, type Slide } from './schema'
 import type { RichText } from './richtext'
 import { CLEAN_LIGHT, themeRef } from './theme'
+import { DEFAULT_CONTROLS, DEFAULT_FOOTER } from './controls'
 
 // New objects point at the theme, so switching themes restyles them.
 const TEXT = themeRef('text')
@@ -74,7 +75,8 @@ export const sampleDeck: Deck = {
   schemaVersion: SCHEMA_VERSION,
   title: 'Example presentation',
   canvas: { width: 1920, height: 1080 },
-  slideNumbers: true,
+  footer: { ...DEFAULT_FOOTER },
+  controls: DEFAULT_CONTROLS,
   theme: CLEAN_LIGHT,
   slides: [
     {
@@ -82,6 +84,8 @@ export const sampleDeck: Deck = {
       background: { kind: 'theme' },
       notes: '',
       layout: null,
+      // A title slide carries no footer, as in PowerPoint.
+      showFooter: false,
       components: [
         text('text-1', 'Dynamics of a drone–cable system', 160, 340, 1600, 150, { fontSize: 84, heading: true, align: 'center' }),
         text('text-2', 'Author Name · Institution', 160, 520, 1600, 80, { fontSize: 40, color: MUTED, align: 'center' }),
@@ -93,6 +97,7 @@ export const sampleDeck: Deck = {
       background: { kind: 'theme' },
       notes: '',
       layout: null,
+      showFooter: true,
       components: [
         text('text-4', 'Equation of motion', 120, 80, 1680, 110, { fontSize: 60, heading: true }),
         text('text-5', 'The system is modelled as a second-order mechanical system:', 120, 240, 1680, 70),
@@ -114,6 +119,7 @@ export const sampleDeck: Deck = {
       background: { kind: 'theme' },
       notes: '',
       layout: null,
+      showFooter: true,
       components: [
         text('text-7', 'How to use this deck', 120, 80, 1680, 110, { fontSize: 60, heading: true }),
         text(
@@ -132,6 +138,6 @@ export const sampleDeck: Deck = {
 /** A new, empty project: one title slide. */
 export function blankDeck(): Deck {
   let n = 0
-  const slide: Slide = { id: 'slide-1', background: { kind: 'theme' }, notes: '', layout: null, components: layoutComponents('title', (p) => `${p}-${++n}`) }
-  return { schemaVersion: SCHEMA_VERSION, title: 'Untitled presentation', canvas: { width: 1920, height: 1080 }, slideNumbers: true, theme: CLEAN_LIGHT, slides: [slide] }
+  const slide: Slide = { id: 'slide-1', background: { kind: 'theme' }, notes: '', layout: null, showFooter: false, components: layoutComponents('title', (p) => `${p}-${++n}`) }
+  return { schemaVersion: SCHEMA_VERSION, title: 'Untitled presentation', canvas: { width: 1920, height: 1080 }, footer: { ...DEFAULT_FOOTER }, controls: DEFAULT_CONTROLS, theme: CLEAN_LIGHT, slides: [slide] }
 }

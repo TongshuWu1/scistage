@@ -12,12 +12,14 @@ import { Component as ComponentSchema, normalizeRotation, SHAPES } from '@core/s
 import { cropFromBox, fitInsideSlide, uncroppedFrame } from '@core/assets'
 import { COLOR_LABELS, THEME_COLORS, themeRef } from '@core/theme'
 import { setPath } from '@core/paths'
+import { sectionAt, sectionLabel } from '@core/controls'
 import { distinctColors } from '@core/color'
 import { ThemeContext } from './components/Theme'
 import { replaceItems, scopeItems, setScopeItems, starterObject } from '@core/edit'
 import type { ImportedAsset, MenuAction, PresentBroadcast, UpdateStatus } from './env'
 import type { Intent } from '@core/present'
 import { NotesPane } from './components/Notes'
+import { NameDialog } from './components/NameDialog'
 import { AudienceView, PresenterView, usePresentKeys } from './components/Present'
 import { Stage, type Drawn, type StageEditing, type Tool } from './components/Stage'
 import { Dock, storedDockWidth, type DockTab } from './properties/Dock'
@@ -34,7 +36,7 @@ import { FormatBar } from './components/FormatBar'
 import { ContextMenu, type MenuItem, type QuickItem } from './ui'
 import { joinsGesture } from './gesture'
 import { UpdateBanner } from './components/UpdateBanner'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, ArrowUpRight, BoxSelect, BringToFront, Check, ChevronRight, Circle, CircleDot, ClipboardPaste, Copy, CopyPlus, Crop, Diamond, Group, Image, Eye, EyeOff, Layers, Lock, LockOpen, LoaderCircle, Maximize, Palette, Play, Replace, RotateCcw, RotateCw, Scissors, SendToBack, Shapes, Sigma, Sparkles, Slash, Square, SquareRoundCorner, Trash2, Triangle, Type, Ungroup, Video, type LucideIcon } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, ArrowUpRight, BoxSelect, BringToFront, Check, ChevronDown, ChevronRight, Circle, CircleDot, ClipboardPaste, Copy, CopyPlus, Crop, Diamond, Group, Image, Eye, EyeOff, Layers, Lock, LockOpen, LoaderCircle, Maximize, Palette, Play, Replace, RotateCcw, RotateCw, Scissors, SendToBack, Shapes, Sigma, Sparkles, Slash, Square, SquareRoundCorner, Trash2, Triangle, Type, Ungroup, Video, type LucideIcon } from 'lucide-react'
 import { AppMark, Home } from './components/Home'
 import { SavedVersion, VersionsPanel, versionName } from './components/Versions'
 import type { VersionEntry } from '@core/versions'
@@ -146,6 +148,10 @@ export function App(): React.JSX.Element {
   // The menu stores only what was clicked. Its items are built during render, so they
   // always act on the current selection and deck, never on a stale snapshot.
   const [menu, setMenu] = useState<{ x: number; y: number; kind: 'object' | 'canvas' | 'layouts' | 'arrange' | 'shapes' } | { x: number; y: number; kind: 'slide'; slide: number } | null>(null)
+  /** Sections folded in the slide list, by the id of their first slide. Not saved: only this window's view. */
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
+  /** The "Start a section here" / "Rename section" dialog. */
+  const [sectionAsk, setSectionAsk] = useState<{ slide: number; initial: string; rename: boolean } | null>(null)
   /** Objects copied inside the app, in slide coordinates. */
   const clipboard = useRef<Component[]>([])
 
@@ -917,7 +923,9 @@ export function App(): React.JSX.Element {
       ungroup: ungroupSelected,
       duplicate: () => paste(toSlide(selectedItems)),
       remove: deleteSelected,
-      openNotes: () => document.querySelector<HTMLTextAreaElement>('.notes-pane textarea')?.focus()
+      openNotes: () => document.querySelector<HTMLTextAreaElement>('.notes-pane textarea')?.focus(),
+      // present is declared further down; this runs only on a click, long after.
+      presentHere: () => present(index)
     },
     media: mediaActions,
     pickImage: pickBackgroundImage,
@@ -1271,6 +1279,13 @@ export function App(): React.JSX.Element {
     }
   }, [])
 
+  // Going to a slide inside a folded section (arrow keys, undo, a link) unfolds that section.
+  const openSection = sectionAt(deck, index)
+  const openSectionId = openSection ? deck.slides[openSection.start]!.id : null
+  useEffect(() => {
+    if (openSectionId && folded.has(openSectionId)) setFolded((f) => { const n = new Set(f); n.delete(openSectionId); return n })
+  }, [openSectionId, folded])
+
   // ---- presenting ----------------------------------------------------------
 
   if (show) {
@@ -1405,9 +1420,21 @@ export function App(): React.JSX.Element {
     { label: 'Ungroup', icon: mi(Ungroup), shortcut: 'Ctrl+Shift+G', disabled: !canUngroup, onClick: ungroupSelected }
   ]
 
+  const setSection = (i: number, name: string | null): void => {
+    const s = deck.slides[i]
+    if (!s) return
+    execute('slides.set', { slideId: s.id, section: name }, { label: name === null ? 'Remove section' : s.section === undefined ? 'Start section' : 'Rename section' })
+  }
+
   const slideMenu = (i: number): MenuItem[] => [
     { label: 'New slide', shortcut: 'Ctrl+M', onClick: () => insertSlide() },
     { label: 'Duplicate slide', shortcut: 'Ctrl+Shift+D', onClick: () => slideDuplicate(i) },
+    ...(deck.slides[i]?.section === undefined
+      ? [{ label: 'Start a section here…', separatorBefore: true, onClick: () => setSectionAsk({ slide: i, initial: '', rename: false }) }]
+      : [
+          { label: 'Rename section…', separatorBefore: true, onClick: () => setSectionAsk({ slide: i, initial: deck.slides[i]?.section ?? '', rename: true }) },
+          { label: 'Remove section', onClick: () => setSection(i, null) }
+        ]),
     { label: 'Move up', separatorBefore: true, disabled: i === 0, onClick: () => slideMove(i, i - 1) },
     { label: 'Move down', disabled: i === deck.slides.length - 1, onClick: () => slideMove(i, i + 1) },
     { label: 'Delete slide', danger: true, separatorBefore: true, disabled: deck.slides.length <= 1, onClick: () => slideDelete(i) }
@@ -1766,7 +1793,29 @@ export function App(): React.JSX.Element {
             />
           ) : (
           <div className="slides" role="listbox" aria-label="Slides">
-          {deck.slides.map((s, i) => (
+          {deck.slides.map((s, i) => {
+            const sec = sectionAt(deck, i)
+            const isFolded = sec !== null && folded.has(deck.slides[sec.start]!.id)
+            const head = s.section !== undefined && sec && (
+              <button
+                key={`section-${s.id}`}
+                type="button"
+                className={'section-head' + (isFolded ? ' folded' : '')}
+                aria-expanded={!isFolded}
+                title={isFolded ? 'Show the slides of this section' : 'Fold this section'}
+                onClick={() => setFolded((f) => { const n = new Set(f); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n })}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  setMenu({ x: e.clientX, y: e.clientY, kind: 'slide', slide: i })
+                }}
+              >
+                <ChevronDown size={14} aria-hidden />
+                <span className="section-name">{sectionLabel(s.section)}</span>
+                <span className="section-count">{sec.count}</span>
+              </button>
+            )
+            if (isFolded) return head || null
+            return [head, (
             <Thumbnail
               key={s.id}
               number={i + 1}
@@ -1781,7 +1830,8 @@ export function App(): React.JSX.Element {
             >
               <Stage deck={deck} slide={s} number={i + 1} step={null} />
             </Thumbnail>
-          ))}
+            )]
+          })}
           </div>
           )}
         </aside>
@@ -1894,6 +1944,20 @@ export function App(): React.JSX.Element {
         </svg>
       )}
       {wheel && <QuickWheel key={`${wheel.x},${wheel.y}`} x={wheel.x} y={wheel.y} held={wheel.held} slots={wheelSlots} colors={wheelColors} onUsed={wheelUsed} onClose={closeWheel} />}
+      {sectionAsk && (
+        <NameDialog
+          title={sectionAsk.rename ? 'Rename section' : 'Start a section here'}
+          label="Section name"
+          initial={sectionAsk.initial}
+          action={sectionAsk.rename ? 'Rename' : 'Start section'}
+          placeholder="e.g. Background"
+          onSubmit={(name) => {
+            setSection(sectionAsk.slide, name)
+            setSectionAsk(null)
+          }}
+          onClose={() => setSectionAsk(null)}
+        />
+      )}
       {menu && (
         <ContextMenu
           x={menu.x}

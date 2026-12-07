@@ -52,6 +52,8 @@ export interface PropsCtx {
     duplicate(): void
     remove(): void
     openNotes(): void
+    /** Start the slide show from the open slide. */
+    presentHere(): void
   }
   media: MediaActions
   /** Ask for a picture file and add it to the presentation. Resolves to its "assets/…" name, or null. */
