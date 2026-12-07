@@ -531,6 +531,8 @@ export interface Trail {
   end: { x: number; y: number }
   /** The box's top-left corner along the way, at even steps of the animation's own progress. */
   points: { x: number; y: number }[]
+  /** The size of the object's box, to draw the way through its middle. */
+  size: { w: number; h: number }
   /** The path's handles on the slide; on the straight way when it has no path. */
   c1: { x: number; y: number }
   c2: { x: number; y: number }
@@ -560,7 +562,7 @@ export function trailOf(slide: Slide, item: ClipUse, click: number, lib: MotionL
   const d = { x: end.x - start.x, y: end.y - start.y }
   if (d.x * d.x + d.y * d.y < 16) return null
   const onSlide = ([u, v]: [number, number]): { x: number; y: number } => ({ x: start.x + u * d.x + v * d.y, y: start.y + u * d.y - v * d.x })
-  return { start, end, points, c1: onSlide(item.path?.c1 ?? [1 / 3, 0]), c2: onSlide(item.path?.c2 ?? [2 / 3, 0]), bent: !!item.path }
+  return { start, end, points, size: { w: box.w, h: box.h }, c1: onSlide(item.path?.c1 ?? [1 / 3, 0]), c2: onSlide(item.path?.c2 ?? [2 / 3, 0]), bent: !!item.path }
 }
 /** A point on the slide in the frame of a move: how far along the straight way it is, and how far to its left (both as parts of the way's length). */
 export function inPathFrame(start: { x: number; y: number }, end: { x: number; y: number }, p: { x: number; y: number }): [number, number] {

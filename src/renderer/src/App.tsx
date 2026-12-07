@@ -1443,6 +1443,8 @@ export function App(): React.JSX.Element {
       if (e.button !== 2 || !(e.target instanceof Element) || !e.target.closest('main.canvas .stage-outer')) return
       // Inside a text box that is being typed in, the right button belongs to the text.
       if (e.target.closest('[contenteditable=true]')) return
+      // The way an object takes on a click has a right-click list of its own (Straighten, Turn along path).
+      if (e.target.closest('.motion-paths')) return
       const id = e.target.closest<HTMLElement>('.comp.editable')?.dataset['id'] ?? null
       if (id && !rightLive.current.selectedIds.includes(id)) setSelectedIds([id])
       const p = { x: e.clientX, y: e.clientY, onObject: id !== null, wheel: false }
@@ -1720,6 +1722,8 @@ export function App(): React.JSX.Element {
     hideGhosts,
     clickLabel: editStep > 0 ? `Click ${editStep} · changes happen on this click` : undefined,
     markIds: hoverClick !== null ? (realSlide.beats[hoverClick - 1]?.items.map((i) => i.target) ?? []) : [],
+    // The ways objects take on the click being edited; bending one is one undo step.
+    paths: editStep > 0 && preview === null ? { click: editStep, onPath: (itemId, path, label) => void execute('motion.update', { slideId: realSlide.id, itemId, patch: { path } }, { label }) } : undefined,
     previewId,
     onPreviewEnd: () => setPreviewId(null),
     onRelink: preview ? undefined : (src) => void relink(src)
