@@ -1,7 +1,9 @@
 // SciStage's own drawing of a slide (the import's pixel check, PDF/PNG export, the AI's slide pictures) waits until
 // the pictures inside HTML slides are drawn: they sit in each slide's shadow root, where document.images does not
 // look. A picture that cannot load must not hold the wait: decode() fails at once (and every wait is capped at 10 s).
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+// A slide's background picture is a CSS background: the PNG export must show it too.
+import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checker, fixture, launchApp } from './helpers.mjs'
 
@@ -29,5 +31,35 @@ try {
   c.ok('the deck was written', readdirSync(folder).some((f) => f.endsWith('.scistage') && f !== '.scistage'))
 } finally {
   await app.close()
+}
+
+// ---- a native slide with a background picture, exported as PNG ----
+const s2 = await launchApp()
+try {
+  const { win } = s2
+  await win.locator('header.toolbar button', { hasText: 'Design' }).click()
+  await s2.stubOpen([fixture('photo.png')])
+  await win.getByRole('tab', { name: 'Slide', exact: true }).click()
+  await win.locator('.prop-panel', { hasText: 'Background' }).locator('select[aria-label="Background type"]').selectOption('image')
+  await win.waitForTimeout(900)
+  const dir = mkdtempSync(join(tmpdir(), 'scistage-renderwait-'))
+  await s2.stubMessageBox(1); await s2.stubOpen([dir])
+  await s2.menu('exportPng')
+  const until = Date.now() + 60_000
+  while (readdirSync(dir).length < 3 && Date.now() < until) await new Promise((r) => setTimeout(r, 300))
+  await new Promise((r) => setTimeout(r, 1000))
+  const first = readdirSync(dir).sort()[0]
+  c.ok('the slides were exported as PNG', !!first, readdirSync(dir).join(','))
+  if (first) {
+    // photo.png drawn with "cover" makes 27 of these points yellow (some are under the slide's text); the
+    // theme alone makes none.
+    const points = []
+    for (let y = 300; y <= 780; y += 60) for (let x = 400; x <= 1520; x += 80) points.push([x, y])
+    const p = await s2.pixels(join(dir, first), points)
+    const yellow = p.colors.filter(([r, g, b]) => r > 200 && g > 200 && b < 80).length
+    c.ok('the background picture is in the exported slide', yellow >= 15, `${yellow} of ${points.length} yellow`)
+  }
+} finally {
+  await s2.close()
 }
 c.finish()

@@ -14,7 +14,7 @@ function deepAll<E extends Element>(selector: string, root: Document | ShadowRoo
 }
 
 /**
- * Resolves when what is on the page is fully drawn: fonts loaded, pictures decoded, and videos
+ * Resolves when what is on the page is fully drawn: fonts loaded, pictures (also CSS backgrounds) decoded, and videos
  * showing a frame. Timers, not animation frames: this window is never visible, and frames may not run.
  */
 async function settled(quick = false): Promise<void> {
@@ -23,6 +23,19 @@ async function settled(quick = false): Promise<void> {
   // Fonts used only by text that appeared just now start loading late: ask for all of them.
   await within(Promise.all([...document.fonts].map((f) => f.load().catch(() => undefined))), 10000)
   await Promise.all(deepAll<HTMLImageElement>('img').map((img) => within(img.decode().catch(() => undefined), 10000)))
+  // Pictures drawn as CSS backgrounds: a slide's background picture (slide or theme), and HTML-deck boxes.
+  const backgrounds = new Set<string>()
+  for (const el of deepAll<HTMLElement>('*')) {
+    const bg = getComputedStyle(el).backgroundImage
+    if (bg && bg !== 'none') for (const m of bg.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/g)) if (m[2]) backgrounds.add(m[2])
+  }
+  await Promise.all(
+    [...backgrounds].map((src) => {
+      const img = new Image()
+      img.src = src
+      return within(img.decode().catch(() => undefined), 10000)
+    })
+  )
   await Promise.all(
     deepAll<HTMLVideoElement>('video').map((v) =>
       within(
