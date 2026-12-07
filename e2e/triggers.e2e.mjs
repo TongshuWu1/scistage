@@ -224,6 +224,8 @@ t.equal('Start: picking another chip stops it', await win.evaluate(() => documen
   await win.locator('.step-chip.opens').click(); await win.waitForTimeout(200)
   t.equal('timeline, Opens selected: it shows what plays when the slide opens, one pass, and says that it loops', [await summary(), await win.locator('.tl-loops').innerText(), await blocks()], ['When the slide opens · 1 animation · 0.60 s', 'loops 2×', ['o1 Change']])
   t.equal('a trigger has no playhead yet: the drawer says to press Play, and has no Stagger', [await win.locator('.tl-playhead').count(), await win.locator('.tl-playhint').innerText(), await win.locator('.tl-tools').getByRole('button', { name: 'Stagger' }).count()], [0, 'Press Play to see it', 0])
+  t.equal('its rows name objects as the build list does: by name or first words', await win.locator('.tl-name:not(.lane) span').allInnerTexts(), ['Loop'])
+  await win.mouse.move(700, 400); await win.waitForTimeout(200)
   await shot('timeline-opens')
   // Its blocks are moved as a click's are.
   const b = await win.locator('.tl-block[data-item="o1"]').boundingBox()
@@ -245,10 +247,21 @@ t.equal('Start: picking another chip stops it', await win.evaluate(() => documen
   // An object's "If clicked" trigger.
   await win.locator('.step-chip[data-click="0"]').click(); await win.waitForTimeout(100)
   await win.mouse.click(...(await at(400, 150))); await win.waitForTimeout(200)
-  t.equal('timeline, the card selected: it shows what plays when the card is clicked', [await summary(), await blocks(), await win.locator('.tl-loops').count()], ['When Q-table card is clicked · 3 animations · 0.80 s', ['c1 Fade in', 'c2 Change', `${trigOf('card').items[2].id} Pulse x2`], 0])
+  t.equal('timeline, the card selected: it shows what plays when the card is clicked', [await summary(), await blocks(), await win.locator('.tl-loops').count()], ['When Q-table card is clicked · 3 animations · 0.50 s', ['c1 Fade in', 'c2 Change', `${trigOf('card').items[2].id} Pulse`], 0])
   await win.locator('.tl-block[data-item="c1"]').dblclick(); await win.waitForTimeout(200)
-  t.equal('a block of it opens into its lanes, and the drawer stays on the trigger', [await laneNames(), await summary()], [['Opacity'], 'When Q-table card is clicked · 3 animations · 0.80 s'])
+  t.equal('a block of it opens into its lanes, and the drawer stays on the trigger', [await laneNames(), await summary()], [['Opacity'], 'When Q-table card is clicked · 3 animations · 0.50 s'])
   await shot('timeline-clicked-lanes')
+  // A trigger with nothing in it yet.
+  await win.locator('.tl-block[data-item="c1"]').dblclick(); await win.waitForTimeout(150)
+  await win.mouse.click(...(await at(1200, 800))); await win.waitForTimeout(200)
+  await field('When clicked in the show').selectOption('replay'); await win.waitForTimeout(250)
+  // It starts with a pulse; take that away.
+  await win.locator('.ord .ord-more').last().click(); await win.waitForTimeout(150)
+  await win.getByRole('button', { name: 'Remove this animation' }).click(); await win.waitForTimeout(250)
+  t.ok('an empty trigger: the drawer says so, and where to add to it', /^When .+ is clicked · 0 animations/.test(await summary()) && /^Nothing plays when .+ is clicked yet\. Add an animation for it in the Animation tab\.$/.test(await win.locator('.tl-empty').innerText()), JSON.stringify([await summary(), await win.locator('.tl-empty').innerText().catch(() => null)]))
+  await win.mouse.move(700, 400); await win.waitForTimeout(200)
+  await shot('timeline-empty')
+  await field('When clicked in the show').selectOption('none'); await win.waitForTimeout(150)
   await win.locator('.step-timeline').click(); await win.waitForTimeout(150)
 }
 

@@ -7,10 +7,10 @@ import { LayoutPopover } from './components/LayoutGrid'
 import { retryDelayMs, UNTITLED, type OpenResult, type PresInfo } from '@core/library'
 import { next, prev, maxStep, type Position } from '@core/steps'
 import { badgeOf, beatLength, changeLanes, changedPaths, clickCount, isVisibleAt, appearsOn, itemLength, objectAt, viewAt } from '@core/motion'
-import { clipMoment, clipTitle, lanesOf, recordedValue, timesOf } from '@core/timeline'
+import { clipMoment, clipTitle, lanesOf, recordedValue, timesOf, whenForNewLane, withLaneWhen } from '@core/timeline'
 import { StepStrip } from './components/StepStrip'
 import { Timeline, type ClipEdit, type Moment } from './components/Timeline'
-import { clipDef } from '@core/clips'
+import { clipDef, type ClipTrack } from '@core/clips'
 import { customClip, usesOfEase } from '@core/clipEdit'
 import { commit, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
 import { boundsOf, intoGroup, moveBy, outOfGroup, setBounds, turn } from '@core/geometry'
@@ -1358,6 +1358,20 @@ export function App(): React.JSX.Element {
         if (!execute('clips.update', { clipId, patch: { params: e.params } }, { key: `knobs:${clipId}`, label }).ok) break
         continue
       }
+      if (e.op === 'when') {
+        // The clip as it is now: an edit before this one in the same step may have changed it.
+        const now = customClip(histRef.current.present, clipId)
+        if (!now || now.tracks === 'auto') break
+        let tracks: ClipTrack[]
+        try {
+          tracks = withLaneWhen(now.tracks, e.prop, e.from, e.to)
+        } catch (err) {
+          setStatus({ kind: 'info', text: err instanceof Error ? err.message : String(err) })
+          break
+        }
+        if (!execute('clips.update', { clipId, patch: { tracks } }, { key, label }).ok) break
+        continue
+      }
       if (e.op === 'name') {
         if (!execute('clips.update', { clipId, patch: { name: e.name } }, { label }).ok) break
         continue
@@ -1394,7 +1408,9 @@ export function App(): React.JSX.Element {
       // What was not changed gets a key only where the clip already animates it, so that the pose is whole.
       if (by[prop] === 0 && !lane) continue
       const travel = before && after && before.type !== 'line' && after.type !== 'line' ? after.layout[prop] - before.layout[prop] : 0
-      edits.push({ op: 'set', prop, t: recordAt, value: recordedValue(openDef.kind, lane, recordAt, offset[prop] + by[prop], travel), ...(lane?.when ? { when: lane.when } : {}) })
+      // A new lane beside lanes for other choices of a knob is the lane for this animation's choice.
+      const when = lane ? (lane.when ?? null) : whenForNewLane(openDef, openItem, prop)
+      edits.push({ op: 'set', prop, t: recordAt, value: recordedValue(openDef.kind, lane, recordAt, offset[prop] + by[prop], travel), ...(when ? { when } : {}) })
     }
     if (edits.length > 0) clipEdits(openItem.id, edits, 'Record key')
   }

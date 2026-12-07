@@ -312,6 +312,33 @@ export function choiceNeeded(def: ClipDef, knob: ClipParam, value: string): stri
   return null
 }
 
+/**
+ * The lanes that can be added beside the ones a property already has for single choices of a knob: one for
+ * each choice of that knob that the property has no lane for (Fly in moves along x from the left and from the
+ * right: a Position X lane can be added for "From the top").
+ */
+export function choiceLanesToAdd(def: ClipDef): { prop: TrackProp; when: { param: string; is: string }; label: string }[] {
+  if (def.tracks === 'auto') return []
+  const tracks = def.tracks
+  return ADDABLE.flatMap((prop) => {
+    const lanes = tracks.filter((t) => t.prop === prop)
+    const knob = def.params.find((p) => p.type === 'choice' && p.name === lanes[0]?.when?.param)
+    if (!knob || lanes.some((t) => t.when?.param !== knob.name)) return []
+    return (knob.choices ?? []).filter((c) => !lanes.some((t) => t.when?.is === c.value)).map((c) => ({ prop, when: { param: knob.name, is: c.value }, label: `${LANE_NAMES[prop]} · ${c.label}` }))
+  })
+}
+
+/**
+ * When a new lane for a property plays, made for one animation (by recording a move): always, unless the
+ * property already has lanes for other choices of a knob. Then it is the lane for this animation's choice,
+ * so that it does not play on top of those for an animation with another choice.
+ */
+export function whenForNewLane(def: ClipDef, item: ClipUse, prop: TrackProp): LaneWhen {
+  if (def.tracks === 'auto') return null
+  const knob = def.tracks.find((t) => t.prop === prop && t.when)?.when?.param
+  return knob === undefined ? null : { param: knob, is: String(paramOf(def, item.params, knob)) }
+}
+
 /** What a lane's tag says: "Always", or the choice it plays for. */
 export function whenLabel(def: ClipDef, when: LaneWhen | undefined): string {
   if (!when) return 'Always'

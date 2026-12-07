@@ -49,12 +49,15 @@ const wait = (ms) => win.waitForTimeout(ms)
 const undo = async () => { const before = readFileSync(file, 'utf8'); await win.keyboard.press('Control+z'); await until(() => readFileSync(file, 'utf8') !== before, 3000) }
 const chip = (n) => win.locator(`.step-chip[data-click="${n}"]`)
 const block = (id) => win.locator(`.tl-block[data-item="${id}"]`)
-const laneNames = () => win.locator('.tl-name.lane').allInnerTexts()
-const keys = (prop) => win.locator(`.tl-lane.keylane[data-lane="${prop}"] .tl-key`).evaluateAll((els) => els.map((e) => [Number(e.dataset.t), e.classList.contains('locked') ? 'fixed' : 'free'].join(' ')))
-const key = (prop, at) => win.locator(`.tl-lane.keylane[data-lane="${prop}"] .tl-key[data-t="${at}"]`)
+// The lanes the open animation plays. (Lanes for the other choices of a knob are listed after them, dimmed.)
+const laneNames = () => win.locator('.tl-name.lane:not(.dim):not(.fold) > span').allInnerTexts()
+const otherLanes = () => win.locator('.tl-name.lane.dim').evaluateAll((els) => els.map((e) => `${e.querySelector('span').textContent} · ${e.querySelector('.tl-when')?.textContent ?? ''}`))
+const tags = () => win.locator('.tl-name.lane:not(.dim):not(.fold) .tl-when').allInnerTexts()
+const keys = (prop) => win.locator(`.tl-lane.keylane:not(.dim)[data-lane="${prop}"] .tl-key`).evaluateAll((els) => els.map((e) => [Number(e.dataset.t), e.classList.contains('locked') ? 'fixed' : 'free'].join(' ')))
+const key = (prop, at) => win.locator(`.tl-lane.keylane:not(.dim)[data-lane="${prop}"] .tl-key[data-t="${at}"]`)
 const crumb = () => win.getByTestId('timeline-clip').innerText().then((x) => x.replace(/\s+/g, ' ').trim())
 /** A point of a lane, at a share of the clip's own time. */
-const onLane = async (prop, share) => { const r = await win.locator(`.tl-lane.keylane[data-lane="${prop}"] .tl-keyspan`).boundingBox(); return [r.x + r.width * share, r.y + r.height / 2] }
+const onLane = async (prop, share) => { const r = await win.locator(`.tl-lane.keylane:not(.dim)[data-lane="${prop}"] .tl-keyspan`).boundingBox(); return [r.x + r.width * share, r.y + r.height / 2] }
 const xLane = (c) => c.tracks.find((x) => x.prop === 'x' && x.when?.is === 'left')
 
 await chip(1).click(); await wait(150)
@@ -68,7 +71,7 @@ t.equal('the header says which clip is open, and that it is a built-in one', awa
 t.equal('the last key of a lane of an entrance is fixed (the object as it is on the slide), the first is free', [await keys('x'), await keys('opacity')], [['0 free', '1 fixed'], ['0 free', '1 fixed']])
 t.ok('a fixed key says why', (await key('x', 1).getAttribute('title')).includes('ends as it is on the slide'))
 {
-  const [b, lane] = [await block('i1').boundingBox(), await win.locator('.tl-lane.keylane[data-lane="x"] .tl-keyspan').boundingBox()]
+  const [b, lane] = [await block('i1').boundingBox(), await win.locator('.tl-lane.keylane:not(.dim)[data-lane="x"] .tl-keyspan').boundingBox()]
   t.ok('the lanes are drawn on the clip\'s own time, inside the block\'s span', Math.abs(b.x - lane.x) < 1.5 && Math.abs(b.width - lane.width) < 1.5, JSON.stringify([b, lane]))
 }
 await key('x', 0).click(); await wait(100)
@@ -288,7 +291,7 @@ await chip(1).click(); await wait(200)
   await win.mouse.move(f.x + f.width / 2, f.y + f.height / 2); await win.mouse.down(); await win.mouse.move(f.x + f.width / 2, f.y + f.height / 2 - 20, { steps: 3 }); await win.mouse.move(f.x + f.width / 2, f.y + f.height / 2 - 40, { steps: 3 }); await win.mouse.up(); await wait(300)
   t.equal('recording into a built-in clip asks to make one\'s own first', await ask.getByRole('heading').innerText(), 'Make your own version of Fly in?')
   await ask.getByRole('button', { name: 'Make my own' }).click()
-  t.ok('then the key is in the copy: the end place plus an offset, at half of the clip', await until(() => { const c = clip(item('i2').clip); const y = c?.tracks.find((k) => k.prop === 'y' && !k.when)?.keys.find((k) => k.t === 0.5); return c?.custom && y && y.v.$to === true && y.v.add < -20 }), JSON.stringify(clip(item('i2').clip)?.tracks))
+  t.ok('then the key is in the copy: the end place plus an offset, at half of the clip', await until(() => { const c = clip(item('i2').clip); const y = c?.tracks.find((k) => k.prop === 'y' && k.when?.param === 'direction' && k.when.is === 'left')?.keys.find((k) => k.t === 0.5); return c?.custom && y && y.v.$to === true && y.v.add < -20 }), JSON.stringify(clip(item('i2').clip)?.tracks))
   await win.keyboard.press('Escape'); await wait(150); await win.keyboard.press('Escape'); await wait(150)
 }
 
@@ -425,6 +428,79 @@ await chip(2).click(); await wait(200)
   t.ok('the copy and its first key are one undo step', await until(() => item('j3').clip === 'change' && !clip('c-change-1')), JSON.stringify(item('j3')))
   await win.keyboard.press('Control+y'); await until(() => item('j3').clip === 'c-change-1')
   await win.keyboard.press('Control+y'); await until(() => JSON.stringify(mine()?.tracks[0].keys[1].v) === '{"$mix":1.1}')
+}
+
+// ============================================================ choice knobs: lanes that play for one choice
+{
+  const head = win.getByTestId('timeline-clip')
+  const menu = () => win.locator('.context-menu [role="menuitem"]').allInnerTexts().then((all) => all.map((x) => x.trim()))
+  const bigHop = () => clip('c-emphasis-2')
+  // A clip with a choice: the World's own Fly in, from the left. Its Position Y lane was recorded above, beside the
+  // lanes Fly in has for "top" and "bottom", so it is the lane for "left". The lanes for the other directions are dimmed.
+  await chip(1).click(); await wait(150)
+  await block('i2').dblclick(); await wait(200)
+  t.equal('a clip with a choice knob: the lanes this animation plays, each with a tag that says when it plays', [await laneNames(), await tags()], [['Position X', 'Opacity', 'Position Y'], ['From the left', 'Always', 'From the left']])
+  t.equal('the lanes of the other choices are listed after them, dimmed', [await otherLanes(), await win.locator('.tl-lane.keylane.dim').count()], [['Position X · From the right', 'Position Y · From the top', 'Position Y · From the bottom'], 3])
+  await win.screenshot({ path: join(outputDir, 'a2d-choice-lanes.png') })
+  // More than three dimmed lanes fold under one row.
+  await head.getByRole('button', { name: 'Lane', exact: true }).click(); await wait(150)
+  await win.getByRole('menuitem', { name: 'Position X · From the top' }).click()
+  t.ok('"+ Lane" adds a Position X lane for "From the top"', await until(() => clip(item('i2').clip).tracks.some((x) => x.prop === 'x' && x.when?.is === 'top')), JSON.stringify(clip(item('i2').clip).tracks.map((x) => [x.prop, x.when?.is])))
+  await wait(150)
+  const fold = win.locator('.tl-name.lane.fold')
+  t.equal('with four lanes for other choices they fold under one row, closed', [await fold.innerText(), await fold.getAttribute('aria-expanded'), await otherLanes(), await laneNames()], ['Other choices (4)', 'false', [], ['Position X', 'Opacity', 'Position Y']])
+  await fold.click(); await wait(150)
+  t.equal('the row opens in place', [await fold.getAttribute('aria-expanded'), await otherLanes()], ['true', ['Position X · From the right', 'Position Y · From the top', 'Position Y · From the bottom', 'Position X · From the top']])
+  await win.screenshot({ path: join(outputDir, 'a2d-choice-fold.png') })
+  await block('i2').dblclick(); await wait(150)
+  // An own animation gets a choice knob.
+  await chip(2).click(); await wait(150)
+  await block('j1').dblclick(); await wait(200)
+  t.equal('without a choice knob the lanes have no tags', [await laneNames(), await tags()], [['Position Y', 'Turn'], []])
+  const knobs = win.getByRole('complementary', { name: 'Knobs' })
+  if ((await knobs.count()) === 0) { await head.getByRole('button', { name: /^Knobs/ }).click(); await wait(150) }
+  await knobs.getByRole('button', { name: 'Choice knob' }).click()
+  t.ok('"Choice knob": a knob with two choices, starting as the first', await until(() => JSON.stringify(bigHop().params.find((p) => p.type === 'choice')) === JSON.stringify({ name: 'choice', label: 'Choice', type: 'choice', default: 'a', choices: [{ value: 'a', label: 'First' }, { value: 'b', label: 'Second' }] })), JSON.stringify(bigHop().params))
+  await knobs.getByLabel('Name of the knob Choice').fill('Style')
+  await knobs.getByLabel('Name of the choice First').fill('Calm')
+  await knobs.getByLabel('Name of the choice Second').fill('Wild')
+  t.ok('name the knob and its choices; what lanes refer to stays', await until(() => { const k = bigHop().params.find((p) => p.name === 'choice'); return k?.label === 'Style' && JSON.stringify(k.choices) === JSON.stringify([{ value: 'a', label: 'Calm' }, { value: 'b', label: 'Wild' }]) }), JSON.stringify(bigHop().params))
+  t.equal('now every lane has a tag', await tags(), ['Always', 'Always'])
+  // The Turn lane plays only for "Wild".
+  await win.getByRole('button', { name: 'Turn plays: Always' }).click(); await wait(150)
+  t.equal('the tag lists when the lane can play', await menu(), ['Always', 'Only when Style is Calm', 'Only when Style is Wild'])
+  await win.getByRole('menuitem', { name: 'Only when Style is Wild' }).click()
+  t.ok('pick a choice: the lane plays only for it', await until(() => JSON.stringify(bigHop().tracks.find((x) => x.prop === 'rotate').when) === '{"param":"choice","is":"b"}'), JSON.stringify(bigHop().tracks))
+  await wait(150)
+  t.equal('this animation is "Calm", so the Turn lane is dimmed now', [await laneNames(), await otherLanes()], [['Position Y'], ['Turn · Wild']])
+  const del = (name) => knobs.getByRole('button', { name: `Delete the choice ${name}` })
+  t.equal('a choice that a lane plays for, or that the knob starts as, cannot be deleted, and says why', [await del('Wild').isDisabled(), await del('Wild').getAttribute('title'), await del('Calm').isDisabled(), await del('Calm').getAttribute('title')], [true, '1 lane plays only for it.', true, 'It is what the knob starts as.'])
+  await knobs.getByRole('button', { name: 'Add a choice to Style' }).click()
+  t.ok('"+ Choice": a third choice', await until(() => bigHop().params.find((p) => p.name === 'choice').choices.length === 3))
+  await wait(100)
+  t.equal('a choice nothing needs can be deleted', await del('Choice 3').isDisabled(), false)
+  await del('Choice 3').click()
+  t.ok('and is gone', await until(() => bigHop().params.find((p) => p.name === 'choice').choices.length === 2))
+  // "+ Lane" offers a Turn lane for the choice that has none; then Turn cannot play always any more.
+  await head.getByRole('button', { name: 'Lane', exact: true }).click(); await wait(150)
+  t.ok('"+ Lane" offers a Turn lane for "Calm"', (await menu()).includes('Turn · Calm'), JSON.stringify(await menu()))
+  await win.getByRole('menuitem', { name: 'Turn · Calm' }).click()
+  t.ok('it is added for that choice, with its ends as the object is', await until(() => JSON.stringify(bigHop().tracks.filter((x) => x.prop === 'rotate').map((x) => [x.when.is, x.keys.length])) === '[["b",3],["a",2]]'), JSON.stringify(bigHop().tracks))
+  await wait(150)
+  await win.getByRole('button', { name: 'Turn plays: Calm' }).click(); await wait(150)
+  t.equal('a property with lanes per choice cannot also play always: the list leaves that out and says why', [await menu(), await win.locator('.tl-when-note').innerText()], [['Only when Style is Calm'], 'Turn has lanes for other choices, so it cannot play always.'])
+  await win.screenshot({ path: join(outputDir, 'a2d-choice-tag.png') })
+  await win.keyboard.press('Escape'); await wait(100)
+  // Each use picks its choice in the Animation tab.
+  await win.getByRole('tab', { name: 'Animation', exact: true }).click().catch(() => {}); await wait(150)
+  const style = win.getByLabel('Style of Agent', { exact: true })
+  t.equal('the Animation tab shows the choice for this use', [await style.inputValue(), await style.locator('option').allInnerTexts()], ['a', ['Calm', 'Wild']])
+  await style.selectOption('b')
+  t.ok('pick "Wild" for this use', await until(() => item('j1').params?.choice === 'b'), JSON.stringify(item('j1')))
+  await wait(150)
+  t.equal('now the drawer shows the "Wild" Turn lane as played, and the "Calm" one dimmed', [await laneNames(), await tags(), await otherLanes()], [['Position Y', 'Turn'], ['Always', 'Wild'], ['Turn · Calm']])
+  t.equal('a choice that an animation picked cannot be deleted', [await del('Wild').isDisabled(), await del('Wild').getAttribute('title')], [true, '1 lane plays only for it.'])
+  await win.screenshot({ path: join(outputDir, 'a2d-choice-knob.png') })
 }
 
 // ============================================================ the show plays the keys

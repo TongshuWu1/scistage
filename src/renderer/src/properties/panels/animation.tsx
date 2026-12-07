@@ -394,7 +394,11 @@ function firstWords(c: Component | undefined, max = 28): string | null {
 
 /** What a row of a build list calls its object: its name, its first words, or what it is (spec A3, as I4's rows). */
 function objectLabel(ctx: PropsCtx, c: Component | undefined, id: string): string {
-  return c?.name ?? ((c && drawnByPage(c) && wordsOfImported(c)) || firstWords(c)) ?? (c ? ctx.kind(c).label : id)
+  return rowLabel(c, id, (x) => ctx.kind(x).label)
+}
+/** The same, for lists outside the Properties panel (the rows of the timeline drawer). */
+export function rowLabel(c: Component | undefined, id: string, kindLabel: (c: Component) => string): string {
+  return c?.name ?? ((c && drawnByPage(c) && wordsOfImported(c)) || firstWords(c)) ?? (c ? kindLabel(c) : id)
 }
 
 /** The text at the right of a row: how long it takes, or when it starts after the click. */

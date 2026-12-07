@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { clipDef, NO_LIB, type ClipTrack } from '../src/core/clips'
-import { allLanes, choiceNeeded, newChoiceKnob, whenLabel, whenOptions, withChoice, withLaneWhen, amountOf, clipMoment, recordedValue, clipTitle, fitHeight, fitScale, firstKeyOf, formOf, formsFor, inSeconds, lanesToAdd, knobOf, knobsFor, knobValue, newKnob, usesOfKnob, isTimed, keyRoom, lanesOf, valueOfForm, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '../src/core/timeline'
+import { allLanes, whenForNewLane, choiceLanesToAdd, choiceNeeded, newChoiceKnob, whenLabel, whenOptions, withChoice, withLaneWhen, amountOf, clipMoment, recordedValue, clipTitle, fitHeight, fitScale, firstKeyOf, formOf, formsFor, inSeconds, lanesToAdd, knobOf, knobsFor, knobValue, newKnob, usesOfKnob, isTimed, keyRoom, lanesOf, valueOfForm, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '../src/core/timeline'
 import type { ClipUse } from '../src/core/schema'
 import { keyframesFor } from '../src/core/motion'
 
@@ -275,6 +275,16 @@ describe('choice knobs: lanes that play for one choice', () => {
       ['opacity', 'always', true]
     ])
     expect(allLanes(clipDef('change', NO_LIB)!, use('change'))).toBeNull()
+  })
+  it('"+ Lane" also offers a lane for a choice that a property has none for yet', () => {
+    expect(choiceLanesToAdd(flyIn).map((l) => [l.label, l.when.is])).toEqual([['Position X · From the top', 'top'], ['Position X · From the bottom', 'bottom'], ['Position Y · From the left', 'left'], ['Position Y · From the right', 'right']])
+    expect(choiceLanesToAdd(clipDef('pulse', NO_LIB)!)).toEqual([])
+  })
+  it('a lane made by recording joins the lanes per choice: it is the one for this animation\'s choice', () => {
+    // Fly in from the left has Position Y lanes for "top" and "bottom" only.
+    expect(whenForNewLane(flyIn, use('fly-in'), 'y')).toEqual({ param: 'direction', is: 'left' })
+    expect(whenForNewLane(flyIn, use('fly-in', { params: { direction: 'right' } }), 'y')).toEqual({ param: 'direction', is: 'right' })
+    expect(whenForNewLane(flyIn, use('fly-in'), 'w')).toBeNull()
   })
   it('a lane\'s tag says when it plays', () => {
     expect([whenLabel(flyIn, xLeft.when), whenLabel(flyIn, opacity.when)]).toEqual(['From the left', 'Always'])
