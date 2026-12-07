@@ -385,17 +385,19 @@ export function Stage(props: {
   useLayoutEffect(() => {
     const root = htmlHost?.shadowRoot
     if (!root || clickIds.length === 0 || !interactiveTriggers) return
-    const marked: Element[] = []
+    // The deck's own tabindex and role (an imported card may already be a button) are put back afterwards.
+    const marked: { el: Element; had: (string | null)[] }[] = []
+    const attrs = ['data-ss-trigger', 'tabindex', 'role']
     for (const id of clickIds) {
       const el = root.querySelector(`[data-ss-id="${CSS.escape(id)}"]`)
       if (!el) continue
+      marked.push({ el, had: attrs.map((a) => el.getAttribute(a)) })
       el.setAttribute('data-ss-trigger', '')
       el.setAttribute('tabindex', '0')
       el.setAttribute('role', 'button')
-      marked.push(el)
     }
     return () => {
-      for (const el of marked) for (const a of ['data-ss-trigger', 'tabindex', 'role']) el.removeAttribute(a)
+      for (const { el, had } of marked) attrs.forEach((a, i) => (had[i] === null ? el.removeAttribute(a) : el.setAttribute(a, had[i]!)))
     }
     // Only when what can be clicked changes: taking tabindex off for a moment would take keyboard focus away.
     // eslint-disable-next-line react-hooks/exhaustive-deps
