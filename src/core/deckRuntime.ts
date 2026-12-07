@@ -183,6 +183,8 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
   }) as typeof doc.querySelector
 
   // ---- lifecycle
+  // Slides are counted in page order. That is the deck's order with one frame chain; a deck with several frames
+  // writes its slides frame by frame, so there a slide number can name a different slide (a known limit, spec I3).
   const roots = (): HTMLElement[] => Array.from(doc.querySelectorAll<HTMLElement>('[data-ss-root]'))
   const enterFns: ((slide: number) => void)[] = []
   const leaveFns: ((slide: number) => void)[] = []
@@ -224,7 +226,16 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
         fire(all[from], 'ss:leave', from)
         call(leaveFns, from, 'onLeave')
       }
-      all.forEach((r, i) => (i === to ? r.removeAttribute('data-ss-off') : r.setAttribute('data-ss-off', '')))
+      // data-ss-current is the player's mark (src/player/doc.tsx): set here too, so the slide already shows when the deck's enter code measures it.
+      all.forEach((r, i) => {
+        if (i === to) {
+          r.removeAttribute('data-ss-off')
+          r.setAttribute('data-ss-current', '')
+        } else {
+          r.setAttribute('data-ss-off', '')
+          r.removeAttribute('data-ss-current')
+        }
+      })
       api.slide = to
       current = to
       fire(all[to], 'ss:enter', to)
@@ -257,6 +268,9 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
       (e) => {
         const k = e as KeyboardEvent
         if (typing(k.target)) return
+        // Enter or Space on an object with a click trigger plays it (the player's), and does not move the show.
+        const el = k.target as Element | null
+        if ((k.key === 'Enter' || k.key === ' ') && el && typeof el.closest === 'function' && el.closest('[data-ss-trigger]')) return
         k.preventDefault()
         opts.post({ type: 'ss:key', key: k.key, code: k.code, shift: k.shiftKey, ctrl: k.ctrlKey, alt: k.altKey, meta: k.metaKey })
       },
@@ -308,7 +322,8 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
  * The source of `deckRuntime` survives bundling because it uses nothing from outside itself.
  */
 export function deckRuntimeScript(stubs: string[] = []): string {
-  return `;(${deckRuntime.toString()})(window, { listen: true, stubs: ${JSON.stringify(stubs).replace(/</g, '\\u003c')}, post: function (m) { window.parent.postMessage(m, '*') } });`
+  // Kept at window.__ssRuntime too, as on an exported page: the page's player tells it each move (the same goto, so nothing fires twice).
+  return `;Object.defineProperty(window, ${JSON.stringify(PAGE_RUNTIME)}, { value: (${deckRuntime.toString()})(window, { listen: true, stubs: ${JSON.stringify(stubs).replace(/</g, '\\u003c')}, post: function (m) { window.parent.postMessage(m, '*') } }) });`
 }
 
 /** Where the exported page keeps its runtime, for the player on the same page (spec I6). */

@@ -278,7 +278,9 @@
         })
         // Scrolling is not an animation, and a deck of scroll-snapped pages moves on by scrolling.
         const at = Math.round(scrollY) + Math.round(document.documentElement.scrollTop)
-        const still = running.length === 0 && at === was
+        // A picture that is on screen but not loaded yet would be missing from the screenshot.
+        const loading = [...document.images].some((img) => !img.complete && img.getClientRects().length > 0)
+        const still = running.length === 0 && at === was && !loading
         was = at
         if (still || performance.now() - t0 > maxMs) return resolve(Math.round(performance.now() - t0))
         setTimeout(look, 60)

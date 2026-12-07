@@ -4,6 +4,7 @@ import { parseDeck, type Deck } from '../core/schema'
 import { applyIntent, parseIntent, type PresentState } from '../core/present'
 import { closePlayerDocument, fixtureDocument, openPlayerDocument } from './player'
 import { parseCodeProblem, type CodeProblem } from '../core/deckRuntime'
+import { showPage, type SlideMarkup } from './exportHtml'
 
 /** What a window shows during a slide show: the slides for the audience, or the presenter's view with notes. */
 export type PresentRole = 'audience' | 'presenter'
@@ -25,12 +26,12 @@ interface Session {
 }
 
 /**
- * The page a deck's code runs in: the exported page of spec I6 (one frame chain, light DOM).
- * Until I6 step 3 can build it, only a fixture document is shown (tests); without one the show draws
- * the deck as usual, with posters on canvases, and the code does not run.
+ * The page a deck's code runs in: the exported page of spec I6 (one frame chain, light DOM), built from the
+ * slides as the show window's renderer drew them. Tests may swap in a fixture (SCISTAGE_PLAYER_FIXTURE).
+ * Null: no page could be built; then the show draws the deck as usual, with posters on canvases, and the code does not run.
  */
-async function playerDocument(_deck: Deck): Promise<string | null> {
-  return fixtureDocument()
+async function playerDocument(deck: Deck, slides: unknown): Promise<string | null> {
+  return (await fixtureDocument()) ?? (await showPage(deck, slides as SlideMarkup[]))
 }
 
 /**
@@ -131,10 +132,10 @@ export function setupPresenting(getMain: () => BrowserWindow | null, appBackgrou
   const fromShow = (sender: Electron.WebContents): boolean => !!session && [getMain(), session.audience, session.presenter].some((w) => w && !w.isDestroyed() && w.webContents === sender)
 
   /** A window that shows the slides asks where the deck's code runs. Null: the deck has no code, or no page can be built yet. */
-  ipcMain.handle('present:player', async (e): Promise<string | null> => {
+  ipcMain.handle('present:player', async (e, slides: unknown): Promise<string | null> => {
     if (!session || !fromShow(e.sender) || !session.deck.code?.length) return null
     const s = session
-    const html = await playerDocument(s.deck)
+    const html = await playerDocument(s.deck, slides)
     if (html === null || session !== s) return null
     const url = openPlayerDocument(html, s.deck.codeStubs ?? [])
     s.players.push(url)

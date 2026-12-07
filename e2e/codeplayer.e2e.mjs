@@ -1,7 +1,7 @@
 // Deck code in the slide show (spec I3 part 1): a deck with code is shown in a sandboxed frame loaded from
 // player://, where its inline scripts and script files run, its fonts load, its own navigation is ignored,
-// and keys, clicks and errors come back to the app. Until the exported page of spec I6 can be built, the
-// page is a fixture (SCISTAGE_PLAYER_FIXTURE), shown for the HTML deck fixture with code added to it.
+// and keys, clicks and errors come back to the app. Here the page is a fixture (SCISTAGE_PLAYER_FIXTURE), shown for
+// the HTML deck fixture with code added to it; showpage.e2e.mjs checks SciStage's own page.
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -78,11 +78,13 @@ t.equal('no SciStage API beyond window.scistage', await inFrame(() => typeof win
 t.ok('the deck font loaded from the project', await until(() => inFrame(async () => { await document.fonts.ready; return document.fonts.check("32px 'Fixture Serif'") && [...document.fonts].some((f) => f.family.includes('Fixture Serif') && f.status === 'loaded') })))
 t.equal('the stub stands in for #progress, hidden', await inFrame(() => { const p = document.getElementById('progress'); return [p.hasAttribute('data-ss-stub'), p.style.width, p.getClientRects().length] }), [true, '10%', 0])
 t.equal('slide 1 was entered', await inFrame(() => document.body.dataset.entered), '0')
+t.equal('the one-time notice shows the first time', await win.locator('.code-notice').count(), 1)
 
 // ---------- navigation belongs to SciStage
 await win.locator('iframe.code-frame').focus()
 await win.keyboard.press('ArrowRight')
 t.ok('a key pressed in the frame moves the show', await until(async () => (await where())[0] === 2))
+t.ok('the notice fades out at the first key', await until(async () => (await win.locator('.code-notice').count()) === 0, 1500))
 t.equal('the deck page shows slide 2, and its file script drew the canvas', await until(() => inFrame(() => document.body.dataset.entered === '0,1' && document.body.dataset.plotted === 'yes')), true)
 t.equal('only one slide root shows', await inFrame(() => [...document.querySelectorAll('[data-ss-root]')].map((r) => getComputedStyle(r).display !== 'none')), [false, true])
 t.equal("the deck's own key listener was never called", await inFrame(() => document.body.dataset.deckNav ?? null), null)
@@ -105,7 +107,6 @@ await win.mouse.move(400, 300)
 await win.mouse.move(420, 320)
 t.ok('the pointer over the frame brings the controls', await until(async () => (await win.locator('.presenter.pointer-on').count()) === 1))
 await shoot(win, 'codeplayer-show.png')
-t.equal('the one-time notice shows the first time', await win.locator('.code-notice').count(), 1)
 
 // ---------- errors go to the presenter view, never a dialog
 await win.keyboard.press('Alt+P')
@@ -147,14 +148,16 @@ await win.waitForSelector('.presenter', { state: 'detached' })
 t.equal('no errors in the app', s.errors.filter((e) => !/Autofill|DevTools|plot\.js failed on purpose/.test(e)), [])
 await s.close()
 
-// ---------- with no show page to play the code (the app as it ships until I6): no frame and no notice
+// ---------- with no fixture: the show builds SciStage's own page (spec I3 part 2, see showpage.e2e), so the code runs and the notice says so
 {
   const n = await launchApp({}, { library, home: true, args: [file] })
   await n.win.waitForSelector('.thumb')
   await n.menu('present')
   await n.win.waitForSelector('.presenter .stage')
   await n.win.waitForTimeout(1500)
-  t.equal('no show page: the slides are drawn, with no code frame and no notice that code runs', [await n.win.locator('iframe.code-frame').count(), await n.win.locator('.code-notice').count()], [0, 0])
+  t.equal('own page: a code frame, and the notice that code runs', [await n.win.locator('iframe.code-frame').count(), await n.win.locator('.code-notice').count()], [1, 1])
+  await n.win.waitForTimeout(3000)
+  t.equal('with nothing pressed, the notice is gone after about 4 seconds', await n.win.locator('.code-notice').count(), 0)
   await n.close()
 }
 t.finish()
