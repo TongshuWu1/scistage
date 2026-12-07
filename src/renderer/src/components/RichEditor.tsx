@@ -407,6 +407,12 @@ export function RichEditor(props: { content: RichText; box: TextBox; theme: Them
     }
     // Typing on a selected shape opened the editor: those first characters are text too.
     editor.commands.focus('end')
+    // An empty box has no words to carry "whole box bold", so the first words typed must be told:
+    // otherwise a new slide's title would come out plain although its hint is bold.
+    if (isEmpty(p.content)) {
+      if (p.box.bold) editor.commands.setBold()
+      if (p.box.italic) editor.commands.setItalic()
+    }
     if (p.seed) editor.commands.insertContent(p.seed)
     editor.on('transaction', () => {
       fit()
