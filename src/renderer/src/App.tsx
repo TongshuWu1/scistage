@@ -8,6 +8,7 @@ import { retryDelayMs, UNTITLED, type OpenResult, type PresInfo } from '@core/li
 import { next, prev, maxStep, type Position } from '@core/steps'
 import { badgeOf, beatLength, changedPaths, clickCount, drawnByPage, findObject, isVisibleAt, appearsOn, itemLength, objectAt, viewAt } from '@core/motion'
 import { clipMoment, clipTitle, lanesOf, recordedValue, timesOf } from '@core/timeline'
+import { STUDIO_IN_EDITOR } from './features'
 import { StepStrip } from './components/StepStrip'
 import { Timeline, type ClipEdit, type Moment } from './components/Timeline'
 import { clipDef } from '@core/clips'
@@ -1376,7 +1377,7 @@ export function App(): React.JSX.Element {
     else setOwnClip({ itemId, edits, label })
   }
   // The open clip, while it is still there: on this click, with the timeline open.
-  const openItem = timelineOpen && editStep > 0 ? (realSlide.beats[editStep - 1]?.items.find((i) => i.id === openClip) ?? null) : null
+  const openItem = STUDIO_IN_EDITOR && timelineOpen && editStep > 0 ? (realSlide.beats[editStep - 1]?.items.find((i) => i.id === openClip) ?? null) : null
   const openDef = openItem ? clipDef(openItem.clip, deck) : undefined
   /** The moment of the open clip that the playhead holds: there, moving the object writes keys. */
   const recordAt = openItem && openDef && openDef.tracks !== 'auto' && held && !held.run && preview === null ? clipMoment(held.ms, openItem.at, itemLength(openItem, deck) / timesOf(openItem, deck)) : null

@@ -31,7 +31,8 @@ mkdirSync(dir, { recursive: true })
 const file = join(dir, 'Keys.scistage')
 writeFileSync(file, JSON.stringify(deck))
 
-const s = await launchApp({}, { library, home: true, args: [file] })
+// Editing inside an animation belongs to the Animation Studio and is hidden in the editor (cleanup C1.1); this suite turns it on.
+const s = await launchApp({ SCISTAGE_STUDIO_IN_EDITOR: '1' }, { library, home: true, args: [file] })
 const { win } = s
 await win.waitForSelector('.thumb')
 const read = () => JSON.parse(readFileSync(file, 'utf8'))
@@ -358,4 +359,25 @@ t.ok('the show plays the hop with this use\'s knob: 90 above the Agent\'s place 
 await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
 t.equal('no errors', s.errors, [])
 await s.close()
+
+// ============================================================ the switch off, as users have it
+{
+  const o = await launchApp({}, { library, home: true, args: [file] })
+  const w = o.win
+  await w.waitForSelector('.thumb')
+  await w.locator('.step-chip[data-click="1"]').click(); await w.waitForTimeout(150)
+  if ((await w.locator('.timeline').count()) === 0) { await w.locator('.step-timeline').click(); await w.waitForTimeout(200) }
+  const first = w.locator('.tl-block').first()
+  t.ok('switch off: the timeline still shows the blocks', (await w.locator('.tl-block').count()) > 0)
+  await first.dblclick(); await w.waitForTimeout(250)
+  await first.press('Enter'); await w.waitForTimeout(250)
+  t.equal('switch off: neither a double-click nor Enter opens the animation: no lanes, no clip header, no Knobs, no Make separate copy', [await w.locator('.tl-name.lane').count(), await w.getByTestId('timeline-clip').count(), await w.getByRole('button', { name: /^Knobs/ }).count(), await w.getByRole('button', { name: 'Make separate copy' }).count()], [0, 0, 0, 0])
+  const ruler = await w.locator('.tl-ticks').boundingBox()
+  const b = await first.boundingBox()
+  await w.mouse.click(b.x + b.width * 0.5, ruler.y + ruler.height / 2); await w.waitForTimeout(300)
+  t.equal('switch off: a held playhead never records', [await w.locator('.held-chip').count(), await w.getByTestId('recording').count(), await w.locator('.record-frame').count()], [1, 0, 0])
+  await w.keyboard.press('Escape')
+  t.equal('switch off: no errors', o.errors, [])
+  await o.close()
+}
 t.finish()
