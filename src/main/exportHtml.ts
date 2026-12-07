@@ -7,7 +7,7 @@ import { SINGLE_FILE_CSP, deckAssets, fontFaceCss, mimeOf, playerHtmlParts, self
 import { ASSETS_MARK, assetDataUrl, buildPlayerDocument } from '../core/playerDoc'
 import { deckPageRuntimeScript, deckRuntimeScript } from '../core/deckRuntime'
 import { safeFileName } from '../core/print'
-import { assetFile } from './assets'
+import { assetFile, codeAssetFile } from './assets'
 
 /** The built player and its fonts (see vite.player.config.ts and scripts/player-resources.mjs). */
 const PLAYER_DIR = join(__dirname, '../player')
@@ -129,7 +129,8 @@ const isSlideMarkup = (v: unknown): v is SlideMarkup[] => Array.isArray(v) && v.
 async function codeFiles(deck: Deck): Promise<{ src: string; file: string }[]> {
   const out: { src: string; file: string }[] = []
   for (const c of deck.code ?? []) {
-    const file = c.file ? assetFile(c.file) : null
+    // (assets/code/… is a folder of its own: assetFile knows plain asset names only.)
+    const file = c.file ? codeAssetFile(c.file) : null
     if (c.file && file && (await fs.stat(file).catch(() => null))?.isFile()) out.push({ src: c.file, file })
   }
   return out

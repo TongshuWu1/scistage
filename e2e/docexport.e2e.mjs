@@ -48,10 +48,13 @@ const canvas = { id: 'cv-1', layout: { x: 0, y: 0, w: 200, h: 100 }, step: 0, ro
 const later = { ...canvas, id: 'cv-2', html: { ...canvas.html, id: 'cv-later' } }
 const codeSlides = deck.slides.map((x, i) => (i === 0 ? { ...x, components: [...x.components, canvas, later] } : x))
 copyFileSync(fixture('photo.png'), join(codeDir, 'assets', 'photo.png'))
+// An external code file: a folder export opened from disk (file://) must run it too.
+mkdirSync(join(codeDir, 'assets', 'code'), { recursive: true })
+writeFileSync(join(codeDir, 'assets', 'code', 'extra.js'), "window.extraRan = (window.extraRan ?? 0) + 1")
 copyFileSync(join(root, 'node_modules/katex/dist/fonts/KaTeX_Main-Regular.woff2'), join(codeDir, 'assets', 'deck-font.woff2'))
 const deckFont = "@font-face { font-family: 'Deck Font'; src: url(assets/deck-font.woff2) format('woff2') }"
 const codeStyles = { ...deck.styles, docCss: `${deck.styles.docCss ?? ''}\n${deckFont}` }
-writeFileSync(codeFile, JSON.stringify({ ...deck, styles: codeStyles, slides: codeSlides, schemaVersion: SCHEMA_VERSION, title: 'Deck with code', code: [{ id: 'code-1', name: 'Inline script 1', text: deckCode }], codeStubs: ['parts', 'count', 'prev', 'next'] }))
+writeFileSync(codeFile, JSON.stringify({ ...deck, styles: codeStyles, slides: codeSlides, schemaVersion: SCHEMA_VERSION, title: 'Deck with code', code: [{ id: 'code-1', name: 'Inline script 1', text: deckCode }, { id: 'code-2', name: 'extra.js', file: 'assets/code/extra.js' }], codeStubs: ['parts', 'count', 'prev', 'next'] }))
 for (const f of ['photo.png', 'clip.mp4']) if (existsSync(join(dir, 'assets', f))) copyFileSync(join(dir, 'assets', f), join(codeDir, 'assets', f))
 
 // A low size limit, so the app asks each time: one file first, then a folder.
@@ -234,6 +237,7 @@ for (const [name, url] of [['one file', pathToFileURL(codeOne).href], ['folder',
   await p.keyboard.press('ArrowRight'); await p.waitForTimeout(150)
   for (let i = 0; i < 10 && (await p.evaluate(() => document.documentElement.dataset.ssSlide)) === '1'; i++) { await p.keyboard.press('ArrowRight'); await p.waitForTimeout(100) }
   t.equal(`${name}: the arrow keys still move the show`, await p.evaluate(() => document.documentElement.dataset.ssSlide), '2')
+  t.equal(`${name}: its external code file ran, once (from disk too)`, await p.evaluate(() => window.extraRan ?? 0), 1)
   t.equal(`${name}: the deck's font was ready when its code ran`, await p.evaluate(() => window.fontAtLoad), true)
   t.equal(`${name}: the deck's own key listener on the document is never called, and it hears ss:enter`, await p.evaluate(() => [window.deckKeys ?? 0, window.entered]), [0, [0, 1]])
   await p.keyboard.press('Home'); await p.waitForTimeout(150)
