@@ -106,6 +106,7 @@ await shot('card-opening')
 await finish()
 t.equal('card open: the detail stays shown', await visibility('detail'), 'visible')
 t.equal('card open: the card stays grown', await comp('card').evaluate((e) => getComputedStyle(e).height), '340px')
+t.ok('card open: its outline is drawn again at the grown size, not stretched', await until(() => comp('card').evaluate((e) => e.querySelector(':scope > .shape > svg')?.getAttribute('height') === '340')))
 
 await comp('card').click()
 await win.waitForTimeout(50)
@@ -116,6 +117,7 @@ await until(async () => (await animsOn('card')).length === 0)
 t.equal('card closed: its animations are taken away', [(await animsOn('card')).length, (await animsOn('detail')).length], [0, 0])
 t.equal('card closed: the detail is hidden again', await visibility('detail'), 'hidden')
 t.equal('card closed: the card is back to its size', await comp('card').evaluate((e) => getComputedStyle(e).height), '300px')
+t.ok('card closed: and so is its outline', await until(() => comp('card').evaluate((e) => e.querySelector(':scope > .shape > svg')?.getAttribute('height') === '300')))
 
 // ---------- toggle pressed again while closing opens it again from there
 await comp('card').click(); await win.waitForTimeout(80)
@@ -223,8 +225,12 @@ htmlDeck.slides[0].triggers = [
   { id: 't-title', on: { click: 'title-1' }, mode: 'replay', items: [{ id: 'p1', target: 'title-1', clip: 'pulse' }] },
   { id: 't-kicker', on: { click: 'kicker-1' }, mode: 'toggle', items: [{ id: 'k1', target: 'title-1', clip: 'change', set: { 'layout.x': 312 } }] }
 ]
-// Slide 2 pulses its heading when it opens, over and over (checked in the exported page).
-htmlDeck.slides[1].triggers = [{ id: 't-open', on: { open: true }, loop: true, items: [{ id: 'o1', target: 'h3-b', clip: 'pulse' }] }]
+// Slide 2 pulses its heading when it opens, over and over (checked in the exported page), and has an imported card
+// inside its grid that opens with a class, as the importer writes it (spec A3 6).
+htmlDeck.slides[1].triggers = [
+  { id: 't-open', on: { open: true }, loop: true, items: [{ id: 'o1', target: 'h3-b', clip: 'pulse' }] },
+  { id: 'card-b-clicked', on: { click: 'card-b' }, mode: 'toggle', items: [{ id: 'card-b-clicked-classes', target: 'card-b', clip: 'classes', at: 0, params: { add: 'open', remove: '' } }] }
+]
 const hdir = join(library, 'HTML deck')
 mkdirSync(join(hdir, 'assets'), { recursive: true })
 const hfile = join(hdir, 'HTML deck.scistage')
@@ -273,6 +279,23 @@ const ringGrown = await h.win.locator('.presenter .trigger-ring').boundingBox()
 t.ok('page grow: the ring matches the grown box', ringGrown && grown.height > moved.height + 50 && Math.abs(ringGrown.height - (grown.height + 8)) <= 1.5, JSON.stringify([ringGrown, grown]))
 await h.win.mouse.move(2, 2); await h.win.waitForTimeout(80)
 t.equal('page: the ring goes when the pointer leaves', await h.win.locator('.presenter .trigger-ring').count(), 0)
+// ---- the card inside its grid that opens with a class (spec A3 6, imported click interactions)
+await h.win.keyboard.press('ArrowRight')
+await h.win.waitForFunction(() => document.querySelector('.presenter')?.dataset.slide === '2')
+const cardClasses = () => h.win.evaluate(() => [...document.querySelector('.presenter .html-host').shadowRoot.querySelector('[data-ss-id="card-b"]').classList])
+const cardB = h.win.locator('.presenter [data-ss-id="card-b"]')
+t.equal('class card: the nested card is clickable, the grid is not', await h.win.evaluate(() => { const r = document.querySelector('.presenter .html-host').shadowRoot; return [r.querySelector('[data-ss-id="card-b"]').hasAttribute('data-ss-trigger'), r.querySelector('[data-ss-id="grid-2"]').hasAttribute('data-ss-trigger')] }), [true, false])
+await cardB.click(); await h.win.waitForTimeout(150)
+t.equal('class card: a click adds the class, and the show stays on the slide', [await cardClasses(), await h.win.locator('.presenter').evaluate((p) => [Number(p.dataset.slide), Number(p.dataset.step)])], [['card', 'open'], [2, 0]])
+await cardB.click()
+t.ok('class card: a second click takes it away', await until(async () => !(await cardClasses()).includes('open')))
+await cardB.click(); await h.win.waitForTimeout(150)
+await h.win.keyboard.press('ArrowLeft'); await h.win.waitForFunction(() => document.querySelector('.presenter')?.dataset.slide === '1')
+await h.win.keyboard.press('ArrowRight'); await h.win.waitForFunction(() => document.querySelector('.presenter')?.dataset.slide === '2')
+t.equal('class card: leaving the slide closes it', await cardClasses(), ['card'])
+await h.win.keyboard.press('Escape'); await h.win.waitForSelector('.presenter', { state: 'detached' })
+await h.win.locator('.thumb').nth(1).click(); await h.win.waitForTimeout(400)
+t.equal('class card, editor: the card inside its grid has its hand badge', await h.win.locator('main.canvas .html-mark.has-trigger').evaluateAll((els) => els.map((e) => e.dataset.htmlMark)), ['card-b'])
 t.equal('page: no errors', h.errors, [])
 
 // ============================================================ the exported page (spec I 9): the same triggers, played by the page's own player
