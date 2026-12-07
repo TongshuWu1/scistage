@@ -52,7 +52,7 @@ import { flowParentOf, isPlaced } from './properties/panels/flow'
 import { clearMark } from '@core/richtext'
 import { FormatBar } from './components/FormatBar'
 import { ContextMenu, type MenuItem, type QuickItem } from './ui'
-import { joinsGesture } from './gesture'
+import { gestureChange } from './gesture'
 import { UpdateBanner } from './components/UpdateBanner'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowRightLeft, ArrowUp, ArrowUpRight, BoxSelect, BringToFront, Check, ChevronDown, ChevronRight, Circle, CircleDot, ClipboardPaste, Copy, CopyPlus, Crop, Diamond, Group, Image, Eye, EyeOff, Layers, Lock, LockOpen, LoaderCircle, Maximize, Palette, Play, Replace, RotateCcw, RotateCw, Scissors, SendToBack, Shapes, Sigma, Sparkles, Slash, Square, SquareRoundCorner, Trash2, Triangle, Type, Ungroup, Video, type LucideIcon } from 'lucide-react'
 import { AppMark, Home } from './components/Home'
@@ -338,9 +338,11 @@ export function App(): React.JSX.Element {
     // Kept in the ref at once, so that a second command in the same moment builds on this one.
     // Inside one drag (a number, the colour wheel) changes join the step the drag began, even after a pause.
     const key = opts.key ?? null
-    const joins = joinsGesture()
-    const now = joins && key !== null && key === histRef.current.lastKey ? histRef.current.lastTime : Date.now()
-    const next = commit(histRef.current, r.deck, key, now, opts.label ?? r.title)
+    // A new drag is a new step, also when it follows another drag of the same value within a second.
+    const drag = gestureChange()
+    const from = drag === 'first' ? { ...histRef.current, lastKey: null } : histRef.current
+    const now = drag === 'later' && key !== null && key === from.lastKey ? from.lastTime : Date.now()
+    const next = commit(from, r.deck, key, now, opts.label ?? r.title)
     // The first time a change made on a click lands on the object itself (words, font, style), say that it shows on every click.
     const at = editAt.current
     if (at.click > 0 && (id === 'objects.update' || id === 'objects.replace') && localStorage.getItem(EVERY_CLICK_KEY) === null) {
@@ -1515,6 +1517,8 @@ export function App(): React.JSX.Element {
       if (e.button !== 2 || !(e.target instanceof Element) || !e.target.closest('main.canvas .stage-outer')) return
       // Inside a text box that is being typed in, the right button belongs to the text.
       if (e.target.closest('[contenteditable=true]')) return
+      // The way an object takes on a click has a right-click list of its own (Straighten, Turn along path).
+      if (e.target.closest('.motion-paths')) return
       const id = e.target.closest<HTMLElement>('.comp.editable')?.dataset['id'] ?? null
       if (id && !rightLive.current.selectedIds.includes(id)) setSelectedIds([id])
       // On an imported slide the objects are in a shadow root: its editing layer selects the one pressed.
@@ -1865,6 +1869,8 @@ export function App(): React.JSX.Element {
           ? (realSlide.beats[hoverClick - 1]?.items.map((i) => i.target) ?? [])
           : [],
     onHandHover: setHoverHand,
+    // The ways objects take on the click being edited; bending one is one undo step. Not while a trigger is shown instead of the click.
+    paths: editStep > 0 && preview === null && !shownOpen && !trigView ? { click: editStep, onPath: (itemId, path, label) => void execute('motion.update', { slideId: realSlide.id, itemId, patch: { path } }, { label }) } : undefined,
     previewId,
     onPreviewEnd: () => setPreviewId(null),
     onRelink: preview ? undefined : (src) => void relink(src),

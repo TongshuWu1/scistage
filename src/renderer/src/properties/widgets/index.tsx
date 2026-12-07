@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { evaluate, formatNumber, scrub, settle, stepBy, type NumberRules } from '@core/numberField'
-import { EASES, type EaseId } from '@core/clips'
+import { bezierOf, easeName, EASES, type EaseId, type MotionLib } from '@core/clips'
+import { CurveEditor } from './CurveEditor'
 import { matchesQuery } from '@core/library'
 import { colorLabel, resolveColor } from '@core/theme'
 import { ColorPicker } from '../../components/ColorPicker'
@@ -361,24 +362,120 @@ export const CURVE_PATHS: Record<EaseId, string> = {
   hold: 'M2 16 H 20 V 2'
 }
 
-/** The curve an animation follows through its time: seven small drawings, one of them picked, with its name beside them. */
-export function CurveField({ value, onChange, label, disabled: off }: { value: EaseId; onChange: (v: EaseId) => void; label: string; disabled?: boolean }): React.JSX.Element {
+/** What can be done with the presentation's own curves (My curves) from a curve picker. */
+export interface MyCurves {
+  /** Keep a curve under a name. Gives the saved curve's id, or null when it could not be saved. */
+  save: (name: string, bezier: [number, number, number, number]) => string | null
+  /** Give a saved curve another name. False when it could not be done (the name is taken). */
+  rename: (id: string, name: string) => boolean
+  remove: (id: string) => void
+  /** How many animations use a saved curve: one that is used cannot be deleted. */
+  uses: (id: string) => number
+}
+
+/**
+ * The curve an animation follows through its time: seven small drawings, then the presentation's own
+ * curves, one of them picked, with its name beside them. "Edit curve…" opens the curve editor under the
+ * row. A saved curve is renamed or deleted from its right-click list, or from "…" for the one picked.
+ */
+export function CurveField({ value, onChange, label, lib, mine, disabled: off }: { value: string; onChange: (v: string) => void; label: string; lib: MotionLib; /** Without it there is no editor, and saved curves can only be picked. */ mine?: MyCurves; disabled?: boolean }): React.JSX.Element {
   const disabled = useDisabled(off)
+  const [editing, setEditing] = useState(false)
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [naming, setNaming] = useState<{ id: string; name: string } | null>(null)
+  const [refused, setRefused] = useState<string | null>(null)
+  const saved = (id: string): { id: string; name: string } | undefined => lib.eases.find((e) => e.id === id)
+  // A curve of one's own that is not saved under a name is shown as the last drawing, so that something is always picked.
+  const loose = !(value in EASES) && !saved(value) ? bezierOf(value) : null
+  const drawn = (b: readonly number[]): string => `M2 16 C ${2 + b[0]! * 18} ${16 - b[1]! * 14}, ${2 + b[2]! * 18} ${16 - b[3]! * 14}, 20 2`
+  const one = (id: string, name: string, d: string, own: boolean): React.JSX.Element => (
+    <Tooltip key={id} text={name}>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={value === id}
+        aria-label={name}
+        className={'prop-curve' + (own ? ' mine' : '') + (value === id ? ' on' : '')}
+        disabled={disabled}
+        onClick={() => onChange(id)}
+        onContextMenu={(e) => {
+          if (!mine || !saved(id)) return
+          e.preventDefault()
+          e.stopPropagation()
+          setMenu({ id, x: e.clientX, y: e.clientY })
+        }}
+      >
+        <svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true">
+          <path d={d} />
+        </svg>
+      </button>
+    </Tooltip>
+  )
+  const items = (id: string): MenuItem[] => [
+    { label: 'Rename…', onClick: () => (setRefused(null), setNaming({ id, name: saved(id)?.name ?? '' })) },
+    {
+      label: 'Delete',
+      danger: true,
+      onClick: () => {
+        const n = mine!.uses(id)
+        if (n > 0) return setRefused(`Used by ${n === 1 ? '1 animation' : `${n} animations`}. Give ${n === 1 ? 'it' : 'them'} another curve first, then "${saved(id)?.name}" can be deleted.`)
+        setRefused(null)
+        mine!.remove(id)
+      }
+    }
+  ]
+  const taken = naming !== null && lib.eases.some((e) => e.id !== naming.id && e.name === naming.name.trim())
   return (
-    <div className="prop-curves" role="radiogroup" aria-label={label}>
-      <div className="prop-curve-row">
-        {(Object.keys(EASES) as EaseId[]).map((id) => (
-          <Tooltip key={id} text={EASES[id].name}>
-            <button type="button" role="radio" aria-checked={value === id} aria-label={EASES[id].name} className={'prop-curve' + (value === id ? ' on' : '')} disabled={disabled} onClick={() => onChange(id)}>
-              <svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true">
-                <path d={CURVE_PATHS[id]} />
-              </svg>
-            </button>
-          </Tooltip>
-        ))}
-        {/* A curve that is not one of the seven (a saved one, or cubic-bezier written by a script) has no drawing here yet. */}
-        <span className="prop-curve-name">{(EASES as Record<string, { name: string } | undefined>)[value]?.name ?? 'Custom curve'}</span>
+    <div className="prop-curves">
+      <div className="prop-curve-row" role="radiogroup" aria-label={label}>
+        {(Object.keys(EASES) as EaseId[]).map((id) => one(id, EASES[id].name, CURVE_PATHS[id], false))}
+        {lib.eases.map((e) => one(e.id, e.name, drawn(e.bezier), true))}
+        {loose && one(value, 'Custom curve', drawn(loose), true)}
+        <span className="prop-curve-name">{easeName(value, lib)}</span>
+        {mine && saved(value) && (
+          <button
+            type="button"
+            className="prop-curve-more"
+            aria-label={`More for the curve ${saved(value)!.name}`}
+            aria-haspopup="menu"
+            disabled={disabled}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              setMenu({ id: value, x: r.left, y: r.bottom + 2 })
+            }}
+          >
+            …
+          </button>
+        )}
+        {mine && (
+          <button type="button" className="prop-curve-edit" aria-expanded={editing} disabled={disabled} onClick={() => setEditing(!editing)}>
+            {editing ? 'Close' : 'Edit curve…'}
+          </button>
+        )}
       </div>
+      {naming && mine && (
+        <form
+          className="curve-actions"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (naming.name.trim() === '' || taken) return
+            if (mine.rename(naming.id, naming.name.trim())) setNaming(null)
+          }}
+        >
+          <input className="curve-text" aria-label="New name of the curve" autoFocus maxLength={80} value={naming.name} onChange={(e) => setNaming({ ...naming, name: e.target.value })} onKeyDown={(e) => (e.key === 'Escape' ? setNaming(null) : undefined, e.stopPropagation())} />
+          <button type="submit" className="curve-btn primary" disabled={naming.name.trim() === '' || taken}>
+            Rename
+          </button>
+        </form>
+      )}
+      {naming && taken && <div className="curve-problem">Another curve is already called that.</div>}
+      {refused && (
+        <div className="curve-note" role="status">
+          {refused}
+        </div>
+      )}
+      {editing && mine && !disabled && <CurveEditor value={value} lib={lib} label={`${label}: editor`} onChange={onChange} onSave={mine.save} onClose={() => setEditing(false)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={items(menu.id)} onClose={() => setMenu(null)} />}
     </div>
   )
 }

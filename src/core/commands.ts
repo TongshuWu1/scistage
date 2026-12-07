@@ -1,12 +1,12 @@
 import { z } from 'zod'
 import { align, distribute, type AlignMode } from './arrange'
 import { addSlide, starterObject, duplicateSlide, groupItems, groupPath, idMaker, setSlideLayout, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceAsset, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
-import { boundsOf, moveBy } from './geometry'
+import { boundsOf, moveBy, rotationOf } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
-import { allIds, ClipUse, Component, CustomClip, Deck, SLIDE_LAYOUTS, type ClickTrigger, type OpenTrigger, type Slide, type Trigger } from './schema'
-import { bezierOf, clipDef, type MotionLib, type TrackProp, type Value } from './clips'
+import { allIds, ClipUse, Component, CustomClip, Deck, normalizeRotation, SLIDE_LAYOUTS, type ClickTrigger, type OpenTrigger, type Slide, type Trigger } from './schema'
+import { bezierOf, clipDef, clipKind, type MotionLib, type TrackProp, type Value } from './clips'
 import { clipProblem, customClip, newClip, usesInWords, usesOfClip, usesOfEase, withKey, withoutKey } from './clipEdit'
-import { freeMotionId, insertBeat, oneByOneFromClick, motionProblem, moveItem, newBeatId, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
+import { freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
@@ -77,6 +77,25 @@ function clickOf(slide: Slide, click: number): number {
 }
 
 const click = z.number().int().min(1).describe('The number of a click on the slide: 1 is the first click.')
+/**
+ * "Turn along path" on a change: after the click the object stays turned by as much as the path turns
+ * (spec A2: no jump back at the end). The turn is kept in the item's `set`, like every other change of the
+ * click, and follows the path when its handles move. Switching the turn off takes it out again, unless
+ * the rotation was set to something else meanwhile.
+ */
+function turnHeld(slide: Slide, old: ClipUse, item: ClipUse, click: number): ClipUse {
+  if (clipKind(item.clip) !== 'change') return item
+  const before = objectAt(slide, item.target, click - 1)
+  if (!before || before.type === 'line') return item
+  const held = (path: NonNullable<ClipUse['path']>): number => normalizeRotation(rotationOf(before) + pathTurn(path))
+  if (item.path?.turn) return { ...item, set: { ...item.set, rotation: held(item.path) } }
+  if (old.path?.turn && item.set && item.set['rotation'] === held(old.path)) {
+    const { rotation: _gone, ...rest } = item.set
+    return { ...item, set: rest }
+  }
+  return item
+}
+
 const MOTION_HELP =
   'A slide plays in clicks. Each click has a list of animations ("items"); an item plays one clip on one object. ' +
   'Clips: appear, fade-in, fly-in, zoom-in, wipe-in, draw (the object is hidden until that click); disappear, fade-out, fly-out, zoom-out (it is gone from that click on); ' +
@@ -85,7 +104,7 @@ const MOTION_HELP =
   'Example, "on click 2 the robot flies in from the left": motion.add { slideId, click: 2, item: { target: "robot", clip: "fly-in", params: { direction: "left" } } }. ' +
   'An object appears at most once and leaves at most once, and only top-level objects of a slide (a group counts as one) can be animated. ' +
   'ease is smooth, slowDown, speedUp, linear, overshoot, bounce, hold, the id of a saved curve, or "cubic-bezier(a,b,c,d)". ' +
-  'path bends a move (change, fly-in, fly-out): { c1: [u, v], c2: [u, v], turn? }, the two handles of a curve in a frame where the straight way runs from (0,0) to (1,0) and v points to the left of the direction of travel; { c1: [0.3, 0.4], c2: [0.7, 0.4] } is an arc to the left.'
+  'path bends a move (change, fly-in, fly-out): { c1: [u, v], c2: [u, v], turn? }, the two handles of a curve in a frame where the straight way runs from (0,0) to (1,0) and v points to the left of the direction of travel; { c1: [0.3, 0.4], c2: [0.7, 0.4] } is an arc to the left. With turn: true the object turns as the path does, and on a change it stays turned afterwards (motion.update keeps set.rotation in step with the path).'
 
 const CLIPS_HELP =
   'A clip of the presentation\'s own, used like a built-in one: motion.add { …, item: { target, clip: "<clipId>" } }. Every animation that uses it changes when the clip changes. ' +
@@ -477,7 +496,8 @@ export const commands = {
         const issue = parsed.error.issues[0]
         fail(`The animation would not fit the format: ${issue ? `${issue.path.join('.') || '(item)'}: ${issue.message}` : 'unknown problem'}`)
       }
-      const item = parsed.data!
+      const click = slide.beats.findIndex((b) => b.items.some((i) => i.id === p.itemId)) + 1
+      const item = 'path' in p.patch ? turnHeld(slide, old, parsed.data!, click) : parsed.data!
       return { deck: onSlide(deck, p.slideId, (s) => ({ ...s, beats: s.beats.map((b) => ({ ...b, items: b.items.map((i) => (i.id === p.itemId ? item : i)) })) })), result: null }
     }
   }),
@@ -787,6 +807,19 @@ export const commands = {
       let n = 1
       while (deck.eases.some((e) => e.id === `e-${n}`)) n++
       return { deck: { ...deck, eases: [...deck.eases, { id: `e-${n}`, name: p.name, bezier }] }, result: { easeId: `e-${n}` } }
+    }
+  }),
+
+  'eases.rename': define({
+    title: 'Rename curve',
+    params: z.object({ easeId: id, name: z.string().min(1).max(80) }),
+    run(deck, p) {
+      const old = deck.eases.find((e) => e.id === p.easeId) ?? fail(`This presentation has no saved curve with the id "${p.easeId}".`)
+      const name = p.name.trim()
+      if (name === '') fail('A curve needs a name.')
+      if (name === old.name) return { deck, result: null }
+      if (deck.eases.some((e) => e !== old && e.name === name)) fail(`Another curve is already called "${name}".`)
+      return { deck: { ...deck, eases: deck.eases.map((e) => (e === old ? { ...e, name } : e)) }, result: null }
     }
   }),
 

@@ -225,11 +225,11 @@ htmlDeck.slides[0].triggers = [
   { id: 't-title', on: { click: 'title-1' }, mode: 'replay', items: [{ id: 'p1', target: 'title-1', clip: 'pulse' }] },
   { id: 't-kicker', on: { click: 'kicker-1' }, mode: 'toggle', items: [{ id: 'k1', target: 'title-1', clip: 'change', set: { 'layout.x': 312 } }] }
 ]
-// Slide 2 pulses its heading when it opens, over and over (checked in the exported page), and has an imported card
-// inside its grid that opens with a class, as the importer writes it (spec A3 6).
+// Slide 2: an imported card inside its grid that opens with a class, as the importer writes it (spec A3 6),
+// and its heading pulsing when the slide opens, over and over (checked in the exported page).
 htmlDeck.slides[1].triggers = [
-  { id: 't-open', on: { open: true }, loop: true, items: [{ id: 'o1', target: 'h3-b', clip: 'pulse' }] },
-  { id: 'card-b-clicked', on: { click: 'card-b' }, mode: 'toggle', items: [{ id: 'card-b-clicked-classes', target: 'card-b', clip: 'classes', at: 0, params: { add: 'open', remove: '' } }] }
+  { id: 'card-b-clicked', on: { click: 'card-b' }, mode: 'toggle', items: [{ id: 'card-b-clicked-classes', target: 'card-b', clip: 'classes', at: 0, params: { add: 'open', remove: '' } }] },
+  { id: 't-open', on: { open: true }, loop: true, items: [{ id: 'o1', target: 'h3-b', clip: 'pulse' }] }
 ]
 const hdir = join(library, 'HTML deck')
 mkdirSync(join(hdir, 'assets'), { recursive: true })

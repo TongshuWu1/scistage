@@ -61,6 +61,8 @@ export function MiniToolbar(props: {
     // Other objects the bar would lie on. It goes below the selection when that keeps them free.
     const ids = new Set(selectedIds)
     const others = [...document.querySelectorAll<HTMLElement>('main.canvas .comp.editable')].filter((c) => !ids.has(c.dataset['id'] ?? '')).map((c) => c.getBoundingClientRect())
+    // The way the selected object takes on this click, with its handles (spec A2): the bar keeps off it too.
+    others.push(...[...document.querySelectorAll('main.canvas .motion-path.on :is(.mp-dot, .mp-end, .mp-handle)')].map((c) => c.getBoundingClientRect()))
     const covers = (y: number): boolean => others.some((o) => o.left < x + w && o.right > x && o.top < y + h && o.bottom > y)
     const y = fits(above) && !(covers(above) && fits(below) && !covers(below)) ? above : fits(below) ? below : Math.max(area.top + 4, above)
     const next = { left: Math.round(x), top: Math.round(y) }

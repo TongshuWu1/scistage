@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, GripVertical, Play, Plus, Trash2 } from 'luc
 import { CLIPS, clipDef, paramOf, type ClipDef, type ClipKind, type EaseId, type MotionLib } from '@core/clips'
 import { appearsOn, clickCount, clipLabel, delayFor, drawnByPage, findObject, isVisibleAt, itemLength, leavesOn, startsOf } from '@core/motion'
 import type { ClickTrigger, ClipUse, Component, OpenTrigger } from '@core/schema'
+import { usesOfEase } from '@core/clipEdit'
 import { toPlain } from '@core/richtext'
 import { clickTrigger, openTrigger } from '@core/triggers'
 import { Icon, Tooltip } from '../../ui'
@@ -552,7 +553,21 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
                 {timed && (
                   <div className="ord-stack">
                     <span className="prop-label">Curve</span>
-                    <CurveField label={`Curve of ${name}`} value={(item.ease ?? def.ease) as EaseId} onChange={(v) => ops.patch(item, { ease: v }, 'ease')} />
+                    <CurveField
+                      label={`Curve of ${name}`}
+                      value={item.ease ?? def.ease}
+                      lib={ctx.deck}
+                      onChange={(v) => ops.patch(item, { ease: v }, 'ease')}
+                      mine={{
+                        save: (curveName, bezier) => {
+                          const r = ctx.execute('eases.save', { name: curveName, bezier }, { label: 'Save curve' })
+                          return r.ok ? r.result.easeId : null
+                        },
+                        rename: (easeId, curveName) => ctx.execute('eases.rename', { easeId, name: curveName }).ok,
+                        remove: (easeId) => void ctx.execute('eases.remove', { easeId }),
+                        uses: (easeId) => usesOfEase(ctx.deck, easeId)
+                      }}
+                    />
                   </div>
                 )}
                 <div className="prop-row">
