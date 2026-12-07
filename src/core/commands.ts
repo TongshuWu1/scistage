@@ -8,6 +8,7 @@ import { clipDef } from './clips'
 import { freeMotionId, insertBeat, oneByOneFromClick, motionProblem, moveItem, newBeatId, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme } from './theme'
+import { htmlCommands, isHtmlCommandError } from './htmlCommands'
 
 /**
  * Deck commands: every change to a presentation, as a named, checked, pure function.
@@ -92,7 +93,7 @@ function checked(raw: unknown, what: string): Component {
   return fail(`${what} does not fit the format: ${issue ? `${issue.path.join('.') || '(object)'}: ${issue.message}` : 'unknown problem'}`)
 }
 
-const TYPES = ['text', 'latex', 'image', 'video', 'shape', 'line', 'group'] as const
+const TYPES = ['text', 'latex', 'image', 'video', 'shape', 'line', 'group', 'html', 'vector', 'table', 'canvas'] as const
 /** An object as it is written in the file. Its id may be left out: new objects always get new ids. */
 const newObject = z.looseObject({ type: z.enum(TYPES) }).describe('An object as in the presentation file: type, layout, props. Ids are assigned by SciStage.')
 const wholeObject = z.looseObject({ id, type: z.enum(TYPES) }).describe('A whole object as in the presentation file, with the id of the object it replaces.')
@@ -526,7 +527,9 @@ export const commands = {
       if (r.count === 0) fail(`Nothing in this presentation uses "${p.from}".`)
       return { deck: r.deck, result: { count: r.count } }
     }
-  })
+  }),
+  // Spec I section 5: objects of imported HTML decks and the deck stylesheet.
+  ...htmlCommands
 }
 
 export type CommandId = keyof typeof commands
@@ -591,7 +594,7 @@ export function runCommand(deck: Deck, id: string, params: unknown): CommandOutc
     if (problem) return { ok: false, error: /^(motion|beats)\./.test(id) ? problem : `${id} would break the presentation (${problem}), so nothing was changed.` }
     return { ok: true, deck: next, result: out.result, title: def.title }
   } catch (e) {
-    if (e instanceof CommandError) return { ok: false, error: e.message }
+    if (e instanceof CommandError || isHtmlCommandError(e)) return { ok: false, error: e.message }
     return { ok: false, error: `${id} failed: ${e instanceof Error ? e.message : String(e)}` }
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseDeck, serializeDeck, type Component } from '@core/schema'
+import { parseDeck, SCHEMA_VERSION, serializeDeck, type Component } from '@core/schema'
 import { blankDeck, sampleDeck } from '@core/sample'
 
 describe('deck format', () => {
@@ -74,7 +74,7 @@ describe('deck format', () => {
     }
     const r = parseDeck(JSON.stringify(old))
     if (!r.ok) throw new Error(r.error)
-    expect(r.deck.schemaVersion).toBe(6)
+    expect(r.deck.schemaVersion).toBe(SCHEMA_VERSION)
     expect(r.deck.slides[0]!.layout).toBeNull()
     const [t, sh, l, g] = r.deck.slides[0]!.components as [Component, Component, Component, Component]
     expect(t).toMatchObject({ rotation: 0, locked: false, hidden: false, props: { padding: { t: 0, r: 0, b: 0, l: 0 }, shadow: null } })
@@ -88,7 +88,7 @@ describe('deck format', () => {
     // What is written is the current format, and reads back the same.
     const again = parseDeck(serializeDeck(r.deck))
     expect(again.ok && again.deck).toEqual(r.deck)
-    expect(JSON.parse(serializeDeck(r.deck)).schemaVersion).toBe(6)
+    expect(JSON.parse(serializeDeck(r.deck)).schemaVersion).toBe(SCHEMA_VERSION)
   })
 
   it('keeps the angle of a turned object between 0 and 360, to one decimal', () => {

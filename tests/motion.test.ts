@@ -749,3 +749,26 @@ describe('part 2: leaving, the build order, paragraphs and lines', () => {
     expect(motionProblem(s)).toBeNull()
   })
 })
+
+describe('a format 5 file written for the HTML deck release', () => {
+  it('opens as format 6: the object with a step appears on that click, and no step number is left at any depth', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const text = readFileSync(join(__dirname, '..', 'e2e', 'fixtures', 'html-deck.scistage'), 'utf8')
+    const raw = JSON.parse(text) as { schemaVersion: number; slides: { components: { id: string; step?: number }[] }[] }
+    // The file itself is format 5 and still has steps: arrow-2 comes on click 1.
+    expect(raw.schemaVersion).toBe(5)
+    expect(raw.slides[1]!.components.filter((c) => (c.step ?? 0) > 0).map((c) => [c.id, c.step])).toEqual([['arrow-2', 1]])
+    const r = parseDeck(text)
+    if (!r.ok) throw new Error(r.error)
+    expect(r.deck.schemaVersion).toBe(6)
+    expect(r.deck.slides.map((s) => s.beats.map((b) => b.items.map((i) => `${i.target}:${i.clip}`)))).toEqual([[], [['arrow-2:appear']]])
+    expect(serializeDeck(r.deck)).not.toContain('"step"')
+    const s = r.deck.slides[1]!
+    expect([isVisibleAt(s, 'arrow-2', 0), isVisibleAt(s, 'arrow-2', 1), isVisibleAt(s, 'tbl-2', 0), clickCount(s)]).toEqual([false, true, true, 1])
+    expect(motionProblem(s)).toBeNull()
+    // The HTML parts of the file come through unchanged.
+    expect(r.deck.styles?.css.length).toBeGreaterThan(0)
+    expect(s.root).toBeDefined()
+  })
+})

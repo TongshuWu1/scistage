@@ -2,7 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import katex from 'katex'
 import { normalizeRotation, SHAPES, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 import { clipKind } from '@core/clips'
-import { badgeOf, clickCount, isVisibleAt, itemLength, leavesOn, objectAt, stateAt } from '@core/motion'
+import { badgeOf, clickCount, isVisibleAt, itemLength, leavesOn, objectAt, stateAt, viewAt } from '@core/motion'
 import { playClick } from '../motion/play'
 import { groupPath } from '@core/groups'
 import { boundsOf, contains, HANDLES, hasMedia, hasRotation, intersects, moveBy, outOfGroup, resize, resizeRotated, resizeTogether, rotationOf, setBounds, snapAngle, snapMove, toLocal, unionBox, visualBounds, type Handle } from '@core/geometry'
@@ -12,6 +12,9 @@ import { RichTextView } from './RichText'
 import type { Committed, RichEditor } from './RichEditor'
 import { backgroundCss, resolveColor, resolveFont } from '@core/theme'
 import { ThemeContext, useAssetUrl, useTheme } from './Theme'
+import { drawnAsHtml, HtmlSlide, isHtmlSlide } from '../html/HtmlSlide'
+import { HtmlEditLayer, LightHtmlObject } from '../html/HtmlEditing'
+import type { HtmlTextEditor } from '../html/HtmlTextEditor'
 
 /** A drawing tool picked from Insert > Shape or Line: the next drag on the slide draws it. */
 export type Tool = { kind: 'shape'; shape: (typeof SHAPES)[number] } | { kind: 'line'; arrow: boolean }
@@ -27,6 +30,8 @@ export interface StageEditing {
   editingSeed: string
   /** The in-box text editor. Passed in rather than imported, so that a display-only build (the exported player) does not contain it. */
   Editor: typeof RichEditor
+  /** The text editor for text of an imported HTML deck, mounted in the text's own element. */
+  HtmlEditor: typeof HtmlTextEditor
   tool: Tool | null
   onSelect: (ids: string[]) => void
   onEnterGroup: (groupId: string | null, selectIds: string[]) => void
@@ -49,6 +54,8 @@ export interface StageEditing {
   onCropCancel: () => void
   /** Video playing as a preview in the editor, if any. */
   previewId: string | null
+  /** View > Pause Animations: CSS animations of an imported HTML deck stand still while editing. */
+  pauseAnimations?: boolean
   /** Relink… on a missing picture or video. Missing files come from MissingMediaContext. */
   onRelink?: (src: string) => void
   onPreviewEnd: () => void
@@ -175,15 +182,20 @@ export function Stage(props: {
           })
 
   // Inside a group, positions are relative to the group's corner: "origin" converts to slide positions.
+  /** Slides of an imported HTML deck are drawn in a shadow root (spec I); SciStage's own objects on them are drawn on top. */
+  const htmlMode = isHtmlSlide(deck, slide)
+  const [htmlHost, setHtmlHost] = useState<HTMLDivElement | null>(null)
   // Groups can sit inside groups; `path` is the chain from the slide down to the group being edited.
-  const path = editing?.enteredGroupId ? groupPath(slide, editing.enteredGroupId) : []
+  // A group drawn by the HTML layer is edited there, so SciStage's own layer stays at slide level.
+  const entered = editing?.enteredGroupId ? groupPath(slide, editing.enteredGroupId) : []
+  const path = htmlMode && entered.some((g) => drawnAsHtml(g)) ? [] : entered
   const scope = path.length > 0 ? path[path.length - 1]! : null
   const origin = path.reduce((o, g) => ({ x: o.x + g.layout.x, y: o.y + g.layout.y }), { x: 0, y: 0 })
   /** Inside a turned group everything is drawn and dragged in the group's own, turned frame. */
   const scopeTurn = path.reduce((r, g) => r + g.rotation, 0)
   /** An object of the current scope as it sits on the slide. */
   const onSlide = (c: Component): Component => path.reduceRight<Component>((k, g) => outOfGroup(g, k), c)
-  const items = scope ? scope.children : slide.components
+  const items = (scope ? scope.children : slide.components).filter((c) => !htmlMode || !drawnAsHtml(c))
   const selectedIds = editing?.selectedIds ?? []
 
   /** Pointer position in slide pixels. */
@@ -511,7 +523,27 @@ export function Stage(props: {
           ['--sc-mono' as string]: resolveFont('mono', theme)
         }}
       >
+        {htmlMode && (
+          <HtmlSlide
+            deck={deck}
+            // Objects are drawn as they are after this click. Those not on the slide then are hidden in place; nothing animates in this layer yet.
+            slide={step === null ? slide : viewAt(slide, step)}
+            hostRef={setHtmlHost}
+            paused={editing?.pauseAnimations}
+            state={{
+              step,
+              hidden: step === null ? [] : slide.components.filter((c) => !isVisibleAt(slide, c.id, step)).map((c) => c.id),
+              editing: !!editing,
+              playVideos: !editing && step !== null && !props.stillVideos,
+              editingId: editing?.editingId ?? null,
+              renderEditor: editing
+                ? (c, el) => <editing.HtmlEditor key={c.id} c={c} el={el} theme={theme} seed={editing.editingSeed} onCommit={(r: Committed) => editing.onCommitText(c.id, r)} />
+                : undefined
+            }}
+          />
+        )}
         {shown.map((c) => {
+          if (htmlMode && drawnAsHtml(c)) return null
           if (!editing) return still(c)
           return inScope(c, 0, 0)
         })}
@@ -529,6 +561,7 @@ export function Stage(props: {
             {editing.clickLabel}
           </div>
         )}
+        {editing && htmlMode && <HtmlEditLayer host={htmlHost} stage={stageRef.current} scale={scale} slide={slide} editing={editing} />}
 
         {editing && (
           framed(<>
@@ -678,7 +711,7 @@ function Node(props: { c: Component; turn: number; showPlaceholder: boolean; vid
  */
 function ShadowLayer({ c, turn }: { c: Component; turn: number }): React.JSX.Element | null {
   const theme = useTheme()
-  if (c.type === 'latex' || c.type === 'group' || !c.props.shadow) return null
+  if (c.type === 'latex' || c.type === 'group' || c.type === 'html' || c.type === 'vector' || c.type === 'table' || c.type === 'canvas' || !c.props.shadow) return null
   const s = c.props.shadow
   const color = resolveColor(s.color, theme)
   const o = toLocal(s.x, s.y, turn)
@@ -734,6 +767,12 @@ function Body({ c, turn, showPlaceholder, videoMode, onPreviewEnd }: { c: Compon
       return <ShapeView c={c} />
     case 'line':
       return <LineView c={c} />
+    case 'html':
+    case 'vector':
+    case 'table':
+    case 'canvas':
+      // Such an object without HTML identity (made by hand or by an AI) is drawn in its box like any other.
+      return <LightHtmlObject c={c} />
     case 'group':
       return (
         <>
