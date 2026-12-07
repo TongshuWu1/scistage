@@ -4,6 +4,7 @@ import { effectiveProgress, progressOf, sectionAt, sectionLabel } from '@core/co
 import type { Intent, PresentState } from '@core/present'
 import type { Deck } from '@core/schema'
 import { resolveColor } from '@core/theme'
+import { CustomControls } from './CustomControls'
 import './controls.css'
 
 type Send = (intent: Intent) => void
@@ -83,7 +84,7 @@ export function Controls({ deck, state, send, active, hold, player, countTitle }
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hold('focus', false)
     }
   }
-  // Custom skins come with C2; until then a custom deck shows the Minimal pill.
+  if (c.style === 'custom') return c.custom ? <CustomControls deck={deck} state={state} send={send} shown={shown} player={player} keep={keep} /> : null
 
   const total = deck.slides.length
   const progress = effectiveProgress(c, deck)
@@ -140,7 +141,7 @@ export function Controls({ deck, state, send, active, hold, player, countTitle }
       {prev}
       {count}
       {next}
-      {c.style !== 'line' && progress !== 'none' && (
+      {c.style === 'minimal' && progress !== 'none' && (
         <div className="sc-mini">
           <Progress kind={progress} deck={deck} slide={state.slide} send={send} />
         </div>
@@ -149,7 +150,7 @@ export function Controls({ deck, state, send, active, hold, player, countTitle }
       {extras}
     </div>
   )
-  if (c.style !== 'line') return pill
+  if (c.style === 'minimal') return pill
   // Line: a thin progress line that is always there, and the Minimal pill when the mouse moves.
   return (
     <>

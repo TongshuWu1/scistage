@@ -88,7 +88,7 @@ function lookCtx(items: Component[]): PropsCtx {
     update: nothing,
     replace: nothing,
     execute: () => ({ ok: false, error: 'The gallery changes nothing.' }),
-    act: { reorder: nothing, align: nothing, distribute: nothing, group: nothing, ungroup: nothing, duplicate: nothing, remove: nothing, openNotes: nothing, presentHere: nothing },
+    act: { reorder: nothing, align: nothing, distribute: nothing, group: nothing, ungroup: nothing, duplicate: nothing, remove: nothing, openNotes: nothing, presentHere: nothing, editSkin: nothing },
     media: { cropping: false, startCrop: nothing, replace: nothing, resetCrop: nothing, resetSize: nothing, previewing: false, togglePreview: nothing, setPoster: nothing, clearPoster: nothing },
     pickImage: async () => null,
     focusToken: 0
