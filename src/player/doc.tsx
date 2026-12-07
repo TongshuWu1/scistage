@@ -193,13 +193,13 @@ async function boot(deck: Deck): Promise<{ urls: Map<string, string>; show: Page
   step('fonts', { families })
   await waitForFonts(document, families)
 
-  // 4.
-  step('made-by-code', { fontsReady: fontsReady(), madeByCode: madeByCode() })
-  for (const e of document.querySelectorAll('[data-ss-made-by-code]')) e.remove()
-
-  // 5. and 6.
-  step('code', { fontsReady: fontsReady(), madeByCode: madeByCode(), containerCss: !!sheet?.textContent?.includes('.ss-html') || !sheet })
-  const run = await runDeckScripts(window, (p) => console.warn('Deck code:', p), () => step('load-listeners'))
+  // 4. to 6. A page with the code off (the presenter's Next picture: <html data-ss-code="off"> or ?code=off)
+  // runs none of it and keeps the kept copies, so no second live copy of the deck's code runs.
+  const codeOff = document.documentElement.dataset['ssCode'] === 'off' || new URLSearchParams(location.search).get('code') === 'off'
+  step('made-by-code', { fontsReady: fontsReady(), madeByCode: madeByCode(), codeOff })
+  if (!codeOff) for (const e of document.querySelectorAll('[data-ss-made-by-code]')) e.remove()
+  step('code', { fontsReady: fontsReady(), madeByCode: madeByCode(), containerCss: !!sheet?.textContent?.includes('.ss-html') || !sheet, codeOff })
+  const run = codeOff ? { ran: [], problems: [] } : await runDeckScripts(window, (p) => console.warn('Deck code:', p), () => step('load-listeners'))
   if (!log.some((x) => x.step === 'load-listeners')) step('load-listeners')
 
   // 7.

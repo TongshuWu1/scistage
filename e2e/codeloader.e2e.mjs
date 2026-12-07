@@ -67,6 +67,10 @@ t.equal('the code ran once, in the order reported', at('posters').ran, ['inline 
 t.equal('no inert script is left, the data block is as written', await tab.evaluate(() => [document.querySelectorAll('script[type="text/x-ss-code"]').length, document.getElementById('data').type]), [0, 'application/json'])
 t.equal('document.write is the browser\'s own again, and window.onload reads what the code set', await tab.evaluate(() => [Object.prototype.hasOwnProperty.call(document, 'write'), typeof window.onload]), [false, 'function'])
 t.equal('the first slide shows after the code ran', at('ready').current, deck.slides[0].id)
+// Code off (the presenter's Next picture): the same steps, no deck script runs, the kept copies stay.
+await tab.goto(pathToFileURL(join(dir, 'index.html')).href + '?code=off')
+await tab.waitForFunction(() => window.__ssBoot?.some((s) => s.step === 'ready'), null, { timeout: 8000 }).catch(() => undefined)
+t.equal('code off: the same nine steps, no deck code run, the kept copy still there', await tab.evaluate(() => [window.__ssBoot.map((s) => s.step).length, window.order ?? null, !!document.querySelector('[data-ss-made-by-code]'), document.documentElement.dataset.ssSlide ?? null]), [9, null, true, '1'])
 t.equal('no page errors', errors, [])
 await browser.close()
 t.finish()

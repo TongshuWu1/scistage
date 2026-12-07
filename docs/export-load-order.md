@@ -44,6 +44,11 @@ What the page holds, top to bottom: the deck CSS, the slides (light DOM, one fra
    its click state is drawn, and the runtime fires `ss:enter` for the deck's code.
 9. **ready**: window gets `ss:code-ran` (also on a deck without code). The deck's controls are drawn.
 
+**Code off.** A page with `<html data-ss-code="off">` or `?code=off` in its address (the presenter's Next
+picture, spec I3) goes through the same nine steps but skips what belongs to the code: the kept copies stay
+(4), no deck script runs (5), there are no load listeners (6). Posters, the show position and the steps
+work as usual, so the picture shows the slide as the import kept it, and no second live copy of the code runs.
+
 ## Why this order
 
 - The code runs after the CSS is in its final form (1) and the fonts are in (3), so what it measures and
