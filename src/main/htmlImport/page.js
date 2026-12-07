@@ -221,6 +221,33 @@
       setTimeout(look, 120)
     })
 
+  /**
+   * For the screenshot only: hide what is fixed on the window outside slide i (counters, progress bars,
+   * key hints), which an import turns into SciStage's own controls. showChrome() puts it back.
+   */
+  let hiddenChrome = []
+  ss.hideChrome = (i) => {
+    const slide = ss.els[i]
+    if (!slide) return 0
+    hiddenChrome = []
+    for (const el of document.body.querySelectorAll('*')) {
+      if (el.contains(slide) || slide.contains(el)) continue
+      if (getComputedStyle(el).position !== 'fixed') continue
+      if (ss.els.some((s) => el.contains(s))) continue
+      hiddenChrome.push([el, el.style.getPropertyValue('visibility'), el.style.getPropertyPriority('visibility')])
+      el.style.setProperty('visibility', 'hidden', 'important')
+    }
+    return hiddenChrome.length
+  }
+  ss.showChrome = () => {
+    for (const [el, v, p] of hiddenChrome) {
+      if (v) el.style.setProperty('visibility', v, p)
+      else el.style.removeProperty('visibility')
+    }
+    hiddenChrome = []
+    return true
+  }
+
   /** Step 3: what the page shows on slide i right now, element by element, to diff after a press. */
   ss.states = (i, W, H) => {
     const slide = ss.els[i]
@@ -298,14 +325,39 @@
 
   // ---- all the CSS, after the scripts ran (3.3 rules 5 and 6) ----
 
-  ss.css = () => {
+  /**
+   * The text the deck wrote, when the live sheet still says the same thing. Chromium writes a shorthand that
+   * uses var() back as empty longhands (`font: 700 44px var(--f)` becomes `font-style: ; font-weight: ; ...`),
+   * so the CSSOM text loses those rules. The CSSOM text is still used when a script changed the sheet.
+   */
+  const sourceIfSame = async (sh, live) => {
+    let source = null
+    try {
+      if (sh.ownerNode && sh.ownerNode.nodeName === 'STYLE') source = sh.ownerNode.textContent
+      else if (sh.href) source = await (await fetch(sh.href)).text()
+    } catch {
+      return null
+    }
+    if (source === null) return null
+    try {
+      const probe = new CSSStyleSheet()
+      probe.replaceSync(source)
+      const a = [...probe.cssRules].map((r) => r.cssText)
+      return a.length === live.length && a.every((t, i) => t === live[i]) ? source : null
+    } catch {
+      return null
+    }
+  }
+
+  ss.css = async () => {
     const sheets = []
     for (const sh of document.styleSheets) {
       const href = sh.href || ''
       const media = sh.media && sh.media.mediaText ? sh.media.mediaText : ''
       let text = null
       try {
-        text = [...sh.cssRules].map((r) => r.cssText).join('\n')
+        const live = [...sh.cssRules].map((r) => r.cssText)
+        text = (await sourceIfSame(sh, live)) ?? live.join('\n')
       } catch {
         text = null // cross-origin: the main process fetches it instead
       }
@@ -348,7 +400,12 @@
     for (const el of [clone, ...clone.querySelectorAll('*')]) {
       for (const name of attrs) {
         const v = el.getAttribute && el.getAttribute(name)
-        if (!v || v.startsWith('data:') || v.startsWith('#') || v.startsWith('about:')) continue
+        if (!v || v.startsWith('#') || v.startsWith('about:')) continue
+        if (v.startsWith('data:')) {
+          // A picture written into the page becomes a file too (so it can be a picture object); other data: stays.
+          if (name === 'src' || name === 'poster') urls.push(v)
+          continue
+        }
         try {
           const abs = new URL(v, document.baseURI).href
           el.setAttribute(name, abs)
@@ -472,6 +529,14 @@
     // The slide's own HTML, with posters in place of canvases and videos, and without scripts or notes.
     const urls = []
     const clone = slide.cloneNode(true)
+    // Each copied element remembers where it was in the live slide, so the tree below can be matched
+    // with the computed styles above even after scripts and notes are taken out of the copy.
+    const liveAll = [slide, ...slide.querySelectorAll('*')]
+    const cloneAll = [clone, ...clone.querySelectorAll('*')]
+    cloneAll.forEach((c, j) => {
+      const live = liveAll[j]
+      if (live) c.setAttribute('data-ss-p', live === slide ? '' : pathOf(slide, live))
+    })
     const sources = [...slide.querySelectorAll('canvas,video')]
     const clones = [...clone.querySelectorAll('canvas,video')]
     sources.forEach((src, j) => {
@@ -480,13 +545,49 @@
       const r = src.getBoundingClientRect()
       const img = document.createElement('img')
       for (const a of src.attributes) if (a.name !== 'width' && a.name !== 'height' && a.name !== 'src') img.setAttribute(a.name, a.value)
+      const path = pathOf(slide, src)
       img.setAttribute('data-ss-poster', src.tagName.toLowerCase())
-      img.setAttribute('data-ss-path', pathOf(slide, src))
+      img.setAttribute('data-ss-path', path)
+      img.setAttribute('data-ss-p', path)
+      if (src.tagName === 'CANVAS') {
+        // The drawing size, which the deck's code drew at (not the size on screen).
+        img.setAttribute('data-ss-canvas', `${src.width}x${src.height}`)
+      } else {
+        // Where the video's file is, so the import can keep it as a video.
+        const source = src.currentSrc || src.getAttribute('src') || (src.querySelector('source[src]') || {}).src || ''
+        if (source) img.setAttribute('data-ss-src', new URL(source, document.baseURI).href)
+        for (const flag of ['muted', 'loop', 'autoplay', 'controls']) if (src.hasAttribute(flag)) img.setAttribute(`data-ss-${flag}`, '')
+      }
       img.setAttribute('style', (src.getAttribute('style') || '') + `;width:${r.width / k}px;height:${r.height / k}px;display:block`)
       target.replaceWith(img)
     })
     clone.querySelectorAll('script,aside.notes').forEach((e) => e.remove())
     absolutize(clone, urls)
+    for (const el of [clone, ...clone.querySelectorAll('[data-ss-src]')]) {
+      const src = el.getAttribute('data-ss-src')
+      if (src) urls.push(src)
+    }
+
+    // The copy as a plain tree, for turning it into objects (6.5) where there is no DOM.
+    const toTree = (el) => {
+      const attrs = {}
+      for (const a of el.attributes) if (a.name !== 'data-ss-p') attrs[a.name] = a.value
+      const node = { tag: el.tagName.toLowerCase(), path: el.getAttribute('data-ss-p') ?? '', attrs, children: [] }
+      if (node.tag === 'svg') {
+        el.removeAttribute('data-ss-p')
+        el.querySelectorAll('[data-ss-p]').forEach((x) => x.removeAttribute('data-ss-p'))
+        node.outer = el.outerHTML
+        return node
+      }
+      for (const c of el.childNodes) {
+        if (c.nodeType === 3) node.children.push(c.textContent)
+        else if (c.nodeType === 1) node.children.push(toTree(c))
+      }
+      return node
+    }
+    const tree = toTree(clone)
+    clone.removeAttribute('data-ss-p')
+    clone.querySelectorAll('[data-ss-p]').forEach((x) => x.removeAttribute('data-ss-p'))
 
     return {
       index: i,
@@ -495,6 +596,7 @@
       display: cs.display === 'none' ? 'block' : cs.display,
       box,
       html: clone.outerHTML,
+      tree,
       // html > body > … > the slide's parent (3.4). documentElement is the last ancestor the loop reaches.
       frame: (() => {
         const chain = []
