@@ -3,6 +3,7 @@ import { buildPlayerDocument, embeddedDeckJson, identityAttrs, unchangedExport }
 import { parseDeck, type Deck } from '@core/schema'
 import { htmlDeck } from './htmlFixture'
 import { authorCss } from '@core/css'
+import { fontFaceFamilies, runsAsCode } from '@core/codeLoader'
 
 const slides = (deck: Deck): { id: string; markup: string }[] =>
   deck.slides.map((s, i) => ({ id: s.id, markup: `<section class="slide" data-ss-root=""><h2 data-ss-id="t${i}">Slide ${i + 1}</h2><p data-ss-id="p${i}">a <b>b</b></p></section>` }))
@@ -151,5 +152,35 @@ describe('one-file pages: files written in place as named data: URLs', () => {
     expect(unchangedExport(page)).toBe(true)
     expect(unchangedExport(page.replace('base64,QUJD"', 'base64,QUJE"'))).toBe(true) // the file's bytes are not part of the hash
     expect(unchangedExport(page.replace('alt=""', 'alt="x"'))).toBe(false)
+  })
+})
+
+describe('deck code waits for the deck\'s fonts (core/codeLoader)', () => {
+  const code: Deck['code'] = [
+    { id: 'c1', name: 'deck.js', file: 'assets/code/deck.js' },
+    { id: 'c2', name: 'mod', text: 'go()', type: 'module' },
+    { id: 'c3', name: 'data', text: '{"n": 1}', type: 'application/json', elementId: 'data' }
+  ]
+  const build = (docCss: string) => buildPlayerDocument({ deck: { ...htmlDeck, styles: { ...htmlDeck.styles!, docCss }, code }, slides: slides(htmlDeck) })
+
+  it('holds the running scripts and adds the loader last, when the deck has @font-face fonts', () => {
+    const page = build("@font-face { font-family: 'Deck Font'; src: url(assets/f.woff2) }")
+    expect(page).toContain('<script type="text/x-ss-code" src="assets/code/deck.js" crossorigin></script>')
+    expect(page).toContain('<script type="text/x-ss-code" data-ss-type="module">go()</script>')
+    expect(page).toContain('<script type="application/json" id="data">{"n": 1}</script>')
+    expect(page.lastIndexOf('<script')).toBe(page.indexOf('<script id="ss-code-loader">'))
+    expect(page).toContain('["Deck Font"]')
+  })
+
+  it('leaves the page as it was without deck fonts', () => {
+    const page = build('')
+    expect(page).not.toContain('x-ss-code')
+    expect(page).not.toContain('ss-code-loader')
+    expect(page).toContain('<script type="module">go()</script>')
+  })
+
+  it('finds families and running types', () => {
+    expect(fontFaceFamilies('@font-face{font-family:"A B";src:url(x)} @font-face { src: url(y); font-family: C }')).toEqual(['A B', 'C'])
+    expect([undefined, 'module', 'text/javascript', 'application/ecmascript', 'application/json', 'text/x-template'].map(runsAsCode)).toEqual([true, true, true, true, false, false])
   })
 })

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createJiti } from 'jiti'
-import { checker, fixture, launchApp, launchBrowser, outputDir } from './helpers.mjs'
+import { checker, fixture, launchApp, launchBrowser, outputDir, root } from './helpers.mjs'
 
 const { unchangedExport } = await createJiti(import.meta.url).import('../src/core/playerDoc.ts')
 
@@ -40,13 +40,18 @@ const deckCode = [
   // A canvas drawn as RL draws its demos: twice the pixels, a scaled context, drawn at load.
   "const cx = document.getElementById('cv-test').getContext('2d'); cx.setTransform(2, 0, 0, 2, 0, 0); cx.fillStyle = 'rgb(255, 0, 0)'; cx.fillRect(0, 0, 200, 100)",
   // One it draws only when its demo starts: blank at load, so it shows its poster.
-  "document.getElementById('cv-later').getContext('2d').setTransform(2, 0, 0, 2, 0, 0)"
+  "document.getElementById('cv-later').getContext('2d').setTransform(2, 0, 0, 2, 0, 0)",
+  // The deck has a font of its own: the code runs once it is ready (core/codeLoader), as a canvas drawn at load needs.
+  "window.fontAtLoad = document.fonts.check('16px \"Deck Font\"')"
 ].join('\n')
 const canvas = { id: 'cv-1', layout: { x: 0, y: 0, w: 200, h: 100 }, step: 0, rotation: 0, locked: false, hidden: false, html: { tag: 'canvas', id: 'cv-test', style: { width: '200px', height: '100px', display: 'block' } }, type: 'canvas', props: { poster: 'assets/photo.png', width: 400, height: 200 } }
 const later = { ...canvas, id: 'cv-2', html: { ...canvas.html, id: 'cv-later' } }
 const codeSlides = deck.slides.map((x, i) => (i === 0 ? { ...x, components: [...x.components, canvas, later] } : x))
 copyFileSync(fixture('photo.png'), join(codeDir, 'assets', 'photo.png'))
-writeFileSync(codeFile, JSON.stringify({ ...deck, slides: codeSlides, schemaVersion: SCHEMA_VERSION, title: 'Deck with code', code: [{ id: 'code-1', name: 'Inline script 1', text: deckCode }], codeStubs: ['parts', 'count', 'prev', 'next'] }))
+copyFileSync(join(root, 'node_modules/katex/dist/fonts/KaTeX_Main-Regular.woff2'), join(codeDir, 'assets', 'deck-font.woff2'))
+const deckFont = "@font-face { font-family: 'Deck Font'; src: url(assets/deck-font.woff2) format('woff2') }"
+const codeStyles = { ...deck.styles, docCss: `${deck.styles.docCss ?? ''}\n${deckFont}` }
+writeFileSync(codeFile, JSON.stringify({ ...deck, styles: codeStyles, slides: codeSlides, schemaVersion: SCHEMA_VERSION, title: 'Deck with code', code: [{ id: 'code-1', name: 'Inline script 1', text: deckCode }], codeStubs: ['parts', 'count', 'prev', 'next'] }))
 for (const f of ['photo.png', 'clip.mp4']) if (existsSync(join(dir, 'assets', f))) copyFileSync(join(dir, 'assets', f), join(codeDir, 'assets', f))
 
 // A low size limit, so the app asks each time: one file first, then a folder.
@@ -136,6 +141,7 @@ await win.waitForFunction(() => /Exported one|Could not/.test(document.querySele
 const codePage = existsSync(codeOne) ? readFileSync(codeOne, 'utf8') : ''
 const order = ['id="ss-player"', 'id="ss-runtime"', 'id="ss-before-code"', "getElementById('parts')"].map((x) => codePage.lastIndexOf(x))
 t.ok('code deck: the runtime comes before the deck\'s code', order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])))
+t.ok('code deck: with a font of its own, its code is held for the loader, the last script', /<script type="text\/x-ss-code">[^<]*getElementById\('parts'\)/.test(codePage) && codePage.lastIndexOf('<script') === codePage.indexOf('<script id="ss-code-loader"'))
 t.ok('code deck: its one file reads as unchanged too', unchangedExport(codePage))
 const codeFolder = mkdtempSync(join(outDir, 'code-folder-'))
 await s.stubMessageBox(0); await s.stubOpen([codeFolder]); await s.menu('exportHtml')
@@ -228,6 +234,7 @@ for (const [name, url] of [['one file', pathToFileURL(codeOne).href], ['folder',
   await p.keyboard.press('ArrowRight'); await p.waitForTimeout(150)
   for (let i = 0; i < 10 && (await p.evaluate(() => document.documentElement.dataset.ssSlide)) === '1'; i++) { await p.keyboard.press('ArrowRight'); await p.waitForTimeout(100) }
   t.equal(`${name}: the arrow keys still move the show`, await p.evaluate(() => document.documentElement.dataset.ssSlide), '2')
+  t.equal(`${name}: the deck's font was ready when its code ran`, await p.evaluate(() => window.fontAtLoad), true)
   t.equal(`${name}: the deck's own key listener on the document is never called, and it hears ss:enter`, await p.evaluate(() => [window.deckKeys ?? 0, window.entered]), [0, [0, 1]])
   await p.keyboard.press('Home'); await p.waitForTimeout(150)
   for (let i = 0; i < 10 && (await p.evaluate(() => document.documentElement.dataset.ssSlide)) === '1'; i++) { await p.mouse.click(700, 450); await p.waitForTimeout(150) }

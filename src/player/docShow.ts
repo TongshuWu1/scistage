@@ -3,6 +3,7 @@ import { pageStateAt } from '@core/pageState'
 import { clickables, clickTrigger, enteringByTrigger, openTrigger } from '@core/triggers'
 import type { Deck, Slide } from '@core/schema'
 import { listenAlways, PAGE_RUNTIME, type DeckRuntime } from '@core/deckRuntime'
+import { CODE_RAN } from '@core/codeLoader'
 import { staticSlideMarkup } from '../renderer/src/html/staticSlide'
 import { playClick, playTrigger, type Playing, type TriggerRun } from '../renderer/src/motion/play'
 
@@ -176,6 +177,29 @@ export class PageShow {
     this.drawn.set(slide.id, now)
   }
 
+  // When the deck's code waits for the deck's fonts (core/codeLoader), it hears the position once it has run.
+  private codeWaiting = !!document.getElementById('ss-code-loader')
+  private told: ShowAt | null = null
+  private tellCode(to: ShowAt): void {
+    this.told = to
+    if (this.codeWaiting) {
+      if (!this.listening) {
+        this.listening = true
+        listenAlways(window, CODE_RAN, () => {
+          this.codeWaiting = false
+          if (this.told) this.tellCode(this.told)
+        }, { once: true })
+      }
+      return
+    }
+    try {
+      ;(window as unknown as Record<string, DeckRuntime | undefined>)[PAGE_RUNTIME]?.goto(to.slide, to.step)
+    } catch (err) {
+      console.warn('Deck code:', err)
+    }
+  }
+  private listening = false
+
   /** Go to a slide and click. A single click forward on the same slide plays; anything else is there at once. */
   go(to: ShowAt): void {
     const slide = this.deck.slides[to.slide]
@@ -195,11 +219,7 @@ export class PageShow {
     document.documentElement.dataset['ssSlide'] = String(to.slide + 1)
     document.documentElement.dataset['ssStep'] = String(to.step)
     // The deck's code hears where the show is (ss:enter, ss:leave, window.scistage), as in the app's slide show.
-    try {
-      ;(window as unknown as Record<string, DeckRuntime | undefined>)[PAGE_RUNTIME]?.goto(to.slide, to.step)
-    } catch (err) {
-      console.warn('Deck code:', err)
-    }
+    this.tellCode(to)
     if (!slide) return
     const root = this.rootOf(slide)
     const animate = !!from && !changedSlide && to.step === from.step + 1 && !this.reduced()

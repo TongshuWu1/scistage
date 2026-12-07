@@ -2,6 +2,7 @@ import { authorCss, originalUnits } from './css'
 import { contentHash, indentHtml } from './htmlOut'
 import { VOID_TAGS, type HtmlIdentity } from './html'
 import { serializeDeck, type Deck } from './schema'
+import { codeLoaderScript, fontFaceFamilies, INERT_CODE, runsAsCode } from './codeLoader'
 
 /**
  * The exported page of an imported HTML deck (spec I 9 and 7.4): a real HTML deck people and AIs can read.
@@ -134,8 +135,11 @@ export function buildPlayerDocument(o: PlayerDocumentInput): string {
     extra ? `<style id="ss-theme">\n:root { ${rawText(extra, 'style')} }\n</style>` : ''
   ].filter(Boolean)
 
+  // With fonts of its own, the deck's running code waits for them (codeLoader): inert until the loader runs it.
+  const families = (deck.code ?? []).some((c) => runsAsCode(c.type)) ? fontFaceFamilies(`${deck.styles?.docCss ?? ''}\n${deck.styles?.css ?? ''}`) : []
   const code = (deck.code ?? []).map((c) => {
-    const type = c.type ? ` type="${escAttr(c.type)}"` : ''
+    const inert = families.length > 0 && runsAsCode(c.type)
+    const type = inert ? ` type="${INERT_CODE}"${c.type ? ` data-ss-type="${escAttr(c.type)}"` : ''}` : c.type ? ` type="${escAttr(c.type)}"` : ''
     const idAttr = c.elementId ? ` id="${escAttr(c.elementId)}"` : ''
     const inline = c.file ? o.codeText?.[c.file] : undefined
     if (inline !== undefined) return `<script${type}${idAttr} data-ss-file="${escAttr(c.file!)}">${rawText(inline, 'script')}</script>`
@@ -154,7 +158,8 @@ export function buildPlayerDocument(o: PlayerDocumentInput): string {
     // What the deck's code made was kept as markup at import, so the page reads well without script.
     // The code makes it again: take the kept copy away first, so there is one (a classic script: it runs before the code).
     code.length > 0 ? `<script id="ss-before-code">for (const e of document.querySelectorAll('[data-ss-made-by-code]')) e.remove()</script>` : '',
-    ...code
+    ...code,
+    families.length > 0 ? `<script id="ss-code-loader">${rawText(codeLoaderScript(families), 'script')}</script>` : ''
   ].filter(Boolean)
 
   // Each element of the head and the tail starts on its own indented line; what is inside (CSS, code) is written as it is.
