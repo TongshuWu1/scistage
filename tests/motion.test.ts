@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CLIPS, clipDef, EASES, NO_LIB } from '@core/clips'
+import { CLIPS, clipDef, EASES, NO_LIB, type ClipDef } from '@core/clips'
 import { runCommand, runCommandAt } from '@core/commands'
 import { boundsOf } from '@core/geometry'
 import {
@@ -590,13 +590,50 @@ describe('what a click plays', () => {
     }
   })
 
+  it('a key is reached at its own time: the curve shapes each stretch between keys, not the clip as a whole', () => {
+    // A clip of one's own with three keys and the Smooth curve: up 80 at 75% of the clip, then back.
+    const hop = { id: 'c-emphasis-1', name: 'Hop', kind: 'emphasis', ms: 1000, ease: 'smooth', params: [], custom: true, tracks: [{ prop: 'y', keys: [{ t: 0, v: '$from' }, { t: 0.75, v: { $from: true, add: -80 } }, { t: 1, v: '$from' }] }] } as unknown as ClipDef
+    const [a] = keyframesFor({ id: 'i', target: 'box', clip: hop.id, at: 0 }, hop, box, box, NO_LIB)
+    const smooth = 'cubic-bezier(.4,0,.2,1)'
+    expect(a!.easing).toBe('linear')
+    expect(a!.keyframes).toEqual([{ offset: 0, value: '100px', easing: smooth }, { offset: 0.75, value: '20px', easing: smooth }, { offset: 1, value: '100px' }])
+    // Played as a browser plays keyframes: where is the object at a share of the clip's time?
+    const bezier = (css: string, x: number): number => {
+      if (css === 'linear') return x
+      const [x1, y1, x2, y2] = css.match(/-?[\d.]+/g)!.map(Number) as [number, number, number, number]
+      let [lo, hi] = [0, 1]
+      for (let n = 0; n < 60; n++) {
+        const s = (lo + hi) / 2
+        if (3 * (1 - s) ** 2 * s * x1 + 3 * (1 - s) * s * s * x2 + s ** 3 < x) lo = s
+        else hi = s
+      }
+      const s = (lo + hi) / 2
+      return 3 * (1 - s) ** 2 * s * y1 + 3 * (1 - s) * s * s * y2 + s ** 3
+    }
+    const topAt = (time: number): number => {
+      const progress = bezier(a!.easing, time)
+      let i = 0
+      a!.keyframes.forEach((k, n) => { if (k.offset <= progress) i = n })
+      const [k0, k1] = [a!.keyframes[i]!, a!.keyframes[Math.min(i + 1, a!.keyframes.length - 1)]!]
+      if (k0 === k1) return parseFloat(String(k0.value))
+      const local = bezier(k0.easing ?? 'linear', (progress - k0.offset) / (k1.offset - k0.offset))
+      return parseFloat(String(k0.value)) + (parseFloat(String(k1.value)) - parseFloat(String(k0.value))) * local
+    }
+    expect(topAt(0.75)).toBeCloseTo(20, 6)
+    expect(topAt(0)).toBeCloseTo(100, 6)
+    expect(topAt(1)).toBeCloseTo(100, 6)
+    // Halfway through the time of the first stretch, the object is as far as Smooth is at half its time.
+    expect(topAt(0.375)).toBeCloseTo(100 - 80 * bezier(smooth, 0.5), 6)
+    // With one curve over the whole clip (how it was), 75% of the time would be 96% of the way: far past the key.
+    expect(bezier(smooth, 0.75)).toBeGreaterThan(0.95)
+  })
   it('knobs, length, delay and curve of one use', () => {
     const fly = clipDef('fly-in', NO_LIB)!
     const a = keyframesFor({ id: 'i', target: 'box', clip: 'fly-in', at: 300, ms: 1000, ease: 'bounce', params: { direction: 'bottom', distance: 50 } }, fly, null, box, NO_LIB)
     expect(a.map((x) => x.css)).toEqual(['top', 'opacity'])
-    expect(a[0]!.keyframes).toEqual([{ offset: 0, value: '150px' }, { offset: 1, value: '100px' }])
-    expect(a[0]).toMatchObject({ delay: 300, duration: 1000, iterations: 1 })
-    expect(a[0]!.easing.startsWith('linear(')).toBe(true)
+    // The curve of the use (Bounce) shapes the stretch from the first key to the last; the clip as a whole runs evenly.
+    expect(a[0]!.keyframes).toEqual([{ offset: 0, value: '150px', easing: expect.stringMatching(/^linear\(/) }, { offset: 1, value: '100px' }])
+    expect(a[0]).toMatchObject({ delay: 300, duration: 1000, iterations: 1, easing: 'linear' })
     // A knob with a value it cannot have falls back to the clip's own.
     expect(keyframesFor({ id: 'i', target: 'box', clip: 'fly-in', at: 0, params: { direction: 'up' } }, fly, null, box, NO_LIB)[0]!.css).toBe('left')
     const pulse = keyframesFor({ id: 'i', target: 'box', clip: 'pulse', at: 0, params: { count: 3 } }, clipDef('pulse', NO_LIB)!, box, box, NO_LIB)
