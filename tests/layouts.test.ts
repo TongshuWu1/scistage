@@ -65,10 +65,11 @@ describe('changing a slide\'s layout', () => {
     const content = applyLayout(title, 'content', idFor)
     expect(look(byRole(content, 'title')!)).toEqual([60, true, 'heading', 'theme:heading', 'left', 'top'])
     expect(byRole(content, 'title')!.props.content).toEqual(byRole(title, 'title')!.props.content)
-    // And on to Section header: larger again, at the bottom of its box. The subtitle had no place in between and kept its look.
+    // And on to Section header: larger again, at the bottom of its box. The subtitle had no place in between
+    // and still wore the Title slide's look, which counts as untouched, so it follows too.
     const section = applyLayout(content, 'section', idFor)
     expect(look(byRole(section, 'title')!)).toEqual([84, true, 'heading', 'theme:heading', 'left', 'bottom'])
-    expect(look(byRole(section, 'subtitle')!)).toEqual([40, false, 'sans', 'theme:muted', 'center', 'top'])
+    expect(look(byRole(section, 'subtitle')!)).toEqual([40, false, 'sans', 'theme:muted', 'left', 'top'])
 
     // One property changed by hand is enough: the whole look stays.
     for (const patch of [{ fontSize: 70 }, { align: 'right' as const }, { bold: false }, { font: 'serif' }, { color: '#ff0000' }]) {
@@ -78,9 +79,9 @@ describe('changing a slide\'s layout', () => {
       expect(byRole(after, 'title')!.layout).toEqual({ x: 120, y: 80, w: 1680, h: 110 })
     }
 
-    // A slide whose old layout is not known keeps every look.
+    // A slide whose old layout is not known: a box that still wears a layout's look follows as well.
     const unknown = applyLayout({ ...title, layout: null }, 'content', idFor)
-    expect(look(byRole(unknown, 'title')!)).toEqual(look(byRole(title, 'title')!))
+    expect(look(byRole(unknown, 'title')!)).toEqual([60, true, 'heading', 'theme:heading', 'left', 'top'])
   })
 
   it('removes only empty boxes whose part the new layout lacks; text stays where it is', () => {

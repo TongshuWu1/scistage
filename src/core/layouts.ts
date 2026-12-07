@@ -115,9 +115,8 @@ export function layoutComponents(layout: SlideLayout, idFor: (prefix: string) =>
 /**
  * Change a slide's layout. Text is never deleted:
  * - a text box that has a part of the new layout moves to that part's place and keeps its text. If its look is
- *   still the one its old layout gave it (size, bold, font, colour, alignment all untouched), it takes the new
- *   layout's look for that part; once the person changed any of them, the box keeps its own look. A slide whose
- *   old layout is not known (made before layouts) keeps every look;
+ *   still one that a layout gives that part (size, bold, font, colour, alignment all untouched), it takes the new
+ *   layout's look for that part; once the person changed any of them, the box keeps its own look;
  * - parts the slide lacks are added as empty boxes;
  * - boxes whose part the new layout lacks are removed when empty, and stay where they are when they hold text;
  * - objects that have no part are not touched. Parts are never guessed from where a box is or how it looks.
@@ -128,14 +127,15 @@ export function applyLayout(slide: Slide, layout: SlideLayout, idFor: (prefix: s
   const owner = new Map<Role, string>()
   for (const c of slide.components) if (c.type === 'text' && c.role && !owner.has(c.role)) owner.set(c.role, c.id)
 
-  const old = slide.layout ? placeholdersOf(slide.layout, canvas) : []
+  // Every look a layout gives a part. A box counts as untouched when its look is one of them: not only the
+  // look of the slide's last layout, because a box may have sat out a layout that had no place for it.
+  const known = LAYOUTS.flatMap((l) => placeholdersOf(l.id, canvas))
   const kept = slide.components.flatMap((c): Component[] => {
     if (c.type !== 'text' || !c.role) return [c]
     const place = wanted.find((p) => p.role === c.role)
     if (place) {
       if (owner.get(c.role) !== c.id) return [c]
-      const was = old.find((p) => p.role === c.role)
-      const untouched = was !== undefined && Object.entries(styleOf(was)).every(([k, v]) => c.props[k as keyof TextBox['props']] === v)
+      const untouched = known.some((p) => p.role === c.role && Object.entries(styleOf(p)).every(([k, v]) => c.props[k as keyof TextBox['props']] === v))
       return [{ ...c, layout: { ...place.box }, props: untouched ? { ...c.props, ...styleOf(place) } : c.props }]
     }
     return isEmpty(c.props.content) ? [] : [c]
