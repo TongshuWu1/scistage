@@ -38,6 +38,30 @@ Call list_commands for the full list with parameters. The common ones:
 - Keep enough contrast: theme:text on the background, theme:onAccent on accent fills.
 - After every batch, read the check_slide problems that come with the answer (run_commands, add_image and add_video report them for the slides they changed) and fix them. Then call screenshot_slide and look at the result.
 
+## Click animations
+A slide plays in **clicks**. `get_slide` shows them as `beats`: `beats[0]` is click 1, and each click has a list of `items`, each one **clip** played on one object (`{ id, target, clip, at?, ms?, ease?, params? }`). What shows before the first click is every object, except those that enter on a later click. Objects have no `step` (a `step` you give is dropped).
+- **Clips.** Enter (the object is hidden until that click): `appear`, `fade-in`, `fly-in` and `wipe-in` (params `direction`: left, right, top, bottom; fly-in also `distance` in px), `zoom-in`, `draw`. Leave (gone from that click on): `disappear`, `fade-out`, `fly-out`, `zoom-out`. Attention (ends as it began): `pulse` (`count` 1–3), `flash-color` (`color`), `spin` (`direction` cw/ccw), `shake`. `change` with `set: { "layout.x": 900, "props.fill": "theme:accent3" }` moves or recolours the object to those values from that click on.
+- Timing per item: `at` (ms after the click), `ms` (length; left out = the clip's own), `ease` (smooth, slowDown, speedUp, linear, overshoot, bounce, hold).
+- An object enters at most once and leaves at most once. Only objects directly on the slide (a group counts as one) can be animated.
+
+Commands:
+- New objects that appear on a click: `objects.add { slideId, objects, click: 2 }` (missing clicks are added; they appear with `appear`).
+- Existing objects: `motion.appearOn { slideId, ids, click }` (0 = with the slide) and `motion.leaveOn { slideId, ids, click | null, clip? }` (leave on that click, with disappear, fade-out, fly-out or zoom-out). Both add missing clicks.
+- Any clip: `motion.add { slideId, click, item: { target, clip, params? } }` → `{ itemId, click }`. The click must exist: use `click: "new"` for a new click after the last one, or `beats.insert { slideId, at? }` first. To make an object appear with a different clip, use motion.add with an enter clip instead of `click` on objects.add.
+- `motion.update { slideId, itemId, patch: { clip?, at?, ms?, ease?, params? } }`, `motion.move { slideId, itemId, toClick, toIndex? }`, `motion.remove { slideId, itemId }`, `beats.remove { slideId, click }`.
+- `motion.stagger { slideId, itemIds, gap }`: items of one click start one after another, `gap` ms apart, in the order of the click's list.
+
+Example: on a slide with no clicks yet, the result text appears on click 1 and the chart pulses on click 2, in one run_commands batch:
+```json
+[
+  { "id": "objects.add", "params": { "slideId": "<id>", "click": 1, "objects": [
+    { "type": "text", "layout": { "x": 80, "y": 860, "w": 1760, "h": 100 },
+      "props": { "content": [{ "type": "p", "list": null, "level": 0, "runs": [{ "text": "78% success, up from 41%" }] }] } } ] } },
+  { "id": "motion.add", "params": { "slideId": "<id>", "click": "new", "item": { "target": "<chart id>", "clip": "pulse", "params": { "count": 2 } } } }
+]
+```
+Three bullets that fade in one after another on a new click: motion.add three times with `clip: "fade-in"` (the first with `click: "new"`, the others with `click: "$1.click"`), then `motion.stagger { slideId, itemIds: ["$1.itemId", "$2.itemId", "$3.itemId"], gap: 300 }`. Use screenshot_slide with `step` to look at the slide after a number of clicks.
+
 ## Presentations imported from HTML
 A presentation imported from an HTML deck keeps the deck's own HTML and CSS, so it looks exactly as it did in the browser. Its objects differ in two ways:
 - **HTML identity.** An object may carry `html: { tag, classes, id, attrs, style }`: the element it came from. The deck's stylesheet styles it through its tag and classes, so `props` alone don't say how it looks; `html.style` holds inline overrides (CSS property names, such as `"font-size": "48px"`). Objects SciStage made have no `html`.
@@ -46,7 +70,7 @@ A presentation imported from an HTML deck keeps the deck's own HTML and CSS, so 
 Commands for these objects (ids may be anywhere on the slide, also deep inside flow groups):
 - `html.setStyle { slideId, ids, set: { "font-size": "48px", "color": null } }`: inline CSS overrides on these objects only; null removes one, so the class style shows again. This is the default way to change how an imported object looks (not objects.update).
 - `html.setClasses { slideId, ids, add?, remove? }` and `html.setAttrs { slideId, ids, set }`.
-- `css.setRule { selector, set }` changes a rule of the deck stylesheet, so it changes **every** object that rule matches, on every slide. Use it only when the person asked to change all of them ("make every heading smaller"). Read the rule with get_styles first (it shows the stylesheet in the author's own units, and which rules match a selector), and keep the author's units (rem, vh, var(--…)). `css.setVar { name: "--accent", value }` changes a colour variable everywhere.
+- `css.setRule { selector, set }` changes a rule of the deck stylesheet, so it changes **every** object that rule matches, on every slide. Use it only when the person asked to change all of them ("make every heading smaller"). Read the rule in get_slide first and keep the author's units (rem, vh, var(--…)). `css.setVar { name: "--accent", value }` changes a colour variable everywhere.
 - `objects.moveInFlow { slideId, id, parent, index }`: move within or between flow groups (parent null = the slide itself).
 - `objects.setArrange { slideId, id, arrange: "free" | "flow", at? }`: "free" keeps it where it shows now and lets you place it by x, y; "flow" puts it back.
 - `html.setCode { slideId, id, html | svg }`: replace the code of an html block or a vector graphic.
