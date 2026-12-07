@@ -557,6 +557,7 @@ export function Stage(props: {
             state={{
               step,
               hidden: step === null ? [] : slide.components.filter((c) => !isVisibleAt(slide, c.id, step) && !leaving(c.id)).map((c) => c.id),
+              ghosts: editing?.ghostIds && editing.ghostIds.length > 0 ? { ids: editing.ghostIds, hide: !!editing.hideGhosts } : undefined,
               offsets: htmlOffsets,
               paragraphs: htmlParagraphs,
               editing: !!editing,

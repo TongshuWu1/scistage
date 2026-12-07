@@ -4,6 +4,7 @@ import katex from 'katex'
 import type { CanvasComponent, Component, Deck, HtmlComponent, Slide, TableComponent, TextComponent, VectorComponent } from '@core/schema'
 import { DEFAULT_TAG, VOID_TAGS, type Arrange, type HtmlIdentity } from '@core/html'
 import type { Paragraph, RichText } from '@core/richtext'
+import { drawnByPage } from '@core/motion'
 import { RunView, reactStyle } from '../components/RichText'
 import { useAssetUrl, useTheme } from '../components/Theme'
 import { drawableHtml, drawableSvg } from './sanitize'
@@ -24,7 +25,7 @@ import { extraCss, fixCss, katexCss, sheetFor, useDocCss, withAssetUrls } from '
 export const isHtmlSlide = (deck: Deck, slide: Slide): boolean => deck.styles !== undefined || slide.root !== undefined
 
 /** Objects the HTML renderer draws. Shapes and lines are always SciStage's own drawing. */
-export const drawnAsHtml = (c: Component): boolean => c.html !== undefined && c.type !== 'shape' && c.type !== 'line'
+export const drawnAsHtml = drawnByPage
 
 export interface HtmlDrawState {
   /** Current click step; null = everything (editor and thumbnails). */
@@ -35,6 +36,8 @@ export interface HtmlDrawState {
   offsets?: Record<string, { x: number; y: number }>
   /** Text shown one paragraph per click: how many of its paragraphs are there. The others keep their room. */
   paragraphs?: Record<string, number>
+  /** In the editor, with a click picked: the objects that are not on the slide at that click. Drawn faint, or hidden in place. */
+  ghosts?: { ids: string[]; hide: boolean }
   /** Drawn in the editor: objects hidden while editing are not shown, animations can be paused. */
   editing: boolean
   /** Videos play (the slide show) or show a still. */
@@ -181,7 +184,9 @@ function placement(c: Component, parent: Arrange, state: HtmlDrawState): { style
   if (c.type !== 'line' && c.rotation !== 0) style.rotate = `${c.rotation}deg`
   // Hidden keeps its space, as fragments do, so the rest of a flow layout does not move.
   const notYet = state.hidden?.includes(c.id) ?? false
-  if (notYet || (state.editing && c.hidden)) attrs['data-ss-hidden'] = ''
+  const ghost = state.ghosts?.ids.includes(c.id) ?? false
+  if (notYet || (state.editing && c.hidden) || (ghost && state.ghosts!.hide)) attrs['data-ss-hidden'] = ''
+  else if (ghost) attrs['data-ss-ghost'] = ''
   return { style, attrs }
 }
 

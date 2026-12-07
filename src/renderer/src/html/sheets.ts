@@ -43,6 +43,7 @@ export function fixCss(deck: Deck): string {
 [data-ss-free] { box-sizing: border-box; margin: 0 !important; }
 :where([data-ss-freebox]) { position: relative; }
 [data-ss-hidden] { visibility: hidden !important; }
+[data-ss-ghost] { opacity: .25 !important; }
 .ss-paused, .ss-paused * { animation-play-state: paused !important; }`
 }
 

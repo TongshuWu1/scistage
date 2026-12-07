@@ -23,13 +23,12 @@ for (const s of deck.slides) { s.components = s.components.filter((c) => c.type 
 const [one, two] = deck.slides
 const textLike = one.components.find((c) => c.id === 'sub-1')
 one.beats = [
-  { id: 'c1', items: [{ id: 'a1', target: 'sub-1', clip: 'fly-in', at: 0, params: { direction: 'left', distance: 300 } }, { id: 'a2', target: 'kicker-1', clip: 'fade-in', at: 200 }] },
-  { id: 'c2', items: [{ id: 'a3', target: 'title-1', clip: 'flash-color', at: 0, params: { color: '#ffaa00' } }, { id: 'a4', target: 'sub-1', clip: 'pulse', at: 0 }] },
-  { id: 'c3', items: [{ id: 'a5', target: 'title-1', clip: 'change', at: 0, set: { 'layout.y': textLike.layout.y - 220 + 60, 'layout.x': 112 + 40 } }] },
+  { id: 'c1', items: [{ id: 'a1', target: 'sub-1', clip: 'fly-in', at: 0, params: { direction: 'left', distance: 300 } }] },
+  { id: 'c2', items: [{ id: 'a3', target: 'title-1', clip: 'flash-color', at: 0, params: { color: '#ffaa00' } }, { id: 'a4', target: 'sub-1', clip: 'pulse', at: 0 }, { id: 'a2', target: 'kicker-1', clip: 'fade-in', at: 200 }] },
+  // title-1 sits at x 112, y 340 in the file: click 3 moves it 40 right and 60 down.
+  { id: 'c3', items: [{ id: 'a5', target: 'title-1', clip: 'change', at: 0, set: { 'layout.x': 152, 'layout.y': 400 } }] },
   { id: 'c4', items: [{ id: 'a6', target: 'kicker-1', clip: 'fade-out', at: 0 }] }
 ]
-// title-1 sits at y 340 in the file: click 3 moves it 60 down and 40 right.
-one.beats[2].items[0].set = { 'layout.x': 152, 'layout.y': 400 }
 // A list that comes in item by item, each the way the list itself came in.
 two.components.push({
   ...structuredClone(textLike),
@@ -93,19 +92,20 @@ const playAll = async (page, name) => {
   t.ok(`${name}, start: the page laid the slide out (title below the kicker's room)`, home.title[1] > home.kicker[1] && home.sub[1] > home.title[1], JSON.stringify(home))
 
   await key('ArrowRight'); await at(1, 1)
-  t.equal(`${name}, click 1: the subtitle flies in as a shift, the kicker fades in 0.2 s later`, await running(), ['kicker-1 opacity 200 replace', 'sub-1 opacity 0 replace', 'sub-1 translate 0 add'])
-  t.equal(`${name}, click 1: both are shown`, await hidden(), [])
+  t.equal(`${name}, click 1: the subtitle flies in as a shift`, await running(), ['sub-1 opacity 0 replace', 'sub-1 translate 0 add'])
+  t.equal(`${name}, click 1: it is shown, the kicker not yet`, await hidden(), ['kicker-1'])
   await freeze(150)
   const mid = await box('sub-1')
   t.ok(`${name}, click 1: part-way the subtitle is left of its place`, mid[0] < home.sub[0] && mid[0] > home.sub[0] - 300 && mid[1] === home.sub[1], `${mid} vs ${home.sub}`)
-  t.equal(`${name}, click 1: the kicker waits unseen for its turn`, await css('kicker-1', 'opacity'), '0')
   t.equal(`${name}, click 1: the title did not move`, await box('title-1'), home.title)
   if (name === 'show') await page.screenshot({ path: join(outputDir, 'a1c-fly-in-middle.png') })
   await finish()
   t.equal(`${name}, click 1: the subtitle lands in its place in the page`, [await box('sub-1'), await css('sub-1', 'translate')], [home.sub, 'none'])
 
   await key('ArrowRight'); await at(1, 2)
-  t.equal(`${name}, click 2: the title flashes its colour, the subtitle pulses`, await running(), ['sub-1 scale 0 replace', 'title-1 color 0 replace'])
+  t.equal(`${name}, click 2: the title flashes its colour, the subtitle pulses, the kicker fades in 0.2 s later`, [await running(), await hidden()], [['kicker-1 opacity 200 replace', 'sub-1 scale 0 replace', 'title-1 color 0 replace'], []])
+  await freeze(100)
+  t.equal(`${name}, click 2: the kicker waits unseen for its turn`, await css('kicker-1', 'opacity'), '0')
   t.equal(`${name}, click 2: the flash starts and ends on the page's own colour`, await read((root) => root.getAnimations().find((a) => a.effect.getKeyframes().some((k) => k.color)).effect.getKeyframes().map((k) => k.color ?? null)), [null, 'rgb(255, 170, 0)', null])
   await freeze(250)
   t.equal(`${name}, click 2: half-way the title is amber`, await css('title-1', 'color'), 'rgb(255, 170, 0)')
@@ -163,11 +163,44 @@ await chip(3).click(); await win.waitForTimeout(200)
 t.equal('editor, click 3 selected: the title is drawn moved, as a shift', await inPage(win, E, (root, el) => getComputedStyle(el('title-1')).translate), '40px 60px')
 await chip(2).click(); await win.waitForTimeout(200)
 t.equal('editor, click 2 selected: the title is in its place', await inPage(win, E, (root, el) => getComputedStyle(el('title-1')).translate), 'none')
+// Click badges and faint later-click objects, as on SciStage's own objects, placed from the element rectangles.
+const marks = () => win.evaluate(() => {
+  const root = document.querySelector('main.canvas .html-host').shadowRoot
+  return [...document.querySelectorAll('main.canvas .html-mark')].map((m) => {
+    const id = m.getAttribute('data-html-mark')
+    const [a, b] = [m.getBoundingClientRect(), root.querySelector(`[data-ss-id="${id}"]`).getBoundingClientRect()]
+    const on = Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width), Math.abs(a.height - b.height)) < 1
+    return [id, m.querySelector('.step-badge')?.textContent ?? '', m.classList.contains('ghost') ? 'ghost' : '', m.classList.contains('marked') ? 'marked' : '', on ? 'on its element' : 'OFF'].filter(Boolean).join(' | ')
+  }).sort()
+})
+const look = (id) => inPage(win, E, (root, el, names, idOf, id) => [el(id).hasAttribute('data-ss-ghost') ? 'ghost' : el(id).hasAttribute('data-ss-hidden') ? 'hidden' : 'shown', getComputedStyle(el(id)).opacity].join(' '), id)
+const settle = () => win.waitForTimeout(250)
+await chip(1).click(); await win.mouse.move(5, 5); await settle()
+t.equal('editor, click 1: each animated element has its badge; the kicker, which comes on click 2, is a ghost', await marks(), ['kicker-1 | 2→4 | ghost | on its element', 'sub-1 | 1 | on its element', 'title-1 | →3 | on its element'])
+t.equal('editor, click 1: the kicker is drawn faint by the page', await look('kicker-1'), 'ghost 0.25')
+const titleAt = await inPage(win, E, (root, el) => el('title-1').getBoundingClientRect().y)
+await win.screenshot({ path: join(outputDir, 'a1c-editor-click-1.png') })
+await win.locator('.step-eye').click(); await win.mouse.move(5, 5); await settle()
+t.equal('editor, later clicks hidden: the kicker is hidden in place, without badge or frame', [await look('kicker-1'), await marks(), await inPage(win, E, (root, el) => el('title-1').getBoundingClientRect().y)], ['hidden 1', ['sub-1 | 1 | on its element', 'title-1 | →3 | on its element'], titleAt])
+await win.locator('.step-eye').click(); await settle()
+await chip(2).hover(); await settle()
+t.equal('editor, pointing at click 2: what it animates is framed', (await marks()).filter((m) => m.includes('marked')).map((m) => m.split(' | ')[0]), ['kicker-1', 'sub-1', 'title-1'])
+await chip(2).click(); await win.mouse.move(5, 5); await settle()
+t.equal('editor, click 2: the kicker is there now', [await look('kicker-1'), (await marks()).find((m) => m.startsWith('kicker'))], ['shown 1', 'kicker-1 | 2→4 | on its element'])
+await win.screenshot({ path: join(outputDir, 'a1c-editor-click-2.png') })
+// Select the title on click 2: the Animation tab says what will not animate.
+{
+  const r = await inPage(win, E, (root, el) => { const b = el('title-1').getBoundingClientRect(); return [b.x + 40, b.y + 20] })
+  await win.mouse.click(r[0], r[1]); await settle()
+  await win.getByRole('tab', { name: 'Animation', exact: true }).click(); await settle()
+  const hints = await win.locator('.dock .prop-hint, .dock .hint').allInnerTexts()
+  t.ok('editor, imported element selected on a click: one line says colour changes do not animate, and nothing offers recolouring', hints.some((h) => h === "Color and see-through changes don't animate on imported elements yet.") && !hints.some((h) => /recolor it now/.test(h)), JSON.stringify(hints))
+  await win.keyboard.press('Escape'); await settle()
+}
 await chip(1).click(); await win.waitForTimeout(150)
 await win.locator('.step-play').click()
-t.ok('editor, Play click 1: the fly-in plays on the page element', await until(async () => (await inPage(win, E, (root, el, names, idOf) => root.getAnimations().map((a) => idOf(a) + ' ' + names(a)).sort().join('; '))) === 'kicker-1 opacity; sub-1 opacity; sub-1 translate', 2000))
+t.ok('editor, Play click 1: the fly-in plays on the page element', await until(async () => (await inPage(win, E, (root, el, names, idOf) => root.getAnimations().map((a) => idOf(a) + ' ' + names(a)).sort().join('; '))) === 'sub-1 opacity; sub-1 translate', 2000))
 t.ok('editor, Play click 1: then the editor is back', await until(async () => (await win.locator('.click-label').count()) === 1 && (await inPage(win, E, (root) => root.getAnimations().length)) === 0, 4000))
-await win.screenshot({ path: join(outputDir, 'a1c-editor-click-1.png') })
 
 // ============================================================ the slide show
 await chip(0).click(); await win.waitForTimeout(100)
