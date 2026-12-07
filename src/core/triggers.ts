@@ -113,7 +113,9 @@ export function enteringByTrigger(slide: Slide, s: number): string[] {
   const out = new Set<string>()
   for (const t of triggersOf(slide)) {
     if (isClick(t) && !isVisibleAt(slide, t.on.click, s)) continue
-    for (const i of t.items) if (kindOf(i) === 'enter' && !isVisibleAt(slide, i.target, s)) out.add(i.target)
+    // Brought in by the trigger: not on the slide yet at this click, or never brought in by a click step at all
+    // (then the trigger is the only way it comes, as in "click to reveal the answer").
+    for (const i of t.items) if (kindOf(i) === 'enter' && (!isVisibleAt(slide, i.target, s) || appearsOn(slide, i.target) === 0)) out.add(i.target)
   }
   return [...out]
 }

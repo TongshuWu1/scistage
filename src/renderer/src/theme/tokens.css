@@ -66,6 +66,10 @@
   --step-bg: #fff3d6;
   --step-text: #7a5200;
   --step-border: #e3c57a;
+  /* Triggers (spec A3): the hand badge on clickable objects, the "Opens" chip, a click build shown open. */
+  --trigger-bg: #2a1f3a;
+  --trigger-border: #c792ea;
+  --trigger-text: #e6c8ff;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,7 +1,8 @@
 import { clipDef } from '@core/clips'
 import { boundsOf } from '@core/geometry'
-import { isVisibleAt, keyframesFor, objectAt, paragraphEnter, type Anim } from '@core/motion'
-import type { Component } from '@core/schema'
+import { isVisibleAt, itemLength, keyframesFor, objectAt, paragraphEnter, type Anim } from '@core/motion'
+import { triggerEnds } from '@core/triggers'
+import type { ClipUse, Component } from '@core/schema'
 import { lineParts } from '../components/Shapes'
 import type { Slide } from '@core/schema'
 import { resolveColor, type Theme } from '@core/theme'
@@ -36,7 +37,14 @@ function partsOf(el: HTMLElement, a: Anim): { el: Element; css: string }[] {
 const COLOURED = ['fill', 'stroke', 'color']
 
 /** Start one animation on an object's element. Returns what is running, so that it can be ended early. */
-function start(el: HTMLElement, a: Anim, theme: Theme, stay: boolean): Animation[] {
+/** How a trigger (spec A3) times its animations instead: held at the end, looped, there and back. */
+interface Timing {
+  fill?: FillMode
+  iterations?: number
+  direction?: PlaybackDirection
+}
+
+function start(el: HTMLElement, a: Anim, theme: Theme, stay: boolean, t: Timing = {}): Animation[] {
   const out: Animation[] = []
   for (const part of partsOf(el, a)) {
     const frames = a.keyframes.map((k) => ({
@@ -59,7 +67,7 @@ function start(el: HTMLElement, a: Anim, theme: Theme, stay: boolean): Animation
     }
     // "backwards" holds the first frame while the animation waits for its turn, so nothing shows early.
     // An object that leaves keeps its last frame until it is taken away.
-    const anim = target.animate(frames, { delay: a.delay, duration: a.duration, easing: a.easing, iterations: a.iterations, fill: stay ? 'both' : 'backwards' })
+    const anim = target.animate(frames, { delay: a.delay, duration: a.duration, easing: a.easing, iterations: t.iterations ?? a.iterations, direction: t.direction ?? 'normal', fill: t.fill ?? (stay ? 'both' : 'backwards') })
     if (undo) {
       const done = undo
       anim.addEventListener('finish', done)
@@ -70,7 +78,7 @@ function start(el: HTMLElement, a: Anim, theme: Theme, stay: boolean): Animation
   // The ends of a line that is being drawn come in with it.
   if (a.part === 'outline') {
     for (const cap of el.querySelectorAll(':scope > svg.line > polygon, :scope > svg.line > circle')) {
-      out.push(cap.animate([{ opacity: 0 }, { opacity: 0, offset: 0.7 }, { opacity: 1 }], { delay: a.delay, duration: a.duration, fill: 'backwards' }))
+      out.push(cap.animate([{ opacity: 0 }, { opacity: 0, offset: 0.7 }, { opacity: 1 }], { delay: a.delay, duration: a.duration, fill: t.fill ?? 'backwards' }))
     }
   }
   return out
@@ -85,7 +93,7 @@ function start(el: HTMLElement, a: Anim, theme: Theme, stay: boolean): Animation
  * - a colour that stands for "its own colour" is left out of the frame, so the page's colour is used.
  * `drawn` is the object as React has drawn it. `changeOnly` is a Change: only place, size and turn play.
  */
-function startHtml(el: Element, anims: Anim[], drawn: Component, theme: Theme, stay: boolean, changeOnly: boolean): Animation[] {
+function startHtml(el: Element, anims: Anim[], drawn: Component, theme: Theme, stay: boolean, changeOnly: boolean, t: Timing = {}): Animation[] {
   const free = el.hasAttribute('data-ss-free')
   const at = boundsOf(drawn)
   const own = drawn.type === 'text' || drawn.type === 'latex' ? drawn.props.color : undefined
@@ -109,7 +117,7 @@ function startHtml(el: Element, anims: Anim[], drawn: Component, theme: Theme, s
       const v = valueOf(k.value)
       return { offset: k.offset, ...(v === undefined ? {} : { [css]: v }), ...(k.easing ? { easing: k.easing } : {}) }
     })
-    out.push(el.animate(frames, { delay: a.delay, duration: a.duration, easing: a.easing, iterations: a.iterations, fill: stay ? 'both' : 'backwards', composite }))
+    out.push(el.animate(frames, { delay: a.delay, duration: a.duration, easing: a.easing, iterations: t.iterations ?? a.iterations, direction: t.direction ?? 'normal', fill: t.fill ?? (stay ? 'both' : 'backwards'), composite }))
   }
   return out
 }
@@ -217,5 +225,94 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
   return () => {
     stopped = true
     for (const a of running) a.cancel()
+  }
+}
+
+// ---- triggers (spec A3) ------------------------------------------------------------------------
+// A trigger's items play like a click's, on the slide as React has drawn it for the current click.
+// That drawing never includes triggers (stateAt ignores them), so a trigger's animations hold their
+// last frame ("open") until they are played back, and are cancelled when the click or slide changes.
+
+/** One animation stretched over the whole period of a looping trigger, so that all items loop together. */
+function periodic(a: Anim, period: number): Anim {
+  if (period <= 0 || a.keyframes.length === 0) return a
+  const keys: Anim['keyframes'] = [{ offset: 0, value: a.keyframes[0]!.value }]
+  for (let r = 0; r < a.iterations; r++) {
+    for (const k of a.keyframes) keys.push({ offset: Math.min(1, (a.delay + (r + k.offset) * a.duration) / period), value: k.value, easing: k.easing ?? a.easing })
+  }
+  keys.push({ offset: 1, value: a.keyframes.at(-1)!.value })
+  return { ...a, keyframes: keys, delay: 0, duration: period, easing: 'linear', iterations: 1 }
+}
+
+/** What is playing for one trigger. */
+export interface TriggerRun {
+  /** Play the other way from wherever it is now (toggle: close, or open again). Resolves when it settles at either end. */
+  reverse(): Promise<void>
+  /** Jump to the end at once (reduced motion). */
+  finishNow(): void
+  /** Take everything away at once, with no animation: the slide is as React draws it. */
+  cancel(): void
+}
+
+/**
+ * Play a trigger's items on a stage that shows click `step` of the slide. `loops`: how many times an open
+ * trigger plays (Infinity = forever); a change then goes there and back each time. Objects that a trigger
+ * brings in are drawn hidden by the stage (.trigger-waiting / data-ss-waiting) and shown here.
+ */
+export function playTrigger(stage: HTMLElement, slide: Slide, step: number, items: ClipUse[], theme: Theme, loops = 1): TriggerRun {
+  const running: Animation[] = []
+  const ownEl = (id: string): HTMLElement | undefined => [...stage.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id)
+  const page = stage.querySelector(':scope > .html-host')?.shadowRoot ?? null
+  const pageEl = (id: string): Element | null => page?.querySelector(`[data-ss-id="${CSS.escape(id)}"]`) ?? null
+  const looping = loops > 1 || loops === Infinity
+  const period = looping ? Math.max(0, ...items.map((i) => i.at + itemLength(i))) : 0
+  for (const item of items) {
+    const def = clipDef(item.clip)
+    if (!def) continue
+    const { from, to } = triggerEnds(slide, step, item)
+    const change = def.kind === 'change'
+    const timing = { fill: 'both' as FillMode, iterations: looping ? (change ? loops * 2 : loops) : undefined, direction: (looping && change ? 'alternate' : 'normal') as PlaybackDirection }
+    const anims = keyframesFor(item, def, from, to).map((a) => (looping ? periodic(a, period) : a))
+    const el = ownEl(item.target)
+    const inPage = el ? null : pageEl(item.target)
+    const target: Element | null = el ?? inPage
+    if (!target) continue
+    if (el) {
+      for (const a of anims) {
+        if (a.part === 'line') continue
+        // An object inside the animated group: its own element, found by the ids that lead to it.
+        let on: HTMLElement | null = el
+        for (const id of a.inside ?? []) on = on ? ([...on.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === id) ?? null) : null
+        if (on) running.push(...start(on, a, theme, true, timing))
+      }
+    } else if (inPage && (to ?? from)) running.push(...startHtml(inPage, anims, (to ?? from)!, theme, true, def.tracks === 'auto', timing))
+    // Coming in and leaving: shown from its start, hidden at its end, whatever the clip's own tracks do.
+    if (def.kind === 'enter' || def.kind === 'exit') {
+      const frames = def.kind === 'enter' ? [{ visibility: 'hidden' }, { visibility: 'visible' }] : [{ visibility: 'visible' }, { visibility: 'hidden' }]
+      running.push(target.animate(frames, { delay: item.at, duration: Math.max(1, itemLength(item)), fill: 'both' }))
+    }
+  }
+  return {
+    reverse: () => {
+      // Flips direction from wherever each animation is; pressed again while closing, it opens again.
+      // The caller decides what to do once it settles (the stage takes a closed trigger away).
+      for (const a of running) a.reverse()
+      return Promise.all(running.map((a) => a.finished)).then(
+        () => undefined,
+        () => undefined
+      )
+    },
+    finishNow: () => {
+      for (const a of running) {
+        try {
+          a.finish()
+        } catch {
+          // A loop that runs forever has no end to jump to.
+        }
+      }
+    },
+    cancel: () => {
+      for (const a of running) a.cancel()
+    }
   }
 }

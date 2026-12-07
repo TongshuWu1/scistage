@@ -149,6 +149,11 @@ describe('what a trigger plays', () => {
     expect(enteringByTrigger(slide, 0)).toEqual(['late'])
     expect(enteringByTrigger(slide, 1)).toEqual([])
   })
+  it('an object only a trigger brings in waits hidden on every click ("click to reveal the answer")', () => {
+    const s2 = slideOf(run(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'toggle', items: [{ target: 'answer', clip: 'fade-in' }] }))
+    expect(enteringByTrigger(s2, 0)).toEqual(['answer'])
+    expect(enteringByTrigger(s2, 1)).toEqual(['answer'])
+  })
   it('the presenter view lists what can be clicked', () => {
     expect(clickables(slide)).toEqual([
       { id: 'card', name: 'Rectangle', verb: 'opens' },

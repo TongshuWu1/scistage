@@ -1,0 +1,145 @@
+// Triggers in the slide show (spec A3): an object the presenter clicks opens and closes a card or
+// plays again, without moving the show on; the slide's open trigger loops while the slide is shown.
+// Checked in the animations the page really runs and in the step the show is at.
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { checker, launchApp, outputDir } from './helpers.mjs'
+
+const t = checker('triggers')
+const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
+const until = async (fn, ms = 5000) => {
+  const end = Date.now() + ms
+  for (;;) {
+    try { if (await fn()) return true } catch { /* not yet */ }
+    if (Date.now() > end) return false
+    await new Promise((r) => setTimeout(r, 50))
+  }
+}
+const shape = (id, x, y, w, h, text, more = {}) => ({ id, name: more.name, type: 'shape', layout: { x, y, w, h }, props: { shape: 'roundRect', fill: '#1f3a5f', stroke: { color: '#5aa7ff', width: 4 }, content: [{ type: 'p', runs: [{ text }] }], color: '#ffffff' } })
+const deck = {
+  schemaVersion: 7,
+  title: 'Triggers',
+  slides: [
+    {
+      id: 'q',
+      components: [
+        shape('card', 100, 100, 600, 300, 'Q-table', { name: 'Q-table card' }),
+        shape('detail', 100, 450, 600, 200, 'Only the square you just left changes.'),
+        shape('reward', 1000, 100, 400, 200, 'Reward', { name: 'Reward' }),
+        shape('spinner', 1500, 700, 200, 200, 'Loop'),
+        shape('later', 1000, 700, 400, 200, 'Comes on click 1')
+      ],
+      beats: [{ id: 'click-1', items: [{ id: 'b1', target: 'later', clip: 'appear' }] }],
+      triggers: [
+        { id: 'open', on: { open: true }, loop: true, items: [{ id: 'o1', target: 'spinner', clip: 'change', set: { 'layout.y': 600 } }] },
+        { id: 't-card', on: { click: 'card' }, mode: 'toggle', items: [{ id: 'c1', target: 'detail', clip: 'fade-in' }, { id: 'c2', target: 'card', clip: 'change', ms: 300, set: { 'layout.h': 340 } }] },
+        { id: 't-reward', on: { click: 'reward' }, mode: 'replay', items: [{ id: 'r1', target: 'reward', clip: 'pulse' }] }
+      ]
+    },
+    { id: 'two', components: [shape('x', 100, 100, 400, 200, 'Next slide')], beats: [] }
+  ]
+}
+const dir = join(library, 'Triggers')
+mkdirSync(dir, { recursive: true })
+const file = join(dir, 'Triggers.scistage')
+writeFileSync(file, JSON.stringify(deck))
+
+const s = await launchApp({}, { library, home: true, args: [file] })
+const { win } = s
+await win.waitForSelector('.thumb')
+
+const comp = (id) => win.locator(`.presenter .stage > .comp[data-id="${id}"]`)
+const stepOf = () => win.locator('.presenter').evaluate((p) => [Number(p.dataset.slide), Number(p.dataset.step)])
+const visibility = (id) => comp(id).evaluate((e) => getComputedStyle(e).visibility)
+/** The animations running on an object: [CSS properties, iterations, direction, playState]. */
+const animsOn = (id) =>
+  win.evaluate((id) => document.getAnimations().filter((a) => a.effect.target.closest('[data-id]')?.dataset.id === id).map((a) => ({
+    props: [...new Set(a.effect.getKeyframes().flatMap((k) => Object.keys(k)))].filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)).sort().join(),
+    iterations: a.effect.getTiming().iterations,
+    direction: a.effect.getTiming().direction,
+    state: a.playState,
+    rate: a.playbackRate
+  })), id)
+const finish = () => win.evaluate(() => document.getAnimations().forEach((a) => { if (a.effect.getTiming().iterations !== Infinity) a.finish() }))
+
+await s.menu('present'); await win.waitForSelector('.presenter .stage')
+await until(async () => (await animsOn('spinner')).length > 0)
+
+// ---------- the open trigger
+const spin = await animsOn('spinner')
+t.ok('open: the loop plays as the slide opens', spin.length > 0 && spin.every((a) => a.iterations === Infinity && a.direction === 'alternate'), JSON.stringify(spin))
+t.equal('open: the show is at the start', await stepOf(), [1, 0])
+
+// ---------- what can be clicked
+t.equal('start: the card and reward can be clicked, by mouse and keyboard', await win.locator('.presenter .stage [data-trigger]').evaluateAll((els) => els.map((e) => [e.dataset.trigger, e.tabIndex, e.getAttribute('role')])), [['card', 0, 'button'], ['reward', 0, 'button']])
+t.equal('start: the detail the card brings in is drawn, hidden', [await comp('detail').count(), await visibility('detail')], [1, 'hidden'])
+t.equal('start: a hand cursor over the card', await comp('card').evaluate((e) => getComputedStyle(e).cursor), 'pointer')
+t.equal('start: no hand badges in the audience view', await win.locator('.presenter .hand-badge').count(), 0)
+
+// ---------- toggle: open, then close
+await comp('card').click()
+await win.waitForTimeout(100)
+t.equal('card click: the show does not move on', await stepOf(), [1, 0])
+t.ok('card click: the detail fades in and the card grows', (await animsOn('detail')).some((a) => a.props.includes('opacity')) && (await animsOn('card')).some((a) => a.props.includes('height')))
+await win.screenshot({ path: join(outputDir, 'a3-card-opening.png') })
+await finish()
+t.equal('card open: the detail stays shown', await visibility('detail'), 'visible')
+t.equal('card open: the card stays grown', await comp('card').evaluate((e) => getComputedStyle(e).height), '340px')
+
+await comp('card').click()
+await win.waitForTimeout(50)
+t.equal('card click again: the show still does not move on', await stepOf(), [1, 0])
+t.ok('card click again: it plays back', (await animsOn('card')).every((a) => a.rate === -1))
+await finish()
+await until(async () => (await animsOn('card')).length === 0)
+t.equal('card closed: its animations are taken away', [(await animsOn('card')).length, (await animsOn('detail')).length], [0, 0])
+t.equal('card closed: the detail is hidden again', await visibility('detail'), 'hidden')
+t.equal('card closed: the card is back to its size', await comp('card').evaluate((e) => getComputedStyle(e).height), '300px')
+
+// ---------- toggle pressed again while closing opens it again from there
+await comp('card').click(); await win.waitForTimeout(80)
+await comp('card').click(); await win.waitForTimeout(40)
+await comp('card').click(); await win.waitForTimeout(20)
+t.ok('card pressed during closing: it plays forward again', (await animsOn('card')).every((a) => a.rate === 1))
+await finish(); await win.waitForTimeout(50)
+t.equal('card pressed during closing: it ends open', await visibility('detail'), 'visible')
+
+// ---------- replay
+await comp('reward').click(); await win.waitForTimeout(50)
+const pulse1 = await animsOn('reward')
+t.ok('reward click: it pulses', pulse1.length > 0 && pulse1.some((a) => a.props.includes('scale')), JSON.stringify(pulse1))
+await finish()
+await comp('reward').click(); await win.waitForTimeout(50)
+t.ok('reward click again: it pulses again from the start', (await animsOn('reward')).some((a) => a.state === 'running'))
+t.equal('reward: the show is still at the start', await stepOf(), [1, 0])
+await finish()
+
+// ---------- the keyboard
+await comp('card').focus()
+await win.keyboard.press('Tab')
+t.equal('Tab: focus goes on to the next clickable object', await win.evaluate(() => document.activeElement?.dataset.trigger ?? null), 'reward')
+t.equal('Tab: the focused object shows the ring', await comp('reward').evaluate((e) => getComputedStyle(e).outlineStyle), 'solid')
+await win.keyboard.press('Shift+Tab')
+await win.keyboard.press('Enter'); await win.waitForTimeout(50)
+t.equal('Enter on the card: the show does not move on', await stepOf(), [1, 0])
+t.ok('Enter on the card: it closes (it was open)', (await animsOn('card')).every((a) => a.rate === -1))
+await finish(); await win.waitForTimeout(50)
+
+// ---------- the clicker moves on, and every click trigger closes at once
+await comp('card').click(); await finish()
+t.equal('before moving on: the card is open', await visibility('detail'), 'visible')
+await win.locator('.presenter .stage').click({ position: { x: 20, y: 20 } })
+await until(async () => (await stepOf())[1] === 1)
+t.equal('a click on the slide: the show moves on', await stepOf(), [1, 1])
+t.equal('moved on: the card closed at once', [(await animsOn('card')).length, await visibility('detail')], [0, 'hidden'])
+t.ok('moved on: the slide loop keeps going', (await animsOn('spinner')).some((a) => a.iterations === Infinity))
+await win.screenshot({ path: join(outputDir, 'a3-show-click-1.png') })
+
+await win.keyboard.press('ArrowRight'); await until(async () => (await stepOf())[0] === 2)
+t.equal('next slide: no loop is left running', (await win.evaluate(() => document.getAnimations().filter((a) => a.effect.getTiming().iterations === Infinity).length)), 0)
+await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
+
+t.equal('no errors', s.errors, [])
+await s.close()
+t.finish()

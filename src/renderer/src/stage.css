@@ -72,3 +72,9 @@
 
 /* Spec I: a slide of an imported HTML deck is drawn in a shadow root (html/HtmlSlide.tsx). */
 .html-host { position: absolute; inset: 0; }
+
+/* Objects with a click trigger in the show (spec A3): a hand pointer and a faint ring on hover and keyboard focus. */
+.stage .comp[data-trigger] { cursor: pointer; outline: none; }
+.stage .comp[data-trigger]:hover, .stage .comp[data-trigger]:focus-visible { outline: 2px solid var(--ss-trigger-ring); outline-offset: 8px; }
+/* Objects a trigger brings in wait hidden; the trigger's animation shows them. */
+.stage .comp.trigger-waiting { visibility: hidden; }
