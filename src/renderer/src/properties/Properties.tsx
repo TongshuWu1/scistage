@@ -161,6 +161,17 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
   const tabs = useMemo(() => tabsFor(ctx, panels), [ctx, panels])
   const has = ctx.items.length > 0
   const tab = has ? (peek ?? tabToShow(objectTab, tabs, true)) : tabToShow(pageTab, tabs, false)
+  // Someone working on the Animation tab stays on it when the selection goes away: the build order of the click is still there.
+  const lastTab = useRef(tab)
+  // Before the screen is drawn, so that the Slide tab does not flash by.
+  useLayoutEffect(() => {
+    if (!has && lastTab.current === 'animation') setPageTab('animation')
+    // Only when the selection comes or goes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [has])
+  useEffect(() => {
+    lastTab.current = tab
+  }, [tab])
   const shown = panels.filter((p) => p.tab === tab && panelApplies(p, ctx))
   const pick = (t: TabId): void => {
     if (isPageTab(t)) {
@@ -169,6 +180,8 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
     } else {
       setPeek(null)
       setObjectTab(t)
+      // With nothing selected the Animation tab shows the build order of the selected click.
+      if (!has && t === 'animation') setPageTab(t)
     }
   }
   const ui = useMemo(() => ({ query, disabled: ctx.disabled }), [query, ctx.disabled])

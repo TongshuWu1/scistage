@@ -1,5 +1,8 @@
 import { clipDef } from '@core/clips'
-import { isVisibleAt, keyframesFor, objectAt, type Anim } from '@core/motion'
+import { boundsOf } from '@core/geometry'
+import { isVisibleAt, keyframesFor, objectAt, paragraphEnter, type Anim } from '@core/motion'
+import type { Component } from '@core/schema'
+import { lineParts } from '../components/Shapes'
 import type { Slide } from '@core/schema'
 import { resolveColor, type Theme } from '@core/theme'
 
@@ -24,6 +27,9 @@ function partsOf(el: HTMLElement, a: Anim): { el: Element; css: string }[] {
       return [...one(':scope > .shape > svg > path, :scope > svg.line > line:not(.line-hit)'), ...one(':scope > svg.line > polygon, :scope > svg.line > circle', 'fill')]
     case 'outline':
       return one(':scope > .shape > svg > path, :scope > svg.line > line:not(.line-hit)')
+    case 'line':
+      // Drawn frame by frame (see moveEnds), not by keyframes.
+      return []
   }
 }
 
@@ -71,6 +77,48 @@ function start(el: HTMLElement, a: Anim, theme: Theme, stay: boolean): Animation
 }
 
 /**
+ * A line going from one pair of ends to another. Its parts are SVG attributes, which keyframes cannot
+ * set, so an animation without keyframes keeps the time (delay, length, curve; it ends and is cancelled
+ * like the others) and every frame the line is drawn for the moment that animation is at.
+ */
+function moveEnds(el: HTMLElement, a: Anim, to: Component | null): Animation[] {
+  const svg = el.querySelector(':scope > svg.line')
+  if (!svg || !to || to.type !== 'line') return []
+  const ends = a.keyframes.map((k) => JSON.parse(String(k.value)) as [[number, number], [number, number]])
+  const [from, till] = [ends[0]!, ends.at(-1)!]
+  const origin = boundsOf(to)
+  const timer = svg.animate([], { delay: a.delay, duration: a.duration, easing: a.easing, fill: 'backwards' })
+  const set = (node: Element | null, values: Record<string, number | string>): void => {
+    if (node) for (const [k, v] of Object.entries(values)) node.setAttribute(k, String(v))
+  }
+  const draw = (t: number): void => {
+    const at = (i: 0 | 1): [number, number] => [from[i][0] + (till[i][0] - from[i][0]) * t - origin.x, from[i][1] + (till[i][1] - from[i][1]) * t - origin.y]
+    const [p, q] = [at(0), at(1)]
+    const parts = lineParts(p, q, to.props.stroke.width, to.props.startCap, to.props.endCap)
+    set(svg.querySelector('line.line-hit'), { x1: p[0], y1: p[1], x2: q[0], y2: q[1] })
+    set(svg.querySelector('line:not(.line-hit)'), { x1: parts.shaft[0][0], y1: parts.shaft[0][1], x2: parts.shaft[1][0], y2: parts.shaft[1][1] })
+    for (const [name, cap] of [['start', parts.start], ['end', parts.end]] as const) {
+      if (cap) set(svg.querySelector(`.cap-${name}`), cap.kind === 'dot' ? { cx: cap.cx, cy: cap.cy } : { points: cap.points })
+    }
+  }
+  let frame = 0
+  const tick = (): void => {
+    const state = timer.playState
+    if (state === 'idle' || state === 'finished') return draw(1)
+    draw(timer.effect?.getComputedTiming().progress ?? 0)
+    frame = requestAnimationFrame(tick)
+  }
+  const end = (): void => {
+    cancelAnimationFrame(frame)
+    draw(1)
+  }
+  timer.addEventListener('finish', end)
+  timer.addEventListener('cancel', end)
+  tick()
+  return [timer]
+}
+
+/**
  * Play click `step` of a slide on a stage that already shows the state after that click (objects that
  * leave on it are still drawn as they were). `onLeft` is called for each leaving object when its
  * animations are over. Returns a function that ends everything at once.
@@ -95,7 +143,8 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
     const mine = el
       ? keyframesFor(item, def, from, to).flatMap((a) => {
           const on = elementOf(a)
-          return on ? start(on, a, theme, leaves) : []
+          if (!on) return []
+          return a.part === 'line' ? moveEnds(on, a, to) : start(on, a, theme, leaves)
         })
       : []
     running.push(...mine)
@@ -105,6 +154,17 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
         () => undefined
       )
     }
+  }
+  // A text box that shows its paragraphs one by one: the paragraph of this click comes in the way the box did.
+  for (const c of slide.components) {
+    const enter = paragraphEnter(slide, c, step)
+    const def = enter ? clipDef(enter.item.clip) : undefined
+    const el = [...stage.children].find((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.id === c.id)
+    const paragraph = el?.querySelectorAll<HTMLElement>(':scope > .rt-box > .rt > *')[enter?.paragraph ?? -1]
+    if (!enter || !def || !paragraph) continue
+    const shown = objectAt(slide, c.id, step)
+    // What moves the whole box (fade, fly, zoom, wipe) moves the paragraph; the rest has no meaning for one paragraph.
+    for (const a of keyframesFor(enter.item, def, null, shown)) if (a.part === 'box') running.push(...start(paragraph, a, theme, false))
   }
   return () => {
     stopped = true

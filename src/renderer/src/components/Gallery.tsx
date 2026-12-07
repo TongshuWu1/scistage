@@ -3,7 +3,7 @@ import { Bold, Check, CircleAlert, CircleDot, Copy, Download, Image as ImageIcon
 import { Component as ComponentSchema, type Component } from '@core/schema'
 import { sampleDeck } from '@core/sample'
 import { themeRef } from '@core/theme'
-import { Properties } from '../properties/Properties'
+import { kindOf, Properties } from '../properties/Properties'
 import type { PropsCtx, TabId } from '../properties/types'
 import { Banner, Button, Checkbox, Chip, ColorSwatch, Field, Icon, IconButton, Menu, Panel, Segmented, Select, Slider, StepPill, TabRail, Tabs, Thumbnail, Toast, Toggle, type MenuItem } from '../ui'
 
@@ -85,6 +85,10 @@ function lookCtx(items: Component[]): PropsCtx {
     inGroup: false,
     disabled: false,
     editingText: false,
+    click: 0,
+    select: nothing,
+    playClick: nothing,
+    kind: kindOf,
     update: nothing,
     replace: nothing,
     execute: () => ({ ok: false, error: 'The gallery changes nothing.' }),

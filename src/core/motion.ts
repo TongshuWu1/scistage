@@ -237,7 +237,7 @@ export function changedPaths(before: Component, after: Component): string[] {
 // ---- playing a click ---------------------------------------------------------------------
 
 /** Which element of the drawn object an animation runs on. */
-export type Part = 'box' | 'look' | 'fill' | 'stroke' | 'text' | 'outline'
+export type Part = 'box' | 'look' | 'fill' | 'stroke' | 'text' | 'outline' | 'line'
 
 /** One Web Animations call: `element.animate(keyframes, timing)` on a part of the object. Colours may be theme references. */
 export interface Anim {
@@ -322,10 +322,17 @@ export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null
     }
     const ba = boundsOf(a)
     const bb = boundsOf(b)
-    two('box', 'left', `${ba.x}px`, `${bb.x}px`)
-    two('box', 'top', `${ba.y}px`, `${bb.y}px`)
-    two('box', 'width', `${ba.w}px`, `${bb.w}px`)
-    two('box', 'height', `${ba.h}px`, `${bb.h}px`)
+    // A line whose ends move differently (it turns, or gets longer) is redrawn frame by frame between
+    // its two pairs of ends; the keyframes carry the ends. A line that only moves goes as a box does.
+    const turns = a.type === 'line' && b.type === 'line' && !sameValue(a.props.points.map(([x, y]) => [x - ba.x, y - ba.y]), b.props.points.map(([x, y]) => [x - bb.x, y - bb.y]))
+    if (turns && a.type === 'line' && b.type === 'line') {
+      out.push({ part: 'line', css: 'points', keyframes: [{ offset: 0, value: JSON.stringify(a.props.points) }, { offset: 1, value: JSON.stringify(b.props.points) }], ...base })
+    } else {
+      two('box', 'left', `${ba.x}px`, `${bb.x}px`)
+      two('box', 'top', `${ba.y}px`, `${bb.y}px`)
+      two('box', 'width', `${ba.w}px`, `${bb.w}px`)
+      two('box', 'height', `${ba.h}px`, `${bb.h}px`)
+    }
     two('box', 'rotate', `${rotationOf(a)}deg`, `${rotationOf(b)}deg`)
     // A group that changes size takes the objects inside it along: each of them goes to its new place and size.
     const inside = (ga: Component, gb: Component, path: string[]): void => {
@@ -386,16 +393,24 @@ export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null
   return out
 }
 
+/**
+ * The item a paragraph of a "one by one" text box comes in with on click s: the box's own way of entering,
+ * without its delay. Null when no paragraph of that box comes on that click, or the box just appears.
+ */
+export function paragraphEnter(slide: Slide, c: Component, s: number): { item: ClipUse; paragraph: number } | null {
+  if (c.type !== 'text' || c.props.reveal !== 'paragraphs') return null
+  const found = itemsOf(slide).find((f) => f.item.target === c.id && kindOf(f.item) === 'enter')
+  const first = found?.beat ?? 0
+  const paragraph = s - first
+  if (!found || paragraph < 1 || paragraph >= c.props.content.length || itemLength(found.item) === 0) return null
+  return { item: { ...found.item, at: 0 }, paragraph }
+}
+
 /** How long a click's animations take in all, in milliseconds. */
 export function beatLength(slide: Slide, s: number): number {
   const beat = slide.beats[s - 1]
-  if (!beat) return 0
-  return Math.max(0, ...beat.items.map((i) => {
-    const def = clipDef(i.clip)
-    if (!def) return 0
-    const times = def.repeat ? Math.max(1, Math.round(Number(paramOf(def, i.params, def.repeat.$param)))) : 1
-    return i.at + (i.ms ?? def.ms) * times
-  }))
+  const paragraphs = slide.components.map((c) => paragraphEnter(slide, c, s)).map((p) => (p ? itemLength(p.item) : 0))
+  return Math.max(0, ...paragraphs, ...(beat?.items ?? []).map((i) => i.at + itemLength(i)))
 }
 
 // ---- ids ---------------------------------------------------------------------------------
@@ -445,6 +460,68 @@ export function setAppears(slide: Slide, ids: string[], click: number): Slide {
     out = { ...out, beats }
   }
   return out
+}
+
+/**
+ * The same slide with these objects leaving on `click` (null = they stay). An object that already leaves
+ * keeps its way of leaving (its clip, knobs and timing); otherwise it disappears with `clip`.
+ */
+export function setLeaves(slide: Slide, ids: string[], click: number | null, clip = 'disappear'): Slide {
+  let out = slide
+  for (const id of ids) {
+    const old = itemsOf(out).find((f) => f.item.target === id && kindOf(f.item) === 'exit')
+    if ((old?.beat ?? null) === click) continue
+    let beats = out.beats.map((b) => ({ ...b, items: b.items.filter((i) => i !== old?.item) }))
+    if (click !== null) {
+      out = withClicks({ ...out, beats }, click)
+      const item: ClipUse = old?.item ?? { id: freeMotionId(out, `${id}-${clip}`), target: id, clip, at: 0 }
+      beats = out.beats.map((b, i) => (i === click - 1 ? { ...b, items: [...b.items, item] } : b))
+    }
+    if (old && old.beat === beats.length && beats.at(-1)!.items.length === 0) beats = beats.slice(0, -1)
+    out = { ...out, beats }
+  }
+  return out
+}
+
+/** How long one item plays, with its repeats, without its delay. */
+export function itemLength(item: ClipUse): number {
+  const def = clipDef(item.clip)
+  if (!def) return 0
+  const times = def.repeat ? Math.max(1, Math.round(Number(paramOf(def, item.params, def.repeat.$param)))) : 1
+  return Math.max(0, item.ms ?? def.ms) * times
+}
+
+export type Starts = 'with' | 'after' | 'delay'
+/**
+ * When an item of a click starts, in the words of the build order: together with the item before it
+ * (the first one: on the click), when the item before it has ended, or after a delay of its own.
+ */
+export function startsOf(beat: Beat, index: number): Starts {
+  const item = beat.items[index]
+  const prev = beat.items[index - 1]
+  if (!item) return 'with'
+  if (item.at === (prev?.at ?? 0)) return 'with'
+  if (prev && item.at === prev.at + itemLength(prev)) return 'after'
+  return 'delay'
+}
+/** The delay that makes an item start with, or after, the item before it. */
+export function delayFor(beat: Beat, index: number, starts: 'with' | 'after'): number {
+  const prev = beat.items[index - 1]
+  if (!prev) return 0
+  return starts === 'with' ? prev.at : prev.at + itemLength(prev)
+}
+
+/** The same slide with these items of one click starting one after the other, `gap` milliseconds apart, from the first one's start. */
+export function staggerItems(slide: Slide, itemIds: string[], gap: number): Slide {
+  return {
+    ...slide,
+    beats: slide.beats.map((b) => {
+      const mine = b.items.filter((i) => itemIds.includes(i.id))
+      if (mine.length < 2) return b
+      const start = mine[0]!.at
+      return { ...b, items: b.items.map((i) => (mine.includes(i) ? { ...i, at: start + mine.indexOf(i) * gap } : i)) }
+    })
+  }
 }
 
 // ---- keeping clicks right when objects change ---------------------------------------------
@@ -545,6 +622,28 @@ export function recordEdits(slide: Slide, s: number, edited: Slide): Slide {
       const sy = shown.layout.h / b.layout.h
       const box = { x: b.layout.x + (e.layout.x - shown.layout.x) / sx, y: b.layout.y + (e.layout.y - shown.layout.y) / sy, w: e.layout.w / sx, h: e.layout.h / sy }
       next = { ...b, layout: box, children: setBounds(e, box).children }
+      // The group is stored with a new box. What it changes to on its clicks is kept in step: a width or
+      // height it takes on a click keeps its proportion to the stored one, and a place keeps its distance.
+      const fx = box.w / b.layout.w
+      const fy = box.h / b.layout.h
+      const dx = box.x - b.layout.x
+      const dy = box.y - b.layout.y
+      out = {
+        ...out,
+        beats: out.beats.map((beat, bi) => ({
+          ...beat,
+          items: beat.items.map((i) => {
+            if (i.target !== e.id || kindOf(i) !== 'change' || !i.set) return i
+            const then = boundsOf(changedAt(slide, b, bi + 1, true))
+            const set = { ...i.set }
+            if (typeof set['layout.w'] === 'number') set['layout.w'] = set['layout.w'] * fx
+            if (typeof set['layout.h'] === 'number') set['layout.h'] = set['layout.h'] * fy
+            if (typeof set['layout.x'] === 'number') set['layout.x'] = set['layout.x'] + dx * (then.w / b.layout.w)
+            if (typeof set['layout.y'] === 'number') set['layout.y'] = set['layout.y'] + dy * (then.h / b.layout.h)
+            return sameValue(set, i.set) ? i : { ...i, set }
+          })
+        }))
+      }
     }
     for (const p of where.base) {
       if (inner && p.startsWith('layout.')) continue

@@ -1,5 +1,7 @@
 import type { EaseId } from './schema'
 
+export type { EaseId }
+
 // Clips: the animations a click can play on an object. The built-in ones are written as data, in the
 // shape that clips people make themselves will use later, so that those can simply be opened and changed.
 

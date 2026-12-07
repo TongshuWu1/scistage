@@ -1,11 +1,12 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import katex from 'katex'
 import { normalizeRotation, SHAPES, type Component, type Deck, type Layout, type Slide } from '@core/schema'
-import { badgeOf, clickCount, isVisibleAt, leavesOn, objectAt, stateAt, viewAt } from '@core/motion'
+import { clipKind } from '@core/clips'
+import { badgeOf, clickCount, isVisibleAt, itemLength, leavesOn, objectAt, stateAt, viewAt } from '@core/motion'
 import { playClick } from '../motion/play'
 import { groupPath } from '@core/groups'
 import { boundsOf, contains, HANDLES, hasMedia, hasRotation, intersects, moveBy, outOfGroup, resize, resizeRotated, resizeTogether, rotationOf, setBounds, snapAngle, snapMove, toLocal, unionBox, visualBounds, type Handle } from '@core/geometry'
-import { CropOverlay, ImageView, MissingMediaContext, VideoView, type VideoMode } from './Media'
+import { CropOverlay, ImageView, MissingMediaContext, VideoView, VideoWaitContext, type VideoMode } from './Media'
 import { LineView, ShapeView } from './Shapes'
 import { RichTextView } from './RichText'
 import type { Committed, RichEditor } from './RichEditor'
@@ -387,12 +388,20 @@ export function Stage(props: {
     )
   }
 
+  /** A video that comes in on the click being played starts when its entrance is over. */
+  const videoWait = (c: Component): number => {
+    if (!playing || step === null || c.type !== 'video') return 0
+    const enter = slide.beats[step - 1]?.items.find((i) => i.target === c.id && clipKind(i.clip) === 'enter')
+    return enter ? enter.at + itemLength(enter) : 0
+  }
   /** An object that is only shown. `base`: how far the groups around it are turned. */
   const still = (c: Component, extra = '', base = 0): React.JSX.Element => {
     const l = boundsOf(c)
     return (
       <div key={c.id} data-id={c.id} className={`comp type-${c.type}${extra}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c) }}>
-        <Node c={c} turn={base + rotationOf(c)} showPlaceholder={false} videoMode={videoMode(c)} />
+        <VideoWaitContext.Provider value={videoWait(c)}>
+          <Node c={c} turn={base + rotationOf(c)} showPlaceholder={false} videoMode={videoMode(c)} />
+        </VideoWaitContext.Provider>
       </div>
     )
   }

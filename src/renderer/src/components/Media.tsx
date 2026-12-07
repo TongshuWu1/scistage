@@ -72,6 +72,12 @@ export function ImageView({ c }: { c: ImageComponent }): React.JSX.Element {
  */
 export type VideoMode = 'still' | 'preview' | 'present'
 
+/**
+ * How long a video that comes in with an animation waits before it plays, in milliseconds:
+ * until its entrance is over. Read once, when the video is first drawn.
+ */
+export const VideoWaitContext = createContext(0)
+
 export function VideoView({ c, mode, onPreviewEnd }: { c: VideoComponent; mode: VideoMode; onPreviewEnd?: () => void }): React.JSX.Element {
   const assetUrl = useAssetUrl()
   const ref = useRef<HTMLVideoElement>(null)
@@ -81,6 +87,7 @@ export function VideoView({ c, mode, onPreviewEnd }: { c: VideoComponent; mode: 
   const [started, setStarted] = useState(false)
   const finishRef = useRef<(v: HTMLVideoElement) => void>(() => undefined)
   const p = c.props
+  const wait = useRef(useContext(VideoWaitContext))
   const shouldPlay = mode === 'preview' || (mode === 'present' && p.autoplay)
   const showControls = mode === 'present' && (p.controls === 'always' || (p.controls === 'hover' && hover))
   // The <video poster> attribute alone is not enough: seeking to the trim start hides it.
@@ -91,14 +98,22 @@ export function VideoView({ c, mode, onPreviewEnd }: { c: VideoComponent; mode: 
   useEffect(() => {
     const v = ref.current
     if (!v) return
+    let timer: ReturnType<typeof setTimeout> | undefined
     const go = (): void => {
       v.currentTime = p.start
-      if (shouldPlay) void v.play().catch(() => undefined)
+      const play = (): void => void v.play().catch(() => undefined)
+      // The first time only: a video that flies or fades in starts when it has arrived.
+      if (shouldPlay && wait.current > 0) timer = setTimeout(play, wait.current)
+      else if (shouldPlay) play()
       else v.pause()
+      wait.current = 0
     }
     if (v.readyState >= 1) go()
     else v.addEventListener('loadedmetadata', go, { once: true })
-    return () => v.removeEventListener('loadedmetadata', go)
+    return () => {
+      clearTimeout(timer)
+      v.removeEventListener('loadedmetadata', go)
+    }
   }, [p.src, p.start, shouldPlay])
 
   // Stop (or loop) exactly at the trim end. The browser's own time events come only about

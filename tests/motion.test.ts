@@ -9,6 +9,10 @@ import {
   changedPaths,
   changesOn,
   clickCount,
+  delayFor,
+  itemLength,
+  paragraphEnter,
+  startsOf,
   editTarget,
   insertBeat,
   isVisibleAt,
@@ -644,6 +648,105 @@ describe('what a click plays', () => {
     const s = slideWith([{ id: 'c1', items: [item('a', 'box', 'appear')] }])
     expect(objectAt(s, 'box', 0)).toEqual(of(s, 'box'))
     expect(objectAt(s, 'nope', 0)).toBeNull()
+  })
+})
+
+describe('part 2: leaving, the build order, paragraphs and lines', () => {
+  const ok = (r: ReturnType<typeof runCommand>): Deck => {
+    if (!r.ok) throw new Error(r.error)
+    return r.deck
+  }
+  const error = (r: ReturnType<typeof runCommand>): string => (r.ok ? 'no error' : r.error)
+
+  it('objects leave on a click, move to another one, and stay again; an object keeps its way of leaving', () => {
+    const d = deckWith([{ id: 'c1', items: [] }])
+    let s = ok(runCommand(d, 'motion.leaveOn', { slideId: 's', ids: ['box', 'dot'], click: 2, clip: 'fade-out' })).slides[0]!
+    expect([leavesOn(s, 'box'), leavesOn(s, 'dot'), s.beats.length]).toEqual([2, 2, 2])
+    expect(s.beats[1]!.items.map((i) => i.clip)).toEqual(['fade-out', 'fade-out'])
+    expect(ids(stateAt(s, 2))).not.toContain('box')
+    const moved = ok(runCommand({ ...d, slides: [s] }, 'motion.leaveOn', { slideId: 's', ids: ['box'], click: 1 }))
+    s = moved.slides[0]!
+    expect([leavesOn(s, 'box'), s.beats[0]!.items[0]!.clip]).toEqual([1, 'fade-out'])
+    s = ok(runCommand(moved, 'motion.leaveOn', { slideId: 's', ids: ['box', 'dot'], click: null })).slides[0]!
+    // The click that is left empty at the end goes; the first one was there before.
+    expect([leavesOn(s, 'box'), leavesOn(s, 'dot'), s.beats.length]).toEqual([null, null, 1])
+    expect(motionProblem(s)).toBeNull()
+  })
+
+  it('leaving is refused before or on the click an object appears, and with a clip that is not a way of leaving', () => {
+    const d = deckWith([{ id: 'c1', items: [] }, { id: 'c2', items: [item('i', 'dot', 'appear')] }])
+    expect(error(runCommand(d, 'motion.leaveOn', { slideId: 's', ids: ['dot'], click: 2 }))).toContain('would leave on click 2')
+    expect(error(runCommand(d, 'motion.leaveOn', { slideId: 's', ids: ['dot'], click: 1 }))).toContain('would leave on click 1')
+    expect(error(runCommand(d, 'motion.leaveOn', { slideId: 's', ids: ['dot'], click: 3, clip: 'pulse' }))).toContain('is not a way of leaving')
+    expect(runCommand(d, 'motion.leaveOn', { slideId: 's', ids: ['dot'], click: 3 }).ok).toBe(true)
+  })
+
+  it('says how each animation of a click starts, and gives the delay for "with" and "after"', () => {
+    const s = slideWith([{ id: 'c1', items: [item('a', 'box', 'fade-in'), item('b', 'dot', 'fade-in'), item('c', 'label', 'pulse', { at: 500, params: { count: 2 } }), item('d', 'arrow', 'draw', { at: 1500 }), item('e', 'pair', 'fade-in', { at: 1700 })] }])
+    const beat = s.beats[0]!
+    expect([0, 1, 2, 3, 4].map((i) => startsOf(beat, i))).toEqual(['with', 'with', 'after', 'after', 'delay'])
+    expect([delayFor(beat, 0, 'after'), delayFor(beat, 3, 'with'), delayFor(beat, 3, 'after'), delayFor(beat, 4, 'after')]).toEqual([0, 500, 1500, 2000])
+    expect(itemLength(beat.items[2]!)).toBe(1000)
+  })
+
+  it('stagger: the picked animations of one click start one after the other, in the order of the list', () => {
+    const d = deckWith([{ id: 'c1', items: [item('a', 'box', 'fade-in', { at: 200 }), item('b', 'dot', 'fade-in'), item('c', 'label', 'pulse')] }, { id: 'c2', items: [item('z', 'arrow', 'draw')] }])
+    const s = ok(runCommand(d, 'motion.stagger', { slideId: 's', itemIds: ['c', 'a'], gap: 100 })).slides[0]!
+    expect(s.beats[0]!.items.map((i) => i.at)).toEqual([200, 0, 300])
+    expect(error(runCommand(d, 'motion.stagger', { slideId: 's', itemIds: ['a', 'z'], gap: 100 }))).toContain('one click')
+  })
+
+  it('a paragraph that comes on a later click comes in the way its box did, and the click lasts as long', () => {
+    const s = slideWith([{ id: 'c1', items: [item('j', 'list', 'fly-in', { at: 300, ms: 400 })] }], { reveal: 'paragraphs' })
+    const list = of(s, 'list')
+    expect(paragraphEnter(s, list, 1)).toBeNull()
+    expect(paragraphEnter(s, list, 2)).toEqual({ item: { id: 'j', target: 'list', clip: 'fly-in', at: 0, ms: 400 }, paragraph: 1 })
+    expect(paragraphEnter(s, list, 4)?.paragraph).toBe(3)
+    expect(paragraphEnter(s, list, 5)).toBeNull()
+    expect([beatLength(s, 1), beatLength(s, 2), beatLength(s, 5)]).toEqual([700, 400, 0])
+    // A box that just appears: its paragraphs just appear.
+    const plain = slideWith([{ id: 'c1', items: [item('j', 'list', 'appear')] }], { reveal: 'paragraphs' })
+    expect(paragraphEnter(plain, of(plain, 'list'), 2)).toBeNull()
+  })
+
+  it('a line that turns or grows carries its ends; a line that only moves goes as a box does', () => {
+    const def = CLIPS.find((c) => c.id === 'change')!
+    const s = slideWith([{ id: 'c1', items: [] }])
+    const arrow = of(s, 'arrow') as Component & { type: 'line' }
+    const use: ClipUse = { id: 'i', target: 'arrow', clip: 'change', at: 0 }
+    const turned = { ...arrow, props: { ...arrow.props, points: [[300, 150], [500, 400]] } } as Component
+    expect(keyframesFor(use, def, arrow, turned).map((a) => [a.part, a.css, a.keyframes.map((k) => k.value)])).toEqual([['line', 'points', ['[[300,150],[500,150]]', '[[300,150],[500,400]]']]])
+    const moved = { ...arrow, props: { ...arrow.props, points: [[350, 250], [550, 250]] } } as Component
+    expect(keyframesFor(use, def, arrow, moved).map((a) => [a.part, a.css])).toEqual([['box', 'left'], ['box', 'top']])
+  })
+
+  it('a group resized on two clicks stays whole on every click after an edit inside it', () => {
+    const at = (click: number): { slideId: string; click: number } => ({ slideId: 's', click })
+    const run = (d: Deck, click: number, id: string, params: unknown): Deck => {
+      const r = runCommandAt(d, at(click), id, params)
+      if (!r.ok) throw new Error(r.error)
+      return r.deck
+    }
+    // The pair is 300 wide; click 1 makes it 600 wide, click 2 makes it 900 wide and moves it to x 100.
+    let d = deckWith([{ id: 'c1', items: [] }, { id: 'c2', items: [] }])
+    d = run(d, 1, 'objects.update', { slideId: 's', ids: ['pair'], patch: [{ path: 'layout.w', value: 600 }] })
+    d = run(d, 2, 'objects.update', { slideId: 's', ids: ['pair'], patch: [{ path: 'layout.w', value: 900 }, { path: 'layout.x', value: 100 }] })
+    // On click 1, move the second object 200 to the right as drawn: the group gets wider.
+    d = run(d, 1, 'objects.move', { slideId: 's', groupId: 'pair', ids: ['p2'], dx: 200, dy: 0 })
+    const s = d.slides[0]!
+    const group = (click: number): Component & { children: Component[] } => stateAt(s, click).find((c) => c.id === 'pair') as Component & { children: Component[] }
+    /** The box of the group wraps what is inside it, exactly. */
+    const whole = (click: number): boolean => {
+      const g = group(click)
+      const kids = g.children.map(boundsOf)
+      return Math.min(...kids.map((k) => k.x)) === 0 && Math.max(...kids.map((k) => k.x + k.w)) === boundsOf(g).w
+    }
+    expect([0, 1, 2].map(whole)).toEqual([true, true, true])
+    // Stored: 400 wide. Click 1 still doubles it and click 2 still triples it.
+    expect([0, 1, 2].map((n) => boundsOf(group(n)).w)).toEqual([400, 800, 1200])
+    expect(group(1).children.map((k) => boundsOf(k).x)).toEqual([0, 600])
+    expect(boundsOf(group(2)).x).toBe(100)
+    expect(motionProblem(s)).toBeNull()
   })
 })
 
