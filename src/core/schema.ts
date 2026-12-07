@@ -443,7 +443,7 @@ export function parseDeck(text: string): ParseResult {
     const v = (raw as Record<string, unknown>)['schemaVersion']
     if (typeof v === 'number' && v > SCHEMA_VERSION) return { ok: false, error: `This presentation was made with a newer SciStage (format ${v}). Update SciStage to open it.` }
     if (v === 1 || v === 2) raw = migrateTo3(raw as Record<string, unknown>)
-    // 3 to 5: every field new in 5 is optional, so only the number changes. (Format 4 is spec A1's; it joins this chain when A1 lands.)
+    // 3 to 5: every field new in 5 is optional, so only the number changes. Format 4 was never used; A1 is format 6.
     const now = (raw as Record<string, unknown>)['schemaVersion']
     if (now === 3) raw = { ...(raw as Record<string, unknown>), schemaVersion: 5 }
   }
