@@ -1,7 +1,7 @@
 // The arithmetic of the timeline drawer (spec A2, section 2): how wide a millisecond is, where the ruler
 // has labels, and where a dragged edge comes to rest. Pure, so it can be tested without a window.
 
-import { clipDef, paramOf, type ClipDef, type ClipKind, type ClipTrack, type MotionLib, type TrackProp, type Value } from './clips'
+import { clipDef, paramOf, type ClipDef, type ClipKind, type ClipParam, type ClipTrack, type MotionLib, type TrackProp, type Value } from './clips'
 import type { ClipUse } from './schema'
 
 /** The name of what a row animates, such as "Pulse x2" for a pulse that plays twice. */
@@ -264,6 +264,51 @@ export function startAmount(form: ValueForm, prop: TrackProp, old: Value): numbe
   return 0
 }
 export const START_KEY_COLOR = '#f5a623'
+
+// ============================================================ knobs (spec A2, 3.4)
+
+/** How a value follows a knob: which knob, the form the value has without it, and what an offset is multiplied by. */
+export interface KnobUse {
+  name: string
+  form: 'fromAdd' | 'toAdd' | 'number' | 'color'
+  times: number
+}
+
+/** The knob a key's value follows, or null. An offset can follow a number knob ("before, plus Height"); a plain value is the knob itself. */
+export function knobOf(v: Value, prop: TrackProp): KnobUse | null {
+  if (typeof v !== 'object') return null
+  if ('$param' in v) return { name: v.$param, form: COLOR_PROPS.includes(prop) ? 'color' : 'number', times: 1 }
+  if ('add' in v && typeof v.add === 'object') return { name: v.add.$param, form: v.$to ? 'toAdd' : 'fromAdd', times: v.times ?? 1 }
+  return null
+}
+
+/** The value that follows a knob in a form. */
+export function knobValue(use: KnobUse): Value {
+  if (use.form === 'number' || use.form === 'color') return { $param: use.name }
+  return { ...(use.form === 'toAdd' ? { $to: true as const } : { $from: true as const }), add: { $param: use.name }, ...(use.times !== 1 ? { times: use.times } : {}) }
+}
+
+/** The knobs of a clip that a value of this form can follow: number knobs for numbers and offsets, colour knobs for colours. */
+export function knobsFor(def: ClipDef, form: ValueForm): ClipParam[] {
+  const type = form === 'color' ? 'color' : form === 'fromAdd' || form === 'toAdd' || form === 'number' ? 'number' : null
+  return type ? def.params.filter((p) => p.type === type) : []
+}
+
+/** A new knob for a clip, with a name no other knob of it has. The name is what keys refer to, so it never changes; the label is what people see. */
+export function newKnob(def: ClipDef, type: 'number' | 'color'): ClipParam {
+  const base = type === 'number' ? 'amount' : 'color'
+  let name = base
+  for (let n = 2; def.params.some((p) => p.name === name); n++) name = `${base}-${n}`
+  const label = (type === 'number' ? 'Amount' : 'Color') + (name === base ? '' : ` ${name.slice(base.length + 1)}`)
+  return { name, label, type, default: type === 'number' ? 40 : START_KEY_COLOR }
+}
+
+/** How many keys of a clip follow a knob. */
+export function usesOfKnob(def: ClipDef, name: string): number {
+  if (def.tracks === 'auto') return 0
+  return def.tracks.reduce((n, t) => n + t.keys.filter((k) => knobOf(k.v, t.prop)?.name === name).length, 0)
+}
+
 
 // ---------------------------------------------------------------- recording (spec A2, 3.2 and the rule in 1.2)
 
