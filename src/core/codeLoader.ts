@@ -18,6 +18,9 @@
 
 /** The window event fired once the deck's code has run (also on a page without code). */
 export const CODE_RAN = 'ss:code-ran'
+
+/** How long the loader waits for one external deck script before it reports it and goes on. */
+export const SCRIPT_WAIT_MS = 10_000
 /** The inert type of a deck script that the player runs. */
 export const INERT_CODE = 'text/x-ss-code'
 
@@ -134,8 +137,15 @@ export async function runDeckScripts(w: Window & typeof globalThis, report: (pro
         // Opened from disk, a crossorigin script is refused outright (file:// has no CORS); without it the file
         // runs, and its errors read only "Script error.", the browser's own rule for such pages.
         if (w.location.protocol === 'file:') s.removeAttribute('crossorigin')
-        s.addEventListener('load', () => done())
+        // A file that never answers (neither load nor error) would hold the boot for good: after
+        // SCRIPT_WAIT_MS the loader reports it and goes on, so the show still starts.
+        const timer = setTimeout(() => {
+          problem(`${inert.getAttribute('src') ?? ''} did not load within ${SCRIPT_WAIT_MS / 1000} s`)
+          done()
+        }, SCRIPT_WAIT_MS)
+        s.addEventListener('load', () => (clearTimeout(timer), done()))
         s.addEventListener('error', () => {
+          clearTimeout(timer)
           problem(`${inert.getAttribute('src') ?? ''} could not be loaded`)
           done()
         })

@@ -6,6 +6,7 @@
 // - document.write puts its markup after the script and never wipes the page;
 // - the deck's font is ready when its code runs, and the kept copies of code-made elements stay until then.
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -72,5 +73,28 @@ await tab.goto(pathToFileURL(join(dir, 'index.html')).href + '?code=off')
 await tab.waitForFunction(() => window.__ssBoot?.some((s) => s.step === 'ready'), null, { timeout: 8000 }).catch(() => undefined)
 t.equal('code off: the same nine steps, no deck code run, the kept copy still there', await tab.evaluate(() => [window.__ssBoot.map((s) => s.step).length, window.order ?? null, !!document.querySelector('[data-ss-made-by-code]'), document.documentElement.dataset.ssSlide ?? null]), [9, null, true, '1'])
 t.equal('no page errors', errors, [])
+// A deck script whose file never answers (neither load nor error) is reported after SCRIPT_WAIT_MS and the boot
+// goes on: the scripts after it run and the show starts. Served over http, so the file can hang.
+const hangDeck = { ...deck, code: [{ id: 'h1', name: 'hang.js', file: 'assets/code/hang.js' }, { id: 'h2', name: 'after', text: "window.after = true" }] }
+const hangDir = mkdtempSync(join(tmpdir(), 'scistage-codehang-'))
+writeFileSync(join(hangDir, 'index.html'), buildPlayerDocument({ deck: hangDeck, slides, player: readFileSync(join(root, 'out', 'player-doc', 'player-doc.js'), 'utf8'), runtime: deckPageRuntimeScript([]) }))
+const server = createServer((req, res) => {
+  if (req.url?.includes('hang.js')) return // never answers
+  if (req.url !== '/index.html') { res.statusCode = 404; return res.end() }
+  res.setHeader('content-type', 'text/html'); res.end(readFileSync(join(hangDir, 'index.html')))
+})
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+// Its own context, online but only to this local server (the shared one is offline).
+const hangTab = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage()
+const hangWarnings = []
+hangTab.on('console', (m) => { if (m.type() === 'warning') hangWarnings.push(m.text()) })
+const t0 = Date.now()
+await hangTab.goto(`http://127.0.0.1:${server.address().port}/index.html`, { waitUntil: 'domcontentloaded' })
+await hangTab.waitForFunction(() => window.__ssBoot?.some((s) => s.step === 'ready'), null, { timeout: 20_000 }).catch(() => undefined)
+const took = Date.now() - t0
+t.equal('a script file that never answers: reported, the next script runs, the boot reaches ready', await hangTab.evaluate(() => [window.after ?? null, window.__ssBoot?.at(-1)?.step]), [true, 'ready'])
+t.ok('it waited about SCRIPT_WAIT_MS (10 s) for it, no more', took >= 9_000 && took < 16_000, `${took} ms`)
+t.ok('the warning names the file', hangWarnings.some((w) => /hang\.js did not load within 10 s/.test(w)), JSON.stringify(hangWarnings))
+server.closeAllConnections?.(); server.close()
 await browser.close()
 t.finish()

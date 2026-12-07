@@ -36,6 +36,8 @@ What the page holds, top to bottom: the deck CSS, the slides (light DOM, one fra
    - `document.write` puts its markup right after the running script, as during parsing; a script in that
      markup does not run, and that is reported on the console. The page is never wiped.
    - Opened from disk (file://), external scripts lose `crossorigin`, which file:// would refuse.
+   - An external file that neither loads nor fails within 10 s is reported and skipped, so the show still
+     starts (a browser would wait for it for good). Inline modules get 3 s; fonts (step 3) 1.5 s.
 6. **load-listeners**: listeners for `DOMContentLoaded` and `load` that the scripts added (to document or
    window), and `window.onload`, are called: DOMContentLoaded first, then load, then onload.
 7. **posters**: a canvas still blank after the code ran gets its poster, filling its pixels whatever
