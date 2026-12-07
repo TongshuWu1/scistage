@@ -221,7 +221,7 @@ export function editTarget(slide: Slide, objectId: string, editStep: number, pat
 export const drawnByPage = (c: Component): boolean => c.html !== undefined && c.type !== 'shape' && c.type !== 'line'
 
 /** What the page's CSS gives such an object, so a change of it on a click would not play: it is never recorded on a click. */
-const PAGE_OWNED = ['props.opacity', 'props.fill', 'props.stroke.color', 'props.color']
+export const PAGE_OWNED = ['props.opacity', 'props.fill', 'props.stroke.color', 'props.color']
 
 /** The properties, among those an edit can touch, in which two versions of an object differ. */
 export function changedPaths(before: Component, after: Component): string[] {

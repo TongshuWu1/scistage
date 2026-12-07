@@ -1,6 +1,6 @@
 import { clipDef, clipKind, type ClipKind } from './clips'
-import { appearsOn, isVisibleAt, leavesOn, objectAt } from './motion'
-import { setPath } from './paths'
+import { ANIMATABLE, appearsOn, changedPaths, drawnByPage, freeMotionId, isVisibleAt, leavesOn, objectAt, PAGE_OWNED, viewAt } from './motion'
+import { getPath, setPath } from './paths'
 import type { ClickTrigger, ClipUse, Component, OpenTrigger, Slide, Trigger } from './schema'
 
 // Triggers (spec A3): what plays when the slide opens, and when an object is clicked in the show.
@@ -147,4 +147,63 @@ function defaultName(c: Component): string {
     default:
       return c.type.charAt(0).toUpperCase() + c.type.slice(1)
   }
+}
+
+/** The slide at click s, as the editor draws it while a trigger is shown open ("Show as: open"). */
+export function viewWithTrigger(slide: Slide, s: number, t: Trigger): Slide {
+  const view = viewAt(slide, s)
+  return { ...view, components: stateWithTrigger(slide, s, view.components, t) }
+}
+
+/**
+ * Edits made while trigger `triggerId` is shown open (spec A3 3.3). `edited` is `viewWithTrigger` after an
+ * objects.… command. Like edits on a selected click: a move, size, turn or colour of an object that was
+ * already there becomes what the trigger changes it to; words, font and the rest change the object itself.
+ * A new object comes in with the trigger. Objects the open view leaves out (the trigger takes them away) stay.
+ */
+export function recordTriggerEdits(slide: Slide, s: number, triggerId: string, edited: Slide): Slide {
+  const t = triggersOf(slide).find((x) => x.id === triggerId)
+  if (!t) return edited
+  const view = new Map(viewWithTrigger(slide, s, t).components.map((c) => [c.id, c]))
+  const base = new Map(slide.components.map((c) => [c.id, c]))
+  const entering = new Set(t.items.filter((i) => kindOf(i) === 'enter').map((i) => i.target))
+  let items = [...t.items]
+  const out: Component[] = []
+  for (const e of edited.components) {
+    const b = base.get(e.id)
+    const v = view.get(e.id)
+    if (!b || !v) {
+      out.push(e)
+      // Something new: it comes in when the trigger plays.
+      if (!b) items.push({ id: freeMotionId({ ...slide, triggers: [{ ...t, items }] }, `${e.id}-in`), target: e.id, clip: 'fade-in', at: 0 })
+      continue
+    }
+    if (e === v) {
+      out.push(b)
+      continue
+    }
+    const paths = changedPaths(v, e)
+    const there = !entering.has(e.id) && isVisibleAt(slide, e.id, s)
+    const can = !there ? [] : drawnByPage(b) ? ANIMATABLE.filter((p) => !PAGE_OWNED.includes(p)) : ANIMATABLE
+    const record = paths.filter((p) => can.includes(p))
+    let next = b
+    for (const p of paths) {
+      if (record.includes(p)) continue
+      next = p === 'children' ? ({ ...next, children: (e as { children: Component[] }).children } as Component) : (setPath(next, p, getPath(e, p)) ?? next)
+    }
+    if (record.length > 0) {
+      const set = Object.fromEntries(record.map((p) => [p, getPath(e, p)]))
+      const mine = items.find((i) => i.target === e.id && kindOf(i) === 'change')
+      items = mine
+        ? items.map((i) => (i === mine ? { ...i, set: { ...i.set, ...set } } : i))
+        : [...items, { id: freeMotionId({ ...slide, triggers: [{ ...t, items }] }, `${e.id}-change`), target: e.id, clip: 'change', at: 0, ms: 300, set }]
+    }
+    out.push(next)
+  }
+  // Objects the open view does not draw (the trigger takes them away) keep their places.
+  const kept = new Set(out.map((c) => c.id))
+  slide.components.forEach((c, i) => {
+    if (!view.has(c.id) && !kept.has(c.id)) out.splice(Math.min(i, out.length), 0, c)
+  })
+  return { ...slide, components: out, triggers: triggersOf(slide).map((x) => (x.id === t.id ? { ...t, items } : x)) }
 }

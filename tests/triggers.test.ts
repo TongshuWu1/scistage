@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { runCommand } from '@core/commands'
+import { runCommand, runCommandInTrigger } from '@core/commands'
 import { stateAt } from '@core/motion'
 import { parseDeck, serializeDeck, type Deck, type Slide } from '@core/schema'
 import { clickables, dropTriggerOrphans, enteringByTrigger, LOOP_REFUSED, stateWithTrigger, triggerEnds, triggerProblem } from '@core/triggers'
@@ -159,5 +159,46 @@ describe('what a trigger plays', () => {
       { id: 'card', name: 'Rectangle', verb: 'opens' },
       { id: 'arrow', name: 'Arrow', verb: 'plays' }
     ])
+  })
+})
+
+describe('editing while a click trigger is shown open (spec A3 3.3)', () => {
+  const d = run(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'toggle', items: [{ target: 'card', clip: 'change', ms: 300, set: { 'layout.h': 260 } }, { target: 'answer', clip: 'fade-in' }] })
+  const t = slideOf(d).triggers![0]!
+  const inTrigger = (id: string, p: Record<string, unknown>): Deck => {
+    const r = runCommandInTrigger(d, { slideId: 's', click: 0, triggerId: t.id }, id, { slideId: 's', ...p })
+    if (!r.ok) throw new Error(r.error)
+    return r.deck
+  }
+  it('a move of an object that was there becomes what the trigger changes it to', () => {
+    const s = slideOf(inTrigger('objects.update', { ids: ['card'], patch: [{ path: 'layout.x', value: 140 }] }))
+    expect(s.components.find((c) => c.id === 'card')).toMatchObject({ layout: { x: 100, h: 200 } })
+    expect(s.triggers![0]!.items[0]).toMatchObject({ target: 'card', clip: 'change', set: { 'layout.h': 260, 'layout.x': 140 } })
+  })
+  it('a colour change of an object without a change yet adds one, 0.3 s', () => {
+    const s = slideOf(inTrigger('objects.update', { ids: ['arrow'], patch: [{ path: 'props.stroke.color', value: '#ff0000' }] }))
+    expect(s.triggers![0]!.items.at(-1)).toMatchObject({ target: 'arrow', clip: 'change', ms: 300, set: { 'props.stroke.color': '#ff0000' } })
+    expect(s.components.find((c) => c.id === 'arrow')).not.toMatchObject({ props: { stroke: { color: '#ff0000' } } })
+  })
+  it('words, and anything about an object the trigger brings in, change the object itself', () => {
+    const s = slideOf(inTrigger('objects.update', { ids: ['answer'], patch: [{ path: 'layout.y', value: 420 }] }))
+    expect(s.components.find((c) => c.id === 'answer')).toMatchObject({ layout: { y: 420 } })
+    expect(s.triggers![0]!.items).toHaveLength(2)
+  })
+  it('a new object comes in with the trigger', () => {
+    const s = slideOf(inTrigger('objects.add', { objects: [{ type: 'shape', layout: { x: 600, y: 600, w: 100, h: 100 }, props: {} }], avoidOverlap: false }))
+    const added = s.components.at(-1)!
+    expect(s.triggers![0]!.items.at(-1)).toMatchObject({ target: added.id, clip: 'fade-in' })
+    expect(s.beats[0]!.items.map((i) => i.target)).toEqual(['late'])
+  })
+  it('deleting an object takes its trigger items away too', () => {
+    const s = slideOf(inTrigger('objects.delete', { ids: ['answer'] }))
+    expect(s.components.map((c) => c.id)).not.toContain('answer')
+    expect(s.triggers![0]!.items.map((i) => i.target)).toEqual(['card'])
+  })
+  it('an object the open trigger takes away stays on the slide, in its place', () => {
+    const d2 = run(d, 'triggers.addItem', { trigger: t.id, item: { target: 'late', clip: 'disappear' } })
+    const r = runCommandInTrigger(d2, { slideId: 's', click: 1, triggerId: t.id }, 'objects.update', { slideId: 's', ids: ['card'], patch: [{ path: 'layout.x', value: 120 }] })
+    expect(r.ok && slideOf(r.deck).components.map((c) => c.id)).toEqual(['card', 'answer', 'arrow', 'late'])
   })
 })

@@ -9,7 +9,7 @@ import { freeMotionId, insertBeat, oneByOneFromClick, motionProblem, moveItem, n
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
-import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, triggerProblem, triggersOf, withTrigger } from './triggers'
+import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, recordTriggerEdits, triggerProblem, triggersOf, viewWithTrigger, withTrigger } from './triggers'
 
 /**
  * Deck commands: every change to a presentation, as a named, checked, pure function.
@@ -773,6 +773,26 @@ export function runCommandAt(deck: Deck, at: { slideId: string; click: number },
   const edited = out.deck.slides.find((s) => s.id === at.slideId)
   if (!edited) return out
   const next: Deck = { ...out.deck, slides: out.deck.slides.map((s) => (s === edited ? recordEdits(slide, at.click, edited) : s)) }
+  const problem = deckProblem(next)
+  if (problem) return { ok: false, error: `${id} would break the presentation (${problem}), so nothing was changed.` }
+  return { ...out, deck: next }
+}
+
+/**
+ * Run a command the way the editor does while a click trigger is shown open on click `click` (spec A3 3.3):
+ * `objects.…` commands work on the slide as it looks with the trigger open, and what they change is sorted
+ * by recordTriggerEdits. Anything else runs as on that click.
+ */
+export function runCommandInTrigger(deck: Deck, at: { slideId: string; click: number; triggerId: string }, id: string, params: unknown): CommandOutcome<unknown> {
+  const p = params as { slideId?: unknown } | null
+  const slide = deck.slides.find((s) => s.id === at.slideId)
+  const t = slide ? triggersOf(slide).find((x) => x.id === at.triggerId) : undefined
+  if (!slide || !t || !id.startsWith('objects.') || p?.slideId !== at.slideId) return runCommandAt(deck, at, id, params)
+  const out = runCommand({ ...deck, slides: deck.slides.map((s) => (s === slide ? viewWithTrigger(slide, at.click, t) : s)) }, id, params)
+  if (!out.ok) return out
+  const edited = out.deck.slides.find((s) => s.id === at.slideId)
+  if (!edited) return out
+  const next = settled(deck, { ...out.deck, slides: out.deck.slides.map((s) => (s === edited ? recordTriggerEdits(slide, at.click, t.id, edited) : s)) })
   const problem = deckProblem(next)
   if (problem) return { ok: false, error: `${id} would break the presentation (${problem}), so nothing was changed.` }
   return { ...out, deck: next }
