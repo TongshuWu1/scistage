@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { checker, launchApp, launchBrowser, outputDir } from './helpers.mjs'
+import { checker, launchApp, launchBrowser, outputDir, FORMAT } from './helpers.mjs'
 
 const t = checker('motion')
 const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
@@ -388,7 +388,7 @@ t.equal('format 3: presents exactly as before, click by click', old, [['a'], ['a
 await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
 // The first change saves it in the current format.
 await win.locator('.step-add').click()
-t.ok('format 3: the next save writes the current format (8), with clicks and without steps', await until(() => { const k = JSON.parse(readFileSync(oldFile, 'utf8')); return k.schemaVersion === 8 && k.slides[0].beats.length === 4 && k.slides[0].components.every((c) => !('step' in c)) }))
+t.ok('format 3: the next save writes the current format, with clicks and without steps', await until(() => { const k = JSON.parse(readFileSync(oldFile, 'utf8')); return k.schemaVersion === FORMAT && k.slides[0].beats.length === 4 && k.slides[0].components.every((c) => !('step' in c)) }))
 t.equal('no errors with the old deck', s.errors, [])
 await s.close()
 
@@ -402,7 +402,7 @@ win = s.win
 await win.waitForSelector('.thumb')
 t.equal('format 5: opens, with the steps as clicks', [await win.locator('.step-chip').evaluateAll((els) => els.map((e) => e.textContent.trim())), await win.locator('main.canvas .comp .step-badge').evaluateAll((els) => els.map((e) => e.textContent.trim()))], [['Start', '1', '2'], ['2', '1']])
 await win.locator('.step-add').click()
-t.ok('format 5: the next save writes the current format (8), with clicks and without steps', await until(() => { const k = JSON.parse(readFileSync(fiveFile, 'utf8')); return k.schemaVersion === 8 && k.slides[0].beats.length === 3 && k.slides[0].beats[1].items[0].target === 'b' && k.slides[0].components.every((c) => !('step' in c)) }))
+t.ok('format 5: the next save writes the current format, with clicks and without steps', await until(() => { const k = JSON.parse(readFileSync(fiveFile, 'utf8')); return k.schemaVersion === FORMAT && k.slides[0].beats.length === 3 && k.slides[0].beats[1].items[0].target === 'b' && k.slides[0].components.every((c) => !('step' in c)) }))
 t.equal('no errors with the format 5 deck', s.errors, [])
 await s.close()
 
@@ -444,8 +444,13 @@ const halfway = await win.evaluate(async () => {
 t.ok('show: halfway, a shape that grows is drawn at the size its box has then, not at its end size', halfway.box > 110 && halfway.box < 190 && Math.abs(halfway.svg - halfway.box) < 0.5 && Math.abs(halfway.path - halfway.box) < 6, JSON.stringify(halfway))
 await win.evaluate(async () => { for (const a of document.getAnimations()) a.finish(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))) })
 t.equal('show: and at its end size when the click is over', await win.evaluate(() => { const el = document.querySelector('.presenter .comp[data-id="pair"] [data-id="p1"]'); return [parseFloat(getComputedStyle(el).width), Number(el.querySelector('svg').getAttribute('width'))] }), [200, 200])
+// Leaving the show while the shape is still growing: nothing is drawn for a shape that is no longer there.
+await win.keyboard.press('ArrowLeft'); await until(async () => (await stepOf(win))[1] === 0)
+await win.keyboard.press('ArrowRight'); await until(async () => (await stepOf(win))[1] === 1)
+await win.evaluate(() => { for (const a of document.getAnimations()) a.pause() })
 await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
-t.equal('no errors with the group', s.errors, [])
+await win.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+t.equal('no errors with the group, also after leaving the show halfway through the click', s.errors, [])
 await s.close()
 
 t.finish()

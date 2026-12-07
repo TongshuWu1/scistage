@@ -1,0 +1,58 @@
+/* The timeline of a click, under the step strip (spec A2, section 2). Look: design/look-mockups/timeline-a1-a2.html. */
+.timeline { flex: none; position: relative; display: flex; flex-direction: column; margin: 0 calc(-1 * var(--sp-6)); background: var(--bg-surface); border-bottom: 1px solid var(--border); min-width: 0; font: 400 12px var(--font-ui); color: var(--text); }
+.tl-grip { position: absolute; left: 0; right: 0; top: -3px; height: 6px; cursor: ns-resize; z-index: 6; }
+.tl-grip:hover { background: var(--accent-soft); }
+.tl-head { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-bottom: 1px solid var(--border); min-width: 0; }
+.tl-title { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tl-tools { position: relative; display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
+.tl-space { flex: 1; min-width: 0; }
+.timeline .tl-btn { height: 24px; font-size: 12px; }
+.timeline .tl-btn.icon-only { width: 24px; }
+.tl-stagger { position: absolute; left: 0; top: calc(100% + 6px); z-index: 20; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-pop); white-space: nowrap; color: var(--text-muted); }
+.tl-stagger .ui-field-wrap { width: 92px; }
+.tl-stagger select { min-width: 120px; }
+.tl-empty { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0 24px; color: var(--text-muted); text-align: center; }
+
+.tl-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--bg-surface); }
+.tl-grid { position: relative; min-height: 100%; }
+.tl-ruler { position: sticky; top: 0; z-index: 4; display: flex; height: 24px; box-sizing: border-box; padding-left: 200px; background: var(--bg-sunken); border-bottom: 1px solid var(--border); }
+.tl-corner { position: sticky; left: 0; top: 0; z-index: 7; box-sizing: border-box; width: 200px; height: 24px; margin-bottom: -24px; padding: 5px 10px; border-bottom: 1px solid var(--border); background: var(--bg-sunken); border-right: 1px solid var(--border); font: 400 11px var(--font-code); color: var(--text-muted); }
+.tl-ticks { position: relative; flex: 1; overflow: hidden; cursor: ew-resize; touch-action: none; }
+.tl-tick { position: absolute; top: 0; height: 24px; padding: 5px 0 0 4px; border-left: 1px solid var(--border); font: 400 11px var(--font-code); color: var(--text-muted); pointer-events: none; user-select: none; }
+.tl-rows { display: flex; }
+.tl-names { position: sticky; left: 0; z-index: 6; flex: none; width: 200px; background: var(--bg-surface); border-right: 1px solid var(--border); }
+.timeline .tl-name { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; height: 26px; padding: 0 10px; border: 0; border-bottom: 1px solid var(--bg-hover); border-radius: 0; background: transparent; color: var(--text); font: 400 12px var(--font-ui); text-align: left; cursor: pointer; }
+.tl-name svg { flex: none; color: var(--text-muted); }
+.tl-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timeline .tl-name:hover { background: var(--bg-hover); }
+.timeline .tl-name.selrow { background: var(--bg-active); }
+.tl-name:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tl-lanes { position: relative; flex: 1; touch-action: none; }
+.tl-lane { position: relative; box-sizing: border-box; height: 26px; border-bottom: 1px solid var(--bg-hover); }
+.tl-block { position: absolute; top: 3px; height: 20px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 7px; border: 1px solid var(--accent); border-radius: 5px; background: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--on-accent-soft); font: 600 11px var(--font-ui); white-space: nowrap; overflow: hidden; cursor: grab; user-select: none; touch-action: none; }
+.tl-block.sel { background: var(--accent); color: var(--on-accent); }
+.tl-block.instant { padding: 0; border-radius: 3px; }
+.tl-block.instant .tl-label { display: none; }
+.tl-block:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.tl-glyph { flex: none; }
+.tl-glyph path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tl-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tl-link { flex: none; display: inline-flex; align-items: center; gap: 2px; opacity: .85; font-variant-numeric: tabular-nums; }
+.tl-edge { position: absolute; right: 0; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
+.tl-edge::after { content: ''; position: absolute; right: 1px; top: 3px; bottom: 3px; width: 3px; border-radius: 2px; background: currentColor; opacity: 0; }
+.tl-block:hover .tl-edge::after, .tl-block.sel .tl-edge::after { opacity: .6; }
+.tl-box { position: absolute; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; }
+.tl-guide { position: absolute; top: 24px; bottom: 0; width: 0; border-left: 1px dashed var(--warning); z-index: 2; pointer-events: none; }
+.tl-playhead { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--text-muted); z-index: 5; pointer-events: none; }
+.tl-playhead.held { border-left-color: var(--accent); }
+.tl-playhead b { position: sticky; top: 3px; display: block; width: 48px; padding: 2px 0; border-radius: 4px; background: var(--text-muted); color: var(--bg-sunken); font: 600 10px var(--font-code); text-align: center; }
+.tl-playhead.held b { background: var(--accent); color: var(--on-accent); }
+
+/* The Timeline button at the right of the step strip. */
+.step-strip .step-timeline { height: 26px; flex: none; }
+
+/* On the slide's top-left corner while the playhead holds a moment, in place of the click label. */
+.stage > .click-label.note { pointer-events: auto; }
+.held-chip { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.held-chip button { height: 16px; padding: 0 6px; border: 0; border-radius: 3px; background: var(--on-accent); color: var(--accent); font: 600 10.5px var(--font-ui); cursor: pointer; }
+.held-chip button:focus-visible { outline: 2px solid var(--on-accent); outline-offset: 1px; }

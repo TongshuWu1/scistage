@@ -4,6 +4,7 @@ import { maxStep, next } from '@core/steps'
 import { presentKey, type Intent, type PresentState } from '@core/present'
 import type { CodeProblem, RuntimeMessage } from '@core/deckRuntime'
 import type { PresentBroadcast } from '../env'
+import { clickables } from '@core/triggers'
 import { Stage } from './Stage'
 import { Controls, useMouseActivity, type PlayerButtons } from './Controls'
 
@@ -24,6 +25,8 @@ export function usePresentKeys(active: boolean, send: Send): string {
       // composedPath also looks inside a custom skin's shadow root.
       const path = e.composedPath().filter((n): n is Element => n instanceof Element)
       if ((e.key === 'Enter' || e.key === ' ') && !buffer.current && path.some((n) => n.localName === 'button' || n.hasAttribute('data-action')) && path.some((n) => n.hasAttribute('data-controls'))) return
+      // Enter or Space on an object with a click trigger plays it (spec A3), and does not move the show on.
+      if ((e.key === 'Enter' || e.key === ' ') && !buffer.current && path.some((n) => n.hasAttribute('data-trigger') || n.hasAttribute('data-ss-trigger'))) return
       const r = presentKey(e, buffer.current)
       if (!r.handled) return
       e.preventDefault()
@@ -151,7 +154,7 @@ export function AudienceView({ deck, state, send, digits, player, countTitle = '
         send({ type: 'prev' })
       }}
     >
-      {!codeReady && <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} fromStep={last.current.from} />}
+      {!codeReady && <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} fromStep={last.current.from} triggers />}
       {code && <CodeFrame key={code.url} url={code.url} state={state} send={send} onReady={() => setCodeReady(true)} onError={code.onError} />}
       {/* Things of the player's own, such as the notes panel: under the controls, above the slide. */}
       {children}
@@ -187,6 +190,8 @@ export function PresenterView({ deck, state, send, digits, codeErrors = [] }: { 
   const atEnd = after.slide === state.slide && after.step === state.step
   const nextSlide = deck.slides[after.slide]!
   const steps = maxStep(slide)
+  /** What the speaker can click on the audience's slide now (spec A3). */
+  const clickable = clickables(slide, state.step)
   return (
     <div className="presenter-view">
       <div className="pv-main">
@@ -196,16 +201,21 @@ export function PresenterView({ deck, state, send, digits, codeErrors = [] }: { 
             {state.black ? ` · the audience sees a ${state.black} screen` : ''}
           </div>
           <div className="pv-stage">
-            <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} stillVideos />
+            <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} stillVideos handBadges />
           </div>
         </div>
         <div className="pv-side">
           <div className="pv-next">
             <div className="pv-label">{atEnd ? 'Next' : after.slide === state.slide ? 'Next click' : 'Next slide'}</div>
-            <div className="pv-stage">{atEnd ? <div className="pv-end">End of the presentation</div> : <Stage deck={deck} slide={nextSlide} number={after.slide + 1} step={after.step} stillVideos />}</div>
+            <div className="pv-stage">{atEnd ? <div className="pv-end">End of the presentation</div> : <Stage deck={deck} slide={nextSlide} number={after.slide + 1} step={after.step} stillVideos asInShow />}</div>
           </div>
           <div className="pv-notes">
             <div className="pv-label">Notes</div>
+            {clickable.length > 0 && (
+              <div className="pv-clickable">
+                <span className="pv-clickable-label">Clickable:</span> {clickable.map((c) => `${c.name} (${c.verb})`).join(', ')}
+              </div>
+            )}
             <div className="pv-notes-text">{slide.notes.trim() ? slide.notes : <span className="pv-empty">No notes for this slide.</span>}</div>
           </div>
         </div>
