@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en" class="deck-root">
+<head>
+<meta charset="utf-8">
+<title>Steps Deck — import fixture</title>
+<!--
+  A small HTML deck for the importer's end-to-end test (spec I2). It has, on purpose, one of each
+  thing the capture has to handle: slides hidden with display, click steps, a picture from a file,
+  a canvas drawn by code, an element made by code, window units, rem units and a size-dependent
+  media query. It is ours, so it can live in the repository; the real test decks (reveal, Tailwind,
+  a fixed stage and the RL lecture) are driven by scripts/html-import-check.mjs.
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #101418; overflow: hidden; font-family: Arial, sans-serif; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  .slide { position: absolute; inset: 0; display: none; padding: 6vh 6vw; color: #f2f5f8; box-sizing: border-box; }
+  .slide.on { display: block; }
+  h1 { font-size: 3.5rem; margin: 0 0 2rem; }
+  h2 { font-size: 2.5rem; margin: 0 0 1.5rem; color: #7fd1ff; }
+  p, li { font-size: 1.5rem; line-height: 1.5; }
+  .later { visibility: hidden; }
+  .later.shown { visibility: visible; }
+  .pill { display: inline-block; padding: .4rem 1rem; border-radius: 999px; background: #1d4ed8; }
+  @media (max-width: 400px) { h1 { font-size: 1rem; } }
+  @media print { h1 { color: #000; } }
+</style>
+</head>
+<body class="deck-body">
+<div id="stage">
+  <section class="slide on" data-notes="Say hello and name the three parts.">
+    <h1>Steps Deck</h1>
+    <p>An import fixture with clicks, a picture and a canvas.</p>
+  </section>
+  <section class="slide">
+    <h2>Three things</h2>
+    <ul>
+      <li class="later" data-step="1">Steps are found by pressing Next</li>
+      <li class="later" data-step="2">Pictures are copied into the deck folder</li>
+      <li class="later" data-step="3">Canvases become pictures</li>
+    </ul>
+    <p class="pill later" data-step="3" style="margin-top: 4vh; font-size: 1.25rem">All three shown</p>
+  </section>
+  <section class="slide">
+    <h2>A picture from a file</h2>
+    <img src="mark.svg" alt="a mark" style="width: 30vw; height: auto">
+  </section>
+  <section class="slide">
+    <h2>A canvas drawn by code</h2>
+    <canvas id="plot" width="600" height="300" style="width: 50vw; height: auto; background: #182230"></canvas>
+  </section>
+</div>
+<script>
+  const slides = [...document.querySelectorAll('.slide')]
+  let at = 0, step = 0
+  const maxStep = (s) => Math.max(0, ...[...s.querySelectorAll('[data-step]')].map((e) => +e.dataset.step))
+  function show() {
+    slides.forEach((s, i) => s.classList.toggle('on', i === at))
+    slides[at].querySelectorAll('[data-step]').forEach((e) => e.classList.toggle('shown', +e.dataset.step <= step))
+  }
+  function next() { if (step < maxStep(slides[at])) step++; else if (at < slides.length - 1) { at++; step = 0 } show() }
+  function prev() { if (step > 0) step--; else if (at > 0) { at--; step = maxStep(slides[at]) } show() }
+  addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') next()
+    if (e.key === 'ArrowLeft' || e.key === 'PageUp') prev()
+  })
+  // An element no one wrote in the HTML: the capture must mark it as made by code.
+  const badge = document.createElement('p')
+  badge.className = 'by-code'
+  badge.textContent = 'made by code'
+  badge.style.cssText = 'position:absolute;right:4vw;bottom:4vh;font-size:1rem;color:#8ba0b6'
+  slides[0].appendChild(badge)
+  const ctx = document.getElementById('plot').getContext('2d')
+  ctx.strokeStyle = '#7fd1ff'
+  ctx.lineWidth = 4
+  ctx.beginPath()
+  for (let x = 0; x <= 600; x++) ctx.lineTo(x, 150 - 120 * Math.sin((x / 600) * Math.PI * 2))
+  ctx.stroke()
+  show()
+</script>
+</body>
+</html>

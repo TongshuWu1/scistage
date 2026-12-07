@@ -1,0 +1,305 @@
+/**
+ * Spec I2, the capture half of the HTML deck importer: what the hidden import window records about an
+ * HTML deck, as plain JSON. It says nothing about SciStage objects yet. Turning a captured slide
+ * into objects (spec I 6.5) and the pixel check (6.3 step 8) come after the format 5 model (I1).
+ *
+ * Pure functions only (no DOM, no Electron), so they are unit tested.
+ */
+
+/** An element of the page around the slides: html > body > … > the slide's parent (spec I 3.4). */
+export interface FrameElement {
+  tag: string
+  classes: string[]
+  id?: string
+  /** Kept attributes: data-*, aria-*, role, title, lang, dir. Never on* or style. */
+  attrs: Record<string, string>
+  /** The inline style, as written. */
+  style?: string
+}
+
+/** One element of a slide as the page drew it, for classifying it later (spec I 6.5). */
+export interface CapturedElement {
+  /** Child indexes from the slide element, "0/3/1". The slide itself is "". */
+  path: string
+  tag: string
+  display: string
+  position: string
+  visibility: string
+  opacity: number
+  fontSize: number
+  fontWeight: number
+  color: string
+  /** Box in CSS pixels, from the slide's top-left corner. */
+  x: number
+  y: number
+  w: number
+  h: number
+  /** Not in the HTML as written: a script made it (spec I 6.3 step 4). */
+  madeByCode?: boolean
+}
+
+/** What changed on one press of Next, by element (spec I 6.3 step 3). Paths as in CapturedElement. */
+export interface StepDiff {
+  /** Became visible. Only the outermost of a visible subtree is listed. */
+  shown: string[]
+  /** Stopped being visible. */
+  hidden: string[]
+  /** Classes added and removed. */
+  classes: { path: string; added: string[]; removed: string[] }[]
+  /** Moved or resized by more than 2 px. Only the outermost is listed. */
+  moved: string[]
+}
+
+export interface CapturedSlide {
+  index: number
+  /** The slide element at its last step, with posters for canvases and videos, scripts and notes taken out. Addresses point into assets/. */
+  html: string
+  tag: string
+  /** The slide's own id in the page, if any. */
+  id?: string
+  /** The slide's computed display while it showed (decks hide the others with display: none). */
+  display: string
+  /** Where the slide sat inside the frame, in CSS pixels at the import size. */
+  box: { x: number; y: number; w: number; h: number }
+  /** Index into CapturedDeck.frames. */
+  frame: number
+  /** The recorded steps, in order. Empty for a slide without steps. Null if they could not be recorded. */
+  steps: StepDiff[] | null
+  elements: CapturedElement[]
+  /** Speaker notes found on the slide (reveal aside.notes, data-notes, .notes, .note), as plain text. */
+  notes: string
+  /** Screenshot of the original at the last step, under .scistage/import/. */
+  screenshot: string
+  /** Pictures standing in for canvases and videos, by element path. */
+  posters: { path: string; kind: 'canvas' | 'video'; file: string }[]
+}
+
+export interface CapturedResource {
+  /** The address as the page resolved it. */
+  url: string
+  /** Where the copy is, relative to the deck folder ("assets/fonts/KaTeX_Main-Regular.woff2"), or null when it failed. */
+  file: string | null
+  kind: 'image' | 'media' | 'font' | 'css' | 'script' | 'other'
+  bytes: number
+  error?: string
+}
+
+export interface CapturedScript {
+  /** "assets/code/chart.umd.js" for a file, or null for an inline script. */
+  file: string | null
+  /** The original address of a file. */
+  src?: string
+  /** The text of an inline script. */
+  text?: string
+  type?: string
+}
+
+export interface CapturedDeck {
+  format: 'scistage-captured-deck'
+  version: 1
+  source: {
+    /** The file that was imported, as the user chose it. */
+    file: string
+    title: string
+    /** How the slides were found: "reveal.js", "go(i)", or "generic:SECTION.slide". */
+    how: string
+    /** How the deck was moved through: "Space", "ArrowRight", or "direct" when keys did not work. */
+    driven: string
+  }
+  /** The slide size the deck was captured at, in CSS pixels (spec I 6.2). */
+  size: { width: number; height: number }
+  /** True when the slides follow the window (frozen at a design size); false for fixed-size decks. */
+  responsive: boolean
+  /** The root font size in px (for --ss-rem). */
+  rem: number
+  frames: FrameElement[][]
+  slides: CapturedSlide[]
+  /** The deck's CSS after its scripts ran, with spec I 3.3's rules applied. Addresses point into assets/. */
+  css: { slide: string; doc: string }
+  scripts: CapturedScript[]
+  resources: CapturedResource[]
+  report: ImportReport
+}
+
+export interface ImportReport {
+  slides: number
+  steps: number
+  /** Slides whose steps could not be recorded by pressing Next. */
+  slidesWithoutSteps: number[]
+  elements: number
+  madeByCode: number
+  canvases: number
+  videos: number
+  iframes: number
+  resources: { copied: number; failed: { url: string; error: string }[] }
+  stylesheets: { read: number; fetched: string[]; failed: { url: string; error: string }[] }
+  scripts: number
+  notes: number
+  pageErrors: string[]
+  seconds: number
+}
+
+// ---- steps ----------------------------------------------------------------------
+
+/** What the page reports about one element of the showing slide, to tell steps apart. */
+export interface ElementState {
+  path: string
+  visible: boolean
+  classes: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+const isInside = (path: string, outer: string): boolean => outer === '' ? path !== '' : path.startsWith(outer + '/')
+/** Keep only the outermost paths: a child of a listed element is already covered by it. */
+export function outermost(paths: string[]): string[] {
+  const sorted = [...new Set(paths)].sort((a, b) => a.split('/').length - b.split('/').length)
+  const out: string[] = []
+  for (const p of sorted) if (!out.some((o) => isInside(p, o))) out.push(p)
+  return out.sort(byPath)
+}
+const byPath = (a: string, b: string): number => {
+  const x = a === '' ? [] : a.split('/').map(Number)
+  const y = b === '' ? [] : b.split('/').map(Number)
+  for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i]! - y[i]!
+  return x.length - y.length
+}
+
+/** What changed between two states of the same slide. */
+export function diffStates(before: ElementState[], after: ElementState[]): StepDiff {
+  const old = new Map(before.map((e) => [e.path, e]))
+  const shown: string[] = []
+  const hidden: string[] = []
+  const classes: StepDiff['classes'] = []
+  const moved: string[] = []
+  for (const e of after) {
+    const b = old.get(e.path)
+    if (!b) {
+      if (e.visible) shown.push(e.path)
+      continue
+    }
+    if (e.visible && !b.visible) shown.push(e.path)
+    if (!e.visible && b.visible) hidden.push(e.path)
+    if (e.classes !== b.classes) {
+      const was = new Set(b.classes.split(/\s+/).filter(Boolean))
+      const now = new Set(e.classes.split(/\s+/).filter(Boolean))
+      const added = [...now].filter((c) => !was.has(c))
+      const removed = [...was].filter((c) => !now.has(c))
+      if (added.length > 0 || removed.length > 0) classes.push({ path: e.path, added, removed })
+    }
+    if (e.visible && b.visible && (Math.abs(e.x - b.x) > 2 || Math.abs(e.y - b.y) > 2 || Math.abs(e.w - b.w) > 2 || Math.abs(e.h - b.h) > 2)) moved.push(e.path)
+  }
+  const fresh = new Set(outermost(shown))
+  return { shown: [...fresh], hidden: outermost(hidden), classes, moved: outermost(moved).filter((p) => ![...fresh].some((f) => p === f || isInside(p, f))) }
+}
+
+export const isEmptyDiff = (d: StepDiff): boolean => d.shown.length === 0 && d.hidden.length === 0 && d.classes.length === 0 && d.moved.length === 0
+/** A press that only moved things (an animation still running, a clock) is not a step. */
+export const isStep = (d: StepDiff): boolean => d.shown.length > 0 || d.hidden.length > 0 || d.classes.length > 0
+
+// ---- size (spec I 6.2) ---------------------------------------------------------------
+
+export const DESIGN_SIZES = [
+  { width: 1280, height: 720 },
+  { width: 1600, height: 900 },
+  { width: 1920, height: 1080 }
+] as const
+export const DEFAULT_DESIGN_SIZE = { width: 1600, height: 900 }
+
+/**
+ * The size to capture at. A framework's own size wins; then a slide whose layout size stays the same
+ * in two different windows (a fixed stage); anything else follows the window and is frozen at the design size.
+ */
+export function chooseSize(m: { framework: { width: number; height: number } | null; atDesign: { width: number; height: number }; atOther: { width: number; height: number } }, design: { width: number; height: number }): { size: { width: number; height: number }; responsive: boolean } {
+  if (m.framework && m.framework.width > 0 && m.framework.height > 0) return { size: { width: Math.round(m.framework.width), height: Math.round(m.framework.height) }, responsive: false }
+  const same = Math.abs(m.atDesign.width - m.atOther.width) <= 2 && Math.abs(m.atDesign.height - m.atOther.height) <= 2
+  if (same && m.atDesign.width >= 320 && m.atDesign.height >= 180) return { size: { width: Math.round(m.atDesign.width), height: Math.round(m.atDesign.height) }, responsive: false }
+  return { size: { ...design }, responsive: true }
+}
+
+// ---- file names ----------------------------------------------------------------------
+
+/** A file name for a copied resource: the original's name, cleaned, made unique among `taken`. */
+export function assetName(url: string, taken: Set<string>, fallback = 'file'): string {
+  let base = fallback
+  try {
+    const u = new URL(url)
+    const last = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() ?? '')
+    if (last) base = last
+  } catch {
+    // Not an address: a plain name, as the posters use.
+    const last = url.split(/[?#]/)[0]!.split('/').filter(Boolean).pop()
+    if (last) base = last
+  }
+  base = base.replace(/[^\w.\-]+/g, '-').replace(/^-+|-+$/g, '').slice(-80) || fallback
+  const dot = base.lastIndexOf('.')
+  const stem = dot > 0 ? base.slice(0, dot) : base
+  const ext = dot > 0 ? base.slice(dot) : ''
+  let name = base
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${stem}-${n}${ext}`
+  taken.add(name.toLowerCase())
+  return name
+}
+
+/** What kind of resource an address is, by its extension. */
+export function resourceKind(url: string): CapturedResource['kind'] {
+  const path = url.split(/[?#]/)[0]!.toLowerCase()
+  if (/\.(woff2?|ttf|otf|eot)$/.test(path)) return 'font'
+  if (/\.(png|jpe?g|gif|webp|avif|svg|bmp|ico)$/.test(path)) return 'image'
+  if (/\.(mp4|webm|ogg|ogv|mov|m4v|mp3|wav|m4a|aac|flac|vtt)$/.test(path)) return 'media'
+  if (/\.css$/.test(path)) return 'css'
+  if (/\.m?js$/.test(path)) return 'script'
+  return 'other'
+}
+
+// ---- report ----------------------------------------------------------------------
+
+const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+
+/** The import report as a small HTML page, saved next to the capture. */
+export function reportHtml(d: CapturedDeck): string {
+  const r = d.report
+  const row = (k: string, v: string | number): string => `<tr><th>${esc(k)}</th><td>${typeof v === 'number' ? v : esc(v)}</td></tr>`
+  const list = (items: string[]): string => (items.length === 0 ? '<p class="none">None.</p>' : `<ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`)
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Import report: ${esc(d.source.title)}</title>
+<style>body{font:14px/1.5 system-ui,sans-serif;max-width:900px;margin:32px auto;padding:0 16px;color:#1a1d23}th{text-align:left;padding-right:24px;font-weight:600}td,th{padding:3px 0}h2{margin-top:28px}.none{color:#59616d}table.slides td{padding-right:16px}</style>
+</head><body>
+<h1>Import report: ${esc(d.source.title)}</h1>
+<p>${esc(d.source.file)}</p>
+<table>
+${row('Slides found', r.slides)}
+${row('How they were found', d.source.how)}
+${row('Moved through with', d.source.driven)}
+${row('Size', `${d.size.width} × ${d.size.height}${d.responsive ? ' (follows the window; frozen at this size)' : ' (the deck’s own size)'}`)}
+${row('Steps found', r.steps)}
+${row('Elements on slides', r.elements)}
+${row('Made by code', r.madeByCode)}
+${row('Canvases (kept as pictures)', r.canvases)}
+${row('Videos', r.videos)}
+${row('Embedded pages (iframes)', r.iframes)}
+${row('Slides with notes', r.notes)}
+${row('Scripts', r.scripts)}
+${row('Resources copied', r.resources.copied)}
+${row('Stylesheets read', r.stylesheets.read)}
+${row('Time', `${r.seconds.toFixed(1)} s`)}
+</table>
+<h2>Slides</h2>
+<table class="slides"><tr><th>#</th><th>Steps</th><th>Elements</th><th>Notes</th></tr>
+${d.slides.map((s) => `<tr><td>${s.index + 1}</td><td>${s.steps === null ? 'not recorded' : s.steps.length}</td><td>${s.elements.length}</td><td>${s.notes ? 'yes' : ''}</td></tr>`).join('\n')}
+</table>
+<h2>Resources that could not be copied</h2>
+${list(r.resources.failed.map((f) => `${f.url}: ${f.error}`))}
+<h2>Stylesheets fetched by SciStage (the page could not read them)</h2>
+${list(r.stylesheets.fetched)}
+<h2>Stylesheets that could not be read</h2>
+${list(r.stylesheets.failed.map((f) => `${f.url}: ${f.error}`))}
+<h2>Slides whose steps could not be recorded</h2>
+${list(r.slidesWithoutSteps.map((i) => `Slide ${i + 1}`))}
+<h2>Errors in the deck’s own code</h2>
+${list(r.pageErrors)}
+</body></html>
+`
+}
