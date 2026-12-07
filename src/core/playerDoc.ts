@@ -53,7 +53,18 @@ export interface PlayerDocumentInput {
   runtime?: string
   /** Where deck code files are, relative to the page. Default "" (the page sits next to assets/). */
   base?: string
+  /** One-file export: the text of each code file (by its assets/code/… name), written inline instead of src. */
+  codeText?: Record<string, string>
+  /** One-file export: leave a mark where the embedded pictures and videos go (before the player), outside the hash. */
+  assetsMark?: boolean
+  /** A Content-Security-Policy for the page (a one-file export needs nothing from the network). */
+  csp?: string
 }
+
+/** Where a one-file export streams its embedded files (see writeDocument in main/exportHtml.ts). */
+export const ASSETS_MARK = '<!--ss-assets-->'
+/** An embedded file of a one-file export, as the player reads it. */
+const ASSET_BLOCK = /<script type="application\/octet-stream" data-asset="[^"]*" data-mime="[^"]*">[^<]*<\/script>/g
 
 /** The page, indented, with its hash filled in. */
 export function buildPlayerDocument(o: PlayerDocumentInput): string {
@@ -85,6 +96,7 @@ export function buildPlayerDocument(o: PlayerDocumentInput): string {
   const head = [
     '<meta charset="utf-8" />',
     '<meta name="viewport" content="width=device-width, initial-scale=1" />',
+    o.csp ? `<meta http-equiv="Content-Security-Policy" content="${escAttr(o.csp)}" />` : '',
     '<meta name="generator" content="SciStage" />',
     `<meta name="${HASH_META}" content="${HASH_HOLE}" />`,
     `<title>${escText(deck.title)}</title>`,
@@ -98,11 +110,14 @@ export function buildPlayerDocument(o: PlayerDocumentInput): string {
   const code = (deck.code ?? []).map((c) => {
     const type = c.type ? ` type="${escAttr(c.type)}"` : ''
     const idAttr = c.elementId ? ` id="${escAttr(c.elementId)}"` : ''
+    const inline = c.file ? o.codeText?.[c.file] : undefined
+    if (inline !== undefined) return `<script${type}${idAttr} data-ss-file="${escAttr(c.file!)}">${rawText(inline, 'script')}</script>`
     if (c.file) return `<script${type}${idAttr} src="${escAttr((o.base ?? '') + c.file)}" crossorigin></script>`
     return `<script${type}${idAttr}>${rawText(c.text ?? '', 'script')}</script>`
   })
   const tail = [
     `<script type="application/json" id="ss-deck">${rawText(serializeDeck(deck), 'script')}</script>`,
+    o.assetsMark ? ASSETS_MARK : '',
     o.player ? `<script type="module" id="ss-player">${rawText(o.player, 'script')}</script>` : '',
     o.runtime ? `<script id="ss-runtime">${rawText(o.runtime, 'script')}</script>` : '',
     ...code
@@ -129,7 +144,10 @@ export function buildPlayerDocument(o: PlayerDocumentInput): string {
 export function unchangedExport(page: string): boolean {
   const m = new RegExp(`<meta name="${HASH_META}" content="([0-9a-f]{16})"`).exec(page)
   if (!m) return false
-  return contentHash(page.replace(m[0], m[0].replace(m[1]!, HASH_HOLE))) === m[1]
+  // Embedded files of a one-file export were streamed in after the hash was taken, at the mark.
+  let first = true
+  const body = page.replace(ASSET_BLOCK, () => (first ? ((first = false), ASSETS_MARK) : ''))
+  return contentHash(body.replace(m[0], m[0].replace(m[1]!, HASH_HOLE))) === m[1]
 }
 
 /** The deck JSON SciStage put in an exported page, if any. */

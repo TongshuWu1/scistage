@@ -43,12 +43,14 @@ export interface HtmlDrawState {
   editing: boolean
   /** Videos play (the slide show) or show a still. */
   playVideos: boolean
+  /** Drawn once as markup for an exported page (renderToStaticMarkup): no effects run, so what they do is written as attributes. */
+  static?: boolean
   /** The text object whose words are being edited, if any, and what draws its editor. */
   editingId: string | null
   renderEditor?: (c: TextComponent, el: HTMLElement) => React.ReactNode
 }
 
-const DrawState = createContext<HtmlDrawState>({ step: null, editing: false, playVideos: false, editingId: null })
+export const DrawState = createContext<HtmlDrawState>({ step: null, editing: false, playVideos: false, editingId: null })
 
 const defaultChain: HtmlIdentity[] = [{ tag: 'html' }, { tag: 'body' }]
 
@@ -112,30 +114,7 @@ export function HtmlSlide(props: {
   }, [shadow, deckCss, fix, extra])
 
   const chain = deck.frames?.find((f) => f.id === slide.frame)?.chain ?? deck.frames?.[0]?.chain ?? defaultChain
-  const objects = slide.components.filter(drawnAsHtml)
-  const root = slide.root
-  const inner = root ? (
-    <Element
-      tag={root.html.tag ?? 'section'}
-      props={{
-        ...identityProps(root.html, {
-          ['--ss-x' as string]: `${root.box.x}px`,
-          ['--ss-y' as string]: `${root.box.y}px`,
-          ['--ss-w' as string]: `${root.box.w}px`,
-          ['--ss-h' as string]: `${root.box.h}px`,
-          ...(root.display ? { ['--ss-display' as string]: root.display } : {})
-        }),
-        'data-ss-root': '',
-        ...(root.display ? { 'data-ss-display': '' } : {})
-      }}
-    >
-      {objects.map((c) => (
-        <Obj key={c.id} c={c} parent={root.arrange} />
-      ))}
-    </Element>
-  ) : (
-    objects.map((c) => <Obj key={c.id} c={c} parent="free" />)
-  )
+  const inner = <SlideBody slide={slide} />
   /**
    * React treats a portal as part of the tree it was written in, so a press inside the shadow root would
    * reach the stage's own handlers (which would start a selection box). The outermost element stops it;
@@ -172,6 +151,51 @@ export function HtmlSlide(props: {
       {shadow && createPortal(<DrawState.Provider value={state}>{framed}</DrawState.Provider>, shadow)}
     </div>
   )
+}
+
+/** A slide's root element with its objects (or its objects alone): what sits inside the frame. Also drawn as markup for the exported page. */
+export function SlideBody({ slide, rootAttrs = {} }: { slide: Slide; rootAttrs?: Record<string, string> }): React.JSX.Element {
+  const objects = slide.components.filter(drawnAsHtml)
+  const root = slide.root
+  return root ? (
+    <Element
+      tag={root.html.tag ?? 'section'}
+      props={{
+        ...identityProps(root.html, {
+          ['--ss-x' as string]: `${root.box.x}px`,
+          ['--ss-y' as string]: `${root.box.y}px`,
+          ['--ss-w' as string]: `${root.box.w}px`,
+          ['--ss-h' as string]: `${root.box.h}px`,
+          ...(root.display ? { ['--ss-display' as string]: root.display } : {})
+        }),
+        'data-ss-root': '',
+        ...(root.display ? { 'data-ss-display': '' } : {}),
+        ...rootAttrs
+      }}
+    >
+      {objects.map((c) => (
+        <Obj key={c.id} c={c} parent={root.arrange} />
+      ))}
+    </Element>
+  ) : (
+    <>
+      {objects.map((c) => (
+        <Obj key={c.id} c={c} parent="free" />
+      ))}
+    </>
+  )
+}
+
+/** "fill: red; stroke-width: 2" as a React style object. */
+function cssTextToReact(text: string): React.CSSProperties {
+  const out: Record<string, string> = {}
+  for (const part of text.split(';')) {
+    const at = part.indexOf(':')
+    if (at < 0) continue
+    const k = part.slice(0, at).trim()
+    if (k) out[k.startsWith('--') ? k : k.replace(/-([a-z])/g, (_m, ch: string) => ch.toUpperCase())] = part.slice(at + 1).trim()
+  }
+  return out
 }
 
 function Element({ tag, props, children }: { tag: string; props: Record<string, unknown>; children?: React.ReactNode }): React.JSX.Element {
@@ -391,9 +415,10 @@ function Vector({ c, props, assetUrl }: { c: VectorComponent; props: Record<stri
   const ref = useRef<SVGSVGElement>(null)
   const svg = useMemo(() => drawableSvg(c.props.svg, assetUrl), [c.props.svg, assetUrl])
   const { style, className, ...rest } = props as { style?: React.CSSProperties; className?: string }
+  const isStatic = useContext(DrawState).static === true
   useLayoutEffect(() => {
     const el = ref.current
-    if (!el || !svg) return
+    if (isStatic || !el || !svg) return
     for (const [k, v] of svg.attrs) {
       // The identity's classes and style win over the markup's own.
       if (k === 'class' && className) continue
@@ -402,6 +427,12 @@ function Vector({ c, props, assetUrl }: { c: VectorComponent; props: Record<stri
     if (className) el.setAttribute('class', className)
     if (style) for (const [k, v] of Object.entries(style)) el.style.setProperty(k.startsWith('--') ? k : k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), typeof v === 'number' && !/^(opacity|zIndex|flex|order)/.test(k) ? `${v}px` : String(v))
   })
+  if (isStatic) {
+    // No effect runs in markup: the markup's own attributes are written as they are, under the identity's.
+    const own = Object.fromEntries((svg?.attrs ?? []).filter(([k]) => k !== 'class' && k !== 'style' && !(k in rest)))
+    const ownStyle = svg?.attrs.find(([k]) => k === 'style')?.[1]
+    return <svg {...own} {...rest} className={className ?? svg?.attrs.find(([k]) => k === 'class')?.[1]} style={ownStyle || style ? { ...(ownStyle ? cssTextToReact(ownStyle) : {}), ...(style ?? {}) } : undefined} dangerouslySetInnerHTML={{ __html: svg?.inner ?? '' }} />
+  }
   return <svg ref={ref} {...rest} dangerouslySetInnerHTML={{ __html: svg?.inner ?? '' }} />
 }
 
@@ -435,6 +466,8 @@ function Table({ c, props }: { c: TableComponent; props: Record<string, unknown>
 /** A real <canvas>, so the deck's CSS sizes it as before, with the poster painted on it. The code that draws it runs only in the show (I3). */
 function Canvas({ c, props, poster }: { c: CanvasComponent; props: Record<string, unknown>; poster: string | null }): React.JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null)
+  // In markup the poster is named, and the exported page's player paints it.
+  const named = useContext(DrawState).static && poster ? { 'data-ss-poster': poster } : {}
   useEffect(() => {
     const el = ref.current
     if (!el || !poster) return
@@ -452,7 +485,7 @@ function Canvas({ c, props, poster }: { c: CanvasComponent; props: Record<string
       live = false
     }
   }, [poster, c.props.width, c.props.height])
-  return <canvas ref={ref} {...props} width={c.props.width ?? 300} height={c.props.height ?? 150} />
+  return <canvas ref={ref} {...props} {...named} width={c.props.width ?? 300} height={c.props.height ?? 150} />
 }
 
 const ISOLATED_CSS = `:host { all: initial; display: block; width: 100%; height: 100%; overflow: hidden; }

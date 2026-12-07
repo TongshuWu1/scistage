@@ -60,6 +60,16 @@ describe('the exported page of an imported deck (spec I 9)', () => {
     expect(unchangedExport(page.replace(/\n/g, '\r\n'))).toBe(true)
     expect(unchangedExport('<html></html>')).toBe(false)
   })
+  it('one file: code inline, pictures streamed in at the mark, and the hash still holds', () => {
+    const one = buildPlayerDocument({ deck, slides: slides(deck), player: 'p()', codeText: { 'assets/code/deck.js': 'go()' }, assetsMark: true })
+    expect(one).toContain('<script data-ss-file="assets/code/deck.js">go()</script>')
+    expect(one).not.toContain('src="assets/code/deck.js"')
+    expect(unchangedExport(one)).toBe(true)
+    const blocks = '<script type="application/octet-stream" data-asset="assets/a.png" data-mime="image/png">AAAA</script><script type="application/octet-stream" data-asset="assets/b.mp4" data-mime="video/mp4">BBBB</script>'
+    const written = one.replace('<!--ss-assets-->', blocks)
+    expect(unchangedExport(written)).toBe(true)
+    expect(unchangedExport(written.replace('Slide 2<', 'Slide two<'))).toBe(false)
+  })
   it('writes identities safely, inline styles in the author\'s units', () => {
     expect(identityAttrs({ id: 'a"b', classes: ['x', 'y'], attrs: { 'data-n': '<1>', hidden: '' }, style: { width: '10cqw', 'font-size': 'calc(2 * var(--ss-rem))' } })).toBe(' id="a&quot;b" class="x y" data-n="&lt;1>" hidden style="width: 10vw; font-size: 2rem"')
   })

@@ -6,19 +6,17 @@ import type { Deck } from './schema'
  * The readable side of an exported HTML deck (spec I 9): markup indented one element per line, and the hash
  * that tells a re-import whether the HTML was edited since SciStage wrote it.
  *
- * Indenting only adds whitespace between elements that HTML lays out as blocks by default, and only where an
- * element holds nothing but such elements. Text, inline elements, pre/textarea/script/style, svg and math are
- * written exactly as they came. A deck stylesheet can still make a div inline-block, where whitespace would
- * show as a gap, so the player removes whitespace-only text between elements of a slide before drawing it.
+ * Indenting only adds whitespace with a line break between elements, inside an element that holds elements
+ * and no text of its own (an element holding only inline formatting such as <b> and <i> stays on one line).
+ * Text, pre/textarea/script/style, svg and math are written exactly as they came. Whitespace can show in
+ * layout (between inline-block cards), so the player removes whitespace-only text with a line break from the
+ * slides before drawing them (stripIndentation), and the page draws exactly what the editor draws.
  */
 
-const BLOCK = new Set([
-  'address', 'article', 'aside', 'blockquote', 'body', 'details', 'dialog', 'dd', 'div', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form',
-  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'head', 'header', 'hgroup', 'hr', 'html', 'li', 'main', 'nav', 'ol', 'p', 'section', 'summary', 'table', 'tbody',
-  'td', 'template', 'tfoot', 'th', 'thead', 'tr', 'ul', 'caption', 'colgroup', 'col'
-])
 /** Elements whose contents are written exactly as they are. */
 const VERBATIM = new Set(['pre', 'textarea', 'script', 'style', 'svg', 'math', 'title', 'code'])
+/** Inline formatting: an element holding only these stays on one line. */
+const INLINE = new Set(['a', 'abbr', 'b', 'bdi', 'bdo', 'br', 'cite', 'code', 'data', 'dfn', 'em', 'i', 'kbd', 'mark', 'q', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var', 'wbr'])
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'])
 
 interface El {
@@ -82,10 +80,14 @@ function parse(html: string): Node[] {
 }
 
 const flat = (n: Node): string => (typeof n === 'string' ? n : n.open + n.kids.map(flat).join('') + n.close)
-const isBlockEl = (n: Node): n is El => typeof n !== 'string' && (BLOCK.has(n.tag) || n.tag === 'section')
-/** Its children go one per line: it is a block that holds only block elements (and whitespace or comments). */
-const opens = (n: El): boolean =>
-  BLOCK.has(n.tag) && n.kids.length > 0 && n.kids.every((k) => (typeof k === 'string' ? k.trim() === '' || k.startsWith('<!--') : isBlockEl(k))) && n.kids.some((k) => typeof k !== 'string')
+/** Its children go one per line: it holds elements and no text, and not only inline formatting. */
+const opens = (n: El): boolean => {
+  if (VERBATIM.has(n.tag)) return false
+  const els = n.kids.filter((k): k is El => typeof k !== 'string')
+  if (els.length === 0) return false
+  if (!n.kids.every((k) => typeof k !== 'string' || k.trim() === '' || k.startsWith('<!--'))) return false
+  return !els.every((k) => INLINE.has(k.tag))
+}
 
 function write(nodes: Node[], depth: number, pad: string, out: string[]): void {
   for (const n of nodes) {
@@ -101,7 +103,7 @@ function write(nodes: Node[], depth: number, pad: string, out: string[]): void {
 }
 
 /**
- * Markup with one block element per line, indented. Only whitespace between block elements that hold no
+ * Markup with one element per line, indented. Only whitespace between elements of an element that holds no
  * text changes; `stripBetween(indentHtml(x))` equals `stripBetween(x)` (see the tests).
  */
 export function indentHtml(html: string, pad = '  '): string {

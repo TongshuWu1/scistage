@@ -29,8 +29,12 @@ describe('readable export markup (spec I 9)', () => {
     expect(out).toContain('<p>a <b>b</b> c</p>')
     expect(out).toContain('<pre>  x\n    y</pre>')
     expect(out).toContain('<svg viewBox="0 0 2 2"><g><rect width="1" height="1"></rect></g></svg>')
-    // A div with inline children (svg, span) keeps them on one line: whitespace there would show.
-    expect(out).toBe(html)
+    // The div holds blocks, so it opens; the player strips the added line breaks before showing.
+    expect(stripBetween(out)).toBe(stripBetween(html))
+  })
+  it('keeps an element that holds only inline formatting on one line', () => {
+    const html = '<div><span>a</span><b>b</b><i>c</i></div>'
+    expect(indentHtml(html)).toBe(html)
   })
   it('only adds whitespace between tags, so stripping it gives the same markup', () => {
     const samples = [
