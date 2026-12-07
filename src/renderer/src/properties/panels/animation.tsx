@@ -1,5 +1,4 @@
-import { maxStep } from '@core/steps'
-import { sharedValue } from '@core/paths'
+import { appearsOn, clickCount } from '@core/motion'
 import type { PanelDef } from '../types'
 import { Hint, Row, SelectField } from '../widgets'
 
@@ -11,17 +10,18 @@ export const appearPanel: PanelDef = {
   when: (ctx) => ctx.items.length > 0,
   render: (ctx) => {
     if (ctx.inGroup) return <div className="prop-free"><Hint>A group appears as one. Press Esc and select the group to choose when it appears.</Hint></div>
-    const step = sharedValue(ctx.items, 'step')
+    const on = ctx.items.map((c) => appearsOn(ctx.slide, c.id))
+    const mixed = on.some((n) => n !== on[0])
     // Offer one more click than the slide uses now.
-    const clicks = Array.from({ length: Math.max(maxStep(ctx.slide), ...ctx.items.map((c) => c.step)) + 1 }, (_, i) => i + 1)
+    const clicks = Array.from({ length: clickCount(ctx.slide) + 1 }, (_, i) => i + 1)
     return (
       <>
         <Row label="Appears" keywords="appear on click step animation build">
           <SelectField
             label="Appears"
-            value={step.mixed ? null : String(step.value)}
+            value={mixed ? null : String(on[0])}
             options={[{ value: '0', label: 'With the slide' }, ...clicks.map((n) => ({ value: String(n), label: `On click ${n}` }))]}
-            onChange={(v) => ctx.update(ctx.items, [{ path: 'step', value: Number(v) }], `${ctx.items.map((c) => c.id).join(',')}:step`)}
+            onChange={(v) => ctx.execute('motion.appearOn', { slideId: ctx.slide.id, ids: ctx.items.map((c) => c.id), click: Number(v) })}
           />
         </Row>
         <Hint>This object appears with the slide. Click steps arrive in the next version.</Hint>

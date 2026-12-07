@@ -23,15 +23,16 @@ describe('format 5', () => {
     const again = parseDeck(serializeDeck(htmlDeck))
     expect(again.ok).toBe(true)
     if (again.ok) expect(again.deck).toEqual(htmlDeck)
-    expect(htmlDeck.schemaVersion).toBe(5)
-    expect(SCHEMA_VERSION).toBe(5)
+    // The HTML deck model arrived in format 5; clicks as lists of clips made it 6 (spec A1).
+    expect(htmlDeck.schemaVersion).toBe(SCHEMA_VERSION)
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(5)
   })
 
-  it('opens a format 3 file as format 5, with the new fields left out', () => {
+  it('opens a format 3 file as the current format, with the new fields left out', () => {
     const r = parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 3 }))
     expect(r.ok).toBe(true)
     if (!r.ok) return
-    expect(r.deck.schemaVersion).toBe(5)
+    expect(r.deck.schemaVersion).toBe(SCHEMA_VERSION)
     expect(r.deck.styles).toBeUndefined()
     expect(r.deck.frames).toBeUndefined()
     expect('root' in r.deck.slides[0]!).toBe(false)

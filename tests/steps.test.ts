@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isVisible, maxStep, next, prev, type Position } from '@core/steps'
+import { isVisible as visibleOn, maxStep, next, prev, type Position } from '@core/steps'
 import { addSlide } from '@core/edit'
 import { fixture as sampleDeck } from './fixture'
 
@@ -38,7 +38,9 @@ describe('click steps', () => {
   })
 
   it('visibility depends only on the step, so jumping matches stepping', () => {
-    const comps = deck.slides[0]!.components
+    const slide = deck.slides[0]!
+    const comps = slide.components
+    const isVisible = (c: (typeof comps)[number], step: number): boolean => visibleOn(slide, c, step)
     const direct = comps.map((c) => isVisible(c, 2))
     let p: Position = { slide: 0, step: 0 }
     p = next(deck, next(deck, p))

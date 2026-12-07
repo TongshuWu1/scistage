@@ -30,6 +30,8 @@ export const drawnAsHtml = (c: Component): boolean => c.html !== undefined && c.
 export interface HtmlDrawState {
   /** Current click step; null = everything (editor and thumbnails). */
   step: number | null
+  /** The objects of the slide that are not on it at that click (they come later, or have left). They keep their room. */
+  hidden?: string[]
   /** Drawn in the editor: objects hidden while editing are not shown, animations can be paused. */
   editing: boolean
   /** Videos play (the slide show) or show a still. */
@@ -174,7 +176,7 @@ function placement(c: Component, parent: Arrange, state: HtmlDrawState): { style
   }
   if (c.type !== 'line' && c.rotation !== 0) style.rotate = `${c.rotation}deg`
   // Hidden keeps its space, as fragments do, so the rest of a flow layout does not move.
-  const notYet = state.step !== null && c.step > state.step
+  const notYet = state.hidden?.includes(c.id) ?? false
   if (notYet || (state.editing && c.hidden)) attrs['data-ss-hidden'] = ''
   return { style, attrs }
 }

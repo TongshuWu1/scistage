@@ -7,7 +7,9 @@ import { Arrange, HtmlIdentity } from './html'
 export { AssetRef }
 
 /** Current on-disk format version. Bump it and add a migration when the format changes. */
-export const SCHEMA_VERSION = 5
+export const SCHEMA_VERSION = 6
+/** The format in which clicks became lists of clips (slide.beats) and objects lost their `step` number. Every older file, 3 or 5, still has steps. */
+export const BEATS_FORMAT = 6
 
 const id = z.string().min(1)
 
@@ -18,9 +20,6 @@ export const Layout = z.object({
   w: z.number().positive(),
   h: z.number().positive()
 })
-
-/** Click step at which a component appears. 0 = visible as soon as the slide opens. */
-const step = z.number().int().min(0).default(0)
 
 /** What the user calls the object, shown in the Properties panel. Without one, the panel shows the kind ("Rectangle"). */
 const name = z.string().max(80).optional()
@@ -76,7 +75,6 @@ export const TextComponent = z.object({
   type: z.literal('text'),
   name,
   layout: Layout,
-  step,
   rotation,
   locked,
   hidden,
@@ -101,7 +99,9 @@ export const TextComponent = z.object({
       /** shrink = make the text smaller when it does not fit; grow = make the box as tall as the text. */
       autofit: z.enum(['none', 'shrink', 'grow']).default('none'),
       padding: paddingOf(0, 0, 0, 0),
-      shadow
+      shadow,
+      /** paragraphs = the paragraphs show one by one, a click each, starting on the click the box appears. */
+      reveal: z.enum(['all', 'paragraphs']).default('all')
     })
   )
 })
@@ -111,7 +111,6 @@ export const LatexComponent = z.object({
   type: z.literal('latex'),
   name,
   layout: Layout,
-  step,
   rotation,
   locked,
   hidden,
@@ -131,7 +130,6 @@ export const ImageComponent = z.object({
   type: z.literal('image'),
   name,
   layout: Layout,
-  step,
   rotation,
   locked,
   hidden,
@@ -157,7 +155,6 @@ export const VideoComponent = z.object({
   type: z.literal('video'),
   name,
   layout: Layout,
-  step,
   rotation,
   locked,
   hidden,
@@ -195,7 +192,6 @@ export const ShapeComponent = z.object({
   type: z.literal('shape'),
   name,
   layout: Layout,
-  step,
   rotation,
   locked,
   hidden,
@@ -230,7 +226,6 @@ export const LineComponent = z.object({
   id,
   type: z.literal('line'),
   name,
-  step,
   locked,
   hidden,
   html,
@@ -252,7 +247,6 @@ export const GroupComponent = z.object({
   type: z.literal('group'),
   name,
   layout: Layout,
-  step,
   rotation,
   locked,
   hidden,
@@ -265,7 +259,7 @@ export const GroupComponent = z.object({
 })
 
 /** Fields every boxed object has. */
-const boxed = { id, name, layout: Layout, step, rotation, locked, hidden, html }
+const boxed = { id, name, layout: Layout, rotation, locked, hidden, html }
 
 /**
  * Raw HTML, kept exactly: the fallback for anything an import did not understand, so nothing is lost.
@@ -339,6 +333,33 @@ export const Component = z.discriminatedUnion('type', [
   CanvasComponent
 ])
 
+/** How an animation moves through its time. The curves are in clips.ts. */
+export const EASE_IDS = ['smooth', 'slowDown', 'speedUp', 'linear', 'overshoot', 'bounce', 'hold'] as const
+
+/**
+ * One animation: a clip (such as "fade-in") used on one object on one click. What a clip is and
+ * which ones exist is in clips.ts; the rules for where an item may go are in motion.ts.
+ */
+export const ClipUse = z.object({
+  id,
+  /** The id of a top-level object of the slide (a group counts as one object). */
+  target: id,
+  /** A built-in clip's id. */
+  clip: z.string().min(1),
+  /** Milliseconds after the click at which it starts. */
+  at: z.number().min(0).max(600000).default(0),
+  /** How long it takes, in milliseconds. Left out: the clip's own length. */
+  ms: z.number().min(0).max(600000).optional(),
+  ease: z.enum(EASE_IDS).optional(),
+  /** The clip's knobs, such as { direction: "left", distance: 200 }. */
+  params: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).optional(),
+  /** "change" clips only: the values the object has from this click on, by path ("layout.x", "props.fill"). */
+  set: z.record(z.string(), z.unknown()).optional()
+})
+
+/** One click of a slide: everything that happens when the presenter clicks once. */
+export const Beat = z.object({ id, items: z.array(ClipUse) })
+
 /** The original slide element: its identity, how its children are placed, and where it sat in the frame, measured at import. */
 export const SlideRoot = z.object({
   html: HtmlIdentity.default({}),
@@ -378,7 +399,9 @@ export const Slide = z.object({
   root: SlideRoot.optional(),
   /** The id of the frame (deck.frames) drawn around the root. */
   frame: z.string().optional(),
-  components: z.array(Component)
+  components: z.array(Component),
+  /** The clicks of the slide: beats[0] is click 1. What shows before the first click is the objects as they are, minus those that enter later. */
+  beats: z.array(Beat).default([])
 })
 
 export const Deck = z.object({
@@ -399,7 +422,9 @@ export const Deck = z.object({
   frames: z.array(Frame).optional(),
   /** The deck's own fonts. */
   fonts: z.array(DeckFont).optional(),
-  slides: z.array(Slide).min(1)
+  slides: z.array(Slide).min(1),
+  /** Kept for clips people make themselves. Always empty for now. */
+  clips: z.array(z.unknown()).default([])
 })
 
 export type Layout = z.infer<typeof Layout>
@@ -420,12 +445,38 @@ export type Frame = z.infer<typeof Frame>
 export type Shadow = z.infer<typeof Shadow>
 export type Stroke = ShapeComponent['props']['stroke']
 export type Crop = ImageComponent['props']['crop']
+export type EaseId = (typeof EASE_IDS)[number]
+export type ClipUse = z.infer<typeof ClipUse>
+export type Beat = z.infer<typeof Beat>
 export type Slide = z.infer<typeof Slide>
 export type Deck = z.infer<typeof Deck>
 
 /** Ids of these objects and of everything inside their groups. */
 export function allIds(components: Component[]): string[] {
   return components.flatMap((c) => (c.type === 'group' ? [c.id, ...allIds(c.children)] : [c.id]))
+}
+
+/**
+ * Before clicks were lists of clips, every object had a `step` number: the click on which it appeared.
+ * Each object with step n > 0 gets an "appear" item on click n, with empty clicks in between where no
+ * object used a number. Only top-level objects count: a group appeared as one, and still does.
+ */
+function stepsToBeats(raw: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(raw['slides'])) return raw
+  const slides = (raw['slides'] as unknown[]).map((s) => {
+    if (typeof s !== 'object' || s === null || Array.isArray((s as Record<string, unknown>)['beats'])) return s
+    const slide = s as Record<string, unknown>
+    const comps = Array.isArray(slide['components']) ? (slide['components'] as Record<string, unknown>[]) : []
+    const beats: { id: string; items: { id: string; target: string; clip: string; at: number }[] }[] = []
+    for (const c of comps) {
+      const n = typeof c?.['step'] === 'number' && Number.isInteger(c['step']) ? (c['step'] as number) : 0
+      if (n <= 0 || typeof c['id'] !== 'string') continue
+      while (beats.length < n) beats.push({ id: `${String(slide['id'])}-click-${beats.length + 1}`, items: [] })
+      beats[n - 1]!.items.push({ id: `${c['id']}-appear`, target: c['id'], clip: 'appear', at: 0 })
+    }
+    return { ...slide, beats }
+  })
+  return { ...raw, slides }
 }
 
 export type ParseResult = { ok: true; deck: Deck } | { ok: false; error: string }
@@ -442,10 +493,15 @@ export function parseDeck(text: string): ParseResult {
   if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
     const v = (raw as Record<string, unknown>)['schemaVersion']
     if (typeof v === 'number' && v > SCHEMA_VERSION) return { ok: false, error: `This presentation was made with a newer SciStage (format ${v}). Update SciStage to open it.` }
-    if (v === 1 || v === 2) raw = migrateTo3(raw as Record<string, unknown>)
-    // 3 to 5: every field new in 5 is optional, so only the number changes. Format 4 was never used; A1 is format 6.
-    const now = (raw as Record<string, unknown>)['schemaVersion']
-    if (now === 3) raw = { ...(raw as Record<string, unknown>), schemaVersion: 5 }
+    // Each step brings a file one format further, in order: sections and footer (3), then clicks as lists of clips (6).
+    // Format 5 (HTML decks) only added optional fields to 3 and still had `step` numbers, and 4 was never used,
+    // so the step to clicks runs for every file below 6.
+    if (typeof v === 'number' && v >= 1 && v < SCHEMA_VERSION) {
+      let r = raw as Record<string, unknown>
+      if (v < 3) r = migrateTo3(r)
+      if (v < BEATS_FORMAT) r = stepsToBeats(r)
+      raw = { ...r, schemaVersion: SCHEMA_VERSION }
+    }
   }
   const result = Deck.safeParse(raw)
   if (!result.success) {

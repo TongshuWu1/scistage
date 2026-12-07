@@ -9,7 +9,7 @@ const TEXT = themeRef('text')
 const HEADING = themeRef('heading')
 const MUTED = themeRef('muted')
 
-type TextOpts = { role?: Role; fontSize?: number; heading?: boolean; italic?: boolean; color?: string; align?: 'left' | 'center' | 'right'; step?: number }
+type TextOpts = { role?: Role; fontSize?: number; heading?: boolean; italic?: boolean; color?: string; align?: 'left' | 'center' | 'right' }
 
 /** One paragraph per line. A line starting with "- " is a bullet; **word** is bold. */
 function rich(value: string): RichText {
@@ -29,7 +29,6 @@ function text(id: string, value: string, x: number, y: number, w: number, h: num
     id,
     type: 'text',
     layout: { x, y, w, h },
-    step: o.step ?? 0,
     rotation: 0,
     locked: false,
     hidden: false,
@@ -37,6 +36,7 @@ function text(id: string, value: string, x: number, y: number, w: number, h: num
     props: {
       padding: { t: 0, r: 0, b: 0, l: 0 },
       shadow: null,
+      reveal: 'all',
       content: rich(value),
       valign: 'top',
       // Placeholders of a slide layout shrink their text rather than let it run out of the box.
@@ -72,7 +72,8 @@ export const sampleDeck: Deck = {
         text('text-1', 'Dynamics of a drone–cable system', 160, 340, 1600, 150, { role: 'title', fontSize: 84, heading: true, align: 'center' }),
         text('text-2', 'Author Name · Institution', 160, 520, 1600, 80, { role: 'subtitle', fontSize: 40, color: MUTED, align: 'center' }),
         text('text-3', 'Group meeting, 2026', 160, 610, 1600, 70, { fontSize: 32, color: MUTED, align: 'center' })
-      ]
+      ],
+      beats: []
     },
     {
       id: 'slide-2',
@@ -87,13 +88,17 @@ export const sampleDeck: Deck = {
           id: 'eq-1',
           type: 'latex',
           layout: { x: 120, y: 360, w: 1680, h: 220 },
-          step: 1,
           rotation: 0,
           locked: false,
           hidden: false,
           props: { latex: 'M\\ddot{q} + C\\dot{q} + Kq = f', fontSize: 80, color: TEXT }
         },
-        text('text-6', '- **M, C, K**: mass, damping and stiffness matrices\n- **q**: generalised coordinates\n- **f**: applied force', 120, 640, 1680, 260, { step: 2 })
+        text('text-6', '- **M, C, K**: mass, damping and stiffness matrices\n- **q**: generalised coordinates\n- **f**: applied force', 120, 640, 1680, 260)
+      ],
+      // The equation appears on the first click, what its letters mean on the second.
+      beats: [
+        { id: 'click-1', items: [{ id: 'eq-1-appear', target: 'eq-1', clip: 'appear', at: 0 }] },
+        { id: 'click-2', items: [{ id: 'text-6-appear', target: 'text-6', clip: 'appear', at: 0 }] }
       ]
     },
     {
@@ -113,14 +118,16 @@ export const sampleDeck: Deck = {
           520,
           { role: 'body' }
         )
-      ]
+      ],
+      beats: []
     }
-  ]
+  ],
+  clips: []
 }
 
 /** A new, empty project: one title slide. */
 export function blankDeck(): Deck {
   let n = 0
-  const slide: Slide = { id: 'slide-1', background: { kind: 'theme' }, notes: '', layout: 'title', showFooter: false, components: layoutComponents('title', (p) => `${p}-${++n}`) }
-  return { schemaVersion: SCHEMA_VERSION, title: 'Untitled presentation', canvas: { width: 1920, height: 1080 }, footer: { ...DEFAULT_FOOTER }, controls: DEFAULT_CONTROLS, theme: CLEAN_LIGHT, slides: [slide] }
+  const slide: Slide = { id: 'slide-1', background: { kind: 'theme' }, notes: '', layout: 'title', showFooter: false, components: layoutComponents('title', (p) => `${p}-${++n}`), beats: [] }
+  return { schemaVersion: SCHEMA_VERSION, title: 'Untitled presentation', canvas: { width: 1920, height: 1080 }, footer: { ...DEFAULT_FOOTER }, controls: DEFAULT_CONTROLS, theme: CLEAN_LIGHT, slides: [slide], clips: [] }
 }

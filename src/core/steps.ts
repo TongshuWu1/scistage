@@ -1,13 +1,16 @@
+import { clickCount, isVisibleAt } from './motion'
 import type { Component, Deck, Slide } from './schema'
 
-/** Highest click step used on a slide (0 when everything shows at once). */
+// The older names for what motion.ts answers, kept so that their callers read the same.
+
+/** How many clicks a slide takes (0 when everything shows at once). */
 export function maxStep(slide: Slide): number {
-  return slide.components.reduce((m, c) => Math.max(m, c.step), 0)
+  return clickCount(slide)
 }
 
-/** Visibility is a pure function of (component, current step): no hidden state. */
-export function isVisible(component: Component, step: number): boolean {
-  return component.step <= step
+/** Is the object on the slide after this click? */
+export function isVisible(slide: Slide, component: Component, step: number): boolean {
+  return isVisibleAt(slide, component.id, step)
 }
 
 export interface Position {

@@ -148,7 +148,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'replace_media',
     title: 'Replace a picture or video',
-    description: 'Swap the file of a picture or video for another one ("data" + "mime", or "path", as in add_image). It keeps its box and click step; a crop is reset.',
+    description: 'Swap the file of a picture or video for another one ("data" + "mime", or "path", as in add_image). It keeps its box and its animations; a crop is reset.',
     inputSchema: {
       type: 'object',
       properties: {

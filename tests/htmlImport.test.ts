@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { colorVariables, deckFonts, identityOf, mapCapturedDeck, parseStyle, styledMarkTags } from '../src/core/htmlImport'
 import { comparePixels, sideBySide, type Bitmap } from '../src/core/pixels'
 import type { CapturedDeck, CapturedElement, CapturedElementNode, CapturedNode } from '../src/core/htmlCapture'
-import type { Component } from '../src/core/schema'
+import { SCHEMA_VERSION, type Component } from '../src/core/schema'
 
 // ---- a tiny captured deck builder ------------------------------------------------------
 
@@ -123,11 +123,11 @@ describe('deckFonts', () => {
 // ---- classification (6.5) ----------------------------------------------------------------
 
 describe('mapCapturedDeck', () => {
-  it('makes a format 5 deck with the slide root, frame and notes', () => {
+  it('makes a deck in the current format with the slide root, frame and notes', () => {
     const d = deckOf([[h('h1', {}, 'Hello')]])
     d.slides[0]!.notes = 'Say hi'
     const { deck, report } = mapCapturedDeck(d)
-    expect(deck.schemaVersion).toBe(5)
+    expect(deck.schemaVersion).toBe(SCHEMA_VERSION)
     expect(deck.slides[0]).toMatchObject({ id: 'slide-1', notes: 'Say hi', frame: 'f1', root: { html: { tag: 'section', classes: ['slide'] }, arrange: 'flow', box: { w: 1600, h: 900 } } })
     expect(deck.frames![0]!.chain.map((f) => f.tag)).toEqual(['html', 'body'])
     expect(report.objects).toEqual({ text: 1 })
