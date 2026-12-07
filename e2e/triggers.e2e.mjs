@@ -188,13 +188,16 @@ await shot('editor-shown-closed')
 
 // Show as: Open
 await panel('When Q-table card is clicked').getByRole('radio', { name: 'Open' }).click(); await win.waitForTimeout(150)
-t.equal('shown open: the slide is framed in violet and labelled', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.click-label').innerText()], [1, '☝ Q-table card clicked · shown open'])
+t.equal('shown open: the slide is framed in violet, with the banner of that mode (C1.3)', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.mode-banner.mode-trigger .mode-name').innerText(), await win.locator('.mode-banner .mode-says').innerText()], [1, 'Shown open: Q-table card clicked', 'changes you make here happen when it is clicked'])
 t.equal('shown open: the card is drawn as it is once clicked', await win.locator('main.canvas .stage > .comp[data-id="card"]').evaluate((e) => e.style.height), '340px')
 await shot('editor-shown-open')
 // A move while shown open becomes part of opening, not of the card itself.
 await win.mouse.click(...(await at(400, 150))); await win.waitForTimeout(100)
 await win.keyboard.press('Shift+ArrowRight'); await win.waitForTimeout(200)
 t.ok('shown open: a nudge is recorded into the trigger', await until(() => { const c = trigOf('card').items.find((i) => i.target === 'card'); return c.set['layout.x'] > 100 && c.set['layout.h'] === 340 && read().slides[0].components[0].layout.x === 100 }))
+await win.locator('.mode-banner .mode-back').click(); await win.waitForTimeout(150)
+t.equal('Show closed: shown closed again, no banner', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.mode-banner').count()], [0, 0])
+await panel('When Q-table card is clicked').getByRole('radio', { name: 'Open' }).click(); await win.waitForTimeout(150)
 await win.keyboard.press('Escape'); await win.keyboard.press('Escape'); await win.waitForTimeout(150)
 t.equal('Esc: the trigger is shown closed again', await win.locator('.canvas-stage.at-trigger').count(), 0)
 
@@ -209,6 +212,8 @@ t.ok('When clicked: Nothing removes its trigger', await until(() => !read().slid
 // The Opens chip and "When the slide opens"
 await win.locator('.step-chip.opens').click(); await win.waitForTimeout(150)
 t.equal('Opens: the panel and the loop', [await panel('When the slide opens').count() > 0, await field('Loop').inputValue()], [true, 'forever'])
+t.equal('Opens: the banner names it (C1.3)', [await win.locator('.mode-banner.mode-trigger .mode-name').innerText(), await win.locator('.mode-banner .mode-back').innerText()], ['When the slide opens', 'Back to Start'])
+await shot('mode-opens')
 t.equal('Opens: Play plays when the slide opens', await win.locator('.step-play').innerText(), 'Play “when the slide opens”')
 await field('Loop').selectOption('times')
 t.ok('Loop: N times saves 2', await until(() => trigOf('open').loop === 2))
@@ -253,7 +258,7 @@ t.equal('Start: picking another chip stops it', await win.evaluate(() => documen
   await win.locator('.step-chip[data-click="0"]').click(); await win.waitForTimeout(100)
   await win.mouse.click(...(await at(400, 150))); await win.waitForTimeout(200)
   t.equal('timeline, the card selected: it shows what plays when the card is clicked', [await summary(), await blocks(), await win.locator('.tl-loops').count()], ['When Q-table card is clicked · 3 animations · 0.50 s', ['c1 Fade in', 'c2 Change', `${trigOf('card').items[2].id} Pulse`], 0])
-  t.equal('with the drawer on the card\'s trigger, the slide is framed and labelled as that trigger', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.click-label').innerText()], [1, 'When Q-table card is clicked'])
+  t.equal('with the drawer on the card\'s trigger, the slide is framed and labelled as that trigger', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.mode-banner .mode-name').innerText()], [1, 'When Q-table card is clicked'])
   await win.locator('.tl-block[data-item="c1"]').dblclick(); await win.waitForTimeout(200)
   t.equal('a block of it opens into its lanes, and the drawer stays on the trigger', [await laneNames(), await summary()], [['Opacity'], 'When Q-table card is clicked · 3 animations · 0.50 s'])
   await shot('timeline-clicked-lanes')
@@ -264,7 +269,7 @@ t.equal('Start: picking another chip stops it', await win.evaluate(() => documen
   await field('When clicked in the show').selectOption('toggle'); await win.waitForTimeout(250)
   // (A click trigger can no longer be empty in the editor: Opens and closes starts with one plain Change, and taking
   // the last animation away removes the trigger, cleanup C1.2. The drawer's empty message is no longer reachable for it.)
-  t.equal('a new trigger: the object has no name, so it goes by its first words, the same in the drawer, over the slide and in the panel', [await summary(), await blocks(), await win.locator('.click-label').innerText(), await panel('When Comes on click 1 is clicked').count() > 0], ['When Comes on click 1 is clicked · 1 animation · 0.30 s', [`${(await win.locator('.tl-block').first().getAttribute('data-item'))} Change`], 'When Comes on click 1 is clicked', true])
+  t.equal('a new trigger: the object has no name, so it goes by its first words, the same in the drawer, over the slide and in the panel', [await summary(), await blocks(), await win.locator('.mode-banner .mode-name').innerText(), await panel('When Comes on click 1 is clicked').count() > 0], ['When Comes on click 1 is clicked · 1 animation · 0.30 s', [`${(await win.locator('.tl-block').first().getAttribute('data-item'))} Change`], 'When Comes on click 1 is clicked', true])
   await win.mouse.move(700, 400); await win.waitForTimeout(200)
   await shot('timeline-new-trigger')
   await field('When clicked in the show').selectOption('none'); await win.waitForTimeout(150)

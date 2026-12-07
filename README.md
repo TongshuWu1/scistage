@@ -83,7 +83,13 @@ npm run dev
 | `npm run check:colors` | Fails if an interface colour is written outside `src/renderer/src/theme/` (the app's look is defined by the tokens there) |
 | `npm run build` | Builds the app and the player used by HTML export into `out/` |
 | `npm run e2e` | End-to-end tests in `e2e/`: they start the built app and drive it like a user (run `npm run build` first; on Linux without a screen use `xvfb-run -a npm run e2e`). Set `CHROMIUM_PATH` to an installed Chrome or Edge for the checks that open exported files in a browser |
+| `npm run e2e:smoke` | The smoke set of end-to-end tests that pull requests run on CI (about 3 minutes). Pushes to `main` and releases run every test. Not in the smoke set: animation, commands, controls, curves, flowedit, hardening, home, importDialog, importWalks, interactions, large-deck, layouts, lock, mcp, motion, objects, paths, properties, roundtrip, timeline, versions |
+| `npm run e2e:decks` | Opt-in tests on real HTML decks that are not in the repository: the release gate on the RL deck, re-import round trip, import walks, import honesty. Set `SCISTAGE_RL_DECK` to the deck's .html and `SCISTAGE_SAMPLE_DECKS` to a folder of sample decks; a test whose deck is not set is skipped with a message. Takes about 15 minutes |
 | `npm run dist:win` | Builds the installer and zip into `dist/` without publishing (run on Windows) |
+
+### Before opening a pull request
+
+CI runs only the smoke set on a pull request, so it does not cover every area. Before you open one, run the end-to-end tests of the area you changed, for example `npm run e2e -- flowedit` after changing how flow layouts drag, `npm run e2e -- motion timeline triggers` after changing playback or animations, or `npm run e2e -- htmlImport importWalks roundtrip` after changing the importer. Say in the pull request which ones you ran. Changes to import or export also run `npm run e2e:decks` when the decks are at hand.
 
 ## Releasing a new version
 

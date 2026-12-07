@@ -100,3 +100,8 @@
 .ai-folders li svg { flex: none; }
 .ai-folder-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font: 12px var(--font-code); }
 .ai-consent .ai-wait { margin: 0; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+/* Spec M3 fix: the extension, offered from the start as a quiet second way while SciStage waits. */
+.ai-alt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-3); color: var(--text-muted); font-size: 13px; }
+.ai-alt > span:first-child { flex-basis: 100%; }
+.ai-where { margin: var(--sp-1) 0 0; color: var(--text-muted); font-size: 12px; }
+.ai-alt .ai-where { flex-basis: 100%; margin: 0; }

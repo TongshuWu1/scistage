@@ -7,7 +7,9 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checker, launchApp, outputDir } from './helpers.mjs'
+import { createRequire } from 'node:module'
+import { checker, launchApp, outputDir, root } from './helpers.mjs'
+const createRequireElectron = () => createRequire(import.meta.url)('electron')
 
 const t = checker('desktopConnect')
 const until = async (fn, ms = 8000) => {
@@ -31,7 +33,7 @@ const STORE = 'C:\\Program Files\\WindowsApps\\Claude_1.0.2339.0_x64__pzs8sxrjxf
 writeFileSync(procs, `500|${STORE}\n501|C:\\Users\\t\\.local\\bin\\claude.exe\n`)
 const userData = mkdtempSync(join(tmpdir(), 'scistage-userdata-'))
 const mcpDir = join(userData, 'mcp')
-const env = { SCISTAGE_CLAUDE_HOME: home, SCISTAGE_CLAUDE_PROCS: procs, SCISTAGE_DESKTOP_WAIT_MS: '2500' }
+const env = { SCISTAGE_CLAUDE_HOME: home, SCISTAGE_CLAUDE_PROCS: procs, SCISTAGE_DESKTOP_WAIT_MS: '15000' }
 
 const s = await launchApp(env, { userData })
 const { win } = s
@@ -76,6 +78,8 @@ t.match("the file's own indentation is kept", readFileSync(config, 'utf8'), /^\{
 t.equal('a copy of the old settings was kept', readFileSync(config + '.scistage-backup', 'utf8'), theirs)
 t.equal('only the file Claude Desktop reads was written (no classic one made)', existsSync(classic), false)
 t.ok('frame 2: Claude Desktop is still running from before: the yellow note', await until(() => card.locator('.ai-warn').isVisible()))
+t.ok('frame 2: the extension can be dragged in from the start', await card.locator('.ai-alt .ai-chip-file[draggable="true"]').isVisible())
+t.ok("frame 2: step 1 says what happened, not that it's done", /wrote its entry/.test(await card.locator('.ai-steps li.done').innerText()))
 await shot('m3-2-waiting.png')
 t.equal('the .mcpb is never opened', (await shown()).filter((x) => x[0] === 'open'), [])
 
@@ -102,9 +106,11 @@ await desktop.close()
 await card.getByRole('button', { name: 'Connect Claude Desktop' }).click()
 t.ok('connect again: waiting', await until(async () => (await phase()) === 'waiting'))
 t.equal('connect again: the backup is still the first one', readFileSync(config + '.scistage-backup', 'utf8'), theirs)
-await win.waitForTimeout(300)
-writeFileSync(procs, `700|${STORE}\n`)
-t.ok('frame 4: offered the extension after the wait', await until(async () => (await phase()) === 'fallback', 15000))
+// The running check sees no Claude Desktop at all (as on Tony's PC, Dec 7): the wait still ends, from the click.
+writeFileSync(procs, '')
+const clicked = Date.now()
+t.ok('frame 4: offered the extension after the wait, even when Claude Desktop is never seen', await until(async () => (await phase()) === 'fallback', 30000))
+t.ok('frame 4: about the wait after the click, not sooner', Date.now() - clicked > 12000, String(Date.now() - clicked))
 t.equal('frame 4: says not connected yet', await card.locator('.ai-status').innerText(), 'Not connected yet')
 t.ok('frame 4: a chip to drag', await card.locator('.ai-chip-file[draggable="true"]').isVisible())
 await shot('m3-4-fallback.png')
@@ -128,8 +134,80 @@ t.equal('no errors in the app', s.errors, [])
 const log = readFileSync(join(userData, 'logs', 'main.log'), 'utf8')
 t.match('the log says where SciStage wrote', log, /Claude Desktop: added SciStage to .*claude_desktop_config\.json/)
 t.match('the log says what it found', log, /Claude Desktop check: msix install/)
+t.match('the log lists every settings file it considered', log, /Claude Desktop settings file .*claude_desktop_config\.json: exists/)
+t.match('the log says which folder Claude Desktop uses', log, /Claude Desktop uses .*LocalCache.Roaming.Claude: its files changed last/)
+t.match('the log has the running check', log, /Claude Desktop running check: running \(500\); test list/)
 t.match('the log names the connection', log, /AI connection: scistage-mcp .* for claude-ai \(claude-desktop-config\)/)
 await s.close()
+
+// ---------- Tony's PC (Dec 7): the AnthropicPBC Store package, its Claude-Data folder, and an old %APPDATA% file
+{
+  const tony = mkdtempSync(join(tmpdir(), 'scistage-claude-pbc-'))
+  const family = 'AnthropicPBC.Claude_fnn82j28hfe8t'
+  const dataDir = join(tony, 'Local', 'Claude-Data', family.toLowerCase())
+  mkdirSync(join(tony, 'Local', 'Packages', family, 'AC'), { recursive: true })
+  mkdirSync(dataDir, { recursive: true })
+  writeFileSync(join(dataDir, 'Local State'), '{}')
+  mkdirSync(join(tony, 'Roaming', 'Claude'), { recursive: true })
+  const oldFile = join(tony, 'Roaming', 'Claude', 'claude_desktop_config.json')
+  writeFileSync(oldFile, '{}')
+  const tonyProcs = join(tony, 'processes.txt')
+  const exe = 'C:\\Program Files\\WindowsApps\\AnthropicPBC.Claude_2.37337.1.0_x64__fnn82j28hfe8t\\app\\Claude.exe'
+  writeFileSync(tonyProcs, `800|${exe}|"${exe}" --user-data-dir=${dataDir}\n`)
+  const tu = mkdtempSync(join(tmpdir(), 'scistage-userdata-'))
+  const k = await launchApp({ ...env, SCISTAGE_CLAUDE_HOME: tony, SCISTAGE_CLAUDE_PROCS: tonyProcs }, { userData: tu })
+  await k.menu('aiConnect')
+  await k.win.waitForSelector('.ai-connect')
+  await k.win.locator('.ai-connect .ui-toggle').click()
+  await k.win.waitForSelector('.ai-desktop[data-phase="ready"]')
+  await k.win.getByRole('button', { name: 'Connect Claude Desktop' }).click()
+  const newFile = join(dataDir, 'claude_desktop_config.json')
+  t.ok("Tony's layout: written where his Claude Desktop reads (Claude-Data), made new", await until(() => existsSync(newFile) && 'scistage' in JSON.parse(readFileSync(newFile, 'utf8')).mcpServers))
+  t.ok("Tony's layout: the old %APPDATA% file gets it too", await until(() => 'scistage' in (JSON.parse(readFileSync(oldFile, 'utf8')).mcpServers ?? {})), readFileSync(oldFile, 'utf8'))
+  t.ok("Tony's layout: the running Store build is seen (the yellow note)", await until(() => k.win.locator('.ai-desktop .ai-warn').isVisible()))
+  // Claude Desktop restarts and its bridge says another name: the route alone says it came from the settings.
+  writeFileSync(tonyProcs, `801|${exe}|"${exe}" --user-data-dir=${dataDir}\n`)
+  const kEntry = JSON.parse(readFileSync(newFile, 'utf8')).mcpServers.scistage
+  const kd = await startDesktop(kEntry, join(tu, 'mcp'), 'Claude Desktop 2')
+  t.ok("Tony's layout: connected", await until(async () => (await k.win.locator('.ai-desktop').getAttribute('data-phase')) === 'connected'))
+  await kd.close()
+  const klog = readFileSync(join(tu, 'logs', 'main.log'), 'utf8')
+  t.match("Tony's layout: the log names the folder from the running Claude Desktop", klog, /Claude Desktop uses .*claude-data.anthropicpbc\.claude_fnn82j28hfe8t: named by the running Claude Desktop/i)
+  // Remove: our entry goes from both; the file SciStage made (nothing else in it) goes too, the old file stays.
+  await k.win.getByRole('button', { name: 'Remove from Claude Desktop' }).click()
+  t.ok("Tony's layout: Remove deletes the file SciStage made", await until(() => !existsSync(newFile)))
+  t.ok("Tony's layout: Remove leaves the old file, without our entry", await until(() => JSON.stringify(JSON.parse(readFileSync(oldFile, 'utf8'))) === '{"mcpServers":{}}'), readFileSync(oldFile, 'utf8'))
+  t.equal('no errors in the app', k.errors, [])
+  await k.close()
+}
+
+// ---------- The extension is installed (Tony, after dragging it in): never a settings entry too
+{
+  const ext = mkdtempSync(join(tmpdir(), 'scistage-claude-ext-'))
+  const claudeDir = join(ext, 'Roaming', 'Claude')
+  mkdirSync(join(claudeDir, 'Claude Extensions', 'local.mcpb.tongshu-wu.scistage'), { recursive: true })
+  const settingsFile = join(claudeDir, 'claude_desktop_config.json')
+  // An entry from an earlier Connect is still there.
+  writeFileSync(settingsFile, JSON.stringify({ mcpServers: { scistage: { command: 'old.exe', args: [] } } }))
+  const eu = mkdtempSync(join(tmpdir(), 'scistage-userdata-'))
+  const x = await launchApp({ ...env, SCISTAGE_CLAUDE_HOME: ext, SCISTAGE_CLAUDE_PROCS: join(ext, 'none.txt') }, { userData: eu })
+  await x.menu('aiConnect')
+  await x.win.waitForSelector('.ai-connect')
+  await x.win.locator('.ai-connect .ui-toggle').click()
+  const xcard = x.win.locator('.ai-desktop')
+  t.ok('extension installed: the card says so', await until(async () => (await xcard.getAttribute('data-phase')) === 'extension'))
+  t.equal('extension installed: no Connect button (it would add every tool twice)', await xcard.getByRole('button', { name: 'Connect Claude Desktop' }).count(), 0)
+  t.match('extension installed: says where to remove it', await xcard.innerText(), /Extensions, then SciStage.s ⋯ menu › Uninstall/)
+  await dialogShot(x.win, 'm3-6-extension.png')
+  // Claude Desktop starts the extension's bridge.
+  const xd = await startDesktop({ command: createRequireElectron(), args: [join(root, 'resources', 'mcp', 'scistage-mcp.js')], env: { ELECTRON_RUN_AS_NODE: '1', SCISTAGE_MCP_ROUTE: 'claude-desktop-extension' } }, join(eu, 'mcp'))
+  t.ok('extension: connected', await until(async () => (await xcard.getAttribute('data-phase')) === 'connected'))
+  t.equal('extension: no Remove button that would claim to remove it', await xcard.getByRole('button', { name: 'Remove from Claude Desktop' }).count(), 0)
+  t.ok("extension: SciStage's old settings entry is taken out (two would show every tool twice)", await until(() => !existsSync(settingsFile) || !('scistage' in JSON.parse(readFileSync(settingsFile, 'utf8')).mcpServers)))
+  await xd.close()
+  t.equal('no errors in the app', x.errors, [])
+  await x.close()
+}
 
 // ---------- Frame 5: no Claude Desktop on this PC
 {
@@ -154,9 +232,9 @@ await s.close()
 t.finish()
 
 /** Claude Desktop starting SciStage's bridge from its settings entry. */
-async function startDesktop(e) {
-  const transport = new StdioClientTransport({ command: e.command, args: e.args, env: { ...process.env, ...e.env, SCISTAGE_MCP_DIR: mcpDir }, stderr: 'inherit' })
-  const client = new Client({ name: 'claude-ai', version: '0.14.0' })
+async function startDesktop(e, dir = mcpDir, name = 'claude-ai') {
+  const transport = new StdioClientTransport({ command: e.command, args: e.args, env: { ...process.env, ...e.env, SCISTAGE_MCP_DIR: dir }, stderr: 'inherit' })
+  const client = new Client({ name, version: '0.14.0' })
   await client.connect(transport)
   return client
 }
