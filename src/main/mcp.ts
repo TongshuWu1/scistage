@@ -5,6 +5,7 @@ import { createServer, type Server, type Socket } from 'node:net'
 import { userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describeCommands } from '../core/commands'
+import { forAgent } from '../core/htmlOut'
 import { toPlain } from '../core/richtext'
 import { blankDeck } from '../core/sample'
 import { fitInsideSlide } from '../core/assets'
@@ -338,7 +339,8 @@ export function setupMcp(o: {
         if (typeof r === 'string') return fail(r)
         const i = slideIndexOf(r.deck, args)
         if (typeof i === 'string') return fail(i)
-        return { content: [text(JSON.stringify(r.deck.slides[i]))] }
+        // Inline styles in the author's units (vh, rem); the commands take them back (spec I 9).
+        return { content: [text(JSON.stringify(forAgent(r.deck.slides[i])))] }
       }
       case 'get_selection': {
         const r = await openDeck()

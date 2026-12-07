@@ -1,3 +1,5 @@
+import { originalUnits } from './css'
+
 /**
  * The readable side of an exported HTML deck (spec I 9): markup indented one element per line, and the hash
  * that tells a re-import whether the HTML was edited since SciStage wrote it.
@@ -133,4 +135,27 @@ export function contentHash(text: string): string {
     b = (b ^ (b >>> 15)) >>> 0
   }
   return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0')
+}
+
+/**
+ * A slide (or any part of a deck) as an agent reads it: inline styles of HTML identities and styled spans in the
+ * units the deck's author wrote (vh, rem), not the stored container form. Commands take these units back and
+ * store them the import's way (htmlCommands forward), so what an agent reads it can write unchanged.
+ */
+export function forAgent<T>(value: T): T {
+  const walk = (v: unknown, key: string | null): unknown => {
+    if (Array.isArray(v)) return v.map((x) => walk(x, null))
+    if (v === null || typeof v !== 'object') return v
+    const o = v as Record<string, unknown>
+    const styled = key === 'html' || key === 'span'
+    return Object.fromEntries(
+      Object.entries(o).map(([k, x]) => {
+        if (styled && k === 'style' && x !== null && typeof x === 'object' && !Array.isArray(x)) {
+          return [k, Object.fromEntries(Object.entries(x as Record<string, unknown>).map(([p, val]) => [p, typeof val === 'string' ? originalUnits(val) : val]))]
+        }
+        return [k, walk(x, k)]
+      })
+    )
+  }
+  return walk(value, null) as T
 }

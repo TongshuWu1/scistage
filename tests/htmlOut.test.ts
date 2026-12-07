@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { contentHash, indentHtml, stripBetween } from '@core/htmlOut'
+import { contentHash, forAgent, indentHtml, stripBetween } from '@core/htmlOut'
 
 describe('readable export markup (spec I 9)', () => {
   it('puts block elements that hold only blocks on their own lines, indented', () => {
@@ -47,5 +47,25 @@ describe('readable export markup (spec I 9)', () => {
     expect(contentHash('a\r\nb')).toBe(contentHash('a\nb'))
     expect(contentHash('<p>a</p>')).not.toBe(contentHash('<p>b</p>'))
     expect(contentHash('ab')).not.toBe(contentHash('ba'))
+  })
+})
+
+describe('what an agent reads (spec I 9)', () => {
+  it('shows inline styles of identities and spans in the author\'s units, and nothing else changes', () => {
+    const slide = {
+      id: 's',
+      components: [
+        { id: 'a', type: 'text', html: { tag: 'h1', style: { 'margin-top': 'calc(1 * var(--ss-rem))', width: '10cqw' } }, props: { style: { width: '10cqw' }, content: [{ runs: [{ text: 'x', span: { tag: 'span', style: { 'font-size': '2cqh' } } }] }] } },
+        { id: 'g', type: 'group', children: [{ id: 'b', html: { style: { height: '50cqh' } } }] }
+      ]
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const out = forAgent(slide) as any
+    expect(out.components[0]!.html.style).toEqual({ 'margin-top': '1rem', width: '10vw' })
+    expect(out.components[0]!.props.content[0]!.runs[0]!.span.style).toEqual({ 'font-size': '2vh' })
+    expect((out.components[1] as { children: { html: { style: unknown } }[] }).children[0]!.html.style).toEqual({ height: '50vh' })
+    // A "style" that is not an HTML identity's is left alone.
+    expect(out.components[0]!.props.style).toEqual({ width: '10cqw' })
+    expect((slide.components[0] as { html: { style: { width: string } } }).html.style.width).toBe('10cqw')
   })
 })
