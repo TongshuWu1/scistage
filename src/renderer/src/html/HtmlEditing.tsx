@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { findInTree, flowKind, sizeStyle, walkTree, type FlowKind } from '@core/html'
 import type { CommandId } from '@core/commands'
 import { badgeOf } from '@core/motion'
+import { clickTrigger } from '@core/triggers'
 import { boxInBlock, dropTargetAt, elementOf, kindLabel, type DropTarget, type Rect } from './flowDrag'
 import type { Component, Layout, Slide } from '@core/schema'
-import type { StageEditing } from '../components/Stage'
+import { HandIcon, type StageEditing } from '../components/Stage'
 import { drawnAsHtml, IsolatedObject } from './HtmlSlide'
 import { setEditedHost } from './computed'
 import { useClassPreview } from './sheets'
@@ -389,7 +390,9 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
     const badge = editing.hideGhosts && ghostIds.includes(c.id) ? null : badgeOf(slide, c.id)
     return badge ? [{ id: c.id, badge }] : []
   })
-  const frameIds = [...new Set([...badges.map((b) => b.id), ...(editing.hideGhosts ? [] : ghostIds), ...top.filter((c) => editing.markIds?.includes(c.id)).map((c) => c.id)])]
+  /** Objects with a click trigger (spec A3): a hand next to their click badge. */
+  const hands = top.filter((c) => clickTrigger(slide, c.id)).map((c) => c.id)
+  const frameIds = [...new Set([...hands, ...badges.map((b) => b.id), ...(editing.hideGhosts ? [] : ghostIds), ...top.filter((c) => editing.markIds?.includes(c.id)).map((c) => c.id)])]
   const want = useRef({ selIds, level, hoverIds, liveIds, frameIds })
   want.current = { selIds, level, hoverIds, liveIds, frameIds }
   useEffect(() => {
@@ -433,7 +436,12 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
         const badge = badges.find((x) => x.id === b.id)?.badge
         const ghost = !editing.hideGhosts && ghostIds.includes(b.id)
         return (
-          <div key={`m${b.id}`} className={'html-mark' + (ghost ? ' ghost' : '') + (editing.markIds?.includes(b.id) ? ' marked' : '')} style={at(b)} data-html-mark={b.id}>
+          <div key={`m${b.id}`} className={'html-mark' + (ghost ? ' ghost' : '') + (editing.markIds?.includes(b.id) ? ' marked' : '') + (hands.includes(b.id) ? ' has-trigger' : '')} style={at(b)} data-html-mark={b.id}>
+            {hands.includes(b.id) && (
+              <span className="hand-badge editor" title="Clickable in the show. Point here to see what it plays." onPointerEnter={() => editing.onHandHover?.(b.id)} onPointerLeave={() => editing.onHandHover?.(null)}>
+                <HandIcon />
+              </span>
+            )}
             {badge && (
               <span className="step-badge" title={badge.title}>
                 {badge.appears > 0 ? badge.appears : ''}

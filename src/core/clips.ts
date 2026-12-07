@@ -1,6 +1,9 @@
-import type { EaseId } from './schema'
+import { EASE_IDS, type SavedEase } from './schema'
 
-export type { EaseId }
+/** One of the built-in curves. */
+export type EaseId = (typeof EASE_IDS)[number]
+/** A curve by reference: a built-in one, the id of a curve saved in the deck, or "cubic-bezier(a,b,c,d)". */
+export type EaseRef = string
 
 // Clips: the animations a click can play on an object. The built-in ones are written as data, in the
 // shape that clips people make themselves will use later, so that those can simply be opened and changed.
@@ -30,7 +33,18 @@ export type ParamRef = { $param: string }
  * A value of a key: a literal, the value before the click ("$from"), the value after it ("$to"),
  * a knob of the clip, or an offset from the value before or after ("fly in from 200 px to the left").
  */
-export type Value = number | string | '$from' | '$to' | ParamRef | { $from?: true; $to?: true; add: number | ParamRef; times?: number }
+export type Value =
+  | number
+  | string
+  | '$from'
+  | '$to'
+  | ParamRef
+  /** The value before (or after) the click, plus `add` × `times`. */
+  | { $from?: true; $to?: true; add: number | ParamRef; times?: number }
+  /** The value before the click × `scale`. */
+  | { $from: true; scale: number }
+  /** `$mix` of the way from the value before to the value after (0 = before, 1 = after, 1.1 = a little past it), plus `add`. */
+  | { $mix: number; add?: number }
 
 export interface ClipParam {
   name: string
@@ -47,7 +61,7 @@ export interface ClipTrack {
   /** Only when a choice knob has this value, such as { param: 'direction', is: 'left' }. */
   when?: { param: string; is: string }
   /** t runs from 0 to 1 over the clip. */
-  keys: { t: number; v: Value; ease?: EaseId }[]
+  keys: { t: number; v: Value; ease?: EaseRef }[]
 }
 
 export interface ClipDef {
@@ -56,17 +70,28 @@ export interface ClipDef {
   kind: ClipKind
   /** Its own length in milliseconds. */
   ms: number
-  ease: EaseId
+  ease: EaseRef
   params: ClipParam[]
   /** "auto" is the Change clip: one track for every property that differs before and after. */
   tracks: ClipTrack[] | 'auto'
   /** How many times it plays in a row (a knob's name), each taking `ms`. */
   repeat?: ParamRef
-  /** Out and back: the curve runs once on each stretch between two keys, so the peak sits in the middle of the time. */
+  /** Out and back: the curve runs once on each stretch between two keys, so the peak sits in the middle of the time. Every clip plays so now (keyframesFor); the mark is kept for files that have it. */
   easeEachPart?: boolean
+  /** A clip saved in the presentation (deck.clips), and what it was copied from. Built-in clips have neither. */
+  custom?: true
+  from?: string
   /** Made by the HTML importer only, not offered in the list of effects. */
   importOnly?: boolean
 }
+
+/** What is needed to look up clips and curves by name: the presentation's own ones. A Deck is one. */
+export interface MotionLib {
+  clips: readonly ClipDef[]
+  eases: readonly SavedEase[]
+}
+/** No clips or curves of one's own: only the built-in ones. */
+export const NO_LIB: MotionLib = { clips: [], eases: [] }
 
 const DIRECTIONS = [
   { value: 'left', label: 'From the left' },
@@ -174,8 +199,39 @@ export const CLIPS: ClipDef[] = [
   }
 ]
 
-export const clipDef = (id: string): ClipDef | null => CLIPS.find((c) => c.id === id) ?? null
-export const clipKind = (id: string): ClipKind | null => clipDef(id)?.kind ?? null
+/** A clip by id: one of the presentation's own first, then the built-in ones. */
+export const clipDef = (id: string, lib: MotionLib): ClipDef | null => lib.clips.find((c) => c.id === id) ?? CLIPS.find((c) => c.id === id) ?? null
+/**
+ * What kind of animation a clip id stands for, without the presentation: built-in clips are known, and the
+ * id of a clip of one's own starts with "c-<kind>-". So the rules about clicks (when is an object there?)
+ * need only the slide.
+ */
+export const clipKind = (id: string): ClipKind | null => CLIPS.find((c) => c.id === id)?.kind ?? ((/^c-(enter|exit|change|emphasis)-/.exec(id)?.[1] as ClipKind | undefined) ?? null)
+
+const BEZIER = /^cubic-bezier\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)$/
+/** The four numbers of "cubic-bezier(a,b,c,d)", or null when the text is not one that CSS accepts (a and c within 0..1). */
+export function bezierOf(text: string): [number, number, number, number] | null {
+  const m = BEZIER.exec(text.trim())
+  if (!m) return null
+  const n = m.slice(1, 5).map(Number) as [number, number, number, number]
+  return n.every(Number.isFinite) && n[0] >= 0 && n[0] <= 1 && n[2] >= 0 && n[2] <= 1 ? n : null
+}
+const isPreset = (ease: string): ease is EaseId => (EASE_IDS as readonly string[]).includes(ease)
+/** Is this a curve that can be played: a built-in one, one saved in the presentation, or a cubic-bezier? */
+export const easeKnown = (ease: EaseRef, lib: MotionLib): boolean => isPreset(ease) || lib.eases.some((e) => e.id === ease) || bezierOf(ease) !== null
+/** The CSS timing function of a curve. A curve that no longer exists plays as Smooth. */
+export function easeCss(ease: EaseRef, lib: MotionLib): string {
+  if (isPreset(ease)) return EASES[ease].css
+  const saved = lib.eases.find((e) => e.id === ease)
+  if (saved) return `cubic-bezier(${saved.bezier.join(',')})`
+  const b = bezierOf(ease)
+  return b ? `cubic-bezier(${b.join(',')})` : EASES.smooth.css
+}
+/** What a curve is called in the app. */
+export function easeName(ease: EaseRef, lib: MotionLib): string {
+  if (isPreset(ease)) return EASES[ease].name
+  return lib.eases.find((e) => e.id === ease)?.name ?? (bezierOf(ease) ? 'Custom curve' : 'Smooth')
+}
 /** A knob's value for one use of a clip: the one given if it is of the right kind and in range, otherwise the clip's own. */
 export function paramOf(def: ClipDef, params: Record<string, number | string | boolean> | undefined, name: string): number | string {
   const p = def.params.find((x) => x.name === name)

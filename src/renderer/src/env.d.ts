@@ -45,7 +45,7 @@ export interface ImportPicked {
   bytes: number
 }
 export type ImportProbe =
-  | { ok: true; title: string; slides: number; how: string; clicks: boolean; canvases: number; videos: number; responsive: boolean; size: { width: number; height: number }; previews: { width: number; height: number; png: string; overflow: number }[] }
+  | { ok: true; title: string; slides: number; how: string; clicks: boolean; pressable: boolean; canvases: number; videos: number; responsive: boolean; size: { width: number; height: number }; previews: { width: number; height: number; png: string; overflow: number }[] }
   | { ok: false; error: string }
 export type ImportStartResult = { ok: true; summary: ImportSummary } | { ok: false; canceled: boolean; error: string }
 

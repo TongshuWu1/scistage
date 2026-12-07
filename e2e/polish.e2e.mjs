@@ -72,7 +72,8 @@ const railTabs = () => win.locator('.props [role=tablist] [role=tab]').evaluateA
 const panelOf = () => win.locator('.props [role=tabpanel]').getAttribute('aria-label')
 const panels = () => win.locator('.props .prop-panel').evaluateAll((els) => els.filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.dataset.panel))
 const pick = (name) => win.locator('.props [role=tablist]').getByRole('tab', { name, exact: true }).click()
-t.equal('nothing selected: the four page tabs', await railTabs(), ['Slide', 'Theme', 'Slide show', 'Presentation'])
+// Animation shows too: with nothing selected it holds the slide's "When the slide opens" (spec A3 3.2).
+t.equal('nothing selected: Animation and the four page tabs', await railTabs(), ['Animation', 'Slide', 'Theme', 'Slide show', 'Presentation'])
 await win.locator('main.canvas .comp.type-text').first().click(); await wait(150)
 const tabs = await railTabs()
 t.equal('a text box: 8 tabs', tabs, ['Object', 'Style', 'Text', 'Animation', 'Slide', 'Theme', 'Slide show', 'Presentation'])

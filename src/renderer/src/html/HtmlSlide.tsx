@@ -33,6 +33,8 @@ export interface HtmlDrawState {
   step: number | null
   /** The objects of the slide that are not on it at that click (they come later, or have left). They keep their room. */
   hidden?: string[]
+  /** Objects a trigger brings in (spec A3): hidden, but an animation can show them (no !important). */
+  waiting?: string[]
   /** How far a click has moved an object from its saved place. An object in the page flow is shifted by it (translate); a free one sits at its x/y anyway. */
   offsets?: Record<string, { x: number; y: number }>
   /** Text shown one paragraph per click: how many of its paragraphs are there. The others keep their room. */
@@ -220,6 +222,7 @@ function placement(c: Component, parent: Arrange, state: HtmlDrawState): { style
   const ghost = state.ghosts?.ids.includes(c.id) ?? false
   if (notYet || (state.editing && c.hidden) || (ghost && state.ghosts!.hide)) attrs['data-ss-hidden'] = ''
   else if (ghost) attrs['data-ss-later'] = ''
+  else if (state.waiting?.includes(c.id)) attrs['data-ss-waiting'] = ''
   return { style, attrs }
 }
 
