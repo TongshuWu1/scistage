@@ -110,6 +110,17 @@ const api = {
   /** Where the deck's code runs in this show (spec I3): a player:// address, or null. */
   presentPlayer: (slides: { id: string; markup: string }[]) => ipcRenderer.invoke('present:player', slides),
   presentCodeError: (problem: unknown) => ipcRenderer.send('present:codeError', problem),
+  presentMirror: (width: number) => ipcRenderer.send('present:mirror', width),
+  onPresentMirror: (cb: (frame: string | null, paused: boolean) => void) => {
+    const frame = (_e: unknown, f: string): void => cb(f, false)
+    const paused = (_e: unknown, p: boolean): void => cb(null, p)
+    ipcRenderer.on('present:mirrorFrame', frame)
+    ipcRenderer.on('present:mirrorPaused', paused)
+    return () => {
+      ipcRenderer.removeListener('present:mirrorFrame', frame)
+      ipcRenderer.removeListener('present:mirrorPaused', paused)
+    }
+  },
   onPresentState: (cb: (s: unknown) => void) => {
     const fn = (_e: unknown, s: unknown): void => cb(s)
     ipcRenderer.on('present:state', fn)
