@@ -145,7 +145,7 @@ export function setupMcp(o: {
                 title: deck.title,
                 theme: deck.theme.name,
                 canvas: deck.canvas,
-                slideNumbers: deck.slideNumbers,
+                footer: deck.footer,
                 currentSlideId: deck.slides[snap.slideIndex]?.id ?? null,
                 readOnly: snap.readOnly || snap.viewing !== null,
                 slides: deck.slides.map((s, i) => ({ id: s.id, number: i + 1, title: slideTitle(s), objects: s.components.length, hasNotes: s.notes.trim() !== '' }))

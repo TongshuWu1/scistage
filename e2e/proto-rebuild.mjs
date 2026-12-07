@@ -209,7 +209,7 @@ const t0 = Date.now()
 await call('get_guide')
 await call('list_commands')
 const made = json(await call('create_presentation', { title: 'RL lecture rebuilt by Claude' }))
-await call('run_commands', { label: 'Use the lecture\'s colours and fonts', commands: [{ id: 'deck.setTheme', params: { theme } }, { id: 'deck.set', params: { slideNumbers: true } }] })
+await call('run_commands', { label: 'Use the lecture\'s colours and fonts', commands: [{ id: 'deck.setTheme', params: { theme } }] })
 let slide = json(await call('get_slide', { slideId: made.firstSlideId }))
 const builders = [['Plan for today', plan], ['Why should a robot learn?', why], ['The loop', loop], ['The words, on one maze', vocab], ['The MDP', mdp]]
 const ids = []
