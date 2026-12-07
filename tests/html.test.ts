@@ -270,9 +270,9 @@ describe('deck code (spec I3, format 7)', () => {
     expect(r.ok).toBe(true)
     if (r.ok) expect(r.deck).toEqual(withCode)
   })
-  it('opens a format 5 deck as format 7, without code', () => {
+  it('opens a format 5 deck as the current format, without code', () => {
     const r = parseDeck(JSON.stringify({ ...htmlDeck, schemaVersion: 5 }))
-    expect(r.ok && r.deck.schemaVersion).toBe(7)
+    expect(r.ok && r.deck.schemaVersion).toBe(SCHEMA_VERSION)
     expect(r.ok && r.deck.code).toBeUndefined()
   })
   it('refuses script files outside assets/', () => {

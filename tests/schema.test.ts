@@ -49,11 +49,11 @@ describe('deck format', () => {
     if (!r.ok) expect(r.error).toMatch(/Not valid JSON/)
   })
 
-  it('opens a format 6 file (clicks as clips, no deck code) as format 7 with its clicks unchanged', () => {
+  it('opens a format 6 file (clicks as clips, no deck code) as the current format with its clicks unchanged', () => {
     const six = { ...sampleDeck, schemaVersion: 6, slides: sampleDeck.slides.map((sl, i) => (i === 0 ? { ...sl, beats: [{ id: 'c1', items: [{ id: 'i1', target: sl.components[0]!.id, clip: 'fade-in', at: 0 }] }] } : sl)) }
     const r = parseDeck(JSON.stringify(six))
     if (!r.ok) throw new Error(r.error)
-    expect(r.deck.schemaVersion).toBe(7)
+    expect(r.deck.schemaVersion).toBe(SCHEMA_VERSION)
     expect(r.deck.slides[0]!.beats).toEqual(six.slides[0]!.beats)
     expect(r.deck.code).toBeUndefined()
   })
