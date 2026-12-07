@@ -12,6 +12,7 @@ import {
   registerAssetScheme,
   type ImportedAsset
 } from './assets'
+import { altGuard } from './altGuard'
 import { setupUpdater } from './updater'
 import { setupPresenting } from './present'
 import { setupHtmlExport } from './exportHtml'
@@ -144,6 +145,15 @@ function createWindow(): BrowserWindow {
   })
   if (b.maximized) win.maximize()
   win.once('ready-to-show', () => win.show())
+
+  // Alt+drag on the stage must not leave the menu bar focused on Windows (see altGuard).
+  const alt = altGuard()
+  win.webContents.on('ipc-message', (_e, channel, on: unknown) => {
+    if (channel === 'stage:dragging') alt.setDragging(on === true)
+  })
+  win.webContents.on('before-input-event', (e, input) => {
+    if (alt.swallow(input)) e.preventDefault()
+  })
 
   // Block navigation away from the app and open external links in the system browser.
   win.webContents.on('will-navigate', (e) => e.preventDefault())
