@@ -2,7 +2,7 @@
 // as Node), talks MCP over stdio to a real MCP client here, and edits the presentation open in the real app.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -245,9 +245,10 @@ t.ok('…in the box given', await until(() => JSON.stringify(objectsNow().find((
 r = await call(client, 'add_image', { slideId: firstSlide, data: PNG, mime: 'image/jpeg' })
 t.ok('add_image: data that is not what mime says is refused', r.isError && /first bytes/.test(textOf(r)), textOf(r))
 
-const figures = mkdtempSync(join(tmpdir(), 'scistage-figures-'))
-const privateDir = mkdtempSync(join(tmpdir(), 'scistage-private-'))
-const extra = mkdtempSync(join(tmpdir(), 'scistage-extra-'))
+// Real paths, as SciStage shows and stores them (a temp folder can be a short 8.3 name on Windows).
+const figures = realpathSync.native(mkdtempSync(join(tmpdir(), 'scistage-figures-')))
+const privateDir = realpathSync.native(mkdtempSync(join(tmpdir(), 'scistage-private-')))
+const extra = realpathSync.native(mkdtempSync(join(tmpdir(), 'scistage-extra-')))
 writeFileSync(join(figures, 'fig3_results.png'), Buffer.concat([Buffer.from(PNG, 'base64'), Buffer.from('fig3')]))
 writeFileSync(join(figures, 'photo.png'), Buffer.concat([Buffer.from(PNG, 'base64'), Buffer.from('x')]))
 writeFileSync(join(figures, 'clip.mp4'), readFileSync(join(root, 'e2e', 'fixtures', 'clip.mp4')))
