@@ -6,7 +6,10 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { createJiti } from 'jiti'
 import { checker, fixture, launchApp, launchBrowser, outputDir } from './helpers.mjs'
+
+const { unchangedExport } = await createJiti(import.meta.url).import('../src/core/playerDoc.ts')
 
 const t = checker('docexport')
 const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
@@ -16,6 +19,25 @@ mkdirSync(join(dir, 'assets'), { recursive: true })
 const file = join(dir, 'HTML deck.scistage')
 copyFileSync(fixture('html-deck.scistage'), file)
 const deck = JSON.parse(readFileSync(file, 'utf8'))
+
+// The same deck with code, as an import of Tony's RL deck has: the code looks up ids the import took out of
+// the frame (codeStubs: #parts, #count), adds what it makes to them and to a slide, and listens for keys on the
+// document, which SciStage keeps for itself.
+const codeDir = join(library, 'Deck with code')
+mkdirSync(join(codeDir, 'assets'), { recursive: true })
+const codeFile = join(codeDir, 'Deck with code.scistage')
+const { SCHEMA_VERSION } = await createJiti(import.meta.url).import('../src/core/schema.ts')
+const deckCode = [
+  "const parts = document.getElementById('parts')",
+  "const made = document.createElement('div'); made.id = 'code-made-part'; parts.appendChild(made)",
+  "document.getElementById('count').textContent = '2'",
+  "const card = document.querySelector('[data-ss-id=\"card-a\"]')",
+  "const mark = document.createElement('span'); mark.id = 'code-made'; mark.textContent = ' (made by code)'; card.appendChild(mark)",
+  "document.addEventListener('keydown', () => { window.deckKeys = (window.deckKeys || 0) + 1 })",
+  "window.entered = []; scistage.onEnter((n) => window.entered.push(n))"
+].join('\n')
+writeFileSync(codeFile, JSON.stringify({ ...deck, schemaVersion: SCHEMA_VERSION, title: 'Deck with code', code: [{ id: 'code-1', name: 'Inline script 1', text: deckCode }], codeStubs: ['parts', 'count', 'prev', 'next'] }))
+for (const f of ['photo.png', 'clip.mp4']) if (existsSync(join(dir, 'assets', f))) copyFileSync(join(dir, 'assets', f), join(codeDir, 'assets', f))
 
 // A low size limit, so the app asks each time: one file first, then a folder.
 const s = await launchApp({ SCISTAGE_EXPORT_LIMIT_MB: '0.01' }, { library, home: true })
@@ -91,6 +113,25 @@ await win.waitForFunction(() => /Exported a folder|Could not/.test(document.quer
 t.match('status after folder export', await s.status(), /^Exported a folder/)
 const folderPage = existsSync(join(folder, 'index.html')) ? readFileSync(join(folder, 'index.html'), 'utf8') : ''
 t.ok('the folder\'s page is the same deck, with files beside it', folderPage.includes('id="ss-deck"') && existsSync(join(folder, 'fonts')) && !folderPage.includes('type="application/octet-stream"'))
+t.ok('one file with every file inline: the page reads as unchanged on re-import', !page.includes('type="application/octet-stream"') && unchangedExport(page))
+t.equal('an edited page does not', unchangedExport(page.replace('data-ss-id="card-a"', 'data-ss-id="card-a" title="edited"')), false)
+
+// The deck with code: one file and a folder.
+await s.stubOpen([codeFile]); await s.menu('open')
+await win.waitForFunction(() => document.title.includes('Deck with code') || !!document.querySelector('.thumb'), null, { timeout: 10000 }).catch(() => undefined)
+await wait(800)
+const codeOne = join(outDir, 'code.html')
+await s.stubMessageBox(1); await s.stubSave(codeOne); await s.menu('exportHtml')
+await win.waitForFunction(() => /Exported one|Could not/.test(document.querySelector('.status')?.textContent ?? ''), null, { timeout: 30000 }).catch(() => undefined)
+const codePage = existsSync(codeOne) ? readFileSync(codeOne, 'utf8') : ''
+const order = ['id="ss-player"', 'id="ss-runtime"', 'id="ss-before-code"', "getElementById('parts')"].map((x) => codePage.lastIndexOf(x))
+t.ok('code deck: the runtime comes before the deck\'s code', order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])))
+t.ok('code deck: its one file reads as unchanged too', unchangedExport(codePage))
+const codeFolder = mkdtempSync(join(outDir, 'code-folder-'))
+await s.stubMessageBox(0); await s.stubOpen([codeFolder]); await s.menu('exportHtml')
+await win.waitForFunction(() => /Exported a folder/.test(document.querySelector('.status')?.textContent ?? ''), null, { timeout: 30000 }).catch(() => undefined)
+const codeFolderPage = existsSync(join(codeFolder, 'index.html')) ? readFileSync(join(codeFolder, 'index.html'), 'utf8') : ''
+t.ok('code deck: the folder\'s page has the runtime too', codeFolderPage.includes('id="ss-runtime"'))
 t.equal('no errors in the editor', s.errors, [])
 await s.close()
 
@@ -149,6 +190,30 @@ const folderRoots = await tab.evaluate(() => [...document.querySelectorAll('[dat
 t.equal('folder: the markup is what the editor draws', await comparable(folderRoots), editorCanon)
 t.ok('folder: the deck\'s controls show', await tab.evaluate(() => !!document.querySelector('ss-ui')?.shadowRoot?.querySelector('.sc-controls, .sc-line')))
 t.equal('folder: no errors in the page', errors, [])
+
+// ---------- 6. the deck's code runs in the page (spec I 7.2): no errors, what it makes is there, navigation is SciStage's
+for (const [name, url] of [['one file', pathToFileURL(codeOne).href], ['folder', pathToFileURL(join(codeFolder, 'index.html')).href]]) {
+  const codeErrors = []
+  const warn = []
+  const p = await context.newPage()
+  await p.setViewportSize({ width: 1440, height: 900 })
+  p.on('pageerror', (e) => codeErrors.push(e.message))
+  p.on('console', (m) => { if (m.type() === 'error') codeErrors.push(m.text()); if (m.type() === 'warning') warn.push(m.text()) })
+  await p.goto(url)
+  await p.waitForFunction(() => document.documentElement.dataset.ssSlide === '1', null, { timeout: 10000 }).catch(() => undefined)
+  await p.waitForTimeout(300)
+  t.equal(`${name}: no errors from the deck's code`, codeErrors, [])
+  t.equal(`${name}: what the code made is there (in a slide, and in a stub)`, await p.evaluate(() => [document.getElementById('code-made')?.closest('[data-ss-root]')?.dataset.ssSlide ?? null, !!document.getElementById('code-made-part'), document.getElementById('count')?.textContent ?? null]), [deck.slides.find((x) => JSON.stringify(x).includes('"card-a"')).id, true, '2'])
+  await p.keyboard.press('ArrowRight'); await p.waitForTimeout(150)
+  for (let i = 0; i < 10 && (await p.evaluate(() => document.documentElement.dataset.ssSlide)) === '1'; i++) { await p.keyboard.press('ArrowRight'); await p.waitForTimeout(100) }
+  t.equal(`${name}: the arrow keys still move the show`, await p.evaluate(() => document.documentElement.dataset.ssSlide), '2')
+  t.equal(`${name}: the deck's own key listener on the document is never called, and it hears ss:enter`, await p.evaluate(() => [window.deckKeys ?? 0, window.entered]), [0, [0, 1]])
+  await p.keyboard.press('Home'); await p.waitForTimeout(150)
+  for (let i = 0; i < 10 && (await p.evaluate(() => document.documentElement.dataset.ssSlide)) === '1'; i++) { await p.mouse.click(700, 450); await p.waitForTimeout(150) }
+  t.equal(`${name}: a click still moves the show`, await p.evaluate(() => document.documentElement.dataset.ssSlide), '2')
+  t.equal(`${name}: nothing was reported missing`, warn.filter((w) => /Deck code/.test(w)), [])
+  await p.close()
+}
 await browser.close()
 
 t.finish()
