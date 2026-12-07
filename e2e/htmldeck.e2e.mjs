@@ -94,6 +94,7 @@ t.ok('it is marked as the deck’s own code, live in the show (C2.4)', await unt
 await win.getByRole('tab', { name: 'Objects', exact: true }).click()
 await win.waitForSelector('.objects-list')
 t.equal('the Objects list says the same on its row, and only there', await win.locator('.objects-list .object-row').filter({ has: win.locator('.object-code') }).evaluateAll((rows) => rows.map((r) => [r.dataset.object, r.querySelector('.object-code').textContent.trim()])), [['canvas-2', 'Original code']])
+await win.screenshot({ path: join(outputDir, 'html-deck-objects.png') })
 await win.getByRole('tab', { name: 'Slides', exact: true }).click()
 t.equal("SciStage's own object on the slide is drawn by the stage as always", await win.locator('main.canvas .comp.type-line').count(), 1)
 

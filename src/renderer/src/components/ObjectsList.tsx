@@ -179,7 +179,7 @@ export function ObjectsList(props: ObjectsListProps): React.JSX.Element {
             aria-level={r.depth + 1}
             aria-expanded={isGroup ? unfolded : undefined}
             data-object={c.id}
-            className={'object-row' + (selected ? ' selected' : '') + (c.hidden ? ' is-hidden' : '') + (c.locked ? ' is-locked' : '') + (drop?.id === c.id ? (drop.after ? ' drop-after' : ' drop-before') : '') + (drag?.id === c.id ? ' dragging' : '')}
+            className={'object-row' + (isOriginalCode(c) ? ' has-code' : '') + (selected ? ' selected' : '') + (c.hidden ? ' is-hidden' : '') + (c.locked ? ' is-locked' : '') + (drop?.id === c.id ? (drop.after ? ' drop-after' : ' drop-before') : '') + (drag?.id === c.id ? ' dragging' : '')}
             style={{ paddingLeft: 6 + r.depth * 16 }}
             draggable={!disabled && !editing}
             onClick={(e) => click(e, r)}
