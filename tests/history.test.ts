@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { commit, initHistory, redo, undo } from '@core/history'
+import { commit, initHistory, redo, redoLabel, undo, undoLabel } from '@core/history'
 import { fixture } from './fixture'
 
 const v = (n: number) => ({ ...fixture, title: `v${n}` })
@@ -46,5 +46,21 @@ describe('undo history', () => {
   it('ignores a commit that changes nothing', () => {
     const h = initHistory(fixture)
     expect(commit(h, fixture)).toBe(h)
+  })
+
+  it('remembers what each step was, for the Undo and Redo tooltips', () => {
+    let h = commit(initHistory(v(1)), v(2), null, 1000, 'Add slide')
+    h = commit(h, v(3), 'k', 2000, 'Move objects')
+    h = commit(h, v(4), 'k', 2100, 'Move objects') // merged into the step before
+    expect([h.past.length, undoLabel(h), redoLabel(h)]).toEqual([2, 'Move objects', null])
+    h = undo(h)
+    expect([undoLabel(h), redoLabel(h)]).toEqual(['Add slide', 'Move objects'])
+    h = undo(h)
+    expect([undoLabel(h), redoLabel(h)]).toEqual([null, 'Add slide'])
+    h = redo(h)
+    expect([undoLabel(h), redoLabel(h)]).toEqual(['Add slide', 'Move objects'])
+    h = commit(h, v(5))
+    expect([undoLabel(h), redoLabel(h)]).toEqual([null, null])
+    expect(h.pastLabels).toEqual(['Add slide', null])
   })
 })

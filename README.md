@@ -111,6 +111,8 @@ Older projects kept the deck in `project.json`. Opening one (File > Open, file t
 
 ```
 src/core/      file format (Zod schema), click steps, editing helpers, undo history, snapping; no Electron or DOM code
+               commands.ts: every change to a presentation is a named, checked command (objects.update, slides.add, …);
+               the app's menus, shortcuts and mouse edits all go through them
 src/main/      Electron main process: window, menus, native dialogs, file I/O, updater
 src/preload/   the small API the page is allowed to call
 src/renderer/  React UI: editor, slide stage, presenter

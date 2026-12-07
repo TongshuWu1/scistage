@@ -1,33 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { serializeDeck, type Component, type Deck } from '@core/schema'
+import { serializeDeck, type Component, type Deck, type Layout } from '@core/schema'
 import { blankDeck, type SlideLayout } from '@core/sample'
 import { retryDelayMs, UNTITLED, type OpenResult, type PresInfo } from '@core/library'
 import { next, prev, maxStep, type Position } from '@core/steps'
-import { commit, initHistory, redo, undo, type History } from '@core/history'
+import { commit, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
 import { boundsOf, moveBy, setBounds } from '@core/geometry'
-import { align, distribute, type AlignMode } from '@core/arrange'
+import type { AlignMode } from '@core/arrange'
+import { runCommand, type CommandId, type CommandOutcome, type ParamsOf, type ResultOf } from '@core/commands'
 import { Component as ComponentSchema, SHAPES } from '@core/schema'
 import { cropFromBox, fitInsideSlide, uncroppedFrame } from '@core/assets'
 import { themeRef } from '@core/theme'
 import { ThemeContext } from './components/Theme'
-import {
-  addComponent,
-  addMedia,
-  groupItems,
-  newId,
-  pasteItems,
-  removeItems,
-  reorderItems,
-  replaceItems,
-  scopeItems,
-  setScopeItems,
-  ungroupItems,
-  addSlide,
-  duplicateSlide,
-  moveSlide,
-  removeSlide
-} from '@core/edit'
+import { replaceItems, scopeItems, setScopeItems, starterObject } from '@core/edit'
 import type { ImportedAsset, MenuAction, PresentBroadcast, UpdateStatus } from './env'
 import type { Intent } from '@core/present'
 import { NotesPane } from './components/Notes'
@@ -126,16 +111,38 @@ export function App(): React.JSX.Element {
   /** The one selected object, or null when none or several are selected. */
   const selected = selectedItems.length === 1 ? selectedItems[0]! : null
 
-  /** Apply an edit. Edits sharing a key within a second (typing, nudging) merge into one undo step. */
-  const edit = useCallback((d: Deck, key: string | null = null): void => {
+  /**
+   * The one way the deck changes: run a command from src/core/commands.ts. The command is checked, run,
+   * and its result checked again; then it becomes one undo step, and autosave picks it up.
+   * If anything is wrong nothing changes, and the status bar says why.
+   * `key`: commands with the same key within a second (typing, nudging, dragging a number) are one undo step.
+   */
+  const execute = useCallback(<K extends CommandId>(id: K, params: ParamsOf<K>, opts: { source?: 'user' | 'ai' | 'script'; label?: string; key?: string | null } = {}): CommandOutcome<ResultOf<K>> => {
     // A version that is only being looked at cannot be changed.
-    if (!previewRef.current) setHist((h) => commit(h, d, key))
+    const viewing = previewRef.current
+    const r: CommandOutcome<ResultOf<K>> = viewing ? { ok: false, error: `Viewing ${viewing.entry.kind === 'manual' ? `V${viewing.entry.n}` : 'an automatic version'}. Restore it to edit.` } : runCommand(histRef.current.present, id, params)
+    if (!r.ok) {
+      setStatus({ kind: viewing ? 'info' : 'error', text: r.error })
+      return r
+    }
+    // Kept in the ref at once, so that a second command in the same moment builds on this one.
+    const next = commit(histRef.current, r.deck, opts.key ?? null, Date.now(), opts.label ?? r.title)
+    histRef.current = next
+    setHist(next)
+    return r
   }, [])
 
-  /** Replace the objects in scope. */
-  const commitItems = (next: Component[], key: string | null = null): void => edit(setScopeItems(deck, slide.id, entered, next), key)
+  /** For the Design panel only, which still hands over a whole deck. The Properties panel replaces it. */
+  const edit = useCallback((d: Deck, key: string | null = null): void => {
+    if (!previewRef.current) setHist((h) => commit(h, d, key, Date.now(), 'Change design'))
+  }, [])
+
+  /** What every command here is told: the slide, and the group being edited if there is one. */
+  const scope = { slideId: slide.id, ...(entered ? { groupId: entered } : {}) }
   /** Swap in changed versions of some objects in scope. */
-  const changeItems = (changed: Component[], key: string | null = null): void => commitItems(replaceItems(items, changed), key)
+  const changeItems = (changed: Component[], key: string | null = null): void => {
+    if (changed.length > 0) execute('objects.replace', { ...scope, objects: changed }, { key })
+  }
 
   // ---- app-level wiring ----------------------------------------------------
 
@@ -387,7 +394,7 @@ export function App(): React.JSX.Element {
     setRenaming(null)
     const title = text.replace(/\s+/g, ' ').trim()
     if (!title || title === deck.title) return
-    edit({ ...deck, title })
+    if (!execute('deck.set', { title }).ok) return
     void window.scistage.renamePresentation(title).then((info) => info && setPres(info))
   }
 
@@ -544,12 +551,12 @@ export function App(): React.JSX.Element {
   }
 
   const insert = (type: 'text' | 'latex'): void => {
-    const r = addComponent(deck, slide.id, type)
-    edit(r.deck)
+    const r = execute('objects.add', { slideId: slide.id, objects: [starterObject(type)] }, { label: type === 'text' ? 'Add text' : 'Add equation' })
+    if (!r.ok) return
     setEnteredGroupId(null)
-    setSelectedId(r.id)
+    setSelectedId(r.result.ids[0]!)
     setEditingSeed('')
-    if (type === 'text') setEditingId(r.id)
+    if (type === 'text') setEditingId(r.result.ids[0]!)
     else setFocusToken((t) => t + 1)
   }
 
@@ -562,17 +569,22 @@ export function App(): React.JSX.Element {
     const slideId = slide.id
     const sizes = await Promise.all(assets.map((a) => measureMedia(a.kind, a.src)))
     // The deck may have changed while the files were being read.
-    let d = live.current.deck
+    const d = live.current.deck
     if (!d.slides.some((s) => s.id === slideId)) return
-    let lastId: string | null = null
-    assets.forEach((a, i) => {
-      const r = addMedia(d, slideId, a.kind, a.src, fitInsideSlide(sizes[i]!, d.canvas))
-      d = r.deck
-      lastId = r.id
-    })
-    edit(d)
+    // Several files of the same shape would land exactly on each other, so each steps a little further.
+    const boxes: Layout[] = []
+    for (const size of sizes) {
+      const box = fitInsideSlide(size, d.canvas)
+      while (boxes.some((b) => b.x === box.x && b.y === box.y)) {
+        box.x += 40
+        box.y += 40
+      }
+      boxes.push(box)
+    }
+    const r = execute('objects.add', { slideId, objects: assets.map((a, i) => ({ type: a.kind, layout: boxes[i]!, props: { src: a.src } })) }, { label: assets.length === 1 ? `Add ${assets[0]!.kind === 'image' ? 'picture' : 'video'}` : 'Add media' })
+    if (!r.ok) return
     setEnteredGroupId(null)
-    setSelectedId(lastId)
+    setSelectedId(r.result.ids.at(-1) ?? null)
   }
 
   /** Returns true if something was inserted. Errors go to the status bar; a cancelled dialog is silent. */
@@ -685,15 +697,13 @@ export function App(): React.JSX.Element {
   }
 
   const insertSlide = (layout: SlideLayout = 'content'): void => {
-    const r = addSlide(deck, index, layout)
-    edit(r.deck)
-    goToSlide(r.index)
+    const r = execute('slides.add', { afterSlideId: slide.id, layout })
+    if (r.ok) goToSlide(r.result.index)
   }
 
   const deleteSelected = (): void => {
     if (selectedItems.length === 0) return
-    commitItems(removeItems(items, selectedIds))
-    setSelectedIds([])
+    if (execute('objects.delete', { ...scope, ids: selectedItems.map((c) => c.id) }).ok) setSelectedIds([])
   }
   const toSlide = (list: Component[]): Component[] => list.map((c) => moveBy(c, origin.x, origin.y))
   const copySelected = (): void => {
@@ -705,20 +715,19 @@ export function App(): React.JSX.Element {
   /** Add copies of objects given in slide coordinates. They get new ids and are shifted together. */
   const paste = (sources: Component[] = clipboard.current): void => {
     if (sources.length === 0) return
-    const r = pasteItems(deck, items, sources.map((c) => moveBy(c, -origin.x, -origin.y)))
-    commitItems(r.items)
-    setSelectedIds(r.ids)
+    const r = execute('objects.add', { ...scope, objects: sources.map((c) => moveBy(c, -origin.x, -origin.y)) }, { label: sources === clipboard.current ? 'Paste' : 'Duplicate' })
+    if (r.ok) setSelectedIds(r.result.ids)
   }
   /** A picture or media file on the system clipboard comes first; otherwise the objects copied inside SciStage. */
   const pasteAny = async (): Promise<void> => {
     if (!(await insertFrom(window.scistage.pasteMedia()))) live.current.paste()
   }
   const reorder = (to: 'front' | 'back' | 'forward' | 'backward'): void => {
-    if (selectedItems.length > 0) commitItems(reorderItems(items, selectedIds, to))
+    if (selectedItems.length > 0) execute('objects.reorder', { ...scope, ids: selectedItems.map((c) => c.id), to })
   }
   const nudge = (dx: number, dy: number): void => {
     if (selectedItems.length === 0) return
-    changeItems(selectedItems.map((c) => moveBy(c, dx, dy)), `${selectedIds.join(',')}:nudge`)
+    execute('objects.move', { ...scope, ids: selectedItems.map((c) => c.id), dx, dy }, { key: `${selectedIds.join(',')}:nudge` })
   }
   const toggleText = (key: 'bold' | 'italic'): void => {
     const texts = selectedItems.filter((c) => c.type === 'text' || c.type === 'shape')
@@ -733,25 +742,23 @@ export function App(): React.JSX.Element {
   /** One object is aligned to the slide, several to each other. */
   const alignSelected = (mode: AlignMode): void => {
     if (selectedItems.length === 0) return
-    const moved = align(toSlide(selectedItems), mode, deck.canvas).map((c) => moveBy(c, -origin.x, -origin.y))
-    changeItems(moved)
+    execute('objects.align', { ...scope, ids: selectedItems.map((c) => c.id), mode })
   }
   const distributeSelected = (axis: 'horizontal' | 'vertical'): void => {
-    if (selectedItems.length >= 3) changeItems(distribute(selectedItems, axis))
+    if (selectedItems.length >= 3) execute('objects.distribute', { ...scope, ids: selectedItems.map((c) => c.id), axis })
   }
   const canGroup = entered === null && selectedItems.length >= 2
   const canUngroup = entered === null && selectedItems.some((c) => c.type === 'group')
   const groupSelected = (): void => {
     if (!canGroup) return
-    const r = groupItems(deck, items, selectedIds)
-    commitItems(r.items)
-    setSelectedId(r.id)
+    const r = execute('objects.group', { slideId: slide.id, ids: selectedItems.map((c) => c.id) })
+    if (r.ok) setSelectedId(r.result.id)
   }
   const ungroupSelected = (): void => {
     if (!canUngroup) return
-    const r = ungroupItems(items, selectedIds)
-    commitItems(r.items)
-    setSelectedIds([...selectedIds.filter((id) => r.items.some((c) => c.id === id)), ...r.ids])
+    const groups = selectedItems.filter((c) => c.type === 'group').map((c) => c.id)
+    const r = execute('objects.ungroup', { slideId: slide.id, ids: groups })
+    if (r.ok) setSelectedIds([...selectedIds.filter((id) => !groups.includes(id)), ...r.result.ids])
   }
   const selectAll = (): void => setSelectedIds(items.map((c) => c.id))
 
@@ -765,10 +772,11 @@ export function App(): React.JSX.Element {
   const draw = (d: Drawn): void => {
     setTool(null)
     setStatus(null)
-    const base = d.kind === 'shape' ? { id: newId('shape', deck), type: 'shape', layout: d.box, props: { shape: d.shape, fill: themeRef('accent1'), color: themeRef('onAccent'), stroke: { color: themeRef('text'), width: 0 } } } : { id: newId('line', deck), type: 'line', props: { points: d.points, endCap: d.arrow ? 'arrow' : 'none', stroke: { color: themeRef('text') } } }
+    // The id here is only a stand-in so that the drawing can be checked and moved; the command gives the real one.
+    const base = d.kind === 'shape' ? { id: 'new', type: 'shape', layout: d.box, props: { shape: d.shape, fill: themeRef('accent1'), color: themeRef('onAccent'), stroke: { color: themeRef('text'), width: 0 } } } : { id: 'new', type: 'line', props: { points: d.points, endCap: d.arrow ? 'arrow' : 'none', stroke: { color: themeRef('text') } } }
     const comp = moveBy(ComponentSchema.parse(base), -origin.x, -origin.y)
-    commitItems([...items, comp])
-    setSelectedId(comp.id)
+    const r = execute('objects.add', { ...scope, objects: [comp], avoidOverlap: false }, { label: d.kind === 'shape' ? 'Draw shape' : d.arrow ? 'Draw arrow' : 'Draw line' })
+    if (r.ok) setSelectedId(r.result.ids[0]!)
   }
   const startEdit = (id: string, seed = ''): void => {
     const c = items.find((x) => x.id === id)
@@ -792,19 +800,21 @@ export function App(): React.JSX.Element {
   }
 
   const slideDuplicate = (i: number): void => {
-    const r = duplicateSlide(deck, i)
-    edit(r.deck)
-    goToSlide(r.index)
+    const s = deck.slides[i]
+    const r = s && execute('slides.duplicate', { slideId: s.id })
+    if (r?.ok) goToSlide(r.result.index)
   }
   const slideDelete = (i: number): void => {
-    if (deck.slides.length <= 1) return
-    edit(removeSlide(deck, i))
-    goToSlide(Math.max(0, i - 1))
+    const s = deck.slides[i]
+    if (!s || deck.slides.length <= 1) return
+    const r = execute('slides.delete', { slideId: s.id })
+    if (r.ok) goToSlide(r.result.index)
   }
   const slideMove = (i: number, to: number): void => {
-    const r = moveSlide(deck, i, to)
-    edit(r.deck)
-    goToSlide(r.index)
+    const s = deck.slides[i]
+    if (!s || to === i || to < 0 || to >= deck.slides.length) return
+    const r = execute('slides.move', { slideId: s.id, toIndex: to })
+    if (r.ok) goToSlide(r.result.index)
   }
 
   const present = (from: number): void => {
@@ -1338,8 +1348,8 @@ export function App(): React.JSX.Element {
         <IconButton size={32} label="Draw a line" icon={<IconLine />} selected={tool?.kind === 'line' && !tool.arrow} onClick={actions.addLine} />
         <IconButton size={32} label="Draw an arrow" icon={<IconArrow />} selected={tool?.kind === 'line' && tool.arrow} onClick={actions.addArrow} />
         <span className="sep" />
-        <IconButton size={32} label="Undo" shortcut="Ctrl+Z" icon={<IconUndo />} disabled={hist.past.length === 0} onClick={doUndo} />
-        <IconButton size={32} label="Redo" shortcut="Ctrl+Y" icon={<IconRedo />} disabled={hist.future.length === 0} onClick={doRedo} />
+        <IconButton size={32} label={undoLabel(hist) ? `Undo: ${undoLabel(hist)}` : 'Undo'} shortcut="Ctrl+Z" icon={<IconUndo />} disabled={hist.past.length === 0} onClick={doUndo} />
+        <IconButton size={32} label={redoLabel(hist) ? `Redo: ${redoLabel(hist)}` : 'Redo'} shortcut="Ctrl+Y" icon={<IconRedo />} disabled={hist.future.length === 0} onClick={doRedo} />
         <span className="sep" />
         <Button
           size={32}
@@ -1456,7 +1466,7 @@ export function App(): React.JSX.Element {
           </div>
           <NotesPane
             value={slide.notes}
-            onChange={(notes) => edit({ ...deck, slides: deck.slides.map((x) => (x.id === slide.id ? { ...x, notes } : x)) }, `${slide.id}:notes`)}
+            onChange={(notes) => execute('slides.set', { slideId: slide.id, notes }, { key: `${slide.id}:notes`, label: 'Edit notes' })}
           />
         </main>
 

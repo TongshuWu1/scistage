@@ -1,4 +1,4 @@
-import { allIds, Component as ComponentSchema, type Component, type Deck, type GroupComponent, type Layout, type Slide } from './schema'
+import { allIds, Component as ComponentSchema, type Component, type Deck, type GroupComponent, type LatexComponent, type Layout, type Slide, type TextComponent } from './schema'
 import { groupChildren, makeGroup, refitGroup } from './arrange'
 import { boundsOf, moveBy, setBounds } from './geometry'
 import { layoutComponents, type SlideLayout } from './sample'
@@ -11,7 +11,7 @@ function usedIds(deck: Deck): Set<string> {
 }
 
 /** Returns a function that hands out ids not used in the deck (and not handed out before). */
-function idMaker(deck: Deck): (prefix: string) => string {
+export function idMaker(deck: Deck): (prefix: string) => string {
   const used = usedIds(deck)
   return (prefix) => {
     let n = 1
@@ -31,7 +31,7 @@ function mapSlide(deck: Deck, slideId: string, fn: (s: Slide) => Slide): Deck {
 }
 
 const PREFIX: Record<Component['type'], string> = { text: 'text', latex: 'eq', image: 'image', video: 'video', shape: 'shape', line: 'line', group: 'group' }
-const prefixOf = (c: Component): string => PREFIX[c.type]
+export const prefixOf = (c: { type: Component['type'] }): string => PREFIX[c.type]
 
 /** Move a position diagonally until it is not exactly on top of an existing object. */
 function cascade(existing: Component[], x: number, y: number): { x: number; y: number } {
@@ -56,25 +56,23 @@ export function setLayout(deck: Deck, slideId: string, compId: string, layout: L
   }))
 }
 
+/** A new text box or equation as Insert makes it, without an id yet. */
+export function starterObject(type: 'text' | 'latex'): Omit<TextComponent, 'id'> | Omit<LatexComponent, 'id'> {
+  return type === 'latex'
+    ? { type: 'latex', layout: { x: 460, y: 440, w: 1000, h: 200 }, step: 0, props: { latex: 'E = mc^2', fontSize: 72, color: themeRef('text') } }
+    : {
+        type: 'text',
+        layout: { x: 460, y: 480, w: 1000, h: 120 },
+        step: 0,
+        props: { content: [], fontSize: 40, bold: false, italic: false, font: 'sans', color: themeRef('text'), align: 'left', valign: 'top', autofit: 'none' }
+      }
+}
+
 export function addComponent(deck: Deck, slideId: string, type: 'text' | 'latex'): { deck: Deck; id: string } {
   const id = newId(type === 'latex' ? 'eq' : 'text', deck)
   const existing = deck.slides.find((s) => s.id === slideId)?.components ?? []
-  const comp: Component =
-    type === 'latex'
-      ? {
-          id,
-          type: 'latex',
-          layout: { ...cascade(existing, 460, 440), w: 1000, h: 200 },
-          step: 0,
-          props: { latex: 'E = mc^2', fontSize: 72, color: themeRef('text') }
-        }
-      : {
-          id,
-          type: 'text',
-          layout: { ...cascade(existing, 460, 480), w: 1000, h: 120 },
-          step: 0,
-          props: { content: [], fontSize: 40, bold: false, italic: false, font: 'sans', color: themeRef('text'), align: 'left', valign: 'top', autofit: 'none' }
-        }
+  const start = starterObject(type)
+  const comp = { ...start, id, layout: { ...start.layout, ...cascade(existing, start.layout.x, start.layout.y) } } as Component
   return { deck: mapSlide(deck, slideId, (s) => ({ ...s, components: [...s.components, comp] })), id }
 }
 
@@ -96,7 +94,7 @@ export function pasteComponent(deck: Deck, slideId: string, source: Component): 
 }
 
 /** A copy with fresh ids, including everything inside groups. */
-function reId(c: Component, make: (prefix: string) => string): Component {
+export function reId(c: Component, make: (prefix: string) => string): Component {
   const id = make(prefixOf(c))
   return c.type === 'group' ? { ...c, id, children: c.children.map((k) => reId(k, make)) } : { ...c, id }
 }
@@ -215,7 +213,8 @@ export function duplicateSlide(deck: Deck, index: number): { deck: Deck; index: 
   const copy: Slide = {
     ...source,
     id: make('slide'),
-    components: source.components.map((c) => ({ ...c, id: make(prefixOf(c)) }) as Component)
+    // Everything inside groups gets a new id too: an id may be used only once in a presentation.
+    components: source.components.map((c) => reId(c, make))
   }
   const slides = [...deck.slides]
   slides.splice(index + 1, 0, copy)
