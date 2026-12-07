@@ -8,6 +8,12 @@ export { AssetRef }
 
 /** Current on-disk format version. Bump it and add a migration when the format changes. */
 export const SCHEMA_VERSION = 10
+/**
+ * The format in which clicks may animate objects of imported HTML slides inside groups, and the "classes"
+ * clip came in (spec I 8). Nothing changes in a file below it, but an older SciStage must refuse such a
+ * file rather than show every nested object at once. The number is the next free one when this merges.
+ */
+export const NESTED_TARGETS_FORMAT = 8
 /** The format in which clicks became lists of clips (slide.beats) and objects lost their `step` number. Every older file, 3 or 5, still has steps. */
 export const BEATS_FORMAT = 6
 
@@ -342,7 +348,7 @@ export const EASE_IDS = ['smooth', 'slowDown', 'speedUp', 'linear', 'overshoot',
  */
 export const ClipUse = z.object({
   id,
-  /** The id of a top-level object of the slide (a group counts as one object). */
+  /** The id of a top-level object of the slide (a group counts as one object), or of an object of an imported HTML slide at any depth (spec I 8). */
   target: id,
   /** A built-in clip's id. */
   clip: z.string().min(1),
@@ -564,7 +570,7 @@ export function parseDeck(text: string): ParseResult {
     // deck with code instead of opening it and autosaving it without the code.
     // Format 5 (HTML decks) only added optional fields to 3 and still had `step` numbers, and 4 was never used,
     // so the step to clicks runs for every file below 6.
-    // Above 6 every format only adds optional fields (triggers, spec A3, among them): the number
+    // Above 6 every format only adds optional fields or allows more (8: nested targets, spec I 8; 7: deck code, I3; triggers, spec A3, among them): the number
     // goes up so that an older SciStage refuses such a file instead of opening it and autosaving it without them.
     if (typeof v === 'number' && v >= 1 && v < SCHEMA_VERSION) {
       let r = raw as Record<string, unknown>

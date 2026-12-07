@@ -209,6 +209,7 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .ord-name svg { flex: none; color: var(--text-muted); }
 .ord .ord-name { gap: 0; }
 .ord-name svg { margin-right: 4px; }
+.ord-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; padding: 2px 0; }
 .ord-obj { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ord-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; padding: 3px 0; }
 .ord-clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-muted); margin-top: 2px; }
