@@ -7,7 +7,7 @@ import { Arrange, HtmlIdentity } from './html'
 export { AssetRef }
 
 /** Current on-disk format version. Bump it and add a migration when the format changes. */
-export const SCHEMA_VERSION = 7
+export const SCHEMA_VERSION = 9
 /** The format in which clicks became lists of clips (slide.beats) and objects lost their `step` number. Every older file, 3 or 5, still has steps. */
 export const BEATS_FORMAT = 6
 
@@ -564,7 +564,7 @@ export function parseDeck(text: string): ParseResult {
     const v = (raw as Record<string, unknown>)['schemaVersion']
     if (typeof v === 'number' && v > SCHEMA_VERSION) return { ok: false, error: `This presentation was made with a newer SciStage (format ${v}). Update SciStage to open it.` }
     // Each step brings a file one format further, in order: sections and footer (3), then clicks as lists of clips (6).
-    // Format 7 (clips and curves of your own, curved paths) only added fields that may be left out.
+    // Format 9 (clips and curves of your own, curved paths) only added fields that may be left out. 7 and 8 belong to other changes.
     // Format 5 (HTML decks) only added optional fields to 3 and still had `step` numbers, and 4 was never used,
     // so the step to clicks runs for every file below 6.
     if (typeof v === 'number' && v >= 1 && v < SCHEMA_VERSION) {

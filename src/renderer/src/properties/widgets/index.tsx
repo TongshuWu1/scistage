@@ -376,7 +376,8 @@ export function CurveField({ value, onChange, label, disabled: off }: { value: E
             </button>
           </Tooltip>
         ))}
-        <span className="prop-curve-name">{EASES[value].name}</span>
+        {/* A curve that is not one of the seven (a saved one, or cubic-bezier written by a script) has no drawing here yet. */}
+        <span className="prop-curve-name">{(EASES as Record<string, { name: string } | undefined>)[value]?.name ?? 'Custom curve'}</span>
       </div>
     </div>
   )
