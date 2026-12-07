@@ -1,5 +1,5 @@
 import { clipDef, clipKind, type ClipKind, type MotionLib } from './clips'
-import { ANIMATABLE, appearsOn, changedPaths, drawnByPage, findObject, freeMotionId, isVisibleAt, leavesOn, objectAt, PAGE_OWNED, parentOf, targetsOf, viewAt } from './motion'
+import { ANIMATABLE, appearsOn, changedPaths, drawnByPage, findObject, freeMotionId, isVisibleAt, keyframesFor, leavesOn, objectAt, PAGE_OWNED, parentOf, targetsOf, viewAt } from './motion'
 import { getPath, setPath } from './paths'
 import type { ClickTrigger, ClipUse, Component, OpenTrigger, Slide, Trigger } from './schema'
 
@@ -254,4 +254,55 @@ export function recordTriggerEdits(slide: Slide, s: number, triggerId: string, e
     if (!view.has(c.id) && !kept.has(c.id)) out.splice(Math.min(i, out.length), 0, c)
   })
   return { ...slide, components: out, triggers: triggersOf(slide).map((x) => (x.id === t.id ? { ...t, items } : x)) }
+}
+
+/** Two animations that drive one property of one object at the same time (spec A4 rule M1). */
+export interface MotionClash {
+  /** Where: "click 2", "when the slide opens" or "when <id> is clicked". */
+  where: string
+  target: string
+  /** The CSS property both drive, such as "opacity" or "left". */
+  property: string
+  /** The two animations' ids, in their list's order: where both run, the second one wins (it is started last). */
+  items: [string, string]
+}
+
+/**
+ * Animations that drive one property of one object at the same time, in one click or one trigger (spec A4 rule M1).
+ * Today the later one silently wins; this only reports it (cleanup C3.2): a warning for check_slide, never a refusal.
+ * Two animations may share a property when their times don't overlap.
+ */
+export function motionClashes(slide: Slide, lib: MotionLib): MotionClash[] {
+  const out: MotionClash[] = []
+  const look = (where: string, items: ClipUse[], ends: (item: ClipUse) => { from: Component | null; to: Component | null }): void => {
+    // Every property each item drives, with when: [start, end) in ms from the click.
+    const spans: { item: ClipUse; key: string; css: string; start: number; end: number }[] = []
+    for (const item of items) {
+      const def = clipDef(item.clip, lib)
+      if (!def) continue
+      const { from, to } = ends(item)
+      for (const a of keyframesFor(item, def, from, to, lib)) {
+        const start = item.at + a.delay
+        const end = start + a.duration * (Number.isFinite(a.iterations) ? a.iterations : 1e9)
+        if (end <= start) continue
+        spans.push({ item, key: `${item.target} ${a.part} ${(a.inside ?? []).join('/')} ${a.css}`, css: a.css, start, end })
+      }
+    }
+    const seen = new Set<string>()
+    for (let i = 0; i < spans.length; i++) {
+      for (let j = i + 1; j < spans.length; j++) {
+        const a = spans[i]!
+        const b = spans[j]!
+        if (a.item.id === b.item.id || a.key !== b.key || !(a.start < b.end && b.start < a.end)) continue
+        const pair = [a, b].sort((x, y) => items.indexOf(x.item) - items.indexOf(y.item))
+        const id = `${pair[0]!.item.id} ${pair[1]!.item.id} ${a.css}`
+        if (seen.has(id)) continue
+        seen.add(id)
+        out.push({ where, target: a.item.target, property: a.css, items: [pair[0]!.item.id, pair[1]!.item.id] })
+      }
+    }
+  }
+  slide.beats.forEach((b, i) => look(`click ${i + 1}`, b.items, (item) => ({ from: objectAt(slide, item.target, i), to: objectAt(slide, item.target, i + 1) })))
+  for (const t of triggersOf(slide)) look(isOpen(t) ? 'when the slide opens' : `when ${t.on.click} is clicked`, t.items, (item) => triggerEnds(slide, 0, item))
+  return out
 }
