@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { findInTree, flowKind, sizeStyle, walkTree, type FlowKind } from '@core/html'
+import { findInTree, flowKind, isOriginalCode, sizeStyle, walkTree, type FlowKind } from '@core/html'
 import type { CommandId } from '@core/commands'
 import { badgeOf } from '@core/motion'
 import { clickTrigger } from '@core/triggers'
@@ -415,7 +415,10 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
 
   // Rectangles follow the layout every frame: fonts arrive, text reflows, a style edit moves things.
   const all = walkTree(slide.components)
-  const liveIds = all.filter((c) => c.type === 'canvas' && drawnAsHtml(c)).map((c) => c.id)
+  // What the deck's own code draws or made (C2.4): canvases always carry the label (they run in the show);
+  // other objects the code made, while pointed at or selected, so a slide full of them is not covered in labels.
+  const codeOf = new Map(all.filter((c) => drawnAsHtml(c) && isOriginalCode(c)).map((c) => [c.id, c.type === 'canvas']))
+  const liveIds = [...codeOf].filter(([id, canvas]) => canvas || id === hover || editing.selectedIds.includes(id)).map(([id]) => id)
   const selIds = editing.selectedIds.filter((id) => all.some((c) => c.id === id && drawnAsHtml(c)))
   const hoverIds = hover && !selIds.includes(hover) && !editing.editingId && !drag ? [hover] : []
   // Click badges, the dashed frame of objects that are not on the slide at the picked click, and the
@@ -465,8 +468,8 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
         <div key={`h${b.id}`} className="html-hover" style={at(b)} />
       ))}
       {boxes.live.map((b) => (
-        <div key={`c${b.id}`} className="live-badge" style={{ left: b.x + b.w, top: b.y }}>
-          Live in the show
+        <div key={`c${b.id}`} className="live-badge" data-original-code={b.id} title="Drawn by the deck's own code. SciStage keeps it as imported; the slide show runs the code." style={{ left: b.x + b.w, top: b.y }}>
+          {codeOf.get(b.id) ? 'Original code · live in the show' : 'Original code'}
         </div>
       ))}
       {boxes.frames.map((b) => {

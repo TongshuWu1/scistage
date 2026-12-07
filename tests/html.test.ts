@@ -363,3 +363,13 @@ describe('flow layouts by hand (spec I 4)', () => {
     expect(error(htmlDeck, 'objects.moveInFlow', { slideId: 'slide-2', id: 'arrow-2', parent: 'grid-2', index: 0 })).toMatch(/Shapes and lines/)
   })
 })
+
+describe('isOriginalCode (C2.4)', () => {
+  it('is a canvas of an imported deck, or an element the deck code made', async () => {
+    const { isOriginalCode, MADE_BY_CODE } = await import('../src/core/html')
+    expect(isOriginalCode({ type: 'canvas', html: { tag: 'canvas' } })).toBe(true)
+    expect(isOriginalCode({ type: 'html', html: { tag: 'div', attrs: { [MADE_BY_CODE]: '' } } })).toBe(true)
+    expect(isOriginalCode({ type: 'html', html: { tag: 'div' } })).toBe(false)
+    expect(isOriginalCode({ type: 'text' })).toBe(false)
+  })
+})

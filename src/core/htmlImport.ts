@@ -8,7 +8,7 @@
  */
 import { SCHEMA_VERSION, Deck, type Component, type Slide } from './schema'
 import type { Paragraph, RichText, Run } from './richtext'
-import { isCssProperty, isKeptAttr, tidyIdentity, type HtmlIdentity, type SpanMark } from './html'
+import { isCssProperty, isKeptAttr, MADE_BY_CODE, tidyIdentity, type HtmlIdentity, type SpanMark } from './html'
 import { CLEAN_LIGHT } from './theme'
 import { DEFAULT_CONTROLS, DEFAULT_FOOTER } from './controls'
 import { parseCss } from './css'
@@ -280,8 +280,7 @@ function base(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: number }
   return b
 }
 
-/** The attribute on an object the deck's code made (spec I 9): the exported page shows it without script, and drops it before the code runs. */
-export const MADE_BY_CODE = 'data-ss-made-by-code'
+export { MADE_BY_CODE }
 
 function htmlBlock(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: number }, why: string, poster?: string): Component {
   ctx.report.htmlBecause[why] = (ctx.report.htmlBecause[why] ?? 0) + 1

@@ -94,6 +94,16 @@ export const styleText = (style: Record<string, string> | undefined): string =>
         .join('; ')
     : ''
 
+/** The attribute on an object the deck's code made (spec I 9): the exported page shows it without script, and drops it before the code runs. */
+export const MADE_BY_CODE = 'data-ss-made-by-code'
+
+/**
+ * Drawn or made by the imported deck's own code (cleanup C2.4): a canvas (only code draws on one) or an
+ * element the code made, kept as the import found it. SciStage shows these as "Original code", so they are
+ * not taken for something SciStage made or can edit like its own objects.
+ */
+export const isOriginalCode = (c: { type: string; html?: HtmlIdentity | undefined }): boolean => (c.type === 'canvas' && !!c.html) || c.html?.attrs?.[MADE_BY_CODE] !== undefined
+
 /** Set or remove overrides. A null removes the property, so the class style shows again. Empty results become undefined. */
 export function patchStyle(style: Record<string, string> | undefined, set: Record<string, string | null>): Record<string, string> | undefined {
   const next: Record<string, string> = { ...(style ?? {}) }

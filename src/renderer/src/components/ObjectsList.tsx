@@ -3,6 +3,7 @@ import { ChevronRight, Eye, EyeOff, Lock, LockOpen, type LucideIcon } from 'luci
 import { toPlain } from '@core/richtext'
 import type { Component } from '@core/schema'
 import { groupPath } from '@core/groups'
+import { isOriginalCode } from '@core/html'
 import { Icon } from '../ui'
 import './objects-list.css'
 
@@ -258,6 +259,11 @@ export function ObjectsList(props: ObjectsListProps): React.JSX.Element {
               <span className="object-name" title={c.name ?? (words || kind.label)}>
                 {c.name ?? kind.label}
                 {words && !c.name && <span className="object-words"> {words}</span>}
+              </span>
+            )}
+            {isOriginalCode(c) && (
+              <span className="object-code" title="Drawn by the deck's own code. SciStage keeps it as imported; the slide show runs the code.">
+                Original code
               </span>
             )}
             {badge && (
