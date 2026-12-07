@@ -388,7 +388,7 @@ t.equal('format 3: presents exactly as before, click by click', old, [['a'], ['a
 await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
 // The first change saves it in the current format.
 await win.locator('.step-add').click()
-t.ok('format 3: the next save writes format 6, with clicks and without steps', await until(() => { const k = JSON.parse(readFileSync(oldFile, 'utf8')); return k.schemaVersion === 6 && k.slides[0].beats.length === 4 && k.slides[0].components.every((c) => !('step' in c)) }))
+t.ok('format 3: the next save writes the current format (7), with clicks and without steps', await until(() => { const k = JSON.parse(readFileSync(oldFile, 'utf8')); return k.schemaVersion === 7 && k.slides[0].beats.length === 4 && k.slides[0].components.every((c) => !('step' in c)) }))
 t.equal('no errors with the old deck', s.errors, [])
 await s.close()
 
@@ -402,7 +402,7 @@ win = s.win
 await win.waitForSelector('.thumb')
 t.equal('format 5: opens, with the steps as clicks', [await win.locator('.step-chip').evaluateAll((els) => els.map((e) => e.textContent.trim())), await win.locator('main.canvas .comp .step-badge').evaluateAll((els) => els.map((e) => e.textContent.trim()))], [['Start', '1', '2'], ['2', '1']])
 await win.locator('.step-add').click()
-t.ok('format 5: the next save writes format 6, with clicks and without steps', await until(() => { const k = JSON.parse(readFileSync(fiveFile, 'utf8')); return k.schemaVersion === 6 && k.slides[0].beats.length === 3 && k.slides[0].beats[1].items[0].target === 'b' && k.slides[0].components.every((c) => !('step' in c)) }))
+t.ok('format 5: the next save writes the current format (7), with clicks and without steps', await until(() => { const k = JSON.parse(readFileSync(fiveFile, 'utf8')); return k.schemaVersion === 7 && k.slides[0].beats.length === 3 && k.slides[0].beats[1].items[0].target === 'b' && k.slides[0].components.every((c) => !('step' in c)) }))
 t.equal('no errors with the format 5 deck', s.errors, [])
 await s.close()
 

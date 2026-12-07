@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { parseDeck, type Deck } from '@core/schema'
 import { maxStep, next } from '@core/steps'
 import { presentKey, type Intent, type PresentState } from '@core/present'
+import type { CodeProblem, RuntimeMessage } from '@core/deckRuntime'
 import type { PresentBroadcast } from '../env'
 import { Stage } from './Stage'
 import { Controls, useMouseActivity, type PlayerButtons } from './Controls'
@@ -38,12 +39,89 @@ export function usePresentKeys(active: boolean, send: Send): string {
 }
 
 /**
+ * Where this deck's code runs during the show (spec I 7.4): a player:// page for decks with code, asked from
+ * the main process. Only the app's windows call this; the exported file draws its slides itself.
+ */
+export function useCodeFrame(deck: Deck | null, active: boolean): CodeFrameInfo | null {
+  const [url, setUrl] = useState<string | null>(null)
+  const hasCode = active && (deck?.code?.length ?? 0) > 0
+  useEffect(() => {
+    setUrl(null)
+    if (!hasCode) return
+    let live = true
+    void window.scistage.presentPlayer().then((u) => {
+      if (live) setUrl(u)
+    })
+    return () => {
+      live = false
+    }
+  }, [hasCode])
+  return url ? { url, onError: (problem) => window.scistage.presentCodeError(problem) } : null
+}
+
+/** A deck page to show in the frame, and where its errors go. */
+export interface CodeFrameInfo {
+  url: string
+  onError: (problem: CodeProblem) => void
+}
+
+/**
+ * The deck drawn by its own page, with its code running, in a sandboxed frame (spec I 7.4): no preload, no
+ * access to this page. It shows the position it is told; keys, clicks and pointer moves inside it come back
+ * here, because a focused frame would keep them, and SciStage owns navigation.
+ */
+function CodeFrame({ url, state, send, onReady, onError }: { url: string; state: PresentState; send: Send; onReady: () => void; onError: (problem: CodeProblem) => void }): React.JSX.Element {
+  const ref = useRef<HTMLIFrameElement>(null)
+  const [ready, setReady] = useState(false)
+  const latest = useRef({ send, onReady, onError })
+  latest.current = { send, onReady, onError }
+  useEffect(() => {
+    const onMessage = (e: MessageEvent): void => {
+      if (!ref.current || e.source !== ref.current.contentWindow) return
+      const m = e.data as RuntimeMessage | null
+      if (!m || typeof m !== 'object') return
+      switch (m.type) {
+        case 'ss:ready':
+          setReady(true)
+          latest.current.onReady()
+          break
+        case 'ss:key':
+          // Handled as if pressed here: usePresentKeys listens on this window.
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: m.key, code: m.code, shiftKey: m.shift, ctrlKey: m.ctrl, altKey: m.alt, metaKey: m.meta, bubbles: true, cancelable: true }))
+          break
+        case 'ss:wheel':
+          window.dispatchEvent(new WheelEvent('wheel', { deltaY: m.deltaY, bubbles: true, cancelable: true }))
+          break
+        case 'ss:move':
+          window.dispatchEvent(new MouseEvent('mousemove', { screenX: m.screenX, screenY: m.screenY }))
+          break
+        case 'ss:click':
+          latest.current.send({ type: m.button === 'left' ? 'next' : 'prev' })
+          break
+        case 'ss:error':
+          latest.current.onError({ kind: m.kind, message: m.message, where: m.where, slide: m.slide })
+          break
+      }
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [])
+  useEffect(() => {
+    if (ready) ref.current?.contentWindow?.postMessage({ type: 'ss:goto', slide: state.slide, step: state.step }, '*')
+  }, [ready, state.slide, state.step])
+  return <iframe ref={ref} className={'code-frame' + (ready ? ' ready' : '')} src={url} sandbox="allow-scripts" allow="autoplay; fullscreen" title="Slides" />
+}
+
+/**
  * The slides as the audience sees them: one slide filling the window, and the deck's controls over it.
  * Click = forward, right-click = back. `player` brings the buttons only the exported file has.
  */
-export function AudienceView({ deck, state, send, digits, player, countTitle = 'Esc ends the show', children }: { deck: Deck; state: PresentState; send: Send; digits: string; player?: PlayerButtons; countTitle?: string; children?: React.ReactNode }): React.JSX.Element {
+export function AudienceView({ deck, state, send, digits, player, countTitle = 'Esc ends the show', code = null, children }: { deck: Deck; state: PresentState; send: Send; digits: string; player?: PlayerButtons; countTitle?: string; code?: CodeFrameInfo | null; children?: React.ReactNode }): React.JSX.Element {
   const slide = deck.slides[state.slide] ?? deck.slides[0]!
   const { active, hold } = useMouseActivity()
+  const codeUrl = code?.url ?? null
+  // The slides are drawn as usual until the deck's page has loaded and its code has run.
+  const [codeReady, setCodeReady] = useState(false)
   // Animations play only when the show moves forward by one click on the same slide. Going back, jumping and a new slide show the result at once.
   const last = useRef<{ slide: number; step: number; from: number | null }>({ slide: state.slide, step: state.step, from: null })
   if (last.current.slide !== state.slide || last.current.step !== state.step) {
@@ -52,6 +130,7 @@ export function AudienceView({ deck, state, send, digits, player, countTitle = '
   return (
     <div
       className={'presenter audience' + (active ? ' pointer-on' : '')}
+      data-code={codeUrl ? (codeReady ? 'running' : 'loading') : undefined}
       data-slide={state.slide + 1}
       data-step={state.step}
       onClick={(e) => {
@@ -72,7 +151,8 @@ export function AudienceView({ deck, state, send, digits, player, countTitle = '
         send({ type: 'prev' })
       }}
     >
-      <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} fromStep={last.current.from} />
+      {!codeReady && <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} fromStep={last.current.from} />}
+      {code && <CodeFrame key={code.url} url={code.url} state={state} send={send} onReady={() => setCodeReady(true)} onError={code.onError} />}
       {/* Things of the player's own, such as the notes panel: under the controls, above the slide. */}
       {children}
       <Controls deck={deck} state={state} send={send} active={active} hold={hold} player={player} countTitle={countTitle} />
@@ -95,7 +175,7 @@ function elapsed(ms: number): string {
 }
 
 /** What the speaker looks at: this slide, what comes next, the notes, a timer and the clock. */
-export function PresenterView({ deck, state, send, digits }: { deck: Deck; state: PresentState; send: Send; digits: string }): React.JSX.Element {
+export function PresenterView({ deck, state, send, digits, codeErrors = [] }: { deck: Deck; state: PresentState; send: Send; digits: string; codeErrors?: CodeProblem[] }): React.JSX.Element {
   const [now, setNow] = useState(() => Date.now())
   const [startedAt, setStartedAt] = useState(() => Date.now())
   useEffect(() => {
@@ -152,8 +232,88 @@ export function PresenterView({ deck, state, send, digits }: { deck: Deck; state
           End show
         </button>
         <span className="spacer" />
+        {codeErrors.length > 0 && <CodeErrors errors={codeErrors} />}
         <span className="pv-clock">{clock(new Date(now))}</span>
       </div>
+    </div>
+  )
+}
+
+/** Errors in the deck's code, in the corner of the presenter view: a small count that opens the list. Never a dialog during a talk. */
+function CodeErrors({ errors }: { errors: CodeProblem[] }): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  return (
+    <span className="pv-code-errors">
+      <button type="button" className="pv-code-errors-count" aria-expanded={open} title="Problems in the presentation's own code" onClick={() => setOpen((o) => !o)}>
+        {errors.length === 1 ? '1 code problem' : `${errors.length} code problems`}
+      </button>
+      {open && (
+        <div className="pv-code-errors-panel" role="dialog" aria-label="Code problems">
+          <div className="pv-code-errors-head">
+            <span>Code problems</span>
+            <button type="button" className="pv-code-errors-close" aria-label="Close" title="Close" onClick={() => setOpen(false)}>
+              ×
+            </button>
+          </div>
+          <ul className="pv-code-errors-list" role="list">
+            {errors.map((p, i) => (
+              <li key={i}>
+                <span className="pv-code-errors-slide">{p.slide >= 0 ? `Slide ${p.slide + 1}` : 'On load'}</span>
+                {p.kind === 'missing' ? (
+                  <span>
+                    The deck's code looked for <code>#{p.message}</code>, which this presentation does not have.
+                  </span>
+                ) : (
+                  <span>
+                    <code>{p.message}</code>
+                    {p.where && (
+                      <>
+                        {' '}
+                        in <code>{p.where}</code>
+                      </>
+                    )}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </span>
+  )
+}
+
+const NOTICE_KEY = 'scistage.codeNotice'
+const noticeId = (deck: Deck): string => (deck.code ?? []).map((c) => c.id).join(',')
+
+/**
+ * Said once per deck, the first time a deck with code is shown (spec I 7.3), in the window the presenter
+ * looks at. It goes away by itself.
+ */
+export function CodeNotice({ deck }: { deck: Deck }): React.JSX.Element | null {
+  const id = noticeId(deck)
+  const [show] = useState(() => {
+    if (!id) return false
+    try {
+      const seen = JSON.parse(localStorage.getItem(NOTICE_KEY) ?? '[]') as unknown
+      const list = Array.isArray(seen) ? seen.filter((x): x is string => typeof x === 'string') : []
+      if (list.includes(id)) return false
+      localStorage.setItem(NOTICE_KEY, JSON.stringify([...list, id].slice(-200)))
+      return true
+    } catch {
+      return true
+    }
+  })
+  const [gone, setGone] = useState(false)
+  useEffect(() => {
+    if (!show) return
+    const t = setTimeout(() => setGone(true), 8000)
+    return () => clearTimeout(t)
+  }, [show])
+  if (!show || gone) return null
+  return (
+    <div className="code-notice" data-theme="dark" role="status">
+      This presentation contains code from its original HTML. It runs in the slide show like in a web browser.
     </div>
   )
 }
@@ -167,6 +327,7 @@ export function PresentWindow(): React.JSX.Element {
   const [live, setLive] = useState<PresentBroadcast | null>(null)
   const send: Send = (intent) => window.scistage.presentIntent(intent)
   const digits = usePresentKeys(true, send)
+  const code = useCodeFrame(deck, live?.role === 'audience')
   useEffect(() => {
     const off = window.scistage.onPresentState((s) => setLive(s))
     void window.scistage.presentInfo().then((info) => {
@@ -174,10 +335,10 @@ export function PresentWindow(): React.JSX.Element {
       const parsed = parseDeck(info.deckJson)
       if (!parsed.ok) return
       setDeck(parsed.deck)
-      setLive((cur) => cur ?? { state: info.state, role: info.role, presenterWindow: false })
+      setLive((cur) => cur ?? { state: info.state, role: info.role, presenterWindow: false, codeErrors: info.codeErrors })
     })
     return off
   }, [])
   if (!deck || !live) return <div className="presenter audience" />
-  return live.role === 'audience' ? <AudienceView deck={deck} state={live.state} send={send} digits={digits} /> : <PresenterView deck={deck} state={live.state} send={send} digits={digits} />
+  return live.role === 'audience' ? <AudienceView deck={deck} state={live.state} send={send} digits={digits} code={code} /> : <PresenterView deck={deck} state={live.state} send={send} digits={digits} codeErrors={live.codeErrors} />
 }

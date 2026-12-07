@@ -1,5 +1,6 @@
 import type { Deck } from '@core/schema'
 import type { Intent, PresentState } from '@core/present'
+import type { CodeProblem } from '@core/deckRuntime'
 import type { PrintSteps } from '@core/print'
 import type { SaveVersionResult, VersionEntry, VersionList } from '@core/versions'
 import type { ImportEvent, ImportSummary } from '@core/htmlCapture'
@@ -13,6 +14,8 @@ export interface PresentBroadcast {
   role: PresentRole
   /** True while the separate presenter window (Alt+P) is open. */
   presenterWindow: boolean
+  /** What went wrong in the deck's code during this show (spec I3), for the presenter view's corner. */
+  codeErrors?: CodeProblem[]
 }
 
 export interface ImportedAsset {
@@ -124,8 +127,10 @@ declare global {
       clearClipboard(): void
       stageDragging(on: boolean): void
       startPresenting(deckJson: string, slide: number): Promise<{ ok: true } | { ok: false; error: string }>
-      presentInfo(): Promise<{ deckJson: string; state: PresentState; role: PresentRole } | null>
+      presentInfo(): Promise<{ deckJson: string; state: PresentState; role: PresentRole; codeErrors: CodeProblem[] } | null>
       presentIntent(intent: Intent): void
+      presentPlayer(): Promise<string | null>
+      presentCodeError(problem: CodeProblem): void
       onPresentState(cb: (s: PresentBroadcast | null) => void): () => void
       mcpInfo(): Promise<McpInfo>
       mcpSetEnabled(on: boolean): Promise<McpState>

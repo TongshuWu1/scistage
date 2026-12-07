@@ -12,6 +12,7 @@ import {
   registerAssetScheme,
   type ImportedAsset
 } from './assets'
+import { handlePlayerProtocol } from './player'
 import { altGuard } from './altGuard'
 import { setupUpdater } from './updater'
 import { setupPresenting } from './present'
@@ -567,6 +568,7 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     app.setAppUserModelId('io.github.tongshuwu1.scistage')
     handleAssetProtocol()
+    handlePlayerProtocol()
     appearance = setupAppearance()
     const settings = appearance
     mcp = setupMcp({
