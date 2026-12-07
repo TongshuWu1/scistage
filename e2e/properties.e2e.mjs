@@ -36,7 +36,8 @@ const shape = () => read().slides[0].components.find((c) => c.type === 'shape')
 const saved = async (fn) => ((await until(() => fn(shape(), read()))) ? shape() : null)
 
 // ---------- nothing selected
-t.equal('nothing selected: the four page tabs only', await railTabs(), ['Slide', 'Theme', 'Slide show', 'Presentation'])
+// Animation shows too: with nothing selected it holds the slide's "When the slide opens" (spec A3 3.2).
+t.equal('nothing selected: Animation and the four page tabs', await railTabs(), ['Animation', 'Slide', 'Theme', 'Slide show', 'Presentation'])
 t.equal('nothing selected: the Slide tab shows', await railTab(), 'Slide')
 t.match('nothing selected: the header names the slide', await win.locator('.props-header').innerText(), /Dynamics of a drone.cable system\s+Slide 1 of 3/)
 

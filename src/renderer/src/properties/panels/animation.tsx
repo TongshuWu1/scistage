@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, GripVertical, Play, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, GripVertical, Play, Plus, Trash2 } from 'lucide-react'
 import { CLIPS, clipDef, paramOf, type ClipDef, type ClipKind, type EaseId } from '@core/clips'
 import { appearsOn, clickCount, delayFor, drawnByPage, isVisibleAt, itemLength, leavesOn, startsOf } from '@core/motion'
-import type { ClipUse, Component } from '@core/schema'
+import type { ClickTrigger, ClipUse, Component, OpenTrigger } from '@core/schema'
+import { clickTrigger, openTrigger } from '@core/triggers'
 import { Icon, Tooltip } from '../../ui'
 import type { PanelDef, PropsCtx } from '../types'
-import { ColorField, CurveField, Hint, NumberField, Row, RowButton, SelectField } from '../widgets'
+import { ChoiceField, ColorField, CurveField, Hint, NumberField, Row, RowButton, SelectField } from '../widgets'
 
 // The Animation tab (spec A1, 3.3). "This object" says when the selected object appears and leaves and
 // what it does on the selected click; "On click N" is the build order of that click. Both only call
@@ -31,10 +32,10 @@ function setClip(ctx: PropsCtx, item: ClipUse, clip: string): void {
 }
 
 /** The knobs of a clip (direction, distance, colour, times) and how long it takes. `prefix` keeps the labels of two effects apart. */
-function Knobs({ ctx, item, prefix = '', of = '' }: { ctx: PropsCtx; item: ClipUse; prefix?: string; /** Whose knobs these are, for screen readers, when several effects are on screen: " of Reward". */ of?: string }): React.JSX.Element | null {
+function Knobs({ ctx, item, prefix = '', of = '', onPatch = (i, patch, field) => patchItem(ctx, i, patch, field) }: { ctx: PropsCtx; item: ClipUse; prefix?: string; /** Whose knobs these are, for screen readers, when several effects are on screen: " of Reward". */ of?: string; /** How a change is made: a click step's command by default, a trigger's in its list. */ onPatch?: ListOps['patch'] }): React.JSX.Element | null {
   const def = clipDef(item.clip)
   if (!def) return null
-  const set = (name: string, value: number | string): void => patchItem(ctx, item, { params: { ...item.params, [name]: value } }, `param:${name}`)
+  const set = (name: string, value: number | string): void => onPatch(item, { params: { ...item.params, [name]: value } }, `param:${name}`)
   // Appear and Disappear have nothing to tune.
   const timed = def.tracks === 'auto' || def.tracks.length > 0
   return (
@@ -56,7 +57,7 @@ function Knobs({ ctx, item, prefix = '', of = '' }: { ctx: PropsCtx; item: ClipU
       })}
       {timed && (
         <Row label={`${prefix}Duration`} keywords="animation length time seconds how long">
-          <NumberField label={`${prefix}Duration${of}`} value={seconds(item.ms ?? def.ms)} unit="s" rules={TIME} onChange={(v) => patchItem(ctx, item, { ms: Math.round(v * 1000) }, 'ms')} />
+          <NumberField label={`${prefix}Duration${of}`} value={seconds(item.ms ?? def.ms)} unit="s" rules={TIME} onChange={(v) => onPatch(item, { ms: Math.round(v * 1000) }, 'ms')} />
         </Row>
       )}
     </>
@@ -149,9 +150,242 @@ export const objectMotionPanel: PanelDef = {
             {imported && <Hint>Color and see-through changes don't animate on imported elements yet.</Hint>}
           </>
         )}
+        {one && <WhenClicked ctx={ctx} one={one} />}
+        <AddToTrigger ctx={ctx} />
       </>
     )
   }
+}
+
+// ---- triggers (spec A3) ------------------------------------------------------------------------
+
+/** A name for an object in a panel title or a button: its own name, or what it is. */
+const nameOf = (ctx: PropsCtx, id: string): string => {
+  const c = ctx.slide.components.find((x) => x.id === id)
+  return c ? (c.name ?? ctx.kind(c).label) : id
+}
+
+/** "When clicked" (in the show): nothing, opens and closes, or plays each time. */
+function WhenClicked({ ctx, one }: { ctx: PropsCtx; one: Component }): React.JSX.Element {
+  const t = clickTrigger(ctx.slide, one.id)
+  const slideId = ctx.slide.id
+  return (
+    <>
+      <Row label="If clicked" keywords="when clicked trigger click in the show interactive open close toggle replay reveal">
+        <SelectField
+          label="When clicked in the show"
+          value={t?.mode ?? 'none'}
+          options={[
+            { value: 'none', label: 'Nothing' },
+            { value: 'toggle', label: 'Opens and closes' },
+            { value: 'replay', label: 'Plays each time' }
+          ]}
+          onChange={(v) => {
+            const r = ctx.execute('triggers.setClick', { slideId, objectId: one.id, mode: v === 'none' ? null : (v as 'toggle' | 'replay') }, { label: v === 'none' ? 'Remove what a click does' : 'Make it clickable' })
+            if (r.ok) ctx.setTrigger(v === 'none' ? null : { kind: 'click', objectId: one.id, open: false })
+          }}
+        />
+      </Row>
+      {t && (
+        <Hint>
+          {t.mode === 'toggle'
+            ? 'In the show, clicking it plays this without moving to the next click. Click again to close.'
+            : 'In the show, every click on it plays this from the start, without moving to the next click.'}
+        </Hint>
+      )}
+    </>
+  )
+}
+
+/** "Add to: When Agent is clicked" / "Add to: When the slide opens", for the selected objects. */
+function AddToTrigger({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
+  const v = ctx.trigger
+  if (!v || ctx.inGroup || ctx.items.length === 0) return null
+  const slideId = ctx.slide.id
+  const ids = ctx.items.map((c) => c.id)
+  const t = v.kind === 'open' ? openTrigger(ctx.slide) : clickTrigger(ctx.slide, v.objectId)
+  // An object adds itself to its own trigger list from that list; adding twice the same object is fine (two effects).
+  if (v.kind === 'click' && (!t || ids.length === 1 && ids[0] === v.objectId)) return null
+  const what = v.kind === 'open' ? 'When the slide opens' : `When ${nameOf(ctx, v.objectId)} is clicked`
+  const add = (): void => {
+    const key = `trigger-add:${ids.join(',')}`
+    // An object that is not on the slide yet at this click comes in; one that is there pulses. The person then picks.
+    const clip = (id: string): string => (v.kind === 'click' && !isVisibleAt(ctx.slide, id, ctx.click) ? 'fade-in' : 'pulse')
+    if (v.kind === 'open' && !t) {
+      ctx.execute('triggers.setOpen', { slideId, items: ids.map((id) => ({ target: id, clip: 'pulse' })) }, { key, label: 'Add to when the slide opens' })
+      return
+    }
+    for (const id of ids) ctx.execute('triggers.addItem', { slideId, trigger: t!.id, item: { target: id, clip: clip(id) } }, { key, label: `Add to: ${what}` })
+  }
+  return (
+    <div className="prop-row">
+      <RowButton title={v.kind === 'open' ? 'It pulses when the slide opens; pick another effect in the list' : 'It plays when that object is clicked in the show'} onClick={add}>
+        Add to: {what}
+      </RowButton>
+    </div>
+  )
+}
+
+/** The click trigger shown in the panel: the selected object's own, or the one being edited (picked before another object). */
+function shownClickTrigger(ctx: PropsCtx): ClickTrigger | null {
+  if (ctx.inGroup) return null
+  if (ctx.items.length === 1) {
+    const own = clickTrigger(ctx.slide, ctx.items[0]!.id)
+    if (own) return own
+  }
+  return ctx.trigger?.kind === 'click' ? clickTrigger(ctx.slide, ctx.trigger.objectId) : null
+}
+
+/** The build list of a trigger, its Play button and what to do next. */
+function TriggerList({ ctx, t, children, after }: { ctx: PropsCtx; t: ClickTrigger | OpenTrigger; children?: React.ReactNode; /** Below the Play button. */ after?: React.ReactNode }): React.JSX.Element {
+  const slideId = ctx.slide.id
+  const label = 'open' in t.on ? 'When the slide opens' : `When ${nameOf(ctx, t.on.click)} is clicked`
+  const ops: ListOps = {
+    move: (item, toIndex) => ctx.execute('triggers.moveItem', { slideId, trigger: t.id, itemId: item.id, toIndex }, { label: 'Reorder animations' }),
+    patch: (item, patch, field) => ctx.execute('triggers.updateItem', { slideId, trigger: t.id, itemId: item.id, patch }, { key: `trigger:${item.id}:${field}` }),
+    remove: (item) => ctx.execute('triggers.removeItem', { slideId, trigger: t.id, itemId: item.id })
+  }
+  return (
+    <div className="prop-free">
+      {children}
+      {t.items.length > 0 && (
+        <BuildList
+          ctx={ctx}
+          items={t.items}
+          label={`Animations ${label.toLowerCase()}, in order`}
+          ops={ops}
+          first={'open' in t.on ? 'As the slide opens' : 'On the click'}
+          changeHint={'open' in t.on ? 'It moves, resizes or recolors there and back while the slide is shown.' : 'It moves, resizes or recolors to how it looks when shown open. To change where it ends, choose Show as: Open and move or recolor it.'}
+        />
+      )}
+      <div className="ord-actions">
+        <RowButton icon={Play} title="Play it on the slide" disabled={t.items.length === 0} onClick={() => ctx.playTrigger(t.id)}>
+          Play
+        </RowButton>
+      </div>
+      {after}
+    </div>
+  )
+}
+
+/** "When Agent is clicked": what a click on the object plays in the show, and "Show as: closed / open". */
+export const clickTriggerPanel: PanelDef = {
+  id: 'animation.trigger',
+  tab: 'animation',
+  title: (ctx) => {
+    const t = shownClickTrigger(ctx)
+    return t ? `When ${nameOf(ctx, t.on.click)} is clicked` : 'When clicked'
+  },
+  when: (ctx) => shownClickTrigger(ctx) !== null,
+  extra: (ctx) => {
+    const n = shownClickTrigger(ctx)?.items.length ?? 0
+    return <span className="ord-count">{`${n} animation${n === 1 ? '' : 's'}`}</span>
+  },
+  render: (ctx) => {
+    const t = shownClickTrigger(ctx)!
+    const open = ctx.trigger?.kind === 'click' && ctx.trigger.objectId === t.on.click && ctx.trigger.open
+    const name = nameOf(ctx, t.on.click)
+    return (
+      <TriggerList
+        ctx={ctx}
+        t={t}
+        after={<Hint>{t.items.length === 0 ? `Nothing plays yet. Select an object and choose “Add to: When ${name} is clicked”.` : `To add another object, select it and choose “Add to: When ${name} is clicked”. Edits made while “Open” is shown are part of opening.`}</Hint>}
+      >
+        <Row label="Show as" keywords="preview open closed clicked">
+          <div className={'show-as' + (open ? ' is-open' : '')}>
+            <ChoiceField
+              label={`Show ${name} as`}
+              value={open ? 'open' : 'closed'}
+              options={[
+                { value: 'closed', label: 'Closed', title: 'The slide as it is before the click' },
+                { value: 'open', label: 'Open', title: `The slide once ${name} is clicked. Edits made now are part of opening.` }
+              ]}
+              onChange={(v) => ctx.setTrigger({ kind: 'click', objectId: t.on.click, open: v === 'open' })}
+            />
+          </div>
+        </Row>
+      </TriggerList>
+    )
+  }
+}
+
+/** "When the slide opens": what plays as the slide opens, and whether it loops (spec A3 3.2). */
+export const openTriggerPanel: PanelDef = {
+  id: 'animation.opens',
+  tab: 'animation',
+  title: 'When the slide opens',
+  when: (ctx) => (ctx.items.length === 0 && ctx.click === 0) || ctx.trigger?.kind === 'open',
+  extra: (ctx) => {
+    const n = openTrigger(ctx.slide)?.items.length ?? 0
+    return <span className="ord-count">{n === 0 ? 'nothing' : `${n} animation${n === 1 ? '' : 's'}`}</span>
+  },
+  render: (ctx) => {
+    const t = openTrigger(ctx.slide)
+    const slideId = ctx.slide.id
+    if (!t || t.items.length === 0) {
+      const making = ctx.trigger?.kind === 'open'
+      return (
+        <div className="prop-free">
+          <Hint>
+            {making
+              ? 'Now select an object on the slide and choose “Add to: When the slide opens”. It can loop while the slide is shown.'
+              : 'Nothing plays when the slide opens. Something can, such as arrows that pulse while you talk.'}
+          </Hint>
+          {!making && (
+            <div className="prop-row">
+              <RowButton icon={Plus} onClick={() => ctx.setTrigger({ kind: 'open' })}>
+                Animate when the slide opens
+              </RowButton>
+            </div>
+          )}
+        </div>
+      )
+    }
+    const loop = t.loop === false ? 'off' : t.loop === true ? 'forever' : 'times'
+    const setLoop = (value: boolean | number): void => void ctx.execute('triggers.setOpen', { slideId, loop: value }, { key: `opens-loop:${slideId}`, label: 'Change looping' })
+    return (
+      <TriggerList ctx={ctx} t={t}>
+        <Row label="Loop" keywords="repeat forever times again">
+          <SelectField
+            label="Loop"
+            value={loop}
+            options={[
+              { value: 'off', label: 'Off' },
+              { value: 'forever', label: 'Forever' },
+              { value: 'times', label: 'N times' }
+            ]}
+            onChange={(v) => setLoop(v === 'off' ? false : v === 'forever' ? true : 2)}
+          />
+        </Row>
+        {typeof t.loop === 'number' && (
+          <Row label="Times" keywords="loop count repeat">
+            <NumberField label="Times to play" value={t.loop} rules={{ min: 1, max: 1000, step: 1 }} onChange={(v) => setLoop(Math.round(v))} />
+          </Row>
+        )}
+      </TriggerList>
+    )
+  }
+}
+
+/** The first words of an object's text, for naming an object that has no name ("Only the square you…"). */
+function firstWords(c: Component | undefined, max = 28): string | null {
+  if (!c || !('props' in c)) return null
+  const content = (c.props as { content?: unknown }).content
+  if (!Array.isArray(content)) return null
+  const text = content
+    .flatMap((p) => (p && typeof p === 'object' && Array.isArray((p as { runs?: unknown }).runs) ? [(p as { runs: { text?: string }[] }).runs.map((r) => r.text ?? '').join('')] : []))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!text) return null
+  if (text.length <= max) return text
+  const cut = text.slice(0, max)
+  return `${cut.slice(0, cut.lastIndexOf(' ') > 8 ? cut.lastIndexOf(' ') : max)}…`
+}
+
+/** What a row of a build list calls its object: its name, its first words, or what it is (spec A3, as I4's rows). */
+function objectLabel(ctx: PropsCtx, c: Component | undefined, id: string): string {
+  return c?.name ?? firstWords(c) ?? (c ? ctx.kind(c).label : id)
 }
 
 /** The text at the right of a row: how long it takes, or when it starts after the click. */
@@ -165,22 +399,30 @@ function clipName(item: ClipUse): string {
   return times > 1 ? `${def.name} x${times}` : def.name
 }
 
-/** The build order of the selected click: one row per animation, in the order they are listed and start. */
-function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
-  const click = ctx.click
-  const slideId = ctx.slide.id
-  const beat = ctx.slide.beats[click - 1]
-  const items = beat?.items ?? []
+/** What a build list does to its rows: the commands of a click step, or of a trigger (spec A3). */
+interface ListOps {
+  move(item: ClipUse, toIndex: number): void
+  patch(item: ClipUse, patch: Record<string, unknown>, field: string): void
+  remove(item: ClipUse): void
+}
+
+/**
+ * A build list: one row per animation, in the order they are listed and start, each with its details.
+ * The same rows for a click step ("On click N") and for a trigger ("When Agent is clicked").
+ * `label`: what the list is, for screen readers. `changeHint`: how to change where a Change ends.
+ */
+function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' }: { ctx: PropsCtx; items: ClipUse[]; label: string; ops: ListOps; changeHint: string; /** How the first row's start reads. */ first?: string }): React.JSX.Element {
   const [open, setOpen] = useState<string | null>(null)
   /** The row being dragged and the place it would land. */
   const [drag, setDrag] = useState<{ id: string; to: number } | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const selected = new Set(ctx.items.map((c) => c.id))
+  const beat = { id: '', items }
   const objectOf = (item: ClipUse): Component | undefined => ctx.slide.components.find((c) => c.id === item.target)
   const move = (item: ClipUse, to: number): void => {
     const from = items.indexOf(item)
     const at = Math.max(0, Math.min(items.length - 1, to))
-    if (at !== from) ctx.execute('motion.move', { slideId, itemId: item.id, toClick: click, toIndex: at }, { label: 'Reorder animations' })
+    if (at !== from) ops.move(item, at)
   }
   /** The place in the list under the pointer. */
   const placeAt = (y: number): number => {
@@ -188,6 +430,125 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
     const i = rows.findIndex((r) => y < r.getBoundingClientRect().top + r.offsetHeight / 2)
     return i === -1 ? rows.length - 1 : i
   }
+  return (
+    <div className="ord-list" ref={list} role="list" aria-label={label}>
+      {items.map((item, index) => {
+        const c = objectOf(item)
+        const def = clipDef(item.clip)
+        const kind = c ? ctx.kind(c) : null
+        const name = objectLabel(ctx, c, item.target)
+        const isOpen = open === item.id
+        const starts = startsOf(beat, index)
+        const timed = !!def && (def.tracks === 'auto' || def.tracks.length > 0)
+        return (
+          <div key={item.id} className="ord-item" role="listitem">
+            <div className={'ord' + (selected.has(item.target) ? ' sel' : '') + (drag?.id === item.id ? ' dragging' : '') + (drag && drag.id !== item.id && drag.to === index ? ' drop' : '')} data-item={item.id}>
+              <Tooltip text="Drag to change the order. Arrow keys move it too.">
+                <button
+                  type="button"
+                  className="ord-grip"
+                  aria-label={`Move ${name}, ${clipName(item)}`}
+                  disabled={ctx.disabled}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return
+                    e.currentTarget.setPointerCapture(e.pointerId)
+                    setDrag({ id: item.id, to: index })
+                  }}
+                  onPointerMove={(e) => drag && setDrag({ id: item.id, to: placeAt(e.clientY) })}
+                  onPointerUp={() => {
+                    if (drag) move(item, drag.to)
+                    setDrag(null)
+                  }}
+                  onPointerCancel={() => setDrag(null)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+                    e.preventDefault()
+                    e.stopPropagation()
+                    move(item, index + (e.key === 'ArrowUp' ? -1 : 1))
+                  }}
+                >
+                  <GripVertical size={13} />
+                </button>
+              </Tooltip>
+              <span className="ord-n">{index + 1}</span>
+              {/* Only the object's name shortens: the effect and the time are what the row is for. */}
+              <button type="button" className="ord-name" title={`${name} · ${clipName(item)}, ${timeOf(item)}. Click to select ${name}.`} onClick={() => ctx.select([item.target])}>
+                {kind && <Icon of={kind.icon} size={13} />}
+                {/* Two lines: the object, and what it does in muted text. The " · " is for screen readers and copying. */}
+                <span className="ord-lines">
+                  <span className="ord-obj">{name}</span>
+                  <span className="ord-sep"> · </span>
+                  <span className="ord-clip">{clipName(item)}</span>
+                </span>
+              </button>
+              <span className="ord-time">{timeOf(item)}</span>
+              <button type="button" className="ord-more" aria-expanded={isOpen} aria-label={`${isOpen ? 'Hide' : 'Show'} the details of ${name}, ${clipName(item)}`} onClick={() => setOpen(isOpen ? null : item.id)}>
+                {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              </button>
+            </div>
+            {isOpen && def && (
+              <div className="ord-detail">
+                {def.kind === 'change' ? (
+                  <Hint>{changeHint}</Hint>
+                ) : (
+                  <Row label="Effect" keywords="clip animation kind">
+                    <SelectField label={`Effect of ${name}`} value={item.clip} options={clipsOf(def.kind).map((x) => ({ value: x.id, label: x.name }))} onChange={(v) => ops.patch(item, { clip: v, params: null, ms: null, ease: null }, 'clip')} />
+                  </Row>
+                )}
+                <Knobs ctx={ctx} item={item} of={` of ${name}`} onPatch={ops.patch} />
+                <Row label="Starts" keywords="delay with previous after previous timing when">
+                  <SelectField
+                    label={`Start of ${name}`}
+                    value={starts}
+                    options={[
+                      { value: 'with', label: index === 0 ? first : 'With previous' },
+                      ...(index > 0 ? [{ value: 'after', label: 'After previous' }] : []),
+                      { value: 'delay', label: 'After a delay' }
+                    ]}
+                    onChange={(v) => {
+                      // "After a delay" starts from where it is now, or half a second in, and is then typed.
+                      const at = v === 'delay' ? (starts === 'delay' ? item.at : item.at + 500) : delayFor(beat, index, v as 'with' | 'after')
+                      ops.patch(item, { at }, 'starts')
+                    }}
+                  />
+                </Row>
+                {starts === 'delay' && (
+                  <Row label="Delay" keywords="start after seconds wait">
+                    <NumberField label={`Delay of ${name}`} value={seconds(item.at)} unit="s" rules={TIME} onChange={(v) => ops.patch(item, { at: Math.round(v * 1000) }, 'at')} />
+                  </Row>
+                )}
+                {timed && (
+                  <div className="ord-stack">
+                    <span className="prop-label">Curve</span>
+                    <CurveField label={`Curve of ${name}`} value={(item.ease ?? def.ease) as EaseId} onChange={(v) => ops.patch(item, { ease: v }, 'ease')} />
+                  </div>
+                )}
+                <div className="prop-row">
+                  <RowButton
+                    icon={Trash2}
+                    onClick={() => {
+                      setOpen(null)
+                      ops.remove(item)
+                    }}
+                  >
+                    Remove this animation
+                  </RowButton>
+                </div>
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** The build order of the selected click: one row per animation, in the order they are listed and start. */
+function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
+  const click = ctx.click
+  const slideId = ctx.slide.id
+  const items = ctx.slide.beats[click - 1]?.items ?? []
+  const selected = new Set(ctx.items.map((c) => c.id))
   // Stagger works on the rows of the selected objects when there are two or more, else on the whole click.
   const picked = items.filter((i) => selected.has(i.target))
   const staggered = picked.length >= 2 ? picked : items
@@ -198,113 +559,14 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
       </div>
     )
   }
+  const ops: ListOps = {
+    move: (item, toIndex) => ctx.execute('motion.move', { slideId, itemId: item.id, toClick: click, toIndex }, { label: 'Reorder animations' }),
+    patch: (item, patch, field) => patchItem(ctx, item, patch, field),
+    remove: (item) => ctx.execute('motion.remove', { slideId, itemId: item.id })
+  }
   return (
     <div className="prop-free">
-      <div className="ord-list" ref={list} role="list" aria-label={`Animations on click ${click}, in order`}>
-        {items.map((item, index) => {
-          const c = objectOf(item)
-          const def = clipDef(item.clip)
-          const kind = c ? ctx.kind(c) : null
-          const name = c?.name ?? kind?.label ?? item.target
-          const isOpen = open === item.id
-          const starts = startsOf(beat!, index)
-          const timed = !!def && (def.tracks === 'auto' || def.tracks.length > 0)
-          return (
-            <div key={item.id} className="ord-item" role="listitem">
-              <div className={'ord' + (selected.has(item.target) ? ' sel' : '') + (drag?.id === item.id ? ' dragging' : '') + (drag && drag.id !== item.id && drag.to === index ? ' drop' : '')} data-item={item.id}>
-                <Tooltip text="Drag to change the order. Arrow keys move it too.">
-                  <button
-                    type="button"
-                    className="ord-grip"
-                    aria-label={`Move ${name}, ${clipName(item)}`}
-                    disabled={ctx.disabled}
-                    onPointerDown={(e) => {
-                      if (e.button !== 0) return
-                      e.currentTarget.setPointerCapture(e.pointerId)
-                      setDrag({ id: item.id, to: index })
-                    }}
-                    onPointerMove={(e) => drag && setDrag({ id: item.id, to: placeAt(e.clientY) })}
-                    onPointerUp={() => {
-                      if (drag) move(item, drag.to)
-                      setDrag(null)
-                    }}
-                    onPointerCancel={() => setDrag(null)}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
-                      e.preventDefault()
-                      e.stopPropagation()
-                      move(item, index + (e.key === 'ArrowUp' ? -1 : 1))
-                    }}
-                  >
-                    <GripVertical size={13} />
-                  </button>
-                </Tooltip>
-                <span className="ord-n">{index + 1}</span>
-                {/* Only the object's name shortens: the effect and the time are what the row is for. */}
-                <button type="button" className="ord-name" title={`${name} · ${clipName(item)}, ${timeOf(item)}. Click to select ${name}.`} onClick={() => ctx.select([item.target])}>
-                  {kind && <Icon of={kind.icon} size={13} />}
-                  <span className="ord-obj">{name}</span>
-                  <span className="ord-clip"> · {clipName(item)}</span>
-                </button>
-                <span className="ord-time">{timeOf(item)}</span>
-                <button type="button" className="ord-more" aria-expanded={isOpen} aria-label={`${isOpen ? 'Hide' : 'Show'} the details of ${name}, ${clipName(item)}`} onClick={() => setOpen(isOpen ? null : item.id)}>
-                  {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                </button>
-              </div>
-              {isOpen && def && (
-                <div className="ord-detail">
-                  {def.kind === 'change' ? (
-                    <Hint>It moves, resizes or recolors to how it looks on this click. To change where it ends, select click {click} and move or recolor it.</Hint>
-                  ) : (
-                    <Row label="Effect" keywords="clip animation kind">
-                      <SelectField label={`Effect of ${name}`} value={item.clip} options={clipsOf(def.kind).map((x) => ({ value: x.id, label: x.name }))} onChange={(v) => setClip(ctx, item, v)} />
-                    </Row>
-                  )}
-                  <Knobs ctx={ctx} item={item} of={` of ${name}`} />
-                  <Row label="Starts" keywords="delay with previous after previous timing when">
-                    <SelectField
-                      label={`Start of ${name}`}
-                      value={starts}
-                      options={[
-                        { value: 'with', label: index === 0 ? 'On the click' : 'With previous' },
-                        ...(index > 0 ? [{ value: 'after', label: 'After previous' }] : []),
-                        { value: 'delay', label: 'After a delay' }
-                      ]}
-                      onChange={(v) => {
-                        // "After a delay" starts from where it is now, or half a second in, and is then typed.
-                        const at = v === 'delay' ? (starts === 'delay' ? item.at : item.at + 500) : delayFor(beat!, index, v as 'with' | 'after')
-                        patchItem(ctx, item, { at }, 'starts')
-                      }}
-                    />
-                  </Row>
-                  {starts === 'delay' && (
-                    <Row label="Delay" keywords="start after seconds wait">
-                      <NumberField label={`Delay of ${name}`} value={seconds(item.at)} unit="s" rules={TIME} onChange={(v) => patchItem(ctx, item, { at: Math.round(v * 1000) }, 'at')} />
-                    </Row>
-                  )}
-                  {timed && (
-                    <div className="ord-stack">
-                      <span className="prop-label">Curve</span>
-                      <CurveField label={`Curve of ${name}`} value={(item.ease ?? def.ease) as EaseId} onChange={(v) => patchItem(ctx, item, { ease: v }, 'ease')} />
-                    </div>
-                  )}
-                  <div className="prop-row">
-                    <RowButton
-                      icon={Trash2}
-                      onClick={() => {
-                        setOpen(null)
-                        ctx.execute('motion.remove', { slideId, itemId: item.id })
-                      }}
-                    >
-                      Remove this animation
-                    </RowButton>
-                  </div>
-                </div>
-              )}
-            </div>
-          )
-        })}
-      </div>
+      <BuildList ctx={ctx} items={items} label={`Animations on click ${click}, in order`} ops={ops} changeHint={`It moves, resizes or recolors to how it looks on this click. To change where it ends, select click ${click} and move or recolor it.`} />
       <div className="ord-actions">
         <RowButton
           title={staggered.length < 2 ? 'Needs two animations on this click' : picked.length >= 2 ? 'The animations of the selected objects start 0.1 s apart, in this order' : 'Every animation of this click starts 0.1 s after the one before'}

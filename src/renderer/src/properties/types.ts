@@ -25,6 +25,12 @@ export interface MediaActions {
 
 export type Execute = <K extends CommandId>(id: K, params: ParamsOf<K>, opts?: { label?: string; key?: string | null }) => CommandOutcome<ResultOf<K>>
 
+/**
+ * A trigger the editor is looking at (spec A3): the slide's open trigger (the Opens chip under the slide),
+ * or an object's click trigger, drawn as it is once clicked when `open` ("Show as: open").
+ */
+export type TriggerView = { kind: 'open' } | { kind: 'click'; objectId: string; open: boolean }
+
 /** Everything a panel may read or do. Panels never touch the deck themselves: they call commands. */
 export interface PropsCtx {
   deck: Deck
@@ -44,6 +50,11 @@ export interface PropsCtx {
   select(ids: string[]): void
   /** Play one click on the slide in the editor. */
   playClick(click: number): void
+  /** The trigger the editor is looking at, on this slide. */
+  trigger: TriggerView | null
+  setTrigger(v: TriggerView | null): void
+  /** Play a trigger of this slide on the editor's slide. */
+  playTrigger(triggerId: string): void
   /** What kind of object this is, in words and as an icon. */
   kind(c: Component): { label: string; icon: LucideIcon }
   /** Set properties by path on these objects (the `objects.update` command). One undo step per key. */

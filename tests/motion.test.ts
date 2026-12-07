@@ -751,7 +751,7 @@ describe('part 2: leaving, the build order, paragraphs and lines', () => {
 })
 
 describe('a format 5 file written for the HTML deck release', () => {
-  it('opens as format 6: the object with a step appears on that click, and no step number is left at any depth', async () => {
+  it('opens in the current format: the object with a step appears on that click, and no step number is left at any depth', async () => {
     const { readFileSync } = await import('node:fs')
     const { join } = await import('node:path')
     const text = readFileSync(join(__dirname, '..', 'e2e', 'fixtures', 'html-deck.scistage'), 'utf8')

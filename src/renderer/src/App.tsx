@@ -6,12 +6,12 @@ import { LAYOUTS, type SlideLayout } from '@core/layouts'
 import { LayoutPopover } from './components/LayoutGrid'
 import { retryDelayMs, UNTITLED, type OpenResult, type PresInfo } from '@core/library'
 import { next, prev, maxStep, type Position } from '@core/steps'
-import { badgeOf, beatLength, changedPaths, clickCount, isVisibleAt, appearsOn, viewAt } from '@core/motion'
+import { badgeOf, beatLength, changedPaths, clickCount, isVisibleAt, itemLength, appearsOn, viewAt } from '@core/motion'
 import { StepStrip } from './components/StepStrip'
 import { commit, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
 import { boundsOf, intoGroup, moveBy, outOfGroup, setBounds, turn } from '@core/geometry'
 import type { AlignMode } from '@core/arrange'
-import { runCommandAt, type CommandId, type CommandOutcome, type ParamsOf, type ResultOf } from '@core/commands'
+import { runCommandAt, runCommandInTrigger, type CommandId, type CommandOutcome, type ParamsOf, type ResultOf } from '@core/commands'
 import { Component as ComponentSchema, normalizeRotation, SHAPES } from '@core/schema'
 import { cropFromBox, fitInsideSlide, uncroppedFrame } from '@core/assets'
 import { COLOR_LABELS, THEME_COLORS, themeRef } from '@core/theme'
@@ -32,7 +32,10 @@ import { Stage, type Drawn, type StageEditing, type Tool } from './components/St
 import { Dock, storedDockWidth, type DockTab } from './properties/Dock'
 import { kindOf, Properties } from './properties/Properties'
 import { ObjectsList } from './components/ObjectsList'
-import type { MediaActions, PropsCtx, TabId } from './properties/types'
+import type { MediaActions, PropsCtx, TabId, TriggerView } from './properties/types'
+import { clickTrigger, isOpen, openTrigger, triggersOf, viewWithTrigger } from '@core/triggers'
+import { clipKind } from '@core/clips'
+import { playTrigger, type TriggerRun } from './motion/play'
 import { MiniToolbar } from './components/MiniToolbar'
 import { QuickWheel, type WheelColor, type WheelSlot } from './components/QuickWheel'
 import { captureVideoFrame, measureMedia } from './mediaTools'
@@ -205,6 +208,12 @@ export function App(): React.JSX.Element {
   const [playingClick, setPlayingClick] = useState<{ slideId: string; click: number; token: number } | null>(null)
   /** The click whose chip the pointer is over: its objects are outlined. */
   const [hoverClick, setHoverClick] = useState<number | null>(null)
+  /** The trigger the editor is looking at (spec A3). It belongs to one slide, like `edit`. */
+  const [trig, setTrig] = useState<(TriggerView & { slideId: string }) | null>(null)
+  /** The object whose hand badge the pointer is over: the targets of its trigger are outlined. */
+  const [hoverHand, setHoverHand] = useState<string | null>(null)
+  /** A trigger playing on the editor's slide, as a preview. */
+  const trigRun = useRef<{ run: TriggerRun; timer: ReturnType<typeof setTimeout> | null } | null>(null)
   /** Objects copied inside the app, in slide coordinates. */
   const clipboard = useRef<Component[]>([])
 
@@ -220,10 +229,41 @@ export function App(): React.JSX.Element {
    * Everything below reads this, and every change goes through `execute`, which sorts out what belongs
    * to the click and what to the object on every click (runCommandAt).
    */
-  const slide = useMemo(() => viewAt(realSlide, editStep), [realSlide, editStep])
-  const editAt = useRef({ slideId: realSlide.id, click: editStep })
-  editAt.current = { slideId: realSlide.id, click: editStep }
-  const ghostIds = useMemo(() => (editStep > 0 ? realSlide.components.filter((c) => !isVisibleAt(realSlide, c.id, editStep)).map((c) => c.id) : []), [realSlide, editStep])
+  /** The trigger view on this slide, if its trigger is still there. */
+  const trigView: TriggerView | null = trig && trig.slideId === realSlide.id && (trig.kind === 'open' || clickTrigger(realSlide, trig.objectId)) ? trig : null
+  /** A click trigger shown open: the slide is drawn as it is once that object is clicked, and edits go into the trigger. */
+  const shownOpen = trigView?.kind === 'click' && trigView.open ? clickTrigger(realSlide, trigView.objectId) : null
+  const slide = useMemo(() => (shownOpen ? viewWithTrigger(realSlide, editStep, shownOpen) : viewAt(realSlide, editStep)), [realSlide, editStep, shownOpen])
+  const editAt = useRef<{ slideId: string; click: number; triggerId?: string }>({ slideId: realSlide.id, click: editStep })
+  editAt.current = { slideId: realSlide.id, click: editStep, ...(shownOpen ? { triggerId: shownOpen.id } : {}) }
+  // A trigger preview stops when the slide, the click or the chip changes, or "Show as" flips.
+  const previewKey = `${realSlide.id}:${editStep}:${trigView?.kind ?? ''}:${trigView?.kind === 'click' ? `${trigView.objectId}:${trigView.open}` : ''}`
+  useEffect(
+    () => () => {
+      const r = trigRun.current
+      if (r?.timer) clearTimeout(r.timer)
+      r?.run.cancel()
+      trigRun.current = null
+    },
+    [previewKey]
+  )
+  // Selecting an object with a click trigger makes it the trigger being edited ("Add to" then names it), unless
+  // another click trigger of this slide is already being edited: then the person may be adding this object to it.
+  const oneSelected = selectedIds.length === 1 ? selectedIds[0]! : null
+  const ownTrigger = oneSelected && clickTrigger(realSlide, oneSelected) ? oneSelected : null
+  useEffect(() => {
+    if (ownTrigger) setTrig((t) => (t?.kind === 'click' && t.slideId === realSlide.id && clickTrigger(realSlide, t.objectId) ? t : { kind: 'click', objectId: ownTrigger, open: false, slideId: realSlide.id }))
+    // realSlide changes with every edit; only a new selection or another slide picks the trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownTrigger, realSlide.id])
+  /** A click trigger shown closed: what only it brings in is not on the slide yet, so it is drawn as a ghost (spec A3). */
+  const closedTrigger = trigView?.kind === 'click' && !trigView.open ? clickTrigger(realSlide, trigView.objectId) : null
+  const ghostIds = useMemo(() => {
+    const later = editStep > 0 ? realSlide.components.filter((c) => !isVisibleAt(realSlide, c.id, editStep)).map((c) => c.id) : []
+    if (!closedTrigger) return later
+    const waiting = closedTrigger.items.filter((i) => clipKind(i.clip) === 'enter' && appearsOn(realSlide, i.target) === 0).map((i) => i.target)
+    return [...new Set([...later, ...waiting])]
+  }, [realSlide, editStep, closedTrigger])
   // A click played as a preview ends by itself. (Hooks stay up here: further down the slide show returns early.)
   const playingNow = playingClick && playingClick.slideId === realSlide.id && playingClick.click <= clickCount(realSlide) ? playingClick : null
   const playLength = playingNow ? beatLength(realSlide, playingNow.click) : 0
@@ -276,7 +316,7 @@ export function App(): React.JSX.Element {
   const execute = useCallback(<K extends CommandId>(id: K, params: ParamsOf<K>, opts: { source?: 'user' | 'ai' | 'script'; label?: string; key?: string | null } = {}): CommandOutcome<ResultOf<K>> => {
     // A version that is only being looked at cannot be changed.
     const viewing = previewRef.current
-    const r: CommandOutcome<ResultOf<K>> = viewing ? { ok: false, error: `Viewing ${viewing.entry.kind === 'manual' ? `V${viewing.entry.n}` : 'an automatic version'}. Restore it to edit.` } : (runCommandAt(histRef.current.present, editAt.current, id, params) as CommandOutcome<ResultOf<K>>)
+    const r: CommandOutcome<ResultOf<K>> = viewing ? { ok: false, error: `Viewing ${viewing.entry.kind === 'manual' ? `V${viewing.entry.n}` : 'an automatic version'}. Restore it to edit.` } : ((editAt.current.triggerId ? runCommandInTrigger(histRef.current.present, { ...editAt.current, triggerId: editAt.current.triggerId }, id, params) : runCommandAt(histRef.current.present, editAt.current, id, params)) as CommandOutcome<ResultOf<K>>)
     if (!r.ok) {
       setStatus({ kind: viewing ? 'info' : 'error', text: r.error })
       return r
@@ -1057,6 +1097,9 @@ export function App(): React.JSX.Element {
     },
     // Declared further down; this runs only on a click, long after.
     playClick: (n) => playClickNow(n),
+    trigger: trigView,
+    setTrigger: (v) => (v?.kind === 'open' ? pickOpens() : setTrig(v ? { ...v, slideId: realSlide.id } : null)),
+    playTrigger: (id) => playTriggerNow(id),
     kind: kindOf,
     update: (targets, patch, key, label) => {
       if (targets.length > 0) execute('objects.update', { ...scope, ids: targets.map((c) => c.id), patch }, label ? { key, label } : { key })
@@ -1288,8 +1331,11 @@ export function App(): React.JSX.Element {
       setEnteredGroupId(scopePath.length > 1 ? scopePath[scopePath.length - 2]!.id : null)
       setSelectedId(entered)
     } else if (selectedIds.length > 0) setSelectedIds([])
+    // A click trigger shown open closes first (spec A3).
+    else if (shownOpen) setTrig((t) => (t && t.kind === 'click' ? { ...t, open: false } : t))
     // With nothing else to leave, Esc goes back from a click to Start.
     else if (editStep > 0) setEdit({ slideId: realSlide.id, click: 0 })
+    else if (trigView?.kind === 'open') setTrig(null)
   }
   const liveNow = { savedItems: scopeItems(realSlide, entered), openShortcuts: () => setSheet('shortcuts'), pasteFromEvent, toggleLock, owner: hist.owner, view, pres, editingId, entered, slideId: slide.id, presenting, showRole: show?.role ?? null, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
   const live = useRef(liveNow)
@@ -1665,6 +1711,43 @@ export function App(): React.JSX.Element {
     setCroppingId(null)
     setEnteredGroupId(null)
     setEdit({ slideId: realSlide.id, click })
+    // A click chip leaves the Opens chip; a click trigger shown open closes.
+    setTrig((t) => (t && t.kind === 'click' ? { ...t, open: false } : null))
+  }
+  /** An object's name for the trigger labels: its own name, or what it is. */
+  const triggerName = (id: string): string => {
+    const c = realSlide.components.find((x) => x.id === id)
+    return c ? (c.name ?? kindOf(c).label) : id
+  }
+  /** The "Opens" chip: the slide's open trigger is edited and played (spec A3 3.3). */
+  const pickOpens = (): void => {
+    pickClick(0)
+    setTrig({ kind: 'open', slideId: realSlide.id })
+  }
+  /** Play a trigger on the editor's slide: once, or, for an open trigger that loops, until another chip is picked. */
+  const stopTrigger = (): void => {
+    const r = trigRun.current
+    if (!r) return
+    if (r.timer) clearTimeout(r.timer)
+    r.run.cancel()
+    trigRun.current = null
+  }
+  const playTriggerNow = (id: string): void => {
+    const t = triggersOf(realSlide).find((x) => x.id === id)
+    const stageEl = document.querySelector<HTMLElement>('main.canvas .canvas-stage .stage')
+    if (!t || !stageEl) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setStatus({ kind: 'info', text: 'Animations are turned off in the system settings, so the preview has nothing to play. The slide show still plays them.' })
+      return
+    }
+    if (editingId !== null) commitText()
+    stopTrigger()
+    const loops = isOpen(t) && t.loop !== false ? (t.loop === true ? Infinity : t.loop) : 1
+    const run = playTrigger(stageEl, slide, editStep, t.items, deck.theme, loops)
+    const length = Math.max(0, ...t.items.map((i) => i.at + itemLength(i)))
+    // Held at the end for a moment, then the slide is as the editor draws it again.
+    const timer = loops === Infinity ? null : setTimeout(stopTrigger, length * loops * (isOpen(t) && t.items.some((i) => clipKind(i.clip) === 'change') ? 2 : 1) + 600)
+    trigRun.current = { run, timer }
   }
   /** Play one click on the editor's slide, from the click before it. Nothing moves when the system asks for reduced motion. */
   const playClickNow = (click: number): void => {
@@ -1729,8 +1812,20 @@ export function App(): React.JSX.Element {
     onCropCancel: () => setCroppingId(null),
     ghostIds,
     hideGhosts,
-    clickLabel: editStep > 0 ? `Click ${editStep} · changes happen on this click` : undefined,
-    markIds: hoverClick !== null ? (realSlide.beats[hoverClick - 1]?.items.map((i) => i.target) ?? []) : [],
+    clickLabel: shownOpen
+      ? `☝ ${triggerName(shownOpen.on.click)} clicked · shown open`
+      : trigView?.kind === 'open'
+        ? 'When the slide opens'
+        : editStep > 0
+          ? `Click ${editStep} · changes happen on this click`
+          : undefined,
+    markIds:
+      hoverHand !== null
+        ? (clickTrigger(realSlide, hoverHand)?.items.map((i) => i.target) ?? [])
+        : hoverClick !== null
+          ? (realSlide.beats[hoverClick - 1]?.items.map((i) => i.target) ?? [])
+          : [],
+    onHandHover: setHoverHand,
     previewId,
     onPreviewEnd: () => setPreviewId(null),
     onRelink: preview ? undefined : (src) => void relink(src),
@@ -2131,7 +2226,7 @@ export function App(): React.JSX.Element {
               <FormatBar comps={selectedItems} slides={deck.slides.map((x) => x.id)} onChange={(changed, key) => changeItems(changed, key)} />
             </div>
           )}
-          <div className={'canvas-stage' + (editStep > 0 ? ' at-click' : '')}>
+          <div className={'canvas-stage' + (shownOpen || trigView?.kind === 'open' ? ' at-trigger' : editStep > 0 ? ' at-click' : '')}>
             {playingNow ? (
               <Stage key={playingNow.token} deck={deck} slide={realSlide} number={index + 1} step={playingNow.click} fromStep={playingNow.click - 1} stillVideos />
             ) : (
@@ -2152,6 +2247,16 @@ export function App(): React.JSX.Element {
             disabled={preview !== null}
             hideGhosts={hideGhosts}
             onPick={pickClick}
+            // The Opens chip shows once the slide has something that plays as it opens, or while one is being made.
+            opens={openTrigger(realSlide) || trigView?.kind === 'open' ? { selected: trigView?.kind === 'open', count: openTrigger(realSlide)?.items.length ?? 0, loop: openTrigger(realSlide)?.loop ?? false } : undefined}
+            onPickOpens={pickOpens}
+            play={
+              trigView?.kind === 'open'
+                ? { label: 'Play “when the slide opens”', disabled: !openTrigger(realSlide)?.items.length, onPlay: () => { const t = openTrigger(realSlide); if (t) playTriggerNow(t.id) } }
+                : shownOpen ?? closedTrigger
+                  ? { label: 'Play “when clicked”', disabled: (shownOpen ?? closedTrigger)!.items.length === 0, onPlay: () => playTriggerNow((shownOpen ?? closedTrigger)!.id) }
+                  : undefined
+            }
             onAdd={() => {
               const r = execute('beats.insert', { slideId: realSlide.id })
               if (r.ok) pickClick(r.result.click)

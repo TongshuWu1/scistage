@@ -2,7 +2,7 @@
 // (Help > Import HTML (developer)…) and checks what the hidden import window wrote down.
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { checker, fixture, launchApp } from './helpers.mjs'
+import { checker, fixture, FORMAT, launchApp } from './helpers.mjs'
 
 const c = checker('html import')
 const deck = fixture(join('html', 'steps-deck.html'))
@@ -96,7 +96,7 @@ try {
   const deckFile = join(out, 'steps-deck.scistage')
   const sd = JSON.parse(readFileSync(deckFile, 'utf8'))
   if (process.env.DUMP_DECK) console.log(JSON.stringify(sd))
-  c.equal('the deck is in the current format (7) with four slides', [sd.schemaVersion, sd.slides.length], [7, 4])
+  c.equal('the deck is in the current format with four slides', [sd.schemaVersion, sd.slides.length], [FORMAT, 4])
   c.equal('the frame chain went into the deck', sd.frames[0].chain.map((f) => f.tag), ['html', 'body', 'div'])
   c.equal('every slide keeps its root box', sd.slides.map((s) => [s.root.html.tag, s.root.box.w, s.root.box.h, s.frame]), Array(4).fill(['section', 1600, 900, 'f1']))
   c.equal('notes went across', sd.slides[0].notes, 'Say hello and name the three parts.')
