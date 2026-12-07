@@ -110,6 +110,17 @@ const api = {
   /** Where the deck's code runs in this show (spec I3): a player:// address, or null. */
   presentPlayer: (slides: { id: string; markup: string }[]) => ipcRenderer.invoke('present:player', slides),
   presentCodeError: (problem: unknown) => ipcRenderer.send('present:codeError', problem),
+  presentMirror: (width: number) => ipcRenderer.send('present:mirror', width),
+  onPresentMirror: (cb: (frame: string | null, paused: boolean) => void) => {
+    const frame = (_e: unknown, f: string): void => cb(f, false)
+    const paused = (_e: unknown, p: boolean): void => cb(null, p)
+    ipcRenderer.on('present:mirrorFrame', frame)
+    ipcRenderer.on('present:mirrorPaused', paused)
+    return () => {
+      ipcRenderer.removeListener('present:mirrorFrame', frame)
+      ipcRenderer.removeListener('present:mirrorPaused', paused)
+    }
+  },
   onPresentState: (cb: (s: unknown) => void) => {
     const fn = (_e: unknown, s: unknown): void => cb(s)
     ipcRenderer.on('present:state', fn)
@@ -120,7 +131,13 @@ const api = {
   mcpSetEnabled: (on: boolean) => ipcRenderer.invoke('mcp:setEnabled', on),
   mcpStop: () => ipcRenderer.invoke('mcp:stop'),
   mcpReconnect: () => ipcRenderer.invoke('mcp:reconnect'),
-  mcpOpenBundle: () => ipcRenderer.invoke('mcp:openBundle'),
+  mcpDesktop: () => ipcRenderer.invoke('mcp:desktop'),
+  mcpDesktopConnect: (anyway: boolean) => ipcRenderer.invoke('mcp:desktopConnect', anyway),
+  mcpDesktopRemove: () => ipcRenderer.invoke('mcp:desktopRemove'),
+  mcpDesktopRunning: () => ipcRenderer.invoke('mcp:desktopRunning'),
+  mcpShowBundle: () => ipcRenderer.invoke('mcp:showBundle'),
+  mcpDragBundle: () => ipcRenderer.send('mcp:dragBundle'),
+  mcpGetDesktop: () => ipcRenderer.invoke('mcp:getDesktop'),
   mcpCopyCommand: () => ipcRenderer.invoke('mcp:copyCommand'),
   mcpFolders: () => ipcRenderer.invoke('mcp:folders'),
   mcpRemoveFolder: (folder: string) => ipcRenderer.invoke('mcp:removeFolder', folder),

@@ -101,6 +101,11 @@ interface Drag {
 /** The CSS for an object's turn. A property of its own, so it does not fight with translate or scale. */
 const turned = (c: Component): React.CSSProperties => (rotationOf(c) === 0 ? {} : { rotate: `${rotationOf(c)}deg` })
 
+/** A place and size on the slide, or a change of one. */
+export interface Box { x: number; y: number; w: number; h: number }
+/** The smallest the recording frame gets, in slide pixels. */
+const RECORD_MIN = 8
+
 /** The right button inside a text box being typed in belongs to the text. */
 const inEditedText = (t: EventTarget): boolean => t instanceof Element && t.closest('[contenteditable=true]') !== null
 
@@ -164,6 +169,8 @@ export function HandIcon(): React.JSX.Element {
 export interface EditMode {
   /** Which mode: its colour follows the frame around the slide (blue for a click, violet for a trigger). */
   kind: 'click' | 'trigger' | 'held'
+  /** Shown before the name, such as the recording note while a clip is open at a held moment. */
+  lead?: React.ReactNode
   /** "Click 2", "Shown open: Card clicked". */
   name: string
   /** What an edit does here, in a few words. */
@@ -197,6 +204,12 @@ export function Stage(props: {
    * a banner on the slide's top-left corner names it and offers the way back (cleanup C1.3).
    */
   mode?: EditMode
+  /**
+   * Recording (spec A2, 3.2), while a moment is held: this object can be moved where it is at that moment.
+   * `onMove` gets how far the object is from where the slide draws it without its animation, and how far
+   * it was moved, both in slide pixels.
+   */
+  record?: { id: string; onChange: (offset: Box, by: Box) => void }
   editing?: StageEditing
   /** Show videos as a still picture even in a slide show. Used by the presenter view; only the audience screen plays them. */
   stillVideos?: boolean
@@ -206,6 +219,11 @@ export function Stage(props: {
   handBadges?: boolean
   /** Draw objects that only a click trigger brings in hidden, as the audience sees them (the presenter's next-slide preview). */
   asInShow?: boolean
+  /**
+   * A picture of the slide as the audience sees it, drawn in place of the objects (the presenter's Now on a deck
+   * with code, cleanup C3.3). The objects stay, unseen, so the hand badges keep their places.
+   */
+  live?: React.ReactNode
 }): React.JSX.Element {
   const { deck, slide, editing, number } = props
   const step = editing ? null : (props.step ?? clickCount(slide))
@@ -272,6 +290,40 @@ export function Stage(props: {
     const m = moment.current
     if (m && playingRef.current) (m.run ? playingRef.current.runFrom : playingRef.current.hold)(m.ms)
   }, [props.moment?.ms, props.moment?.run, props.moment?.token])
+
+  // Recording: a frame around the object where the held moment draws it, to move it by.
+  // `offset` = how far the animation has its place and size from the object's own; `k` = how much it is scaled;
+  // `sized` = it can be resized here (not a line, and not turned at this moment).
+  const [recFrame, setRecFrame] = useState<(Box & { offset: Box; k: { x: number; y: number }; sized: boolean }) | null>(null)
+  const recDrag = useRef<{ x: number; y: number; handle: Handle | 'move' } | null>(null)
+  /** The drag so far, as a change of the frame. */
+  const [recBy, setRecBy] = useState<Box | null>(null)
+  const recordId = props.record?.id
+  useLayoutEffect(() => {
+    if (!recordId || !props.moment || props.moment.run) return setRecFrame(null)
+    // Measured a frame later: the animations are made and held in the effects above.
+    const frame = requestAnimationFrame(() => {
+      const stage = stageRef.current
+      const el = stage?.querySelector<HTMLElement>(`:scope > .comp[data-id="${CSS.escape(recordId)}"]`)
+      if (!stage || !el) return setRecFrame(null)
+      const [r, s0] = [el.getBoundingClientRect(), stage.getBoundingClientRect()]
+      const k = s0.width / stage.offsetWidth
+      const box = { x: (r.left - s0.left) / k, y: (r.top - s0.top) / k, w: r.width / k, h: r.height / k }
+      // Where the slide draws it without the animation: the object's own place. Not read from the element,
+      // whose left and top are themselves animated by a move.
+      const drawn = shownRef.current.find((c) => c.id === recordId)
+      if (!drawn) return setRecFrame(null)
+      const b = boundsOf(drawn)
+      // Its width and height as animated, before any scaling or turning (both happen around its middle).
+      const cs = getComputedStyle(el)
+      const [w, h] = [parseFloat(cs.width), parseFloat(cs.height)]
+      const [kx = 1, ky = kx] = cs.scale === 'none' ? [] : cs.scale.split(' ').map(Number)
+      const offset = { x: box.x + box.w / 2 - w / 2 - b.x, y: box.y + box.h / 2 - h / 2 - b.y, w: w - b.w, h: h - b.h }
+      const sized = drawn.type !== 'line' && (cs.rotate === 'none' || parseFloat(cs.rotate) % 180 === 0) && kx > 0 && ky > 0
+      setRecFrame({ ...box, offset, k: { x: kx, y: ky }, sized })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [recordId, props.moment?.ms, props.moment?.run, props.moment?.token, playKey, pageDrawn])
 
   const [htmlHost, setHtmlHost] = useState<HTMLDivElement | null>(null)
 
@@ -436,6 +488,8 @@ export function Stage(props: {
             if (isVisibleAt(slide, c.id, step)) return [objectAt(slide, c.id, step)!]
             return leaving(c.id) ? [objectAt(slide, c.id, step - 1)!] : []
           })
+  const shownRef = useRef(shown)
+  shownRef.current = shown
 
   /** With triggers: objects a trigger brings in are drawn too (hidden), in the slide's order, as they will be once in. */
   const drawnList: Component[] =
@@ -796,7 +850,7 @@ export function Stage(props: {
       <ThemeContext.Provider value={theme}>
       <div
         ref={stageRef}
-        className="stage"
+        className={'stage' + (props.live ? ' live' : '')}
         onClickCapture={
           interactiveTriggers && clickIds.length > 0
             ? (e) => {
@@ -843,6 +897,7 @@ export function Stage(props: {
           ['--ss-trigger-glow' as string]: 'color-mix(in srgb, var(--accent) 25%, transparent)'
         }}
       >
+        {props.live}
         {htmlMode && (
           <HtmlSlide
             deck={deck}
@@ -885,8 +940,60 @@ export function Stage(props: {
           </div>
         )}
 
+        {!editing && props.record && recFrame && (
+          <div
+            className={'record-frame' + (recBy ? ' moving' : '')}
+            data-record={props.record.id}
+            style={{ left: recFrame.x + (recBy?.x ?? 0), top: recFrame.y + (recBy?.y ?? 0), width: recFrame.w + (recBy?.w ?? 0), height: recFrame.h + (recBy?.h ?? 0) }}
+            title="Drag to move the object at this moment, or a handle to resize it: a key is written at the playhead"
+            onPointerDown={(e) => {
+              if (e.button !== 0) return
+              e.stopPropagation()
+              e.currentTarget.setPointerCapture(e.pointerId)
+              const handle = e.target instanceof HTMLElement ? (e.target.dataset.handle as Handle | undefined) : undefined
+              recDrag.current = { ...slidePoint(e), handle: handle ?? 'move' }
+            }}
+            onPointerMove={(e) => {
+              const from = recDrag.current
+              if (!from) return
+              const p = slidePoint(e)
+              let [dx, dy] = [p.x - from.x, p.y - from.y]
+              const by = { x: 0, y: 0, w: 0, h: 0 }
+              if (from.handle === 'move') {
+                // Shift keeps the move level or upright.
+                if (e.shiftKey) Math.abs(dx) >= Math.abs(dy) ? (dy = 0) : (dx = 0)
+                Object.assign(by, { x: dx, y: dy })
+              } else {
+                // A handle moves its own edges; the frame never gets smaller than a few pixels.
+                const [west, north] = [from.handle.includes('w'), from.handle.includes('n')]
+                if (west || from.handle.includes('e')) by.w = Math.max(RECORD_MIN - recFrame.w, west ? -dx : dx)
+                if (north || from.handle.includes('s')) by.h = Math.max(RECORD_MIN - recFrame.h, north ? -dy : dy)
+                // Shift on a corner keeps the proportions.
+                if (e.shiftKey && from.handle.length === 2) {
+                  const f = Math.max((recFrame.w + by.w) / recFrame.w, (recFrame.h + by.h) / recFrame.h)
+                  Object.assign(by, { w: recFrame.w * (f - 1), h: recFrame.h * (f - 1) })
+                }
+                if (west) by.x = -by.w
+                if (north) by.y = -by.h
+              }
+              if (recBy || Math.hypot(dx, dy) * scale >= 3) setRecBy(by)
+            }}
+            onPointerUp={() => {
+              recDrag.current = null
+              const by = recBy
+              setRecBy(null)
+              if (!by || !recFrame) return
+              // From the frame, which is drawn scaled, to the object's own width and left edge.
+              const [w, h] = [by.w / recFrame.k.x, by.h / recFrame.k.y]
+              props.record!.onChange(recFrame.offset, { x: Math.round(by.x + (by.w - w) / 2), y: Math.round(by.y + (by.h - h) / 2), w: Math.round(w), h: Math.round(h) })
+            }}
+          >
+            {recFrame.sized && HANDLES.map((h) => <span key={h} className={`handle h-${h}`} data-handle={h} />)}
+          </div>
+        )}
         {props.mode && (
           <div className={`click-label mode-banner mode-${props.mode.kind}${props.mode.kind === 'held' ? ' held-chip' : ''}`} role="status" onPointerDown={(e) => e.stopPropagation()}>
+            {props.mode.lead}
             <b className="mode-name">{props.mode.name}</b>
             {props.mode.says && <span className="mode-says">{props.mode.says}</span>}
             <button type="button" className="mode-back" onClick={props.mode.back} title={`${props.mode.backTip} (Esc)`}>

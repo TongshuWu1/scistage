@@ -6,9 +6,13 @@ import { LAYOUTS, type SlideLayout } from '@core/layouts'
 import { LayoutPopover } from './components/LayoutGrid'
 import { retryDelayMs, UNTITLED, type OpenResult, type PresInfo } from '@core/library'
 import { next, prev, maxStep, type Position } from '@core/steps'
-import { badgeOf, beatLength, changedPaths, clickCount, drawnByPage, findObject, isVisibleAt, itemLength, appearsOn, viewAt } from '@core/motion'
+import { badgeOf, beatLength, changedPaths, clickCount, drawnByPage, findObject, isVisibleAt, appearsOn, itemLength, objectAt, viewAt } from '@core/motion'
+import { clipMoment, clipTitle, lanesOf, recordedValue, timesOf } from '@core/timeline'
+import { STUDIO_IN_EDITOR } from './features'
 import { StepStrip } from './components/StepStrip'
-import { Timeline, type Moment } from './components/Timeline'
+import { Timeline, type ClipEdit, type Moment } from './components/Timeline'
+import { clipDef } from '@core/clips'
+import { customClip, usesOfEase } from '@core/clipEdit'
 import { commit, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
 import { boundsOf, intoGroup, moveBy, outOfGroup, setBounds, turn } from '@core/geometry'
 import type { AlignMode } from '@core/arrange'
@@ -29,7 +33,7 @@ import { NotesPane } from './components/Notes'
 import { NameDialog } from './components/NameDialog'
 import { SkinDialog } from './components/SkinDialog'
 import { AudienceView, PresenterView, hasCode, useCodeFrame, usePresentKeys } from './components/Present'
-import { Stage, type Drawn, type EditMode, type StageEditing, type Tool } from './components/Stage'
+import { Stage, type Box, type Drawn, type EditMode, type StageEditing, type Tool } from './components/Stage'
 import { Dock, storedDockWidth, type DockTab } from './properties/Dock'
 import { kindOf, Properties } from './properties/Properties'
 import { ObjectsList } from './components/ObjectsList'
@@ -212,6 +216,10 @@ export function App(): React.JSX.Element {
   const [playingClick, setPlayingClick] = useState<{ slideId: string; click: number; token: number } | null>(null)
   /** The timeline drawer under the slide (spec A2). Remembered, like the left panel's tab. */
   const [timelineOpen, setTimelineOpen] = useState(() => localStorage.getItem(TIMELINE_KEY) === '1')
+  /** A change to a built-in animation's keys that waits for the answer to "Make your own version?". */
+  /** The animation whose clip is open in the timeline (spec A2, section 3). */
+  const [openClip, setOpenClip] = useState<string | null>(null)
+  const [ownClip, setOwnClip] = useState<{ itemId: string; edits: ClipEdit[]; label: string } | null>(null)
   /** The moment of the click that the timeline's playhead shows on the slide. null = the click's end state, which can be edited. */
   const [moment, setMoment] = useState<Moment | null>(null)
   /** The click whose chip the pointer is over: its objects are outlined. */
@@ -284,8 +292,9 @@ export function App(): React.JSX.Element {
   // The playhead belongs to one click of one slide: anywhere else, and with the drawer closed, the slide shows the end state again.
   useEffect(() => setMoment(null), [realSlide.id, editStep, timelineOpen])
   // After a change (a block dragged while the playhead is held), the held animations are made again from the new slide.
-  const heldRev = useRef({ slide: realSlide, n: 0 })
-  if (heldRev.current.slide !== realSlide) heldRev.current = { slide: realSlide, n: heldRev.current.n + 1 }
+  // The same when a clip or a curve of the presentation's own changed: the click plays them.
+  const heldRev = useRef({ slide: realSlide, clips: deck.clips, eases: deck.eases, n: 0 })
+  if (heldRev.current.slide !== realSlide || heldRev.current.clips !== deck.clips || heldRev.current.eases !== deck.eases) heldRev.current = { slide: realSlide, clips: deck.clips, eases: deck.eases, n: heldRev.current.n + 1 }
   const held = timelineOpen && editStep > 0 && !playingNow ? moment : null
   // "Scope" is what the user is editing: the slide's objects, or the children of the group they double-clicked into.
   // Groups can sit inside groups: double-click goes one level deeper, Esc one level up. scopePath is the chain, outermost first.
@@ -1347,6 +1356,47 @@ export function App(): React.JSX.Element {
     setEnteredGroupId(groupId)
     setSelectedIds(left ? [left.id] : [])
   }
+  /** Changes to the keys of one of the presentation's own animations, as one undo step (the same key joins them). */
+  const editClip = (clipId: string, edits: ClipEdit[], label: string, key: string): void => {
+    for (const e of edits) {
+      if (e.op === 'params') {
+        // Typing a knob's name is one undo step: the same key within a second.
+        if (!execute('clips.update', { clipId, patch: { params: e.params } }, { key: `knobs:${clipId}`, label }).ok) break
+        continue
+      }
+      const where = { clipId, prop: e.prop, t: e.t, ...(e.when ? { when: e.when } : {}) }
+      const r = e.op === 'remove' ? execute('clips.removeKey', where, { key, label }) : execute('clips.setKey', { ...where, ...(e.value !== undefined ? { value: e.value } : {}), ...(e.ease !== undefined ? { ease: e.ease } : {}) }, { key, label })
+      if (!r.ok) break
+    }
+  }
+  /** Changes to the keys of the clip an animation of this click plays. A built-in animation is never changed: the first change asks to make one's own version of it. */
+  const clipEdits = (itemId: string, edits: ClipEdit[], label: string): void => {
+    const item = realSlide.beats[editStep - 1]?.items.find((i) => i.id === itemId)
+    if (!item) return
+    if (customClip(deck, item.clip)) editClip(item.clip, edits, label, `clip:${Date.now()}`)
+    else setOwnClip({ itemId, edits, label })
+  }
+  // The open clip, while it is still there: on this click, with the timeline open.
+  const openItem = STUDIO_IN_EDITOR && timelineOpen && editStep > 0 ? (realSlide.beats[editStep - 1]?.items.find((i) => i.id === openClip) ?? null) : null
+  const openDef = openItem ? clipDef(openItem.clip, deck) : undefined
+  /** The moment of the open clip that the playhead holds: there, moving the object writes keys. */
+  const recordAt = openItem && openDef && openDef.tracks !== 'auto' && held && !held.run && preview === null ? clipMoment(held.ms, openItem.at, itemLength(openItem, deck) / timesOf(openItem, deck)) : null
+  /** The object was moved or resized at the playhead: keys for where and how big it is now, written relative to the object (the recording rule). */
+  const recordChange = (offset: Box, by: Box): void => {
+    if (!openItem || !openDef || recordAt === null) return
+    const lanes = lanesOf(openDef, openItem) ?? []
+    const [before, after] = [objectAt(realSlide, openItem.target, editStep - 1), objectAt(realSlide, openItem.target, editStep)]
+    const edits: ClipEdit[] = []
+    for (const prop of ['x', 'y', 'w', 'h'] as const) {
+      const lane = lanes.find((l) => l.prop === prop)
+      // What was not changed gets a key only where the clip already animates it, so that the pose is whole.
+      if (by[prop] === 0 && !lane) continue
+      const travel = before && after && before.type !== 'line' && after.type !== 'line' ? after.layout[prop] - before.layout[prop] : 0
+      edits.push({ op: 'set', prop, t: recordAt, value: recordedValue(openDef.kind, lane, recordAt, offset[prop] + by[prop], travel), ...(lane?.when ? { when: lane.when } : {}) })
+    }
+    if (edits.length > 0) clipEdits(openItem.id, edits, 'Record key')
+  }
+
   const toggleTimeline = (): void => {
     const open = !timelineOpen
     setTimelineOpen(open)
@@ -1358,6 +1408,8 @@ export function App(): React.JSX.Element {
   }
   const escape = (): void => {
     // Esc first lets go of the timeline's playhead: the slide shows the click's end state again.
+    // Esc closes the open clip (and with it recording) before it lets go of the held moment.
+    if (openItem) return setOpenClip(null)
     if (held) return setMoment(null)
     if (tool) {
       setTool(null)
@@ -2281,8 +2333,22 @@ export function App(): React.JSX.Element {
                 fromStep={editStep - 1}
                 moment={held}
                 stillVideos
+                record={recordAt !== null && openItem ? { id: openItem.target, onChange: recordChange } : undefined}
                 // While the playhead holds a moment the slide is a picture of that moment: it says so, and how to get back.
-                mode={{ kind: 'held', name: `Click ${editStep} at ${(Math.round(held.ms) / 1000).toFixed(2)} s`, says: 'a picture of this moment · can’t be edited', backLabel: `Back to the end of click ${editStep}`, backTip: 'Show the end of the click again, where objects can be edited', back: () => setMoment(null) }}
+                mode={{
+                  kind: 'held',
+                  lead: recordAt !== null && openItem ? (
+                    <>
+                      <i className="rec-dot" aria-hidden="true" />
+                      <span data-testid="recording">Recording into {clipTitle(openItem, deck)}</span>
+                    </>
+                  ) : undefined,
+                  name: `Click ${editStep} at ${(Math.round(held.ms) / 1000).toFixed(2)} s`,
+                  says: recordAt !== null && openItem ? 'drag the dashed frame to write a key here' : 'a picture of this moment · can’t be edited',
+                  backLabel: `Back to the end of click ${editStep}`,
+                  backTip: 'Show the end of the click again, where objects can be edited',
+                  back: () => setMoment(null)
+                }}
               />
             ) : playingNow ? (
               <Stage key={playingNow.token} deck={deck} slide={realSlide} number={index + 1} step={playingNow.click} fromStep={playingNow.click - 1} stillVideos />
@@ -2350,8 +2416,47 @@ export function App(): React.JSX.Element {
                 for (const c of changes) if (!execute('motion.update', { slideId: realSlide.id, itemId: c.itemId, patch: c.patch }, { key, label }).ok) break
               }}
               onStagger={(itemIds, gap, order) => execute('motion.stagger', { slideId: realSlide.id, itemIds, gap, order }, { label: 'Stagger animations' })}
+              openId={openItem?.id ?? null}
+              onOpen={setOpenClip}
+              onClipEdit={clipEdits}
+              onSeparate={(itemId) => execute('clips.separate', { slideId: realSlide.id, itemId }, { label: 'Make separate copy' })}
+              curves={{
+                save: (name, bezier) => {
+                  const r = execute('eases.save', { name, bezier }, { label: 'Save curve' })
+                  return r.ok ? r.result.easeId : null
+                },
+                rename: (easeId, name) => execute('eases.rename', { easeId, name }).ok,
+                remove: (easeId) => void execute('eases.remove', { easeId }),
+                uses: (easeId) => usesOfEase(deck, easeId)
+              }}
               onClose={toggleTimeline}
             />
+          )}
+          {ownClip && (
+            <Dialog
+              title={`Make your own version of ${clipDef(realSlide.beats.flatMap((b) => b.items).find((i) => i.id === ownClip.itemId)?.clip ?? '', deck)?.name ?? 'this animation'}?`}
+              onClose={() => setOwnClip(null)}
+              actions={
+                <>
+                  <Button onClick={() => setOwnClip(null)}>Cancel</Button>
+                  <Button
+                    variant="primary"
+                    onClick={() => {
+                      const { itemId, edits, label } = ownClip
+                      setOwnClip(null)
+                      // The copy and the change that asked for it are one undo step.
+                      const key = `clip:${Date.now()}`
+                      const made = execute('clips.separate', { slideId: realSlide.id, itemId }, { key, label })
+                      if (made.ok) editClip(made.result.clipId, edits, label, key)
+                    }}
+                  >
+                    Make my own
+                  </Button>
+                </>
+              }
+            >
+              <p>It is saved in this presentation, and this animation plays it from now on. The built-in one stays as it is for every other animation.</p>
+            </Dialog>
           )}
           <NotesPane
             value={slide.notes}

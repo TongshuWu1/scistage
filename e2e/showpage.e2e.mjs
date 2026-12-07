@@ -43,7 +43,10 @@ deck.code.push({
   name: 'Inline script 2',
   text: [
     'var demos = {}; window.spinCalls = 0; window.spinStarts = 0;',
-    'demos.spin = { raf: 0, start: function () { var d = this; window.spinStarts++; (function tick() { window.spinCalls++; d.raf = requestAnimationFrame(tick) })() }, stop: function () { cancelAnimationFrame(this.raf); this.raf = 0 } };',
+    // It also paints a square whose colour turns, so a picture of the slide changes while it runs.
+    "var sq = document.createElement('div'); sq.id = 'spin-square'; sq.style.cssText = 'position:absolute;left:1100px;top:60px;width:240px;height:240px';",
+    "document.querySelectorAll('[data-ss-root]')[0].appendChild(sq);",
+    'demos.spin = { raf: 0, start: function () { var d = this; window.spinStarts++; (function tick() { window.spinCalls++; sq.style.background = "hsl(" + (window.spinCalls * 7 % 360) + ",80%,50%)"; d.raf = requestAnimationFrame(tick) })() }, stop: function () { cancelAnimationFrame(this.raf); this.raf = 0 } };',
     'demos.spin.start();'
   ].join('\n')
 })
@@ -146,7 +149,10 @@ await s.close()
 
 // With a presenter view open the audience's window never shows the notice (it is said in the presenter view).
 {
-  const p = await launchApp({}, { library, home: true, args: [file] })
+  const pData = mkdtempSync(join(tmpdir(), 'scistage-userdata-'))
+  const p = await launchApp({}, { library, home: true, args: [file], userData: pData })
+  // Pictures of a window are of the real window, not of Playwright's emulated viewport: make the two the same size.
+  await p.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 880))
   await p.win.waitForSelector('.thumb')
   await p.win.locator('.thumb').first().click()
   await p.menu('present')
@@ -157,9 +163,64 @@ await s.close()
   for (let i = 0; i < 100 && !pv; i++) { pv = p.app.windows().find((w) => w.url().includes('mode=presenter')); if (!pv) await new Promise((r) => setTimeout(r, 100)) }
   t.ok('presenter: the presenter window opens', !!pv)
   t.ok('presenter: the audience window no longer shows the notice', await until(async () => (await p.win.locator('.code-notice').count()) === 0, 2000))
+
+  // Cleanup C3.3: the presenter's Now shows pictures of the audience's own slide, so what the code draws shows there,
+  // and no second copy of the deck's code runs.
+  await pv.waitForSelector('.pv-current')
+  t.ok("presenter Now: the audience's picture", await until(() => pv.locator('.pv-current img.stage-live').isVisible(), 8000))
+  const src1 = await pv.locator('.pv-current img.stage-live').getAttribute('src')
+  t.ok("presenter Now: moves with the audience's demo", await until(async () => (await pv.locator('.pv-current img.stage-live').getAttribute('src')) !== src1, 3000))
+  const [W, H] = [deck.canvas?.width ?? 1920, deck.canvas?.height ?? 1080]
+  const colour = await pv.locator('.pv-current img.stage-live').evaluate(async (img, [W, H]) => {
+    await img.decode()
+    const c = document.createElement('canvas')
+    c.width = img.naturalWidth
+    c.height = img.naturalHeight
+    const x = c.getContext('2d')
+    x.drawImage(img, 0, 0)
+    // The spinning square sits at (1100..1340, 60..300) of the slide: its middle.
+    const d = x.getImageData(Math.round((1220 / W) * c.width), Math.round((180 / H) * c.height), 1, 1).data
+    return [d[0], d[1], d[2], c.width, c.height]
+  }, [W, H])
+  t.ok("presenter Now: the code's square is in the picture, in its place (saturated colour)", Math.max(...colour.slice(0, 3)) - Math.min(...colour.slice(0, 3)) > 80, JSON.stringify(colour))
+  t.ok('presenter Now: the picture is no larger than the preview', colour[3] <= Math.ceil((await pv.locator('.pv-current .pv-stage').evaluate((e) => e.clientWidth * devicePixelRatio))) + 1, JSON.stringify(colour))
+  t.equal('presenter: no second copy of the code runs (no page frame in the presenter window)', pv.frames().filter((f) => f.url().startsWith('player://')).length, 0)
+  t.match('presenter: the notes still list what can be clicked (spec A3)', await pv.locator('.pv-clickable').innerText(), /Clickable:/)
+  t.equal("presenter Now: the slide's own objects are not drawn over the picture", await pv.locator('.pv-current .stage.live .comp').evaluateAll((els) => els.filter((e) => getComputedStyle(e).visibility === 'visible').length), 0)
+  t.equal("presenter Now: the deck's page drawn by the Stage is hidden under the picture", await pv.locator('.pv-current .stage.live > :not(.stage-live):not(.comp)').evaluateAll((els) => els.filter((e) => getComputedStyle(e).opacity !== '0').length), 0)
+  // The presenter window has the focus now: move the show from there, as a speaker would.
+  // Slide 1 has a click step: press until the show is on slide 2.
+  for (let i = 0; i < 4 && !/2 \/ 2/.test(await pv.locator('.presenter-view').innerText()); i++) {
+    await pv.keyboard.press('PageDown')
+    await new Promise((r) => setTimeout(r, 300))
+  }
+  await until(async () => (await pv.locator('.pv-current').evaluate((e) => e.closest('.presenter-view')?.textContent ?? '')).includes('Next'))
+  t.ok('presenter Now: follows the show to slide 2', await until(() => pv.locator('.pv-current img.stage-live').evaluate(async (img, [W, H]) => {
+    await img.decode()
+    const c = document.createElement('canvas')
+    c.width = img.naturalWidth
+    c.height = img.naturalHeight
+    const x = c.getContext('2d')
+    x.drawImage(img, 0, 0)
+    const d = x.getImageData(Math.round((1220 / W) * c.width), Math.round((180 / H) * c.height), 1, 1).data
+    return Math.max(d[0], d[1], d[2]) - Math.min(d[0], d[1], d[2]) < 40
+  }, [W, H]), 3000))
+  await shootWindow(pv, 'showpage-presenter-now.png')
+  await pv.close()
+  t.ok('presenter closed: the preview stops, and the log counts its frames', await until(() => /Presenter preview: \d+ painted \+ \d+ asked-for frames in \d+ s.*\(stopped\)/.test(readFileSync(join(pData, 'logs', 'main.log'), 'utf8')), 4000))
   await p.close()
 }
 t.finish()
+
+async function shootWindow(w, name) {
+  const cdp = await w.context().newCDPSession(w)
+  const { width, height } = await w.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false })
+  await w.waitForTimeout(400)
+  const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' })
+  await cdp.send('Emulation.clearDeviceMetricsOverride')
+  writeFileSync(join(outputDir, name), Buffer.from(data, 'base64'))
+}
 
 async function shootFrame(name) {
   const cdp = await win.context().newCDPSession(win)

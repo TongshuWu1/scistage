@@ -66,18 +66,24 @@ export function MiniToolbar(props: {
     // The way the selected object takes on this click, with its handles (spec A2): the bar keeps off it too.
     others.push(...[...document.querySelectorAll('main.canvas .motion-path.on :is(.mp-dot, .mp-end, .mp-handle)')].map((c) => c.getBoundingClientRect()))
     const covers = (y: number): boolean => others.some((o) => o.left < x + w && o.right > x && o.top < y + h && o.bottom > y)
+    // No room above or below: it would lie on its own object. While a key of the timeline is selected the key's
+    // panel is where the editing happens, so the bar steps aside; otherwise it stays at the top of the slide area.
+    if (!fits(above) && !fits(below) && document.querySelector('.timeline .tl-key.sel')) return setPos((old) => (old === null ? old : null))
     const y = fits(above) && !(covers(above) && fits(below) && !covers(below)) ? above : fits(below) ? below : Math.max(area.top + 4, above)
     const next = { left: Math.round(x), top: Math.round(y) }
     setPos((old) => (old && old.left === next.left && old.top === next.top ? old : next))
   })
   // The window or the panels beside the slide changed size: measure again.
+  const stage = document.querySelector('main.canvas .stage-outer')
   useLayoutEffect(() => {
     const area = document.querySelector('main.canvas')
     if (!area) return
     const ro = new ResizeObserver(() => redraw((n) => n + 1))
     ro.observe(area)
+    // The slide itself gets smaller and larger with the timeline under it, without the area changing size.
+    if (stage) ro.observe(stage)
     return () => ro.disconnect()
-  }, [])
+  }, [stage])
 
   const items = ctx.items
   if (items.length === 0) return null
