@@ -7,6 +7,7 @@ import { measureMedia } from '../mediaTools'
 import { batchLabel, changedObjects, runBatch, touchedSlides, type BatchCommand } from '../../../mcp/batch'
 import type { DesktopInfo, McpInfo, McpState } from '../../../mcp/protocol'
 import { consentRefusal, waitText } from '../../../mcp/consent'
+import { claudeUndo } from '../../../mcp/undo'
 import { Button, Chip, ContextMenu, Dialog, Icon, Toggle, type MenuItem } from '../ui'
 import { activeEditor } from '../components/RichEditor'
 import './ai.css'
@@ -84,6 +85,8 @@ export function useAi(host: AiHost) {
   }
   /** The deck from before Claude's first change since it connected, for "Undo everything since Claude connected". */
   const mark = useRef<{ deck: Deck; owner: number | null } | null>(null)
+  /** The deck after each change Claude made in this connection, oldest first: what its `undo` tool may take back. */
+  const mine = useRef<{ decks: Deck[]; owner: number | null }>({ decks: [], owner: null })
   const editTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const nextKey = useRef(1)
   /** "Claude wants to use a picture from your PC" (spec M2, 1.2), while it waits for the person. */
@@ -95,7 +98,10 @@ export function useAi(host: AiHost) {
     return window.scistage.onMcpState((s) => {
       setState((old) => {
         // A new connection starts a new "since Claude connected".
-        if ((old?.clients ?? 0) === 0 && s.clients > 0) mark.current = null
+        if ((old?.clients ?? 0) === 0 && s.clients > 0) {
+          mark.current = null
+          mine.current = { decks: [], owner: null }
+        }
         return s
       })
     })
@@ -123,6 +129,8 @@ export function useAi(host: AiHost) {
     const next = commit(before, r.deck, null, Date.now(), label)
     h.histRef.current = next
     h.setHist(next)
+    if (mine.current.owner !== before.owner) mine.current = { decks: [], owner: before.owner }
+    mine.current.decks.push(r.deck)
     const numbers = touched.map((id) => r.deck.slides.findIndex((s) => s.id === id) + 1)
     setActivity((a) => [{ key: nextKey.current++, time: new Date(), label, slides: numbers, after: r.deck, owner: before.owner }, ...a].slice(0, 100))
     // The view follows Claude to the slide it changed, unless the user turned that off.
@@ -135,6 +143,29 @@ export function useAi(host: AiHost) {
     if (editTimer.current) clearTimeout(editTimer.current)
     editTimer.current = setTimeout(() => setEditing(null), 1800)
     return { ok: true, deckJson: serializeDeck(r.deck), results: r.results, touched }
+  }, [])
+
+  /** The `undo` tool: Claude's own latest change in this connection, through the history (claudeUndo). */
+  const undoMine = useCallback(async (): Promise<unknown> => {
+    const start = Date.now()
+    while (hostRef.current.busy || activeEditor()) {
+      if (Date.now() - start > BUSY_WAIT_MS) return { ok: false, error: 'The user is editing right now, try again in a moment.' }
+      await sleep(100)
+    }
+    const h = hostRef.current
+    if (h.view !== 'editor') return { ok: false, error: 'No presentation is open in SciStage.' }
+    if (h.viewingMessage) return { ok: false, error: `${h.viewingMessage} (The user is looking at an old version; ask them to go back to the current one.)` }
+    if (h.readOnly) return { ok: false, error: 'This presentation is read-only here, so nothing can be undone.' }
+    const before = h.histRef.current
+    const decks = mine.current.owner === before.owner ? mine.current.decks : []
+    const r = claudeUndo(before, decks)
+    if (!r.ok) return r
+    mine.current = { decks: r.mine, owner: before.owner }
+    h.histRef.current = r.history
+    h.setHist(r.history)
+    const touched = touchedSlides(before.present, r.history.present)
+    h.notify(`Claude undid: ${r.label}`)
+    return { ok: true, undone: r.label, deckJson: serializeDeck(r.history.present), touched }
   }, [])
 
   useEffect(
@@ -190,6 +221,7 @@ export function useAi(host: AiHost) {
           return
         }
         if (kind === 'run') return void run((args ?? {}) as { label?: unknown; commands?: unknown }).then(reply)
+        if (kind === 'undo') return void undoMine().then(reply)
         if (kind === 'select') {
           const a = (args ?? {}) as { slideId?: unknown; ids?: unknown }
           if (h.view !== 'editor') return reply({ ok: false, error: 'No presentation is open in SciStage.' })
@@ -206,7 +238,7 @@ export function useAi(host: AiHost) {
         }
         reply(null)
       }),
-    [run]
+    [run, undoMine]
   )
 
   const h = host

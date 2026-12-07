@@ -423,6 +423,14 @@ export function setupMcp(o: {
         const checks = parsed.ok ? await problemsText(parsed.deck, reply.deckJson, reply.touched).catch((e: Error) => `(The check could not run: ${e.message})`) : ''
         return { content: [text(JSON.stringify({ done: true, results: reply.results, slidesChanged: reply.touched })), ...(checks ? [text(checks)] : [])] }
       }
+      case 'undo': {
+        const reply = await askPage<{ ok: true; undone: string; deckJson: string; touched: string[] } | { ok: false; error: string }>('undo', {})
+        if (!reply) return fail(NOTHING_OPEN)
+        if (!reply.ok) return fail(reply.error)
+        const parsed = parseDeck(reply.deckJson)
+        const checks = parsed.ok ? await problemsText(parsed.deck, reply.deckJson, reply.touched).catch((e: Error) => `(The check could not run: ${e.message})`) : ''
+        return { content: [text(JSON.stringify({ done: true, undone: reply.undone, slidesChanged: reply.touched })), ...(checks ? [text(checks)] : [])] }
+      }
       case 'select': {
         const reply = await askPage<{ ok: boolean; error?: string }>('select', { slideId: args['slideId'], ids: args['ids'] ?? [] })
         if (!reply) return fail(NOTHING_OPEN)

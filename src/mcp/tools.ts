@@ -15,7 +15,7 @@ export const MIN_TEXT_PX = 28
 /** Room to leave on every side of the slide (advice). */
 export const MARGIN_PX = 80
 /** All of a slide's content above this share of its height leaves the rest empty (advice). */
-export const TOP_SHARE = 0.4
+export const TOP_SHARE = 0.5
 
 /** The guide with its limits filled in: {{MIN_TEXT_PX}}, {{MARGIN_PX}}, {{TOP_SHARE}} (a percentage). */
 export function limitsInGuide(guide: string): string {
@@ -125,6 +125,14 @@ export const TOOLS: ToolDef[] = [
       },
       required: ['label', 'commands']
     },
+    readOnly: false
+  },
+  {
+    name: 'undo',
+    title: 'Undo your last change',
+    description:
+      'Take back your own latest change (one run_commands, add_image, add_video or replace_media), as Ctrl+Z would; call it again for the one before. Only changes you made in this connection, and only while nothing else changed since: if the user changed something after you, nothing is undone and the answer says whose change is on top. The answer names the change undone.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     readOnly: false
   },
   {
