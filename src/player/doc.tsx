@@ -8,6 +8,7 @@ import { Controls, useMouseActivity } from '../renderer/src/components/Controls'
 import tokensCss from '../renderer/src/theme/tokens.css?inline'
 import controlsCss from '../renderer/src/components/controls.css?inline'
 import { PageShow } from './docShow'
+import { listenAlways } from '@core/deckRuntime'
 
 /**
  * The player of an exported HTML deck (spec I 9 and 7.4). The page is the deck itself: its <html>, <body>,
@@ -195,8 +196,7 @@ function Player({ deck, show }: { deck: Deck; show: PageShow }): React.JSX.Eleme
       if (r.handled) e.preventDefault()
       if (r.intent) send(r.intent)
     }
-    addEventListener('keydown', onKey)
-    return () => removeEventListener('keydown', onKey)
+    return listenAlways(window, 'keydown', onKey as EventListener)
   }, [])
   // A click on the slide is the next click; a right click goes back. Links inside the deck keep working.
   useEffect(() => {
@@ -211,12 +211,9 @@ function Player({ deck, show }: { deck: Deck; show: PageShow }): React.JSX.Eleme
       e.preventDefault()
       send({ type: 'prev' })
     }
-    document.addEventListener('click', onClick)
-    document.addEventListener('contextmenu', onMenu)
-    return () => {
-      document.removeEventListener('click', onClick)
-      document.removeEventListener('contextmenu', onMenu)
-    }
+    // Past the deck runtime's guard (it drops the deck's own click listeners on the document).
+    const off = [listenAlways(document, 'click', onClick as EventListener), listenAlways(document, 'contextmenu', onMenu as EventListener)]
+    return () => off.forEach((f) => f())
   }, [])
   // The address follows the slide; "#7" opens slide 7.
   useEffect(() => {

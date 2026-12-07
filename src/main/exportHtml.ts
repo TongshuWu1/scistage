@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import { parseDeck, type Deck } from '../core/schema'
 import { SINGLE_FILE_CSP, deckAssets, fontFaceCss, mimeOf, playerHtmlParts, selfContainedProblems, type FontFile } from '../core/exportHtml'
 import { ASSETS_MARK, assetDataUrl, buildPlayerDocument } from '../core/playerDoc'
+import { deckPageRuntimeScript } from '../core/deckRuntime'
 import { safeFileName } from '../core/print'
 import { assetFile } from './assets'
 
@@ -137,7 +138,9 @@ async function codeFiles(deck: Deck): Promise<{ src: string; file: string }[]> {
 async function docPage(deck: Deck, slides: SlideMarkup[], o: { singleFile: boolean; fontUrl: (f: string) => string; codeText?: Record<string, string>; inlineAsset?: (src: string) => string | null }): Promise<string> {
   const { fonts, katexCss } = await playerResources()
   const player = await fs.readFile(PLAYER_DOC, 'utf8')
-  return buildPlayerDocument({ deck, slides, fontCss: fontFaceCss(fonts, o.fontUrl), katexCss, player, ...(o.codeText ? { codeText: o.codeText } : {}), assetsMark: o.singleFile, ...(o.singleFile ? { csp: SINGLE_FILE_CSP } : {}), ...(o.inlineAsset ? { inlineAsset: o.inlineAsset } : {}) })
+  // The deck's code runs as in the app's slide show: the same runtime first (frame stubs, navigation kept by SciStage).
+  const runtime = (deck.code ?? []).length > 0 ? deckPageRuntimeScript(deck.codeStubs ?? []) : undefined
+  return buildPlayerDocument({ deck, slides, fontCss: fontFaceCss(fonts, o.fontUrl), katexCss, player, ...(runtime ? { runtime } : {}), ...(o.codeText ? { codeText: o.codeText } : {}), assetsMark: o.singleFile, ...(o.singleFile ? { csp: SINGLE_FILE_CSP } : {}), ...(o.inlineAsset ? { inlineAsset: o.inlineAsset } : {}) })
 }
 
 async function writeDocSingleFile(target: string, deck: Deck, found: Found[], slides: SlideMarkup[]): Promise<number> {
@@ -172,6 +175,8 @@ async function writeDocSingleFile(target: string, deck: Deck, found: Found[], sl
       await writeBase64(out, a.file)
       out.write('</script>')
     }
+    // With no blocks the mark stays: the hash was taken with it in place, so the page reads as unchanged on re-import.
+    if (rest.length === 0) out.write(ASSETS_MARK)
     out.end(page.slice(at + ASSETS_MARK.length))
     await once(out, 'finish')
     await fs.rename(tmp, target)

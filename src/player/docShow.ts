@@ -2,6 +2,7 @@ import { leavesOn, isVisibleAt } from '@core/motion'
 import { pageStateAt } from '@core/pageState'
 import { clickables, clickTrigger, enteringByTrigger, openTrigger } from '@core/triggers'
 import type { Deck, Slide } from '@core/schema'
+import { listenAlways, PAGE_RUNTIME, type DeckRuntime } from '@core/deckRuntime'
 import { staticSlideMarkup } from '../renderer/src/html/staticSlide'
 import { playClick, playTrigger, type Playing, type TriggerRun } from '../renderer/src/motion/play'
 
@@ -95,8 +96,9 @@ export class PageShow {
   constructor(deck: Deck, assetUrl: (src: string) => string) {
     this.deck = deck
     this.assetUrl = assetUrl
-    document.addEventListener('click', this.onClick, true)
-    document.addEventListener('keydown', this.onKey, true)
+    // Past the deck runtime's guard, which drops the deck's own key and click listeners on the document.
+    listenAlways(document, 'click', this.onClick as EventListener, true)
+    listenAlways(document, 'keydown', this.onKey as EventListener, true)
     document.addEventListener('pointerover', this.onOver)
     document.addEventListener('focusin', this.onOver)
     document.addEventListener('pointerout', this.onOut)
@@ -192,6 +194,12 @@ export class PageShow {
     for (const root of document.querySelectorAll<HTMLElement>('[data-ss-root]')) root.toggleAttribute('data-ss-current', root.dataset['ssSlide'] === slide?.id)
     document.documentElement.dataset['ssSlide'] = String(to.slide + 1)
     document.documentElement.dataset['ssStep'] = String(to.step)
+    // The deck's code hears where the show is (ss:enter, ss:leave, window.scistage), as in the app's slide show.
+    try {
+      ;(window as unknown as Record<string, DeckRuntime | undefined>)[PAGE_RUNTIME]?.goto(to.slide, to.step)
+    } catch (err) {
+      console.warn('Deck code:', err)
+    }
     if (!slide) return
     const root = this.rootOf(slide)
     const animate = !!from && !changedSlide && to.step === from.step + 1 && !this.reduced()

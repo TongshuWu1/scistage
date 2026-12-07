@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from 'vitest'
 import { Window as HappyWindow } from 'happy-dom'
-import { deckRuntime, deckRuntimeScript, type RuntimeMessage } from '../src/core/deckRuntime'
+import { deckPageRuntimeScript, deckRuntime, deckRuntimeScript, listenAlways, PAGE_RUNTIME, type DeckRuntime, type RuntimeMessage } from '../src/core/deckRuntime'
 
 /** A page as the show's frame has it: one frame chain, three slide roots inside it. */
 function page(): void {
@@ -156,5 +156,30 @@ describe('deck runtime as a script', () => {
     expect(text).toContain('ss:goto')
     // Nothing from outside: the function body may only use its parameters and globals.
     expect(() => new Function(text)).not.toThrow()
+  })
+})
+
+describe('deck runtime in an exported page (spec I6)', () => {
+  it('runs as text: stubs for the removed frame ids, and goto for the player on the page', () => {
+    const w = new HappyWindow()
+    w.document.body.innerHTML = '<section data-ss-root><p>One</p></section><section data-ss-root><p>Two</p></section>'
+    w.eval(deckPageRuntimeScript(['parts']))
+    w.eval("document.getElementById('parts').appendChild(document.createElement('i'))")
+    expect(w.document.querySelector('[data-ss-stub]#parts')?.children.length).toBe(1)
+    const rt = (w as unknown as Record<string, DeckRuntime>)[PAGE_RUNTIME]!
+    w.eval("window.entered = []; scistage.onEnter((n) => window.entered.push(n))")
+    rt.goto(1, 0)
+    expect((w as unknown as { entered: number[] }).entered).toEqual([1])
+  })
+
+  it('never drops the player\'s own listeners', () => {
+    let deck = 0
+    let player = 0
+    document.addEventListener('keydown', () => deck++)
+    const off = listenAlways(document, 'keydown', () => player++)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    off()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    expect([deck, player]).toEqual([0, 1])
   })
 })

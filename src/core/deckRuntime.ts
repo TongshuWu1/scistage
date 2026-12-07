@@ -300,3 +300,24 @@ export function deckRuntime(w: Window & typeof globalThis, opts: RuntimeOptions)
 export function deckRuntimeScript(stubs: string[] = []): string {
   return `;(${deckRuntime.toString()})(window, { listen: true, stubs: ${JSON.stringify(stubs).replace(/</g, '\\u003c')}, post: function (m) { window.parent.postMessage(m, '*') } });`
 }
+
+/** Where the exported page keeps its runtime, for the player on the same page (spec I6). */
+export const PAGE_RUNTIME = '__ssRuntime'
+
+/**
+ * The runtime for an exported page (spec I6): the same function, run before the deck's own scripts, with the
+ * deck's frame stubs. Nothing is passed on to a parent: problems in the deck's code go to the console, and the
+ * player on the page tells it where the show is (window.__ssRuntime.goto), so ss:enter and ss:leave fire there too.
+ */
+export function deckPageRuntimeScript(stubs: string[] = []): string {
+  return `;Object.defineProperty(window, ${JSON.stringify(PAGE_RUNTIME)}, { value: (${deckRuntime.toString()})(window, { listen: false, stubs: ${JSON.stringify(stubs).replace(/</g, '\\u003c')}, post: function (m) { if (m.type === 'ss:error') console.warn('Deck code:', m.kind === 'missing' ? 'no element #' + m.message : m.message, m.where) } }) });`
+}
+
+/**
+ * Add a listener that the runtime's guard never drops. The runtime keeps the deck's key and click listeners on
+ * window, document and body from being called (SciStage owns navigation); the player on the same page is SciStage.
+ */
+export function listenAlways(target: EventTarget, type: string, fn: EventListenerOrEventListenerObject, o?: boolean | AddEventListenerOptions): () => void {
+  EventTarget.prototype.addEventListener.call(target, type, fn, o)
+  return () => EventTarget.prototype.removeEventListener.call(target, type, fn, o)
+}
