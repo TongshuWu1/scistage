@@ -186,13 +186,16 @@ await shot('editor-shown-closed')
 
 // Show as: Open
 await panel('When Q-table card is clicked').getByRole('radio', { name: 'Open' }).click(); await win.waitForTimeout(150)
-t.equal('shown open: the slide is framed in violet and labelled', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.click-label').innerText()], [1, '☝ Q-table card clicked · shown open'])
+t.equal('shown open: the slide is framed in violet, with the banner of that mode (C1.3)', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.mode-banner.mode-trigger .mode-name').innerText(), await win.locator('.mode-banner .mode-says').innerText()], [1, 'Shown open: Q-table card clicked', 'changes you make here happen when it is clicked'])
 t.equal('shown open: the card is drawn as it is once clicked', await win.locator('main.canvas .stage > .comp[data-id="card"]').evaluate((e) => e.style.height), '340px')
 await shot('editor-shown-open')
 // A move while shown open becomes part of opening, not of the card itself.
 await win.mouse.click(...(await at(400, 150))); await win.waitForTimeout(100)
 await win.keyboard.press('Shift+ArrowRight'); await win.waitForTimeout(200)
 t.ok('shown open: a nudge is recorded into the trigger', await until(() => { const c = trigOf('card').items.find((i) => i.target === 'card'); return c.set['layout.x'] > 100 && c.set['layout.h'] === 340 && read().slides[0].components[0].layout.x === 100 }))
+await win.locator('.mode-banner .mode-back').click(); await win.waitForTimeout(150)
+t.equal('Show closed: shown closed again, no banner', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.mode-banner').count()], [0, 0])
+await panel('When Q-table card is clicked').getByRole('radio', { name: 'Open' }).click(); await win.waitForTimeout(150)
 await win.keyboard.press('Escape'); await win.keyboard.press('Escape'); await win.waitForTimeout(150)
 t.equal('Esc: the trigger is shown closed again', await win.locator('.canvas-stage.at-trigger').count(), 0)
 
@@ -207,6 +210,8 @@ t.ok('When clicked: Nothing removes its trigger', await until(() => !read().slid
 // The Opens chip and "When the slide opens"
 await win.locator('.step-chip.opens').click(); await win.waitForTimeout(150)
 t.equal('Opens: the panel and the loop', [await panel('When the slide opens').count() > 0, await field('Loop').inputValue()], [true, 'forever'])
+t.equal('Opens: the banner names it (C1.3)', [await win.locator('.mode-banner.mode-trigger .mode-name').innerText(), await win.locator('.mode-banner .mode-back').innerText()], ['When the slide opens', 'Back to Start'])
+await shot('mode-opens')
 t.equal('Opens: Play plays when the slide opens', await win.locator('.step-play').innerText(), 'Play “when the slide opens”')
 await field('Loop').selectOption('times')
 t.ok('Loop: N times saves 2', await until(() => trigOf('open').loop === 2))

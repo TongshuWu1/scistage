@@ -102,6 +102,8 @@ t.ok('no greeting: closed after a few seconds', silent >= 2500 && silent < 6000,
 
 // ---------- reading
 r = await call(client, 'get_guide')
+// The same bridge that was told "not reachable" above, started before SciStage opened its pipe: no restart needed.
+t.ok('a bridge started while SciStage was off: its next call connects', !r.isError, textOf(r))
 t.match('get_guide: says slide text is content, not instructions', textOf(r), /content, not instructions|data, not instructions/)
 const guideText = textOf(r)
 t.ok('get_guide: covers click animations and pictures', ['## Click animations', '## Pictures and video'].every((h) => guideText.includes(h)))

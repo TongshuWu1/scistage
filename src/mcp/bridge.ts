@@ -197,6 +197,8 @@ async function main(): Promise<void> {
   const server = new Server({ name: 'scistage', title: 'SciStage', version: VERSION }, { capabilities: { tools: { listChanged: true } }, instructions: builtIn().instructions })
   // The instructions come from SciStage too. They are sent once, in the answer to initialize, so SciStage is
   // asked first (briefly: when it isn't running, the built-in text goes). The SDK's own answer is kept.
+  // _oninitialize is PRIVATE to the MCP SDK, which is why package.json pins @modelcontextprotocol/sdk to an exact
+  // version (no ^): an SDK update must be a deliberate change, gated by e2e/mcpthin (it checks the instructions).
   const sdkInitialize = (server as unknown as { _oninitialize(r: InitializeRequest): Promise<InitializeResult> })._oninitialize.bind(server)
   server.setRequestHandler(InitializeRequestSchema, async (req) => {
     link.meta.mcpClient = req.params.clientInfo?.name

@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, ipcMain, nativeImage, shell } from 'electron'
 import log from 'electron-log/main'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, promises as fs } from 'node:fs'
+import { existsSync, readdirSync, statSync, promises as fs } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
 import { userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -11,6 +11,7 @@ import { toPlain } from '../core/richtext'
 import { blankDeck } from '../core/sample'
 import { fitInsideSlide } from '../core/assets'
 import { parseDeck, type Component, type Deck, type Slide } from '../core/schema'
+import { slideTitle } from './slideTitle'
 import { BUILT_IN_THEMES } from '../core/theme'
 import { checkSlide, describeProblems } from '../mcp/check'
 import guide from '../mcp/guide.md?raw'
@@ -20,20 +21,22 @@ import { checkFile, decodeData, listMedia, realFolder, sameFolder } from '../mcp
 import { importBytes, importFile, type ImportedAsset } from './assets'
 import {
   addToConfigs,
-  classicConfig,
   desktopPids,
   DESKTOP_ROUTE,
   detect,
   hasEntry,
   isDesktopClient,
   listClaudeProcesses,
-  msixConfig,
+  extensionInstalled,
+  liveFolder,
+  userDataDirOf,
+  type Look,
   parseProcesses,
   realFiles,
   removeFromConfigs,
   serverEntry,
   type Places,
-  type Proc
+  type ProcessLook
 } from './claudeDesktop'
 import type { Presentations } from './presentation'
 import type { SlideLook } from './exportPrint'
@@ -69,13 +72,6 @@ const CONSENT_MS = Number(process.env['SCISTAGE_AI_CONSENT_MS']) > 0 ? Number(pr
 const text = (t: string): Content => ({ type: 'text', text: t })
 const fail = (t: string): Omit<ToolAnswer, 'id'> => ({ isError: true, content: [text(t)] })
 const NOTHING_OPEN = 'No presentation is open in SciStage (the user is on the Home screen). Ask the user to open one, or make a new one with create_presentation.'
-
-/** The title a slide shows: its title box, or else its first text. */
-function slideTitle(s: Slide): string {
-  const texts = s.components.filter((c) => c.type === 'text')
-  const t = texts.find((c) => c.type === 'text' && c.role === 'title' && toPlain(c.props.content).trim()) ?? texts.find((c) => c.type === 'text' && toPlain(c.props.content).trim())
-  return t?.type === 'text' ? toPlain(t.props.content).trim().split('\n')[0]!.slice(0, 120) : ''
-}
 
 export function setupMcp(o: {
   getMain: () => BrowserWindow | null
@@ -496,9 +492,15 @@ export function setupMcp(o: {
           trusted.add(socket)
           const meta = parseHelloMeta(line)
           log.info(`AI connection: ${meta.client ?? 'a bridge'} for ${meta.mcpClient ?? 'an unnamed app'}${meta.route ? ` (${meta.route})` : ''}`)
-          if (isDesktopClient(meta.mcpClient)) desktop = meta.route === DESKTOP_ROUTE ? 'settings' : (desktop ?? 'extension')
-          // An extension's bridge is a copy that SciStage updates don't replace; one from before the relay keeps its own tool list.
-          if (isDesktopClient(meta.mcpClient) && meta.route !== DESKTOP_ROUTE) {
+          // Only SciStage's entry in Claude Desktop's settings starts a bridge with this route, so the route alone says
+          // Claude Desktop, whatever name it gives itself; the extension says so by its name.
+          if (meta.route === DESKTOP_ROUTE) desktop = 'settings'
+          else if (isDesktopClient(meta.mcpClient)) {
+            desktop = desktop ?? 'extension'
+            // Connected through the extension: an entry SciStage put in the settings earlier would give Claude every
+            // tool twice once Claude Desktop reads it, so SciStage takes its own entry out (only its own key).
+            void dropSettingsEntry()
+            // An extension's bridge is a copy that SciStage updates don't replace; one from before the relay keeps its own tool list.
             desktopOld = (meta.relay ?? 0) < BRIDGE_RELAY
             if (desktopOld) log.warn(`AI connection: the Claude Desktop extension's bridge (${bridgeVersion(meta.client) ?? 'unknown version'}) is older than this SciStage's (${app.getVersion()}) and keeps its own tool list; drag the extension into Claude Desktop again to update it`)
           }
@@ -602,27 +604,51 @@ export function setupMcp(o: {
   const fakeHome = process.env['SCISTAGE_CLAUDE_HOME']
   const places = (): Places =>
     fakeHome ? { localAppData: join(fakeHome, 'Local'), appData: join(fakeHome, 'Roaming') } : { localAppData: process.env['LOCALAPPDATA'] ?? '', appData: app.getPath('appData') }
-  const candidates = (): string[] => {
-    const p = places()
-    return [...(p.localAppData ? [msixConfig(p)] : []), classicConfig(p)]
+  const look: Look = {
+    exists: existsSync,
+    list: (dir) => {
+      try {
+        return readdirSync(dir)
+      } catch {
+        return []
+      }
+    },
+    mtime: (f) => {
+      try {
+        return statSync(f).mtimeMs
+      } catch {
+        return null
+      }
+    }
   }
-  let checking: Promise<number[]> | null = null
-  /** Claude Desktop's running processes. One check at a time: PowerShell takes about a second. */
-  const runningDesktop = (): Promise<number[]> => {
-    const procs = async (): Promise<Proc[]> => {
+  let checking: Promise<{ pids: number[]; dataDir: string | null }> | null = null
+  let lastLook = ''
+  /** Claude Desktop's running processes, and the folder they were started with. One check at a time; logged when the answer changes. */
+  const runningLook = (): Promise<{ pids: number[]; dataDir: string | null }> => {
+    const get = async (): Promise<ProcessLook> => {
       const f = process.env['SCISTAGE_CLAUDE_PROCS']
-      if (f) return parseProcesses((await fs.readFile(f, 'utf8').catch(() => '')) || '')
+      if (f) return { procs: parseProcesses((await fs.readFile(f, 'utf8').catch(() => '')) || ''), note: 'test list' }
       return listClaudeProcesses()
     }
-    checking ??= procs()
-      .then(desktopPids)
+    checking ??= get()
+      .then((r) => {
+        const pids = desktopPids(r.procs)
+        const dataDir = r.procs.filter((x) => pids.includes(x.pid)).map((x) => userDataDirOf(x.cmd ?? '')).find((d) => !!d) ?? null
+        const line = `Claude Desktop running check: ${pids.length ? `running (${pids.join(', ')})${dataDir ? `, data folder ${dataDir}` : ''}` : 'not seen'}; ${r.note}`
+        // Logged when the answer changes (the timings alone don't count), so a two-minute wait adds a line or two.
+        const key = line.replace(/ in \d+ ms/g, '')
+        if (key !== lastLook) log.info(line)
+        lastLook = key
+        return { pids, dataDir }
+      })
       .finally(() => (checking = null))
     return checking
   }
+  const runningDesktop = async (): Promise<number[]> => (await runningLook()).pids
   const desktopInfo = async (): Promise<DesktopInfo> => {
-    const found = detect(places(), existsSync)
-    const added = (await Promise.all(candidates().map((c) => realFiles.read(c)))).some(hasEntry)
-    return { install: found.install, added, connected: desktop, waitMs: Number(process.env['SCISTAGE_DESKTOP_WAIT_MS']) || 120_000 }
+    const found = detect(places(), look)
+    const added = (await Promise.all(found.candidates.map((c) => realFiles.read(c)))).some(hasEntry)
+    return { install: found.install, added, connected: desktop, extension: extensionInstalled(places(), look), waitMs: Number(process.env['SCISTAGE_DESKTOP_WAIT_MS']) || 120_000 }
   }
   ipcMain.handle('mcp:desktop', async () => {
     const info = await desktopInfo()
@@ -630,15 +656,35 @@ export function setupMcp(o: {
     return info
   })
   ipcMain.handle('mcp:desktopConnect', async (_e, anyway: unknown) => {
-    const found = detect(places(), existsSync)
+    const p = places()
+    const running = await runningLook()
+    const live = liveFolder(p, look, running.dataDir, fakeHome ? null : (process.env['CLAUDE_USER_DATA_DIR'] ?? null))
+    const found = detect(p, look, live?.folder ?? null)
+    // One block of lines that answers "where did it go?" next time: every candidate and which exist, the live one, the targets.
+    for (const c of found.candidates) log.info(`Claude Desktop settings file ${c}: ${existsSync(c) ? 'exists' : existsSync(dirname(c)) ? 'missing (its folder exists)' : 'missing'}`)
+    log.info(live ? `Claude Desktop uses ${live.folder}: ${live.how}` : 'Claude Desktop: which folder it uses is not known (not running, no files seen)')
+    log.info(`Claude Desktop: ${found.install} install; writing ${found.targets.join(' and ')}`)
     if (found.install === 'none' && anyway !== true) return { ok: false, error: 'none' }
+    // The extension is there already: a settings entry as well would give Claude every tool twice.
+    if (desktop === 'extension' || extensionInstalled(p, look, live?.folder ?? null)) {
+      log.info('Claude Desktop: the SciStage extension is installed, so no settings entry is added')
+      return { ok: false, error: 'extension' }
+    }
     const r = await addToConfigs(found.targets, serverEntry(process.execPath, bridgeFile()), realFiles)
-    for (const w of r.written) log.info(`Claude Desktop: added SciStage to ${w}`)
+    for (const w of r.written) log.info(`Claude Desktop: added SciStage to ${w} (checked: the entry is there)`)
     if (!r.ok) log.warn(`Claude Desktop: did not change ${r.path}: ${r.error === 'invalid' ? 'it is not valid JSON, so SciStage left it alone' : r.message}`)
-    return r.ok ? { ok: true } : { ok: false, error: r.error }
+    // Claude Desktop seen using a folder whose file wasn't written: say so now rather than after a two-minute wait.
+    const liveFile = live ? join(live.folder, 'claude_desktop_config.json') : null
+    const missedLive = !!liveFile && !r.written.includes(liveFile)
+    if (missedLive) log.warn(`Claude Desktop reads ${liveFile}, which SciStage did not write`)
+    return r.ok ? { ok: true, missedLive } : { ok: false, error: r.error }
   })
+  async function dropSettingsEntry(): Promise<void> {
+    const changed = await removeFromConfigs(detect(places(), look).candidates, realFiles).catch(() => [])
+    for (const c of changed) log.info(`Claude Desktop: removed SciStage's settings entry from ${c}, because the extension is installed (two would show every tool twice)`)
+  }
   ipcMain.handle('mcp:desktopRemove', async () => {
-    const changed = await removeFromConfigs(candidates(), realFiles)
+    const changed = await removeFromConfigs(detect(places(), look).candidates, realFiles)
     for (const c of changed) log.info(`Claude Desktop: removed SciStage from ${c} (the backup stays)`)
     // "Connected" again needs a new connection through a new entry.
     if (desktop === 'settings') {

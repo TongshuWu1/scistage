@@ -85,7 +85,8 @@ export async function launchApp(env = {}, { userData, library, home = false, arg
         }
         found.click()
       }, path),
-    status: () => win.locator('.status').innerText().then((t) => t.split('\n')[1] ?? t),
+    // The status text is the footer's second item: after "Slide n of m", or after the breadcrumb inside a group.
+    status: () => win.locator('.status > :nth-child(2)').innerText(),
     // app.exit ends the app at once, like Task Manager would; tests of a normal close use win.close().
     close: () => app.evaluate(({ app }) => app.exit(0)).catch(() => undefined)
   }
