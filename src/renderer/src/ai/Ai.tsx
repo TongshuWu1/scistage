@@ -155,6 +155,8 @@ export function useAi(host: AiHost) {
       if (!t.titles.includes(r.deck.title)) t.titles.push(r.deck.title)
       window.scistage.trayChanges(t.changes.count)
     }
+    // Back from the tray with the note still up: Claude's next change joins it (Undo all takes that back too).
+    setTrayReturn((n) => (n && n.owner === before.owner && n.after === before.present ? { ...n, count: n.count + 1, after: r.deck } : n))
     const numbers = touched.map((id) => r.deck.slides.findIndex((s) => s.id === id) + 1)
     setActivity((a) => [{ key: nextKey.current++, time: new Date(), label, slides: numbers, after: r.deck, owner: before.owner }, ...a].slice(0, 100))
     // The view follows Claude to the slide it changed, unless the user turned that off.
@@ -284,7 +286,15 @@ export function useAi(host: AiHost) {
     setTrayReturn(null)
   }
   const keepTray = (): void => setTrayReturn(null)
-  return { consent, trayReturn, canUndoTray, undoTray, keepTray, state, setState, activity: activity.filter((e) => e.owner === h.histRef.current.owner), editing, follow, setFollow, canUndoLatest, undoLatest, canUndoAll, undoAll, ownChanges }
+  const trayReturnSame = !!trayReturn && trayReturn.owner === h.histRef.current.owner && trayReturn.deck === trayReturn.after
+  // The person's own first change to the same presentation closes the note: from then on "Undo all" would also take
+  // back their work. Claude's changes stay listed in Activity. (Claude's own changes move `after` along in run().)
+  const present = h.histRef.current.present
+  const owner = h.histRef.current.owner
+  useEffect(() => {
+    if (trayReturn && trayReturn.owner === owner && trayReturn.after !== present) setTrayReturn(null)
+  }, [trayReturn, owner, present])
+  return { consent, trayReturn, canUndoTray, trayReturnSame, undoTray, keepTray, state, setState, activity: activity.filter((e) => e.owner === h.histRef.current.owner), editing, follow, setFollow, canUndoLatest, undoLatest, canUndoAll, undoAll, ownChanges }
 }
 
 export type Ai = ReturnType<typeof useAi>
@@ -466,7 +476,9 @@ export function AiActivityDialog({ ai, onClose }: { ai: Ai; onClose: () => void 
 export function AiTrayReturn({ ai }: { ai: Ai }): React.JSX.Element | null {
   const r = ai.trayReturn
   if (!r) return null
-  const where = ai.canUndoTray ? '' : r.titles.length > 0 ? ` (in ${r.titles.map((t) => `“${t}”`).join(', ')})` : ''
+  // Undo all works on the presentation that is open now, as it was at the hide. Otherwise say which ones changed, or,
+  // when Claude ended where it started (it undid its own changes), that nothing is different.
+  const where = ai.canUndoTray ? '' : ai.trayReturnSame ? '. The presentation is as it was before.' : r.titles.length > 0 ? ` (in ${r.titles.map((t) => `“${t}”`).join(', ')})` : ''
   return (
     <div className="ai-tray-return" role="status">
       <Icon of={Bot} size={16} />

@@ -149,7 +149,8 @@ function quitApp(): void {
 async function finishClose(): Promise<void> {
   if (closeTimer) clearTimeout(closeTimer)
   closeTimer = null
-  if (hiding) return hideNow()
+  // A real quit that came during a hide's handshake (an update, the tray's Quit) wins over the hide.
+  if (hiding && !quitting) return hideNow()
   // The window goes away at once; drawing the last thumbnail may take a second.
   if (!afterClose) mainWindow?.hide()
   await presentations.closeCurrent().catch(() => undefined)
@@ -165,7 +166,8 @@ ipcMain.on('app:closeReady', (_e, ok: unknown) => {
   closeTimer = null
   afterClose = null
   quitting = false
-  if (hiding) showMain()
+  // A question nobody can see would leave SciStage neither quitting nor shown (a quit from the tray, say).
+  if (!mainWindow?.isVisible()) needPerson()
 })
 ipcMain.on('app:needPerson', () => needPerson())
 ipcMain.on('tray:changes', (_e, n: unknown) => {

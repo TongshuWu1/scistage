@@ -5,7 +5,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -104,6 +104,16 @@ const tray = (app, fn) => app.evaluate((_e, f) => {
   await s.menu('undo')
   t.ok('R9: Undo all is one step: one Undo brings the changes back', await until(() => onDisk().slides[1].components.some((c) => c.name === 'in the tray'), 6000))
 
+  // The note closes itself at the person's own first change (from then on Undo all would take their work too).
+  await s.closeWindow()
+  await until(async () => (await visible(app)) === false)
+  const r2 = await call('add_image', { slideId, data: PNG, mime: 'image/png', name: 'second tray change' })
+  t.ok('a second change while hidden', !r2.isError, textOf(r2))
+  await tray(app, 'open')
+  t.ok('the note is back, with Undo all', await until(async () => (await toast.isVisible()) && (await toast.getByRole('button', { name: 'Undo all' }).isVisible())))
+  await s.menu('addSlide')
+  t.ok("the person's own change closes the note", await until(async () => !(await toast.isVisible())))
+
   // R8: a question that needs the person brings the window back.
   const figures = mkdtempSync(join(tmpdir(), 'scistage-figures-'))
   writeFileSync(join(figures, 'fig.png'), Buffer.from(PNG, 'base64'))
@@ -121,6 +131,33 @@ const tray = (app, fn) => app.evaluate((_e, f) => {
   t.ok('R6: Quit SciStage ends the app', await Promise.race([gone, new Promise((r) => setTimeout(() => r(false), 10000))]))
   t.ok('R6: …and removes connection.json', !existsSync(join(mcpDir, 'connection.json')))
   await client.close().catch(() => undefined)
+}
+
+// ---- 1b. Quit from the tray while the last save fails: the question is shown, nothing quits unseen -------------
+{
+  const userData = settingsDir()
+  const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
+  const s = await launchApp({}, { library, userData })
+  const { app, win } = s
+  await win.locator('.thumb').nth(1).click()
+  const deckDir = join(library, 'Example presentation')
+  // The presentation's folder goes away, so the next write fails (as in home.e2e).
+  cpSync(deckDir, deckDir + ' moved', { recursive: true })
+  rmSync(deckDir, { recursive: true })
+  await s.menu('addEquation')
+  await win.keyboard.press('Escape')
+  // The write fails once while the window is in view (the page's own warning brings a hidden window back only at
+  // the FIRST failure), so what follows tests the quit path alone.
+  t.ok('the write fails: Not saved', await until(async () => (await win.locator('.status, .topbar').first().innerText()).includes('Not saved') || (await win.getByText('Not saved').count()) > 0, 6000))
+  // Straight to the tray (no handshake), one more change, then Quit from the tray menu.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => /(index\.html|^http[^?]*)$/.test(w.webContents.getURL())).hide())
+  await s.menu('addSlide')
+  await tray(app, 'quit').catch(() => undefined)
+  t.ok('tray Quit with a failing save: the window comes back with the question', await until(async () => (await visible(app)) === true && /aren.t saved/.test(await win.locator('.ui-dialog').innerText()), 8000))
+  t.ok('…and SciStage is still running', app.process().exitCode === null)
+  const gone = exited(app)
+  await win.getByRole('button', { name: 'Close anyway' }).click()
+  t.ok('Close anyway then quits', await Promise.race([gone, new Promise((r) => setTimeout(() => r(false), 10000))]))
 }
 
 // ---- 2. AI access off: X quits as before (R1) ------------------------------------------------------------------
