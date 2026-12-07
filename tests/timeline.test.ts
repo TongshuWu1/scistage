@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { NO_LIB } from '../src/core/clips'
-import { clipTitle, fitHeight, fitScale, inSeconds, isTimed, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf } from '../src/core/timeline'
+import { clipDef, NO_LIB, type ClipTrack } from '../src/core/clips'
+import { clipTitle, fitHeight, fitScale, inSeconds, isTimed, keyRoom, lanesOf, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '../src/core/timeline'
 import type { ClipUse } from '../src/core/schema'
 
 const use = (clip: string, extra: Partial<ClipUse> = {}): ClipUse => ({ id: 'i1', target: 'a', clip, at: 0, ...extra })
@@ -101,5 +101,51 @@ describe('what a block says', () => {
   it('knows which animations take no time', () => {
     expect(isTimed(use('appear'), NO_LIB)).toBe(false)
     expect(isTimed(use('fade-in'), NO_LIB)).toBe(true)
+  })
+})
+
+describe('inside a clip: lanes and keys', () => {
+  const flyIn = clipDef('fly-in', NO_LIB)!
+  const use = (params?: ClipUse['params']): ClipUse => ({ id: 'i', target: 'box', clip: 'fly-in', at: 0, ...(params ? { params } : {}) }) as ClipUse
+
+  it('shows the lanes this animation plays: the lane of its own direction, and the fade', () => {
+    const lanes = lanesOf(flyIn, use({ direction: 'right' }))!
+    expect(lanes.map((t) => [t.prop, t.when?.is ?? null])).toEqual([['x', 'right'], ['opacity', null]])
+    expect(lanesOf(flyIn, use({ direction: 'top' }))!.map((t) => t.prop)).toEqual(['y', 'opacity'])
+    // No direction given: the knob's own default decides.
+    expect(lanesOf(flyIn, use())!.length).toBe(2)
+  })
+  it('a plain Change has no lanes: it works out by itself what changes', () => {
+    expect(lanesOf(clipDef('change', NO_LIB)!, use())).toBeNull()
+  })
+  it('says a value in plain words', () => {
+    expect(valueWords('$from', flyIn)).toBe('As before')
+    expect(valueWords('$to', flyIn)).toBe('As on the slide')
+    expect(valueWords(0.25, flyIn)).toBe('0.25')
+    expect(valueWords({ $from: true, add: 40 }, flyIn)).toBe('Start + 40')
+    expect(valueWords({ $to: true, add: -200 }, flyIn)).toBe('End − 200')
+    expect(valueWords({ $from: true, add: 20, times: -2 }, flyIn)).toBe('Start − 40')
+    expect(valueWords({ $mix: 1.1 }, flyIn)).toBe('110% of the way')
+    expect(valueWords({ $mix: 0.5, add: -8 }, flyIn)).toBe('50% of the way − 8')
+    expect(valueWords({ $from: true, scale: 1.2 }, flyIn)).toBe('Start × 1.2')
+    expect(valueWords({ $to: true, add: { $param: 'distance' }, times: -1 }, flyIn)).toBe('End − knob Distance')
+    expect(valueWords({ $param: 'distance' }, flyIn)).toBe('Knob: Distance')
+  })
+  it('a new key starts as what the lane already is at that moment', () => {
+    const lane = (keys: ClipTrack['keys']): ClipTrack => ({ prop: 'y', keys })
+    expect(valueBetween(lane([{ t: 0, v: 0 }, { t: 1, v: 1 }]), 0.25, 'enter')).toBe(0.25)
+    expect(valueBetween(lane([{ t: 0, v: { $to: true, add: -300 } }, { t: 1, v: '$to' }]), 0.5, 'enter')).toEqual({ $to: true, add: -150 })
+    expect(valueBetween(lane([{ t: 0, v: '$from' }, { t: 0.5, v: { $from: true, add: -40 } }, { t: 1, v: '$from' }]), 0.75, 'emphasis')).toEqual({ $from: true, add: -20 })
+    expect(valueBetween(lane([{ t: 0, v: '$from' }, { t: 1, v: '$to' }]), 0.8, 'change')).toEqual({ $mix: 0.8 })
+    expect(valueBetween(lane([{ t: 0, v: '$from' }, { t: 0.6, v: { $mix: 1.2 } }, { t: 1, v: '$to' }]), 0.8, 'change')).toEqual({ $mix: 1.1 })
+    // What cannot be mixed: a copy of the key before, so nothing changes by adding it.
+    expect(valueBetween({ prop: 'fill', keys: [{ t: 0, v: '$from' }, { t: 0.5, v: '#ff0000' }, { t: 1, v: '$from' }] }, 0.7, 'emphasis')).toBe('#ff0000')
+    expect(valueBetween(lane([{ t: 0, v: { $to: true, add: { $param: 'distance' } } }, { t: 1, v: '$to' }]), 0.5, 'enter')).toEqual({ $to: true, add: { $param: 'distance' } })
+  })
+  it('a key is dragged between its neighbours, never onto them', () => {
+    const track: ClipTrack = { prop: 'y', keys: [{ t: 0, v: 0 }, { t: 0.4, v: 1 }, { t: 0.9, v: 2 }, { t: 1, v: 3 }] }
+    expect(keyRoom(track, 1)).toEqual({ min: 0.01, max: 0.89 })
+    const r = keyRoom(track, 2)
+    expect([r.min, r.max].map((n) => Math.round(n * 100) / 100)).toEqual([0.41, 0.99])
   })
 })

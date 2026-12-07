@@ -1,7 +1,7 @@
 // The arithmetic of the timeline drawer (spec A2, section 2): how wide a millisecond is, where the ruler
 // has labels, and where a dragged edge comes to rest. Pure, so it can be tested without a window.
 
-import { clipDef, paramOf, type MotionLib } from './clips'
+import { clipDef, paramOf, type ClipDef, type ClipKind, type ClipTrack, type MotionLib, type TrackProp, type Value } from './clips'
 import type { ClipUse } from './schema'
 
 /** The name of what a row animates, such as "Pulse x2" for a pulse that plays twice. */
@@ -102,4 +102,91 @@ export function snapMove(start: number, length: number, delta: number, edges: re
   const byEnd = b.guide !== null ? Math.abs(b.ms - (start + length + wanted)) : Infinity
   if (byEnd < byStart && b.ms - length - start >= least) return { delta: b.ms - length - start, guide: b.guide }
   return { delta: Math.max(least, a.ms - start), guide: a.guide }
+}
+
+// ---------------------------------------------------------------- inside a clip (spec A2, section 3)
+
+/** What a lane is called in the drawer. */
+export const LANE_NAMES: Record<TrackProp, string> = {
+  x: 'Position X',
+  y: 'Position Y',
+  w: 'Width',
+  h: 'Height',
+  scale: 'Size',
+  rotate: 'Turn',
+  opacity: 'Opacity',
+  fill: 'Fill',
+  color: 'Text color',
+  stroke: 'Outline',
+  clip: 'Reveal',
+  draw: 'Draw'
+}
+
+/**
+ * The lanes of the clip an animation plays, as that animation plays them: a lane that belongs to another
+ * value of a choice knob (Fly in from the left, while this one comes from the right) is left out.
+ * null: the clip works out by itself what changes (a plain Change), so it has no lanes.
+ */
+export function lanesOf(def: ClipDef, item: ClipUse): ClipTrack[] | null {
+  if (def.tracks === 'auto') return null
+  return def.tracks.filter((t) => !t.when || paramOf(def, item.params, t.when.param) === t.when.is)
+}
+
+const num = (n: number): string => String(Math.round(n * 100) / 100)
+const signed = (n: number): string => (n < 0 ? `− ${num(-n)}` : `+ ${num(n)}`)
+/** A key's value in plain words: "as on the slide", "start + 40", "110% of the way". */
+export function valueWords(v: Value, def: ClipDef): string {
+  if (v === '$from') return 'As before'
+  if (v === '$to') return 'As on the slide'
+  if (typeof v === 'number') return num(v)
+  if (typeof v === 'string') return v
+  const knob = (name: string): string => def.params.find((p) => p.name === name)?.label ?? name
+  if ('$param' in v) return `Knob: ${knob(v.$param)}`
+  if ('$mix' in v) return `${num(v.$mix * 100)}% of the way${v.add ? ` ${signed(v.add)}` : ''}`
+  if ('scale' in v) return `Start × ${num(v.scale)}`
+  const base = v.$to ? 'End' : 'Start'
+  if (typeof v.add === 'object') return `${base} ${v.times !== undefined && v.times < 0 ? '−' : '+'} knob ${knob(v.add.$param)}${v.times !== undefined && Math.abs(v.times) !== 1 ? ` × ${num(Math.abs(v.times))}` : ''}`
+  return `${base} ${signed(v.add * (v.times ?? 1))}`
+}
+
+/**
+ * The value a new key gets at moment t of a lane, between the keys around it: halfway between two numbers
+ * is their mean, between "start + 40" and "start + 0" it is "start + 20", and in a change between "as
+ * before" and "as after" it is that share of the way. Where the two cannot be mixed (a colour, a knob),
+ * the new key starts as a copy of the key before it, so that adding it changes nothing.
+ */
+export function valueBetween(track: ClipTrack, t: number, kind: ClipKind): Value {
+  const after = track.keys.findIndex((k) => k.t > t)
+  const [a, b] = [track.keys[Math.max(0, after - 1)]!, track.keys[after < 0 ? track.keys.length - 1 : after]!]
+  if (after <= 0 || a === b) return a.v
+  const f = (t - a.t) / (b.t - a.t)
+  const mix = (p: number, q: number): number => Math.round((p + (q - p) * f) * 1000) / 1000
+  if (typeof a.v === 'number' && typeof b.v === 'number') return mix(a.v, b.v)
+  // An offset from the start or the end, with the token itself as an offset of 0.
+  const offset = (v: Value): { base: '$from' | '$to'; add: number } | null => {
+    if (v === '$from' || v === '$to') return { base: v, add: 0 }
+    if (typeof v === 'object' && 'add' in v && !('$mix' in v) && typeof v.add === 'number') return { base: v.$to ? '$to' : '$from', add: v.add * (v.times ?? 1) }
+    return null
+  }
+  const [oa, ob] = [offset(a.v), offset(b.v)]
+  if (oa && ob && oa.base === ob.base) return oa.base === '$to' ? { $to: true, add: mix(oa.add, ob.add) } : { $from: true, add: mix(oa.add, ob.add) }
+  // How far along a change: "as before" is 0, "as after" is 1.
+  const share = (v: Value): { mix: number; add: number } | null => {
+    if (v === '$from') return { mix: 0, add: 0 }
+    if (v === '$to') return { mix: 1, add: 0 }
+    if (typeof v === 'object' && '$mix' in v) return { mix: v.$mix, add: v.add ?? 0 }
+    return null
+  }
+  const [sa, sb] = [share(a.v), share(b.v)]
+  if (kind === 'change' && sa && sb) {
+    const add = mix(sa.add, sb.add)
+    return { $mix: mix(sa.mix, sb.mix), ...(add !== 0 ? { add } : {}) }
+  }
+  return a.v
+}
+
+/** How far a key may be dragged in time: it stays between its neighbours, a hundredth of the clip away from each. */
+export function keyRoom(track: ClipTrack, index: number): { min: number; max: number } {
+  const gap = 0.01
+  return { min: (track.keys[index - 1]?.t ?? -gap) + gap, max: (track.keys[index + 1]?.t ?? 1 + gap) - gap }
 }
