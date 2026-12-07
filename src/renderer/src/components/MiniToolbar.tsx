@@ -57,7 +57,9 @@ export function MiniToolbar(props: {
     const x = Math.min(Math.max((left + right) / 2 - w / 2, area.left + 4), area.right - w - 4)
     const above = top - GAP - h
     const below = bottom + GAP
-    const fits = (y: number): boolean => y >= area.top + 4 && y + h <= area.bottom - 4
+    // The banner of an editing mode over the slide (cleanup C1.3) is never covered: the bar goes below instead.
+    const banners = [...document.querySelectorAll('main.canvas .mode-banner')].map((c) => c.getBoundingClientRect())
+    const fits = (y: number): boolean => y >= area.top + 4 && y + h <= area.bottom - 4 && !banners.some((o) => o.left < x + w && o.right > x && o.top < y + h && o.bottom > y)
     // Other objects the bar would lie on. It goes below the selection when that keeps them free.
     const ids = new Set(selectedIds)
     const others = [...document.querySelectorAll<HTMLElement>('main.canvas .comp.editable')].filter((c) => !ids.has(c.dataset['id'] ?? '')).map((c) => c.getBoundingClientRect())
