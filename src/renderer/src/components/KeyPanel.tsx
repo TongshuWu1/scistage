@@ -7,7 +7,7 @@ import { ColorField, CurveField, NumberField, SelectField, TextField, type MyCur
 import type { ClipEdit } from './Timeline'
 
 const UNITS: Partial<Record<ClipTrack['prop'], string>> = { x: 'px', y: 'px', w: 'px', h: 'px', rotate: '°' }
-const AMOUNT_LABEL: Partial<Record<ValueForm, string>> = { fromAdd: 'Plus', toAdd: 'Plus', mix: 'Percent of the way', scale: 'Times', number: 'Amount' }
+const AMOUNT_LABEL: Partial<Record<ValueForm, string>> = { fromAdd: 'Plus', toAdd: 'Plus', mix: 'Part', scale: 'Times', number: 'Amount' }
 
 /**
  * The selected key of the open clip (spec A2, 3.1), at the right of the timeline: what its value is, said
