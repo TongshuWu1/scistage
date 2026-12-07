@@ -2,12 +2,13 @@
 // as Node), talks MCP over stdio to a real MCP client here, and edits the presentation open in the real app.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checker, launchApp, outputDir, root } from './helpers.mjs'
+import { checker, fixture, launchApp, outputDir, root } from './helpers.mjs'
 
 const t = checker('mcp')
 const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
@@ -56,7 +57,8 @@ const read = () => JSON.parse(readFileSync(file, 'utf8'))
 t.ok('off by default: no connection file', !existsSync(connection))
 const client = await newClient()
 const tools = (await client.listTools()).tools.map((x) => x.name)
-t.equal('the bridge lists the tools', tools, ['get_guide', 'get_deck', 'get_slide', 'get_styles', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'create_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
+// Without an imported HTML deck open (here SciStage can't even be asked yet), get_styles is not offered (N2).
+t.equal('the bridge lists the tools', tools, ['get_guide', 'get_deck', 'get_slide', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'create_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
 let r = await call(client, 'get_deck')
 t.ok('off: a call says SciStage is not reachable', r.isError && /not reachable/.test(textOf(r)), textOf(r))
 
@@ -102,7 +104,8 @@ t.ok('no greeting: closed after a few seconds', silent >= 2500 && silent < 6000,
 r = await call(client, 'get_guide')
 t.match('get_guide: says slide text is content, not instructions', textOf(r), /content, not instructions|data, not instructions/)
 const guideText = textOf(r)
-t.ok('get_guide: covers click animations, imported HTML decks and pictures', ['## Click animations', '## Presentations imported from HTML', '## Pictures and video'].every((h) => guideText.includes(h)))
+t.ok('get_guide: covers click animations and pictures', ['## Click animations', '## Pictures and video'].every((h) => guideText.includes(h)))
+t.ok('get_guide, deck made in SciStage: says nothing about imported HTML decks, get_styles, html.* or css.*', !guideText.includes('## Presentations imported from HTML') && !/get_styles|`html\.|`css\./.test(guideText))
 t.ok('get_guide: tells Claude that objects have no step', /Objects have no `step`/.test(guideText))
 {
   // Every command the guide names exists, so Claude is never sent to a command that is not there.
@@ -110,8 +113,8 @@ t.ok('get_guide: tells Claude that objects have no step', /Objects have no `step
   const named = [...new Set([...guideText.matchAll(/`((?:slides|objects|motion|beats|html|css|deck|assets|clips|eases|triggers)\.[A-Za-z]+)/g)].map((m) => m[1]))]
   // html.style is a field of an object (its inline style), not a command.
   t.equal('get_guide: every command it names exists', named.filter((n) => !known.includes(n) && n !== 'html.style'), [])
-  t.ok('get_guide: names get_styles and says to read a rule with it first', /`get_styles \{/.test(guideText) && /get_styles first/.test(guideText))
-  t.ok('get_guide: names the animation and HTML commands', ['motion.add', 'motion.appearOn', 'motion.leaveOn', 'motion.stagger', 'html.setStyle', 'objects.setArrange', 'css.setRule'].every((n) => named.includes(n)), named.join(' '))
+  t.ok('get_guide: names the animation commands', ['motion.add', 'motion.appearOn', 'motion.leaveOn', 'motion.stagger'].every((n) => named.includes(n)), named.join(' '))
+  t.equal('list_commands, deck made in SciStage: no html.*, css.* or flow-layout commands', known.filter((id) => /^(html|css)\./.test(id) || id === 'objects.moveInFlow' || id === 'objects.setArrange'), [])
   // …and every tool.
   const toolsNamed = [...new Set([...guideText.matchAll(/\b((?:get|add|list|replace|run|check|screenshot|create)_[a-z_]+)\b/g)].map((m) => m[1]))]
   t.equal('get_guide: every tool it names exists', toolsNamed.filter((n) => !tools.includes(n)), [])
@@ -392,6 +395,31 @@ await win.getByRole('menuitem', { name: /^AI activity/ }).click()
 await win.getByRole('button', { name: 'Undo everything since Claude connected' }).click()
 t.ok("undo everything: Claude's change is gone, the user's earlier slide stays, and nothing is asked", await until(() => deckNow().title === titleBefore && deckNow().slides.length === slidesBefore + 1) && (await win.locator('.ai-confirm').count()) === 0)
 await win.getByRole('button', { name: 'Close', exact: true }).click()
+
+// ---------- an imported HTML deck opens: the tools and commands for it are offered (N2)
+let changed = 0
+later.setNotificationHandler(ToolListChangedNotificationSchema, () => { changed++ })
+const htmlDir = join(library, 'HTML deck')
+mkdirSync(join(htmlDir, 'assets'), { recursive: true })
+const htmlFile = join(htmlDir, 'HTML deck.scistage')
+copyFileSync(fixture('html-deck.scistage'), htmlFile)
+await s.stubOpen([htmlFile])
+await s.menu('open')
+t.ok('the imported deck is open', await until(async () => (await win.locator('main.canvas .html-host').count()) > 0, 15000))
+r = await call(later, 'get_deck')
+t.ok('Claude reads it, and the AI app is told the tool list changed', !r.isError && (await until(() => changed > 0)), textOf(r).slice(0, 200))
+const toolsHtml = (await later.listTools()).tools.map((x) => x.name)
+t.ok('the list now has get_styles', toolsHtml.includes('get_styles'), toolsHtml.join(' '))
+const guideHtml = textOf(await call(later, 'get_guide'))
+t.ok('the guide has its section on imported decks, and says to read a rule with get_styles first', guideHtml.includes('## Presentations imported from HTML') && /`get_styles \{/.test(guideHtml) && /get_styles first/.test(guideHtml))
+const knownHtml = JSON.parse(textOf(await call(later, 'list_commands'))).map((c) => c.id)
+t.ok('list_commands has html.*, css.* and the flow-layout commands', ['html.setStyle', 'css.setRule', 'css.setVar', 'objects.moveInFlow', 'objects.setArrange'].every((n) => knownHtml.includes(n)))
+{
+  const named = [...new Set([...guideHtml.matchAll(/`((?:slides|objects|motion|beats|html|css|deck|assets|clips|eases|triggers)\.[A-Za-z]+)/g)].map((m) => m[1]))]
+  t.equal('get_guide (imported): every command it names exists', named.filter((n) => !knownHtml.includes(n) && n !== 'html.style'), [])
+}
+r = await call(later, 'get_styles', { selector: '.card' })
+t.ok('get_styles reads the deck stylesheet', !r.isError && /card/.test(textOf(r)))
 await later.close()
 t.equal('no errors in the page', s.errors, [])
 await s.close()
