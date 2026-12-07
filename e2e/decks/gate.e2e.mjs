@@ -8,6 +8,8 @@
 //   seeded: 15 computes its plot in steps with a fixed seed, so it must come out the same on every load: it is
 //           judged whole against the show and the folder export. Only the original page is compared outside it,
 //           because the importer's picture of the original catches it half computed ("Running 4 x 200 runs... 50%").
+//           Leave that mask: making the capture wait for it would mean watching every DOM change during import,
+//           a cost on every deck for one slide (design decision, Dec 7). The export side of 15 stays fully judged.
 //   video:  29 plays two videos. Each must show a picture and play (its time moves on within a second).
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

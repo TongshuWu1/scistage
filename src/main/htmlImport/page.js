@@ -548,6 +548,11 @@
   // ---- step 4: capture one slide ----
 
   const NOTE_SELECTOR = 'aside.notes, .notes, .note, [data-notes]'
+  // The elements that only hold notes (not a [data-notes] attribute on content): their text goes to the slide's
+  // notes, and they are neither objects nor in the slide's copy. Deck code that looks for them must cope with
+  // none being there (RL's go() reads sl.querySelector('.note') with a null check, and SciStage never calls it).
+  const NOTE_ELEMENTS = 'aside.notes, .notes, .note'
+  const inNote = (slide, el) => { const n = el.closest(NOTE_ELEMENTS); return !!n && n !== slide && slide.contains(n) }
   const notesOf = (slide) => {
     const parts = []
     if (slide.dataset && slide.dataset.notes) parts.push(slide.dataset.notes)
@@ -635,7 +640,7 @@
     const posters = []
     const boxes = []
     for (const { el, path } of walk(slide)) {
-      if (el.closest('aside.notes')) continue
+      if (inNote(slide, el)) continue
       const c = getComputedStyle(el)
       const r = el.getBoundingClientRect()
       const item = {
@@ -734,7 +739,7 @@
       img.setAttribute('style', (src.getAttribute('style') || '') + `;width:${r.width / k}px;height:${r.height / k}px;display:${display === 'inline' ? 'inline-block' : display}`)
       target.replaceWith(img)
     })
-    clone.querySelectorAll('script,aside.notes').forEach((e) => e.remove())
+    clone.querySelectorAll(`script,${NOTE_ELEMENTS}`).forEach((e) => e.remove())
     absolutize(clone, urls)
     for (const el of [clone, ...clone.querySelectorAll('[data-ss-src]')]) {
       const src = el.getAttribute('data-ss-src')
