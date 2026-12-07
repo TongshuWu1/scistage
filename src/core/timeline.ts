@@ -2,14 +2,12 @@
 // has labels, and where a dragged edge comes to rest. Pure, so it can be tested without a window.
 
 import { clipDef, paramOf, type MotionLib } from './clips'
+import { clipLabel } from './motion'
 import type { ClipUse } from './schema'
 
 /** The name of what a row animates, such as "Pulse x2" for a pulse that plays twice. */
 export function clipTitle(item: ClipUse, lib: MotionLib): string {
-  const def = clipDef(item.clip, lib)
-  if (!def) return item.clip
-  const times = timesOf(item, lib)
-  return times > 1 ? `${def.name} x${times}` : def.name
+  return clipLabel(item, lib)
 }
 
 /** How many times in a row an animation plays (Pulse x2 = 2). */

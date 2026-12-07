@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Bot, ChevronDown, ChevronRight, Flag, Folder, FolderOpen, FolderPlus, House, LayoutGrid, Library, List, Monitor, MoreHorizontal, Pin, Plus, Search, SearchX } from 'lucide-react'
+import { Bot, ChevronDown, ChevronRight, FileCode, Flag, Folder, FolderOpen, FolderPlus, House, LayoutGrid, Library, List, Monitor, MoreHorizontal, Pin, Plus, Search, SearchX } from 'lucide-react'
 import { matchesQuery, timeAgo, type FolderNode, type FolderView, type HomeData, type HomeItem, type HomeResult } from '@core/library'
 import { sampleDeck } from '@core/sample'
 import { keyOf } from '@core/shortcuts'
@@ -261,6 +261,8 @@ export function Home(props: {
   error: string | null
   onNew: (kind: 'blank' | 'sample', folder: string | null) => void
   onOpen: () => void
+  /** Import an HTML deck (spec I2). */
+  onImport: () => void
   /** `version`: a version file to look at right away (a milestone). */
   onOpenItem: (path: string, version?: string) => void
   onOpenDropped: (files: File[]) => void
@@ -536,6 +538,9 @@ export function Home(props: {
             <Button variant="outline" size={32} icon={<Icon of={FolderOpen} />} tooltip="Open a presentation from anywhere on this computer" shortcut={keyOf('open')} disabled={props.busy} onClick={props.onOpen}>
               Open…
             </Button>
+            <Button variant="outline" size={32} icon={<Icon of={FileCode} />} tooltip="Make a SciStage presentation from an HTML slide deck" disabled={props.busy} onClick={props.onImport}>
+              Import HTML…
+            </Button>
             <Button variant="primary" size={32} icon={<Icon of={Plus} />} tooltip={inFolder ? 'New presentation in this folder' : 'New presentation'} shortcut={keyOf('new')} disabled={props.busy} onClick={() => props.onNew('blank', place)}>
               New presentation
             </Button>
@@ -552,6 +557,9 @@ export function Home(props: {
                   <h2>Make your first presentation</h2>
                   <p>Start from blank, or open the sample to see what a presentation looks like.</p>
                   {startTiles}
+                  <button type="button" className="home-first-import" disabled={props.busy} onClick={props.onImport}>
+                    or import an HTML deck…
+                  </button>
                 </section>
               ) : (
                 <>

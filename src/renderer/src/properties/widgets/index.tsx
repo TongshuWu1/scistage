@@ -291,10 +291,10 @@ export function ColorField({ value, onChange, label, none, first, plainOnly, dis
 }
 
 /** A line of text. Changes go out as they are typed; the caller merges them into one undo step. */
-export function TextField({ value, onChange, label, placeholder, lead, disabled: off }: { value: string | null; onChange: (v: string) => void; label: string; placeholder?: string; lead?: ReactNode; disabled?: boolean }): React.JSX.Element {
+export function TextField({ value, onChange, label, placeholder, lead, disabled: off, code }: { value: string | null; onChange: (v: string) => void; label: string; placeholder?: string; lead?: ReactNode; disabled?: boolean; /** The value is code (class names): shown in the code font. */ code?: boolean }): React.JSX.Element {
   const disabled = useDisabled(off)
   return (
-    <label className={'prop-field prop-text' + (disabled ? ' disabled' : '')}>
+    <label className={'prop-field prop-text' + (code ? ' code' : '') + (disabled ? ' disabled' : '')}>
       {lead}
       <input type="text" aria-label={label} title={value ?? undefined} disabled={disabled} placeholder={value === null ? 'Mixed' : placeholder} className={value === null ? 'mixed' : undefined} value={value ?? ''} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
     </label>

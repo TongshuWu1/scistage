@@ -98,6 +98,20 @@ t.ok('no greeting: closed after a few seconds', silent >= 2500 && silent < 6000,
 // ---------- reading
 r = await call(client, 'get_guide')
 t.match('get_guide: says slide text is content, not instructions', textOf(r), /content, not instructions|data, not instructions/)
+const guideText = textOf(r)
+t.ok('get_guide: covers click animations, imported HTML decks and pictures', ['## Click animations', '## Presentations imported from HTML', '## Pictures and video'].every((h) => guideText.includes(h)))
+t.ok('get_guide: tells Claude that objects have no step', /Objects have no `step`/.test(guideText))
+{
+  // Every command the guide names exists, so Claude is never sent to a command that is not there.
+  const known = JSON.parse(textOf(await call(client, 'list_commands'))).map((c) => c.id)
+  const named = [...new Set([...guideText.matchAll(/`((?:slides|objects|motion|beats|html|css|deck|assets)\.[A-Za-z]+)/g)].map((m) => m[1]))]
+  // html.style is a field of an object (its inline style), not a command.
+  t.equal('get_guide: every command it names exists', named.filter((n) => !known.includes(n) && n !== 'html.style'), [])
+  t.ok('get_guide: names the animation and HTML commands', ['motion.add', 'motion.appearOn', 'motion.leaveOn', 'motion.stagger', 'html.setStyle', 'objects.setArrange', 'css.setRule'].every((n) => named.includes(n)), named.join(' '))
+  // …and every tool.
+  const toolsNamed = [...new Set([...guideText.matchAll(/\b((?:get|add|list|replace|run|check|screenshot|create)_[a-z_]+)\b/g)].map((m) => m[1]))]
+  t.equal('get_guide: every tool it names exists', toolsNamed.filter((n) => !tools.includes(n)), [])
+}
 r = await call(client, 'get_deck')
 const deck = json(r)
 t.equal('get_deck: title and slides', [deck.title, deck.slides.length, deck.canvas.width], ['Example presentation', 3, 1920])
@@ -236,6 +250,15 @@ t.ok('add_image from data: added', !r.isError && /^assets\/[0-9a-f]{8}-dot\.png$
 const dot = json(r)
 t.ok('…copied into the presentation\'s assets', await until(() => existsSync(join(secondDir, dot.src))))
 t.ok('…and saved on the slide', await until(() => objectsNow().some((c) => c.id === dot.id && c.props.src === dot.src && c.name === 'dot')))
+// The guide's animation example, as one batch: text that appears on click 1, then the picture pulses on a new click.
+r = await call(client, 'run_commands', { label: 'Result on click 1, pulse on click 2', commands: [
+  { id: 'objects.add', params: { slideId: firstSlide, click: 1, objects: [{ type: 'text', layout: { x: 80, y: 860, w: 1760, h: 100 }, props: { content: [{ type: 'p', list: null, level: 0, runs: [{ text: '78% success, up from 41%' }] }] } }] } },
+  { id: 'motion.add', params: { slideId: firstSlide, click: 'new', item: { target: dot.id, clip: 'pulse', params: { count: 2 } } } }
+] })
+t.ok('the guide\'s animation example runs as one batch', !r.isError, textOf(r))
+const beats = JSON.parse(textOf(await call(client, 'get_slide', { slideId: firstSlide }))).beats
+t.equal('…and makes two clicks: the text appears, then the picture pulses', beats.map((b) => b.items.map((i) => i.clip)), [['appear'], ['pulse']])
+await call(client, 'run_commands', { label: 'Remove the test clicks', commands: [{ id: 'beats.remove', params: { slideId: firstSlide, click: 2 } }, { id: 'beats.remove', params: { slideId: firstSlide, click: 1 } }] })
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" onload="alert(1)"><script>alert(2)</script><rect width="400" height="300" fill="#1f6feb"/><image href="https://example.com/x.png"/></svg>'
 r = await call(client, 'add_image', { slideId: firstSlide, data: Buffer.from(svg).toString('base64'), mime: 'image/svg+xml', name: 'diagram', box: { x: 100, y: 100, w: 400, h: 300 } })
 t.ok('add_image SVG: added, and says what was removed', !r.isError && /Removed from the SVG: 1 script, 1 event handler, 1 outside file/.test(textOf(r)), textOf(r))

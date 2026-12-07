@@ -163,6 +163,9 @@ await chip(3).click(); await win.waitForTimeout(200)
 t.equal('editor, click 3 selected: the title is drawn moved, as a shift', await inPage(win, E, (root, el) => getComputedStyle(el('title-1')).translate), '40px 60px')
 await chip(2).click(); await win.waitForTimeout(200)
 t.equal('editor, click 2 selected: the title is in its place', await inPage(win, E, (root, el) => getComputedStyle(el('title-1')).translate), 'none')
+// The page's own CSS counts and styles the children of an element, so a text gets nothing extra inside it
+// unless it shows its paragraphs one by one (none on this slide does).
+t.equal('texts that are not One by one: no paragraph marks and no extra element around plain words', await inPage(win, E, (root) => [root.querySelectorAll('[data-ss-para]').length, [...root.querySelectorAll('[data-ss-id] span')].filter((x) => x.style.display === 'contents' && !x.hasAttribute('data-ss-id')).length]), [0, 0])
 // Click badges and faint later-click objects, as on SciStage's own objects, placed from the element rectangles.
 const marks = () => win.evaluate(() => {
   const root = document.querySelector('main.canvas .html-host').shadowRoot

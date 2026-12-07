@@ -49,7 +49,7 @@ export type Value =
 export interface ClipParam {
   name: string
   label: string
-  type: 'number' | 'choice' | 'color'
+  type: 'number' | 'choice' | 'color' | 'text'
   default: number | string
   min?: number
   max?: number
@@ -81,6 +81,8 @@ export interface ClipDef {
   /** A clip saved in the presentation (deck.clips), and what it was copied from. Built-in clips have neither. */
   custom?: true
   from?: string
+  /** Made by the HTML importer only, not offered in the list of effects. */
+  importOnly?: boolean
 }
 
 /** What is needed to look up clips and curves by name: the presentation's own ones. A Deck is one. */
@@ -136,6 +138,21 @@ export const CLIPS: ClipDef[] = [
   { id: 'zoom-out', name: 'Zoom out', kind: 'exit', ms: 500, ease: 'speedUp', params: [], tracks: [{ prop: 'scale', keys: [{ t: 0, v: 1 }, { t: 1, v: 0.6 }] }, fadeOut] },
   // ---- change
   { id: 'change', name: 'Change', kind: 'change', ms: 600, ease: 'smooth', params: [], tracks: 'auto' },
+  // Spec I 8: an imported element's classes change on a click. Nothing is animated by SciStage: the deck's own
+  // CSS transitions play when the classes change. The knobs are class names separated by spaces.
+  {
+    id: 'classes',
+    name: 'Style change',
+    kind: 'change',
+    ms: 0,
+    ease: 'linear',
+    params: [
+      { name: 'add', label: 'Adds class', type: 'text', default: '' },
+      { name: 'remove', label: 'Removes class', type: 'text', default: '' }
+    ],
+    tracks: [],
+    importOnly: true
+  },
   // ---- emphasis
   {
     id: 'pulse',
@@ -263,5 +280,6 @@ export function paramOf(def: ClipDef, params: Record<string, number | string | b
   const v = params?.[name]
   if (p.type === 'number') return typeof v === 'number' && Number.isFinite(v) ? Math.min(p.max ?? Infinity, Math.max(p.min ?? -Infinity, v)) : p.default
   if (p.type === 'choice') return typeof v === 'string' && p.choices!.some((c) => c.value === v) ? v : p.default
+  if (p.type === 'text') return typeof v === 'string' ? v : p.default
   return typeof v === 'string' && v !== '' ? v : p.default
 }

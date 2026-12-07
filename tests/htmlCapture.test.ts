@@ -147,3 +147,21 @@ describe('reportHtml', () => {
     expect(html).toContain('recording clicks: 4.5 s')
   })
 })
+
+describe('import progress', () => {
+  it('counts steps done by their weight, and the current step by its count', async () => {
+    const { importFraction, IMPORT_STEPS } = await import('../src/core/htmlCapture')
+    expect(importFraction(new Set(), null, null)).toBe(0)
+    expect(importFraction(new Set(IMPORT_STEPS), null, null)).toBe(1)
+    const half = importFraction(new Set(['open', 'find', 'clicks']), 'capture', { done: 0, total: 10 })
+    const more = importFraction(new Set(['open', 'find', 'clicks']), 'capture', { done: 5, total: 10 })
+    expect(more).toBeGreaterThan(half)
+    expect(more).toBeLessThan(1)
+  })
+  it('says how slides were found in words, never a function name', async () => {
+    const { foundHow } = await import('../src/core/htmlCapture')
+    expect(foundHow('go(i), generic:SECTION.slide')).toBe("from the deck's own navigation")
+    expect(foundHow('reveal.js')).toBe('a reveal.js deck')
+    expect(foundHow('generic:DIV.page')).toBe('sections of the page')
+  })
+})

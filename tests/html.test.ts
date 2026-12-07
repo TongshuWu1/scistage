@@ -255,6 +255,32 @@ describe('relink reaches posters of HTML blocks and canvases', () => {
   })
 })
 
+describe('deck code (spec I3, format 7)', () => {
+  const withCode = {
+    ...htmlDeck,
+    code: [
+      { id: 'code-1', name: 'chart.umd.js', file: 'assets/code/chart.umd.js' },
+      { id: 'code-2', name: 'Inline script 1', text: 'window.x = 1' }
+    ],
+    modules: [{ id: 'mod-1', name: 'Deck code', owns: ['c1'], actions: { play: 'start()' } }],
+    codeStubs: ['prev', 'next', 'progress']
+  }
+  it('keeps code, modules and stubs through a save', () => {
+    const r = parseDeck(serializeDeck(withCode as Deck))
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.deck).toEqual(withCode)
+  })
+  it('opens a format 5 deck as the current format, without code', () => {
+    const r = parseDeck(JSON.stringify({ ...htmlDeck, schemaVersion: 5 }))
+    expect(r.ok && r.deck.schemaVersion).toBe(SCHEMA_VERSION)
+    expect(r.ok && r.deck.code).toBeUndefined()
+  })
+  it('refuses script files outside assets/', () => {
+    const bad = { ...withCode, code: [{ id: 'c', name: 'x', file: 'assets/../x.js' }] }
+    expect(parseDeck(JSON.stringify(bad)).ok).toBe(false)
+  })
+})
+
 describe('flow layouts by hand (spec I 4)', () => {
   it('reads the kind of layout from computed values', () => {
     expect(flowKind('grid')).toBe('grid')

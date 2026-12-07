@@ -17,10 +17,15 @@ import {
   assetName,
   chooseSize,
   diffStates,
+  isEmptyDiff,
   isStep,
   reportHtml,
   resourceKind,
+  foundHow,
   DEFAULT_DESIGN_SIZE,
+  DESIGN_SIZES,
+  type ImportEvent,
+  type ImportStep,
   type CapturedDeck,
   type CapturedResource,
   type CapturedScript,
@@ -30,7 +35,9 @@ import {
   type ElementState,
   type FrameElement,
   type ImportReport,
-  type StepDiff
+  type ClickInteraction,
+  type StepDiff,
+  type TransitionRan
 } from '../../core/htmlCapture'
 import { mapUrls, rewriteDeckCss, rewriteUnits } from '../../core/css'
 import PAGE_SCRIPT from './page.js?raw'
@@ -51,7 +58,14 @@ export interface ImportOptions {
   design?: { width: number; height: number }
   /** Said as each part of the import starts, for a progress line. */
   onProgress?: (what: string) => void
+  /** The named steps, counts and slide pictures, for the import dialog. */
+  onEvent?: (e: ImportEvent) => void
+  /** Stops the import: the hidden window is closed and the import ends with an error. */
+  signal?: AbortSignal
 }
+
+/** What an import stopped by the person ends with. */
+export const CANCELED = 'The import was canceled.'
 
 export type ImportResult = { ok: true; deck: CapturedDeck; jsonFile: string; reportFile: string } | { ok: false; error: string }
 
@@ -178,6 +192,46 @@ async function press(h: Hidden, name: string): Promise<void> {
   await h.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k.key, code: k.code, windowsVirtualKeyCode: k.vk, nativeVirtualKeyCode: k.vk })
 }
 
+/** Elements a deck's code reacts to by themselves; clicking them would run demos, not open or close things. */
+const NOT_POKED = new Set(['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A', 'CANVAS', 'VIDEO', 'AUDIO', 'IFRAME', 'LABEL'])
+/** At most this many elements are clicked per slide, to keep the import quick. */
+const MAX_CLICKS = 12
+
+/**
+ * Spec I4: the elements of slide i that listen for clicks, each clicked once (and once more, to see if it
+ * toggles back). Found through the debugger's list of event listeners, so a card whose code added its
+ * listener is found too. A click does not bubble, so a deck that moves on when clicked stays.
+ */
+async function clickInteractions(h: Hidden, i: number, states: () => Promise<ElementState[]>, quiet: () => Promise<number>): Promise<ClickInteraction[]> {
+  const slide = (await h.cdp('Runtime.evaluate', { expression: `window.__ss.els[${i}]` })) as { result: { objectId?: string } }
+  if (!slide.result.objectId) return []
+  await h.cdp('DOM.getDocument', { depth: 0 })
+  const found = (await h.cdp('DOMDebugger.getEventListeners', { objectId: slide.result.objectId, depth: -1 })) as { listeners: { type: string; backendNodeId?: number }[] }
+  const nodes = [...new Set(found.listeners.filter((l) => l.type === 'click' && l.backendNodeId).map((l) => l.backendNodeId!))]
+  const paths: string[] = []
+  for (const backendNodeId of nodes) {
+    const node = (await h.cdp('DOM.resolveNode', { backendNodeId })) as { object: { objectId?: string } }
+    if (!node.object.objectId) continue
+    const r = (await h.cdp('Runtime.callFunctionOn', { objectId: node.object.objectId, functionDeclaration: `function () { return ${JSON.stringify([...NOT_POKED])}.includes(this.tagName) ? null : window.__ss.pathIn(${i}, this) }`, returnByValue: true })) as { result: { value?: string | null } }
+    const p = r.result.value
+    if (typeof p === 'string' && p !== '') paths.push(p)
+  }
+  const out: ClickInteraction[] = []
+  for (const path of paths.slice(0, MAX_CLICKS)) {
+    const before = await states()
+    if (!(await h.js<boolean>(`window.__ss.poke(${i}, ${JSON.stringify(path)})`))) continue
+    await quiet()
+    const after = await states()
+    const diff = diffStates(before, after)
+    if (!isStep(diff)) continue
+    await h.js<boolean>(`window.__ss.poke(${i}, ${JSON.stringify(path)})`)
+    await quiet()
+    const back = diffStates(before, await states())
+    out.push({ path, diff, toggles: isEmptyDiff(back) || !isStep(back) })
+  }
+  return out
+}
+
 interface PageSlide {
   index: number
   tag: string
@@ -226,6 +280,19 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     partStart = Date.now()
   }
   const say = (what: string): void => progress(what)
+  const emit = o.onEvent ?? ((): void => undefined)
+  const stepStart = new Map<ImportStep, number>()
+  const start = (step: ImportStep): void => {
+    stepStart.set(step, Date.now())
+    emit({ kind: 'step', step, state: 'start' })
+  }
+  const done = (step: ImportStep, note?: string): void => {
+    const t = stepStart.has(step) ? `${((Date.now() - stepStart.get(step)!) / 1000).toFixed(1)} s` : undefined
+    emit({ kind: 'step', step, state: 'done', note: note ?? t })
+  }
+  const stopped = (): void => {
+    if (o.signal?.aborted) throw new Error(CANCELED)
+  }
   const design = o.design ?? DEFAULT_DESIGN_SIZE
   const url = pathToFileURL(file).href
   const outDir = o.outDir
@@ -233,16 +300,23 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
   const assetsDir = join(outDir, 'assets')
 
   let h: Hidden | null = null
+  // Cancel closes the hidden window at once: whatever the import waits on then fails and it ends.
+  const onAbort = (): void => h?.close()
+  o.signal?.addEventListener('abort', onAbort)
   try {
+    stopped()
     await fs.mkdir(importDir, { recursive: true })
     await fs.mkdir(assetsDir, { recursive: true })
 
     // ---- step 1 and 2 at the design size: find the slides and decide the size ----
     begin('opening and sizing')
     say('Opening the deck')
+    start('open')
     h = await openHidden(design, url)
     await settle(h)
     await h.js(PAGE_SCRIPT)
+    done('open')
+    start('find')
     let found = await h.js<{ how: string; n: number }>('window.__ss.find()')
     if (found.n === 0) return { ok: false, error: 'No slides could be found in this file. It may not be a slide deck.' }
     const info = await h.js<{ title: string; hasGo: boolean; rem: number }>('window.__ss.info()')
@@ -267,6 +341,8 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     await sleep(300)
     let source = await h.js<{ ok: boolean; error?: string }>('window.__ss.readSource()')
     const n = found.n
+    done('find', `${n} slides · ${foundHow(found.how)}`)
+    stopped()
 
     /**
      * Load the deck again from the beginning. A deck keeps its own counter, and pressing Next moves it:
@@ -295,6 +371,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     // ---- which key moves the deck on (6.3 step 3) ----
     begin('finding the key')
     say('Looking for the clicks of the deck')
+    start('clicks')
     await h.js('window.__ss.goto(0)')
     await quiet()
     let driven = 'direct'
@@ -332,7 +409,11 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       let dead = 0
       for (let p = 0; p < MAX_PRESSES * n; p++) {
         await press(h, driven)
-        await quiet()
+        // How things came in (spec I 8), read while the transitions run, alongside the wait for them to end.
+        const [ran] = await Promise.all([
+          h.js<string>(`window.__ss.transitions(${at}).then((r) => JSON.stringify(r))`).then((t) => JSON.parse(t) as Record<string, TransitionRan>).catch((): Record<string, TransitionRan> => ({})),
+          quiet()
+        ])
         const now = await current()
         if (now !== at && now >= 0) {
           at = now
@@ -345,16 +426,24 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
         const d = diffStates(before, after)
         before = after
         if (isStep(d)) {
+          // Only for what the press showed or hid: a transition elsewhere (a hover, a clock) says nothing.
+          const mine = Object.fromEntries(Object.entries(ran).filter(([path]) => d.shown.includes(path) || d.hidden.includes(path)))
+          if (Object.keys(mine).length > 0) d.ran = mine
           steps[at]!.push(d)
           dead = 0
         } else if (++dead >= DEAD_PRESSES) break
+        stopped()
       }
     }
+    const pressCount = steps.reduce((t, s) => t + (s?.length ?? 0), 0)
+    done('clicks', `${pressCount} ${pressCount === 1 ? 'click' : 'clicks'}`)
 
     begin('capturing slides')
+    start('capture')
     // ---- step 4: capture every slide at its last step, walking the deck again from the start ----
     const pageSlides: PageSlide[] = []
     const shots: Buffer[] = []
+    const clicks: ClickInteraction[][] = []
     const noSteps: number[] = []
     if (driven !== 'direct') {
       await restart()
@@ -362,7 +451,9 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       await quiet()
     }
     for (let i = 0; i < n; i++) {
+      stopped()
       say(`Reading slide ${i + 1} of ${n}`)
+      emit({ kind: 'count', step: 'capture', done: i, total: n })
       const want = steps[i]
       if (want === null) noSteps.push(i)
       if (driven === 'direct') {
@@ -405,6 +496,12 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       const shot = (await h.cdp('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: false })) as { data: string }
       await h.js('window.__ss.showChrome()')
       shots.push(Buffer.from(shot.data, 'base64'))
+      if (o.onEvent) {
+        const small = nativeImage.createFromBuffer(shots[shots.length - 1]!).resize({ width: 192, quality: 'good' })
+        emit({ kind: 'thumb', index: i, total: n, png: small.toDataURL() })
+      }
+      // Spec I4: what clicking things on the slide does (recorded for A3 triggers), after its picture is taken.
+      clicks[i] = await clickInteractions(h, i, () => states(i), quiet).catch(() => [])
       // One more press moves on to the next slide, as a presenter would.
       if (driven !== 'direct' && i < n - 1) {
         for (let p = 0; p < 3 && (await current()) === i; p++) {
@@ -415,10 +512,14 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     }
 
     // ---- the CSS, after the scripts ran (3.3) ----
+    emit({ kind: 'count', step: 'capture', done: n, total: n })
+    done('capture')
+    start('copy')
     begin('stylesheets')
     say('Reading the stylesheets')
     const sheets = (await h.js<{ sheets: { href: string; media: string; text: string | null; owner: string }[]; rem: number; base: string }>('window.__ss.css()')) as { sheets: { href: string; media: string; text: string | null; owner: string }[]; rem: number; base: string }
-    const scriptList = await h.js<{ src: string | null; type: string; text: string | null }[]>('window.__ss.scripts()')
+    const scriptList = await h.js<{ src: string | null; id: string | null; type: string; text: string | null }[]>('window.__ss.scripts()')
+    const removedIds = await h.js<string[]>('window.__ss.removedIds()')
     const pageErrors = [...h.errors]
     h.close()
     h = null
@@ -524,8 +625,8 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     for (const s of scriptList) {
       if (s.src) {
         const rel = await bring(s.src, 'script')
-        scripts.push({ file: rel, src: s.src, type: s.type || undefined })
-      } else scripts.push({ file: null, text: s.text ?? '', type: s.type || undefined })
+        scripts.push({ file: rel, src: s.src, type: s.type || undefined, ...(s.id ? { id: s.id } : {}) })
+      } else scripts.push({ file: null, text: s.text ?? '', type: s.type || undefined, ...(s.id ? { id: s.id } : {}) })
     }
 
     // ---- posters, and the addresses inside each slide's HTML ----
@@ -596,6 +697,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
         box: p.box,
         frame: frameKey.get(key)!,
         steps: steps[i] ?? null,
+        ...(clicks[i] && clicks[i]!.length > 0 ? { clicks: clicks[i] } : {}),
         elements: p.elements,
         notes: p.notes,
         screenshot: posix.join('.scistage', 'import', shotName),
@@ -604,6 +706,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     }
 
     begin('')
+    done('copy', `${resources.filter((r) => r.file !== null).length} files`)
     // ---- the whole thing, plus the report ----
     const report: ImportReport = {
       slides: slides.length,
@@ -633,6 +736,7 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       slides,
       css: { slide: intoAssets(cssParts.join('\n')), doc: intoAssets(docParts.join('\n')) },
       scripts,
+      removedIds,
       resources,
       report
     }
@@ -645,8 +749,80 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
     say('Done')
     return { ok: true, deck, jsonFile, reportFile }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: o.signal?.aborted ? CANCELED : (err as Error).message }
   } finally {
+    o.signal?.removeEventListener('abort', onAbort)
+    h?.close()
+  }
+}
+
+// ---- before the import: what is in the file, and how it looks at each window size ----------------
+
+export type ProbeResult =
+  | {
+      ok: true
+      title: string
+      slides: number
+      /** How the slides were found, in words. */
+      how: string
+      /** Elements that look like build-ups (fragments, steps): the deck probably has clicks. */
+      clicks: boolean
+      canvases: number
+      videos: number
+      /** The slides follow the window, so a design size has to be picked. */
+      responsive: boolean
+      /** A fixed deck's own size, or the recommended one. */
+      size: { width: number; height: number }
+      /** For a responsive deck: slide 1 at each offered size (PNG data URL) and how many slides overflow there. */
+      previews: { width: number; height: number; png: string; overflow: number }[]
+    }
+  | { ok: false; error: string }
+
+/**
+ * A quick look at a deck for the import dialog (a few seconds): open it once in the same closed window as
+ * the import, find the slides, tell a fixed stage from a deck that fills the window, and for the latter
+ * draw slide 1 at each offered size and count the slides whose content runs out of the slide there.
+ */
+export async function probeHtmlDeck(file: string, signal?: AbortSignal): Promise<ProbeResult> {
+  const url = pathToFileURL(file).href
+  let h: Hidden | null = null
+  const onAbort = (): void => h?.close()
+  signal?.addEventListener('abort', onAbort)
+  try {
+    const design = DEFAULT_DESIGN_SIZE
+    h = await openHidden(design, url)
+    await settle(h)
+    await h.js(PAGE_SCRIPT)
+    const found = await h.js<{ how: string; n: number }>('window.__ss.find()')
+    if (found.n === 0) return { ok: false, error: 'No slides could be found in this file. It may not be a slide deck.' }
+    const info = await h.js<{ title: string }>('window.__ss.info()')
+    const kinds = await h.js<{ canvases: number; videos: number; clicks: boolean }>('window.__ss.probe()')
+    const atDesign = await h.js<{ framework: { width: number; height: number } | null; layout: { width: number; height: number } }>('window.__ss.size()')
+    const sizeAt = async (w: { width: number; height: number }): Promise<void> => {
+      await h!.cdp('Emulation.setDeviceMetricsOverride', { width: w.width, height: w.height, deviceScaleFactor: 1, mobile: false })
+      await sleep(500)
+      await h!.js('window.__ss.find()')
+      await h!.js(`window.__ss.quiet(${QUIET_MS})`)
+    }
+    await sizeAt({ width: 1280, height: 720 })
+    const atOther = await h.js<{ layout: { width: number; height: number } }>('window.__ss.size()')
+    const { size, responsive } = chooseSize({ framework: atDesign.framework, atDesign: atDesign.layout, atOther: atOther.layout }, design)
+    const previews: { width: number; height: number; png: string; overflow: number }[] = []
+    if (responsive) {
+      for (const d of DESIGN_SIZES) {
+        if (signal?.aborted) throw new Error(CANCELED)
+        await sizeAt(d)
+        const shot = (await h.cdp('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: d.width, height: d.height, scale: 1 }, captureBeyondViewport: false })) as { data: string }
+        const png = nativeImage.createFromBuffer(Buffer.from(shot.data, 'base64')).resize({ width: 400, quality: 'good' }).toDataURL()
+        const overflow = await h.js<number>('window.__ss.overflow()')
+        previews.push({ width: d.width, height: d.height, png, overflow })
+      }
+    }
+    return { ok: true, title: info.title || '', slides: found.n, how: foundHow(found.how), clicks: kinds.clicks, canvases: kinds.canvases, videos: kinds.videos, responsive, size, previews }
+  } catch (err) {
+    return { ok: false, error: signal?.aborted ? CANCELED : (err as Error).message }
+  } finally {
+    signal?.removeEventListener('abort', onAbort)
     h?.close()
   }
 }

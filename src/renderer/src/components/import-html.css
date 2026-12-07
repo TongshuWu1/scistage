@@ -1,0 +1,90 @@
+/* The HTML import dialog (spec I2, look: design/look-mockups/html-import-i2.html). Colours from theme/tokens.css only. */
+.imp { width: min(760px, calc(100vw - 48px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-surface); color: var(--text); box-shadow: var(--shadow-pop); font: 400 13px/1.5 var(--font-ui); }
+.imp.imp-wide { width: min(820px, calc(100vw - 48px)); }
+.imp:focus { outline: none; }
+.imp-head { display: flex; align-items: flex-start; gap: var(--sp-3); padding: 18px 22px 6px; }
+.imp-file { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 9px; background: var(--accent-soft); color: var(--on-accent-soft); font: 600 11px/1 var(--font-code); }
+.imp-file.done { background: color-mix(in srgb, var(--success) 14%, var(--bg-surface)); color: var(--success); }
+.imp-title { margin: 0; font: 600 16px/1.35 var(--font-ui); overflow-wrap: anywhere; }
+.imp-sub { margin: 3px 0 0; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.imp-body { padding: 12px 22px 18px; overflow-y: auto; min-height: 0; }
+.imp-foot { display: flex; align-items: center; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--bg-app) 45%, var(--bg-surface)); }
+.imp-grow { flex: 1; font-size: 11.5px; color: var(--text-muted); }
+.imp-label { margin: 14px 0 8px; font: 600 11px/1 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); }
+.imp-label:first-child { margin-top: 6px; }
+.imp-looking { display: flex; align-items: center; gap: 10px; height: 36px; color: var(--text-muted); }
+.imp-spin { width: 16px; height: 16px; border: 1.5px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: imp-spin .9s linear infinite; }
+@keyframes imp-spin { to { transform: rotate(360deg); } }
+
+/* found */
+.imp-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.imp-pill { height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--bg-active); font-size: 12px; }
+.imp-pill b { font-weight: 600; }
+.imp-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+.imp-dot.warn { background: var(--warning); }
+
+/* design size */
+.imp-sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.imp-size { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; height: auto; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-sunken); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.imp-size:hover:not(:disabled) { border-color: var(--border-control); background: var(--bg-sunken); }
+.imp-size.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.imp-size:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.imp-preview { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; flex: none; overflow: hidden; border-radius: var(--r-sm); background: var(--bg-active); }
+.imp-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.imp-over { position: absolute; left: 0; right: 0; bottom: 0; height: 18%; border-top: 1.5px solid var(--danger); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--danger) 50%, transparent) 0 5px, transparent 5px 10px); }
+.imp-size-line { display: flex; justify-content: space-between; gap: 8px; margin-top: 7px; font-size: 12px; }
+.imp-size-line span + span { color: var(--text-muted); text-align: right; }
+.imp-size-line .warn, .imp-kpi-s.warn { color: var(--warning); }
+.imp-note { display: flex; gap: 8px; margin-top: 14px; font-size: 11.5px; line-height: 1.5; color: var(--text-muted); }
+.imp-note svg { flex: none; margin-top: 1px; }
+.imp-error { margin: 0; color: var(--text); white-space: pre-wrap; }
+
+/* running */
+.imp-steps { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.imp-step { display: flex; align-items: center; gap: 10px; min-height: 30px; font-size: 12.5px; color: var(--text-muted); }
+.imp-mark { flex: none; width: 18px; height: 18px; display: grid; place-items: center; border: 1.5px solid var(--border); border-radius: 50%; }
+.imp-step.done { color: var(--text); }
+.imp-step.done .imp-mark { border-color: var(--success); background: var(--success); color: var(--bg-app); }
+.imp-step.now { color: var(--text); font-weight: 600; }
+.imp-step.now .imp-mark { border-color: var(--accent); border-top-color: transparent; animation: imp-spin .9s linear infinite; }
+.imp-right { margin-left: auto; padding-left: var(--sp-4); font: 400 11px/1.4 var(--font-code); color: var(--text-muted); text-align: right; }
+.imp-bar { height: 6px; margin: 12px 0 4px; overflow: hidden; border-radius: 3px; background: var(--bg-active); }
+.imp-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width .3s ease-out; }
+.imp-bar-line { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-muted); }
+.imp-strip { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-top: 12px; }
+.imp-thumb { aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--border); border-radius: 4px; background: var(--bg-active); }
+.imp-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.imp-thumb.wait { background: var(--bg-sunken); border-style: dashed; }
+.imp-thumb.cur { box-shadow: 0 0 0 2px var(--accent); }
+.imp-thumb.none { visibility: hidden; }
+
+/* report */
+.imp-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.imp-kpi { padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-sunken); }
+.imp-kpi-v { font: 600 20px/1.3 var(--font-ui); letter-spacing: -.01em; }
+.imp-kpi-k { margin-top: 2px; font-size: 11.5px; line-height: 1.35; color: var(--text-muted); }
+.imp-kpi-s { margin-top: 6px; font-size: 11px; color: var(--text-muted); }
+.imp-meter { height: 5px; margin-top: 7px; overflow: hidden; border-radius: 3px; background: var(--border-control); }
+.imp-meter i { display: block; height: 100%; background: var(--accent); }
+.imp-sec { margin-top: 10px; overflow: hidden; border: 1px solid var(--border); border-radius: 9px; }
+.imp-sec-head { width: 100%; height: 36px; display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 0 12px; border: 0; border-radius: 0; background: var(--bg-hover); color: var(--text); font: 600 12.5px/1 var(--font-ui); text-align: left; cursor: pointer; }
+.imp-sec-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.imp-sec-count { margin-left: auto; font-weight: 500; font-size: 11.5px; color: var(--text-muted); }
+.imp-sec-body { padding: 4px 12px 10px; font-size: 12px; color: var(--text-muted); }
+.imp-sec-body p { margin: 8px 0; }
+.imp-sec-body ul { margin: 0; padding: 0; list-style: none; }
+.imp-sec-body li { display: flex; gap: var(--sp-3); padding: 3px 0; border-bottom: 1px solid var(--border); }
+.imp-sec-body li:last-child { border-bottom: 0; }
+.imp-why { flex: 1; }
+.imp-n { font-family: var(--font-code); color: var(--text); }
+.imp-sec.open .imp-sec-body:has(.imp-diff) { padding: 0; }
+.imp-diff { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--border); }
+.imp-diff:first-child { border-top: 0; }
+.imp-pair { display: flex; gap: 4px; flex: none; }
+.imp-shot { position: relative; display: block; width: 160px; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--border); border-radius: 4px; background: var(--bg-active); }
+.imp-shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.imp-shot small { position: absolute; left: 4px; bottom: 3px; padding: 0 4px; border-radius: 3px; background: color-mix(in srgb, var(--bg-app) 70%, transparent); color: var(--text); font-size: 9px; }
+.imp-hot { position: absolute; border: 1.5px solid var(--danger); border-radius: 3px; background: color-mix(in srgb, var(--danger) 15%, transparent); }
+.imp-diff-text { flex: 1; display: flex; flex-direction: column; font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.imp-diff-text b { color: var(--text); font-weight: 600; }
+.imp-badge { flex: none; padding: 2px 7px; border-radius: 5px; background: var(--warning-soft); color: var(--warning); font: 600 11px/1.4 var(--font-code); }

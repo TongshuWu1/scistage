@@ -196,7 +196,7 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .ord-count { font: 400 11px var(--font-code); color: var(--text-muted); }
 .ord-list { display: flex; flex-direction: column; gap: 4px; }
 .ord-item { display: flex; flex-direction: column; gap: 4px; }
-.ord { display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 2px 0 2px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-sunken); font-size: 12px; }
+.ord { display: flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 2px 0 2px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-sunken); font-size: 12px; }
 .ord.sel { border-color: var(--accent); background: var(--accent-soft); color: var(--on-accent-soft); }
 .ord.dragging { opacity: .55; }
 .ord.drop { box-shadow: 0 -2px 0 var(--accent); }
@@ -209,8 +209,15 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .ord-name svg { flex: none; color: var(--text-muted); }
 .ord .ord-name { gap: 0; }
 .ord-name svg { margin-right: 4px; }
+.ord-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; padding: 2px 0; }
 .ord-obj { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ord-clip { flex: none; white-space: pre; }
+/* The effect sits under the name, muted, so a long name and a long effect both stay readable. */
+.ord-clip { min-width: 0; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-muted); }
+.ord.sel .ord-clip { color: inherit; opacity: .8; }
+/* Kept in the text (copying, tests), not drawn: the two lines already separate name and effect. */
+.ord-sep { display: none; }
+.ord-detail .prop-label { width: 84px; }
+.prop-text.code input { font-family: var(--font-code); }
 .ord-name:hover .ord-obj { text-decoration: underline; }
 .ord-time { flex: none; font: 400 11px var(--font-code); color: var(--text-muted); }
 .ord.sel .ord-time, .ord.sel .ord-n, .ord.sel .ord-grip, .ord.sel .ord-name svg { color: inherit; opacity: .8; }
