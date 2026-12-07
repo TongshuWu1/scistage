@@ -35,6 +35,7 @@ t.ok('the mini toolbar keeps off the banner', !overlaps(banner, bar), JSON.strin
 // The turn handle stands above the object, where the banner is: it must be drawn over the banner, so it can still be grabbed.
 const covered = await win.locator('main.canvas .overlay .handle').evaluateAll((els) => els.filter((e) => { const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return top !== e && !e.contains(top) }).length)
 t.equal('and the banner covers none of the selection handles: each is on top where it is', covered, 0)
+t.ok('the banner moves up, clear of the turn handle, so the handle hides none of its words (C2.1)', !overlaps(await box('.mode-banner'), await box('main.canvas .handle.rotate-handle')), JSON.stringify([await box('.mode-banner'), await box('main.canvas .handle.rotate-handle')]))
 await win.screenshot({ path: join(outputDir, 'c13-top-edge.png') })
 
 // The narrowest window the app allows.

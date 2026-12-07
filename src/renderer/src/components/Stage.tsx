@@ -78,6 +78,40 @@ export interface StageEditing {
   onCommand?: (id: CommandId, params: unknown, opts?: { label?: string; key?: string }) => boolean
   /** The pointer is over (or left: null) the hand badge of an object with a click trigger (spec A3). */
   onHandHover?: (id: string | null) => void
+  /**
+   * The Closed | Open pill (cleanup C2.1, spec A4 5.5): on these objects with a click trigger the hand badge
+   * becomes a switch between the slide before and after the click. `openId`: the object shown open, if any.
+   */
+  statePill?: StatePillProps
+  /** Ghosts that only the trigger shown closed brings in: drawn dashed as well as faint (C2.1). */
+  triggerGhostIds?: string[]
+  /** Imported objects whose hidden parts (shown when clicked) are drawn as dashed ghosts while closed (C2.1). */
+  peekIds?: string[]
+}
+
+export interface StatePillProps {
+  ids: string[]
+  openId: string | null
+  onShow: (id: string, open: boolean) => void
+}
+
+/** Closed | Open on an object with a click trigger (C2.1): the same switch as Show as in the Animation tab. */
+export function StatePill({ id, pill, onHover }: { id: string; pill: StatePillProps; onHover?: (id: string | null) => void }): React.JSX.Element {
+  const open = pill.openId === id
+  const stop = (e: React.SyntheticEvent): void => e.stopPropagation()
+  return (
+    <span className={'state-pill' + (open ? ' is-open' : '')} role="group" aria-label="Show as" onPointerDown={stop} onPointerUp={stop} onDoubleClick={stop} onContextMenu={stop}>
+      <span className="sp-hand" title="Clickable in the show. Point here to see what it plays." onPointerEnter={() => onHover?.(id)} onPointerLeave={() => onHover?.(null)}>
+        <HandIcon />
+      </span>
+      <button type="button" className={open ? '' : 'on'} aria-pressed={!open} title="Show it as it is before the click (Esc)" onClick={() => pill.onShow(id, false)}>
+        Closed
+      </button>
+      <button type="button" className={open ? 'on' : ''} aria-pressed={open} title="Show it as it is after the click: changes you make then happen when it is clicked" onClick={() => pill.onShow(id, true)}>
+        Open
+      </button>
+    </span>
+  )
 }
 
 interface Drag {
@@ -657,7 +691,7 @@ export function Stage(props: {
       <div
         key={c.id}
         data-id={c.id}
-        className={`comp editable type-${c.type}` + (hand ? ' has-trigger' : '') + (c.locked ? ' locked' : '') + (ghost ? ' ghost' : '') + (!scope && editing.markIds?.includes(orig.id) ? ' marked' : '') + (drag?.mode === 'move' && drag.moved && drag.cur.some((d) => d.id === c.id) ? ' dragging' : '')}
+        className={`comp editable type-${c.type}` + (hand ? ' has-trigger' : '') + (c.locked ? ' locked' : '') + (ghost ? ' ghost' + (editing.triggerGhostIds?.includes(orig.id) ? ' trigger-ghost' : '') : '') + (!scope && editing.markIds?.includes(orig.id) ? ' marked' : '') + (drag?.mode === 'move' && drag.moved && drag.cur.some((d) => d.id === c.id) ? ' dragging' : '')}
         style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c) }}
         onPointerDown={(e) => !isEditingText && begin(e, orig, 'move')}
         onPointerMove={move}
@@ -690,7 +724,9 @@ export function Stage(props: {
         ) : (
           <Node c={c} turn={scopeTurn + rotationOf(c)} showPlaceholder videoMode={videoMode(c)} onPreviewEnd={editing.onPreviewEnd} />
         )}
-        {hand && (
+        {hand && editing.statePill?.ids.includes(orig.id) ? (
+          <StatePill id={orig.id} pill={editing.statePill} onHover={editing.onHandHover} />
+        ) : hand && (
           <span
             className="hand-badge editor"
             title="Clickable in the show. Point here to see what it plays."
@@ -764,6 +800,9 @@ export function Stage(props: {
   }
 
   const selected = items.filter((c) => selectedIds.includes(c.id)).map(live)
+  // A selected object at the slide's top edge has its turn handle where the banner is: the banner moves up,
+  // clear of the handle, so the handle covers none of its words (C2.1, design's look point on C1.3).
+  const clearOfHandle = selected.length === 1 && visualBounds(onSlide(selected[0]!)).y * scale < 36
   const single = selected.length === 1 && editing?.editingId !== selected[0]!.id && cropping?.id !== selected[0]!.id ? selected[0]! : null
   /** Handles are for objects that can be moved: not for locked ones, and not for hidden ones, which only show where they are. */
   const handled = single && !single.locked && !single.hidden ? single : null
@@ -992,7 +1031,7 @@ export function Stage(props: {
           </div>
         )}
         {props.mode && (
-          <div className={`click-label mode-banner mode-${props.mode.kind}${props.mode.kind === 'held' ? ' held-chip' : ''}`} role="status" onPointerDown={(e) => e.stopPropagation()}>
+          <div className={`click-label mode-banner mode-${props.mode.kind}${props.mode.kind === 'held' ? ' held-chip' : ''}${clearOfHandle ? ' over-handle' : ''}`} role="status" onPointerDown={(e) => e.stopPropagation()}>
             {props.mode.lead}
             <b className="mode-name">{props.mode.name}</b>
             {props.mode.says && <span className="mode-says">{props.mode.says}</span>}
