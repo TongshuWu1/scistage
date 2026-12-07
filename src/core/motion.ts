@@ -405,9 +405,8 @@ export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null
       const v = resolve(k.v, t.prop)
       if (v === undefined) break
       // The animation's curve shapes each stretch between two keys (unless the key has a curve of its own), and
-      // the clip as a whole runs evenly. So a key at 75% of the clip is reached at 75% of its time: the timeline
-      // draws it there, and recording at the playhead writes it there. With two keys this is the same motion
-      // as one curve over the whole clip.
+      // the clip as a whole runs evenly, as the timing function of a CSS animation does. So a key at 75% of the
+      // clip is reached at 75% of its time. With two keys this is the same motion as one curve over the whole clip.
       const curve = k.ease ? easeCss(k.ease, lib) : k !== t.keys.at(-1) ? easing : null
       keyframes.push({ offset: k.t, value: typeof v === 'number' && unit ? `${v}${unit}` : v, ...(curve ? { easing: curve } : {}) })
     }
