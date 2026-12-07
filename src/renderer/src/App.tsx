@@ -6,7 +6,8 @@ import { LAYOUTS, type SlideLayout } from '@core/layouts'
 import { LayoutPopover } from './components/LayoutGrid'
 import { retryDelayMs, UNTITLED, type OpenResult, type PresInfo } from '@core/library'
 import { next, prev, maxStep, type Position } from '@core/steps'
-import { badgeOf, beatLength, changedPaths, clickCount, isVisibleAt, appearsOn, viewAt } from '@core/motion'
+import { badgeOf, beatLength, changedPaths, clickCount, isVisibleAt, appearsOn, itemLength, objectAt, viewAt } from '@core/motion'
+import { clipMoment, clipTitle, lanesOf, recordedValue, timesOf } from '@core/timeline'
 import { StepStrip } from './components/StepStrip'
 import { Timeline, type ClipEdit, type Moment } from './components/Timeline'
 import { clipDef } from '@core/clips'
@@ -203,6 +204,8 @@ export function App(): React.JSX.Element {
   /** The timeline drawer under the slide (spec A2). Remembered, like the left panel's tab. */
   const [timelineOpen, setTimelineOpen] = useState(() => localStorage.getItem(TIMELINE_KEY) === '1')
   /** A change to a built-in animation's keys that waits for the answer to "Make your own version?". */
+  /** The animation whose clip is open in the timeline (spec A2, section 3). */
+  const [openClip, setOpenClip] = useState<string | null>(null)
   const [ownClip, setOwnClip] = useState<{ itemId: string; edits: ClipEdit[]; label: string } | null>(null)
   /** The moment of the click that the timeline's playhead shows on the slide. null = the click's end state, which can be edited. */
   const [moment, setMoment] = useState<Moment | null>(null)
@@ -239,8 +242,9 @@ export function App(): React.JSX.Element {
   // The playhead belongs to one click of one slide: anywhere else, and with the drawer closed, the slide shows the end state again.
   useEffect(() => setMoment(null), [realSlide.id, editStep, timelineOpen])
   // After a change (a block dragged while the playhead is held), the held animations are made again from the new slide.
-  const heldRev = useRef({ slide: realSlide, n: 0 })
-  if (heldRev.current.slide !== realSlide) heldRev.current = { slide: realSlide, n: heldRev.current.n + 1 }
+  // The same when a clip or a curve of the presentation's own changed: the click plays them.
+  const heldRev = useRef({ slide: realSlide, clips: deck.clips, eases: deck.eases, n: 0 })
+  if (heldRev.current.slide !== realSlide || heldRev.current.clips !== deck.clips || heldRev.current.eases !== deck.eases) heldRev.current = { slide: realSlide, clips: deck.clips, eases: deck.eases, n: heldRev.current.n + 1 }
   const held = timelineOpen && editStep > 0 && !playingNow ? moment : null
   // "Scope" is what the user is editing: the slide's objects, or the children of the group they double-clicked into.
   // Groups can sit inside groups: double-click goes one level deeper, Esc one level up. scopePath is the chain, outermost first.
@@ -1296,6 +1300,34 @@ export function App(): React.JSX.Element {
       if (!r.ok) break
     }
   }
+  /** Changes to the keys of the clip an animation of this click plays. A built-in animation is never changed: the first change asks to make one's own version of it. */
+  const clipEdits = (itemId: string, edits: ClipEdit[], label: string): void => {
+    const item = realSlide.beats[editStep - 1]?.items.find((i) => i.id === itemId)
+    if (!item) return
+    if (customClip(deck, item.clip)) editClip(item.clip, edits, label, `clip:${Date.now()}`)
+    else setOwnClip({ itemId, edits, label })
+  }
+  // The open clip, while it is still there: on this click, with the timeline open.
+  const openItem = timelineOpen && editStep > 0 ? (realSlide.beats[editStep - 1]?.items.find((i) => i.id === openClip) ?? null) : null
+  const openDef = openItem ? clipDef(openItem.clip, deck) : undefined
+  /** The moment of the open clip that the playhead holds: there, moving the object writes keys. */
+  const recordAt = openItem && openDef && openDef.tracks !== 'auto' && held && !held.run && preview === null ? clipMoment(held.ms, openItem.at, itemLength(openItem, deck) / timesOf(openItem, deck)) : null
+  /** The object was moved at the playhead: keys for where it is now, written relative to the object (the recording rule). */
+  const recordMove = (offset: { x: number; y: number }, by: { x: number; y: number }): void => {
+    if (!openItem || !openDef || recordAt === null) return
+    const lanes = lanesOf(openDef, openItem) ?? []
+    const [before, after] = [objectAt(realSlide, openItem.target, editStep - 1), objectAt(realSlide, openItem.target, editStep)]
+    const edits: ClipEdit[] = []
+    for (const axis of ['x', 'y'] as const) {
+      const lane = lanes.find((l) => l.prop === axis)
+      // An axis that was not moved gets a key only where the clip already moves along it, so that the pose is whole.
+      if (by[axis] === 0 && !lane) continue
+      const travel = before && after && before.type !== 'line' && after.type !== 'line' ? after.layout[axis] - before.layout[axis] : 0
+      edits.push({ op: 'set', prop: axis, t: recordAt, value: recordedValue(openDef.kind, lane, recordAt, offset[axis] + by[axis], travel), ...(lane?.when ? { when: lane.when } : {}) })
+    }
+    if (edits.length > 0) clipEdits(openItem.id, edits, 'Record key')
+  }
+
   const toggleTimeline = (): void => {
     const open = !timelineOpen
     setTimelineOpen(open)
@@ -1307,6 +1339,8 @@ export function App(): React.JSX.Element {
   }
   const escape = (): void => {
     // Esc first lets go of the timeline's playhead: the slide shows the click's end state again.
+    // Esc closes the open clip (and with it recording) before it lets go of the held moment.
+    if (openItem) return setOpenClip(null)
     if (held) return setMoment(null)
     if (tool) {
       setTool(null)
@@ -2170,9 +2204,16 @@ export function App(): React.JSX.Element {
                 fromStep={editStep - 1}
                 moment={held}
                 stillVideos
+                record={recordAt !== null && openItem ? { id: openItem.target, onMove: recordMove } : undefined}
                 // While the playhead holds a moment the slide is a picture of that moment: it says so, and how to get back.
                 note={
                   <span className="held-chip">
+                    {recordAt !== null && openItem && (
+                      <>
+                        <i className="rec-dot" aria-hidden="true" />
+                        <span data-testid="recording">Recording into {clipTitle(openItem, deck)}</span>
+                      </>
+                    )}
                     Click {editStep} at {(Math.round(held.ms) / 1000).toFixed(2)} s
                     <button type="button" onClick={() => setMoment(null)} title="Show the end of the click again, where objects can be edited (Esc)">
                       Back to editing
@@ -2236,13 +2277,9 @@ export function App(): React.JSX.Element {
                 for (const c of changes) if (!execute('motion.update', { slideId: realSlide.id, itemId: c.itemId, patch: c.patch }, { key, label }).ok) break
               }}
               onStagger={(itemIds, gap, order) => execute('motion.stagger', { slideId: realSlide.id, itemIds, gap, order }, { label: 'Stagger animations' })}
-              onClipEdit={(itemId, edits, label) => {
-                const item = realSlide.beats[editStep - 1]?.items.find((i) => i.id === itemId)
-                if (!item) return
-                // A built-in animation is never changed: the first change asks to make one's own version of it.
-                if (customClip(deck, item.clip)) editClip(item.clip, edits, label, `clip:${Date.now()}`)
-                else setOwnClip({ itemId, edits, label })
-              }}
+              openId={openItem?.id ?? null}
+              onOpen={setOpenClip}
+              onClipEdit={clipEdits}
               onSeparate={(itemId) => execute('clips.separate', { slideId: realSlide.id, itemId }, { label: 'Make separate copy' })}
               curves={{
                 save: (name, bezier) => {

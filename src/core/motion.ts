@@ -323,8 +323,8 @@ export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null
   const duration = Math.max(0, item.ms ?? def.ms)
   const easing = easeCss(item.ease ?? def.ease, lib)
   const iterations = def.repeat ? Math.max(1, Math.round(Number(paramOf(def, item.params, def.repeat.$param)))) : 1
-  // An out-and-back clip gives its curve to each half (on the keys), and runs evenly as a whole.
-  const base = { delay: item.at, duration, easing: def.easeEachPart ? 'linear' : easing, iterations }
+  // What has no keys of its own (a plain Change, a move along a path) runs through its curve as a whole.
+  const base = { delay: item.at, duration, easing, iterations }
   const a = from ?? to
   const b = to ?? from
   if (!a || !b) return []
@@ -404,11 +404,15 @@ export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null
     for (const k of t.keys) {
       const v = resolve(k.v, t.prop)
       if (v === undefined) break
-      const curve = k.ease ? easeCss(k.ease, lib) : def.easeEachPart && k !== t.keys.at(-1) ? easing : null
+      // The animation's curve shapes each stretch between two keys (unless the key has a curve of its own), and
+      // the clip as a whole runs evenly. So a key at 75% of the clip is reached at 75% of its time: the timeline
+      // draws it there, and recording at the playhead writes it there. With two keys this is the same motion
+      // as one curve over the whole clip.
+      const curve = k.ease ? easeCss(k.ease, lib) : k !== t.keys.at(-1) ? easing : null
       keyframes.push({ offset: k.t, value: typeof v === 'number' && unit ? `${v}${unit}` : v, ...(curve ? { easing: curve } : {}) })
     }
     // A track the object has nothing for (a fill on a text box) is left out.
-    if (keyframes.length === t.keys.length && keyframes.length > 0) out.push({ part, css, keyframes, ...base })
+    if (keyframes.length === t.keys.length && keyframes.length > 0) out.push({ part, css, keyframes, ...base, easing: 'linear' })
   }
   // Appear and Disappear have nothing to play, but when they start late the object must wait for its moment.
   if (out.length === 0 && item.at > 0 && (def.kind === 'enter' || def.kind === 'exit')) {

@@ -146,6 +146,12 @@ export function Stage(props: {
   moment?: { ms: number; run: boolean; token: number }
   /** Shown on the top-left corner of the slide, where the editor has its click label: what a display-only stage is showing, and the way back. */
   note?: React.ReactNode
+  /**
+   * Recording (spec A2, 3.2), while a moment is held: this object can be moved where it is at that moment.
+   * `onMove` gets how far the object is from where the slide draws it without its animation, and how far
+   * it was moved, both in slide pixels.
+   */
+  record?: { id: string; onMove: (offset: { x: number; y: number }, by: { x: number; y: number }) => void }
   editing?: StageEditing
   /** Show videos as a still picture even in a slide show. Used by the presenter view; only the audience screen plays them. */
   stillVideos?: boolean
@@ -216,6 +222,32 @@ export function Stage(props: {
     if (m && playingRef.current) (m.run ? playingRef.current.runFrom : playingRef.current.hold)(m.ms)
   }, [props.moment?.ms, props.moment?.run, props.moment?.token])
 
+  // Recording: a frame around the object where the held moment draws it, to move it by.
+  const [recFrame, setRecFrame] = useState<{ x: number; y: number; w: number; h: number; offset: { x: number; y: number } } | null>(null)
+  const recDrag = useRef<{ x: number; y: number } | null>(null)
+  const [recBy, setRecBy] = useState<{ x: number; y: number } | null>(null)
+  const recordId = props.record?.id
+  useLayoutEffect(() => {
+    if (!recordId || !props.moment || props.moment.run) return setRecFrame(null)
+    // Measured a frame later: the animations are made and held in the effects above.
+    const frame = requestAnimationFrame(() => {
+      const stage = stageRef.current
+      const el = stage?.querySelector<HTMLElement>(`:scope > .comp[data-id="${CSS.escape(recordId)}"]`)
+      if (!stage || !el) return setRecFrame(null)
+      const [r, s0] = [el.getBoundingClientRect(), stage.getBoundingClientRect()]
+      const k = s0.width / stage.offsetWidth
+      const box = { x: (r.left - s0.left) / k, y: (r.top - s0.top) / k, w: r.width / k, h: r.height / k }
+      // Where the slide draws it without the animation: the object's own place. Not read from the element,
+      // whose left and top are themselves animated by a move.
+      const drawn = shownRef.current.find((c) => c.id === recordId)
+      if (!drawn) return setRecFrame(null)
+      const b = boundsOf(drawn)
+      const rest = { x: b.x + b.w / 2, y: b.y + b.h / 2 }
+      setRecFrame({ ...box, offset: { x: box.x + box.w / 2 - rest.x, y: box.y + box.h / 2 - rest.y } })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [recordId, props.moment?.ms, props.moment?.run, props.moment?.token, playKey, pageDrawn])
+
   /** Is this object on its way out: it leaves on the click being played, and its leaving is not over yet? */
   const leaving = (id: string): boolean => playing && step !== null && leavesOn(slide, id) === step && isVisibleAt(slide, id, step - 1) && !(left.key === playKey && left.ids.includes(id))
   /** What a display-only stage draws: the objects after the click, and while a click plays also those that are leaving. */
@@ -228,6 +260,8 @@ export function Stage(props: {
             if (isVisibleAt(slide, c.id, step)) return [objectAt(slide, c.id, step)!]
             return leaving(c.id) ? [objectAt(slide, c.id, step - 1)!] : []
           })
+  const shownRef = useRef(shown)
+  shownRef.current = shown
 
   // Inside a group, positions are relative to the group's corner: "origin" converts to slide positions.
   /** Slides of an imported HTML deck are drawn in a shadow root (spec I); SciStage's own objects on them are drawn on top. */
@@ -626,6 +660,34 @@ export function Stage(props: {
           </div>
         )}
 
+        {!editing && props.record && recFrame && (
+          <div
+            className={'record-frame' + (recBy ? ' moving' : '')}
+            data-record={props.record.id}
+            style={{ left: recFrame.x + (recBy?.x ?? 0), top: recFrame.y + (recBy?.y ?? 0), width: recFrame.w, height: recFrame.h }}
+            title="Drag to move the object at this moment: a key is written at the playhead"
+            onPointerDown={(e) => {
+              if (e.button !== 0) return
+              e.stopPropagation()
+              e.currentTarget.setPointerCapture(e.pointerId)
+              recDrag.current = slidePoint(e)
+            }}
+            onPointerMove={(e) => {
+              if (!recDrag.current) return
+              const p = slidePoint(e)
+              const by = { x: p.x - recDrag.current.x, y: p.y - recDrag.current.y }
+              // Shift keeps the move level or upright.
+              if (e.shiftKey) Math.abs(by.x) >= Math.abs(by.y) ? (by.y = 0) : (by.x = 0)
+              if (recBy || Math.hypot(by.x, by.y) * scale >= 3) setRecBy(by)
+            }}
+            onPointerUp={() => {
+              recDrag.current = null
+              const by = recBy
+              setRecBy(null)
+              if (by && recFrame) props.record!.onMove(recFrame.offset, { x: Math.round(by.x), y: Math.round(by.y) })
+            }}
+          />
+        )}
         {!editing && props.note && (
           <div className="click-label note" role="status">
             {props.note}

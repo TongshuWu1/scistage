@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { clipDef, NO_LIB, type ClipTrack } from '../src/core/clips'
-import { amountOf, clipTitle, fitHeight, fitScale, formOf, formsFor, inSeconds, isTimed, keyRoom, lanesOf, valueOfForm, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '../src/core/timeline'
+import { amountOf, clipMoment, recordedValue, clipTitle, fitHeight, fitScale, formOf, formsFor, inSeconds, isTimed, keyRoom, lanesOf, valueOfForm, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf, valueBetween, valueWords } from '../src/core/timeline'
 import type { ClipUse } from '../src/core/schema'
 
 const use = (clip: string, extra: Partial<ClipUse> = {}): ClipUse => ({ id: 'i1', target: 'a', clip, at: 0, ...extra })
@@ -170,5 +170,33 @@ describe('the key panel: how a value is said', () => {
     expect(valueOfForm('mix', 110, '')).toEqual({ $mix: 1.1 })
     expect(valueOfForm('scale', 1.5, '')).toEqual({ $from: true, scale: 1.5 })
     expect([valueOfForm('from', 3, ''), valueOfForm('to', 3, ''), valueOfForm('number', 0.25, ''), valueOfForm('color', 0, '#00ff00')]).toEqual(['$from', '$to', 0.25, '#00ff00'])
+  })
+})
+
+describe('recording at the playhead writes relative values', () => {
+  it('an entrance: the end place plus an offset', () => {
+    expect(recordedValue('enter', undefined, 0.5, -120.04)).toEqual({ $to: true, add: -120 })
+  })
+  it('an exit and an emphasis: the start place plus an offset', () => {
+    expect(recordedValue('exit', undefined, 0.5, 80)).toEqual({ $from: true, add: 80 })
+    expect(recordedValue('emphasis', undefined, 0.3, -40.26)).toEqual({ $from: true, add: -40.3 })
+  })
+  it('a change: a share of the way, plus what is left over', () => {
+    // The click moves the object 400 to the right. At 60% of a straight lane it is drawn at the end place
+    // minus 160 (offset from the end: -160). Moved 100 further right, the offset is -60.
+    const lane: ClipTrack = { prop: 'x', keys: [{ t: 0, v: '$from' }, { t: 1, v: '$to' }] }
+    const v = recordedValue('change', lane, 0.6, -60, 400) as { $mix: number; add: number }
+    expect(v).toEqual({ $mix: 0.6, add: 100 })
+    // What it says is the place it was put: before + 60% of 400 + 100 = the end place - 60.
+    expect(v.$mix * 400 + v.add).toBe(400 - 60)
+    // On the lane's own way, nothing is left over.
+    expect(recordedValue('change', lane, 0.6, -160, 400)).toEqual({ $mix: 0.6 })
+    // Without a lane the share is the moment itself.
+    expect(recordedValue('change', undefined, 0.25, 0, 0)).toEqual({ $mix: 0.25 })
+  })
+  it('knows the moment of the clip under the playhead', () => {
+    expect(clipMoment(700, 200, 1000)).toBe(0.5)
+    expect(clipMoment(333, 0, 1000)).toBe(0.33)
+    expect([clipMoment(200, 200, 1000), clipMoment(1200, 200, 1000), clipMoment(100, 200, 1000), clipMoment(1500, 200, 1000), clipMoment(0, 0, 0)]).toEqual([null, null, null, null, null])
   })
 })

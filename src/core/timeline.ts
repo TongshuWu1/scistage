@@ -264,3 +264,39 @@ export function startAmount(form: ValueForm, prop: TrackProp, old: Value): numbe
   return 0
 }
 export const START_KEY_COLOR = '#f5a623'
+
+// ---------------------------------------------------------------- recording (spec A2, 3.2 and the rule in 1.2)
+
+const tenth = (n: number): number => Math.round(n * 10) / 10
+/** How far along a change a lane is at moment t, between the keys around it (0 = as before, 1 = as after). Without a lane: t itself. */
+function shareAt(track: ClipTrack | undefined, t: number): number {
+  if (!track) return t
+  const v = valueBetween(track, t, 'change')
+  return v === '$from' ? 0 : v === '$to' ? 1 : typeof v === 'object' && '$mix' in v ? v.$mix : t
+}
+
+/**
+ * The value of a key that is recorded by moving, resizing or turning the object at the playhead, written
+ * relative to the object so that the clip works on another object too:
+ * - a clip that brings an object in: the end value plus an offset;
+ * - one that takes it away, and an emphasis: the start value plus an offset;
+ * - a change: a share of the way from before to after, plus an offset.
+ *
+ * `offset` is how far the object is, at the playhead, from where the slide draws it without the animation
+ * (as it is after the click; for an object that leaves, as it was before), plus how far it was just moved.
+ * `travel` is how much the click itself changes the value (after minus before), needed only for a change.
+ */
+export function recordedValue(kind: ClipKind, track: ClipTrack | undefined, t: number, offset: number, travel = 0): Value {
+  if (kind === 'enter') return { $to: true, add: tenth(offset) }
+  if (kind === 'exit' || kind === 'emphasis') return { $from: true, add: tenth(offset) }
+  const share = Math.round(shareAt(track, t) * 1000) / 1000
+  const add = tenth(offset + (1 - share) * travel)
+  return { $mix: share, ...(add !== 0 ? { add } : {}) }
+}
+
+/** The moment of its clip that the playhead is at, for an animation that starts at `at` and takes `length` ms once: 0..1 in hundredths, or null when the playhead is not inside it. */
+export function clipMoment(ms: number, at: number, length: number): number | null {
+  if (length <= 0) return null
+  const t = Math.round(((ms - at) / length) * 100) / 100
+  return t > 0 && t < 1 ? t : null
+}

@@ -197,6 +197,55 @@ await block('j3').dblclick(); await wait(200)
 t.equal('a plain Change has no lanes, and says why', [await laneNames(), (await win.locator('.tl-nolanes').innerText()).startsWith('This change works out by itself')], [['No lanes'], true])
 await block('j3').dblclick(); await wait(150)
 
+// ============================================================ recording at the playhead
+// Hop (the copy the Agent plays on click 2): hold the playhead at 75% of it and move the Agent there.
+{
+  await block('j1').dblclick(); await wait(200)
+  const hopCopy = () => clip('c-emphasis-2')
+  const ruler = await win.locator('.tl-ticks').boundingBox()
+  const b = await block('j1').boundingBox()
+  await win.mouse.click(b.x + b.width * 0.75, ruler.y + ruler.height / 2); await wait(400)
+  t.equal('with a clip open and the playhead inside it, the slide says it is recording', [await win.getByTestId('recording').innerText(), await win.locator('.rec-dot').count()], ['Recording into Hop copy', 1])
+  const frame = win.locator('.record-frame')
+  /** Where the Agent is drawn, in slide pixels: the slide gets smaller when the drawer grows. */
+  const place = () => win.evaluate(() => { const [c, st] = [document.querySelector('main.canvas .stage > .comp[data-id="a"]').getBoundingClientRect(), document.querySelector('main.canvas .stage').getBoundingClientRect()]; const k = st.width / document.querySelector('main.canvas .stage').offsetWidth; return [(c.x - st.x) / k, (c.y - st.y) / k] })
+  const was = await place()
+  const [f, agent] = [await frame.boundingBox(), await win.locator('main.canvas .stage > .comp[data-id="a"]').boundingBox()]
+  t.ok('a dashed frame is around the object where it is at that moment', Math.abs(f.x - agent.x) < 2 && Math.abs(f.y - agent.y) < 2 && Math.abs(f.width - agent.width) < 2, JSON.stringify([f, agent]))
+  const scale = agent.width / 300
+  await win.mouse.move(f.x + f.width / 2, f.y + f.height / 2); await win.mouse.down()
+  await win.mouse.move(f.x + f.width / 2 + 30 * scale, f.y + f.height / 2 + 10, { steps: 3 }); await win.mouse.move(f.x + f.width / 2 + 60 * scale, f.y + f.height / 2 + 45 * scale, { steps: 3 }); await win.mouse.up()
+  t.ok('move it: keys are written at the playhead, relative to where the object starts', await until(() => { const c = hopCopy(); const [x, y] = ['x', 'y'].map((p) => c.tracks.find((k) => k.prop === p)?.keys.find((k) => k.t === 0.75)); return x && y && x.v.$from === true && Math.abs(x.v.add - 60) <= 2 && y.v.$from === true }), JSON.stringify(hopCopy().tracks))
+  const yKey = hopCopy().tracks.find((k) => k.prop === 'y').keys.find((k) => k.t === 0.75)
+  // Hop lifts by 40 at 25% and is back at 100%; at 75% the object is somewhere above its place, and was moved 45 down from there.
+  t.ok('the offset counts from where the object was at that moment, not from its place on the slide', yKey.v.add > 5 && yKey.v.add < 45, JSON.stringify(yKey))
+  t.equal('the new lane has the fixed ends of an emphasis, so the slide after the click is unchanged', hopCopy().tracks.find((k) => k.prop === 'x').keys.map((k) => [k.t, JSON.stringify(k.v)]).filter(([at]) => at !== 0.75), [[0, '"$from"'], [1, '"$from"']])
+  t.equal('the drawer shows the new lane and its key', [await laneNames(), await keys('x')], [['Position Y', 'Position X'], ['0 fixed', '0.75 free', '1 fixed']])
+  await wait(400)
+  const now = await place()
+  t.ok('the slide shows the object where it was put: 60 to the right and 45 down', Math.abs(now[0] - was[0] - 60) < 3 && Math.abs(now[1] - was[1] - 45) < 3, JSON.stringify([was, now]))
+  await win.screenshot({ path: join(outputDir, 'a2c-recording.png') })
+  await undo()
+  t.ok('one move is one undo step', await until(() => hopCopy().tracks.length === 1 && hopCopy().tracks[0].keys.length === 3), JSON.stringify(hopCopy().tracks))
+  await win.keyboard.press('Escape'); await wait(200)
+  t.equal('Esc closes the clip and stops recording; the moment is still held', [await laneNames(), await win.getByTestId('recording').count(), await win.locator('.held-chip').count()], [[], 0, 1])
+  await win.keyboard.press('Escape'); await wait(200)
+  t.equal('Esc again goes back to editing', await win.locator('.held-chip').count(), 0)
+}
+await chip(1).click(); await wait(200)
+{
+  await block('i2').dblclick(); await wait(200)
+  const ruler = await win.locator('.tl-ticks').boundingBox()
+  const b = await block('i2').boundingBox()
+  await win.mouse.click(b.x + b.width * 0.5, ruler.y + ruler.height / 2); await wait(400)
+  const f = await win.locator('.record-frame').boundingBox()
+  await win.mouse.move(f.x + f.width / 2, f.y + f.height / 2); await win.mouse.down(); await win.mouse.move(f.x + f.width / 2, f.y + f.height / 2 - 20, { steps: 3 }); await win.mouse.move(f.x + f.width / 2, f.y + f.height / 2 - 40, { steps: 3 }); await win.mouse.up(); await wait(300)
+  t.equal('recording into a built-in clip asks to make one\'s own first', await ask.getByRole('heading').innerText(), 'Make your own version of Fly in?')
+  await ask.getByRole('button', { name: 'Make my own' }).click()
+  t.ok('then the key is in the copy: the end place plus an offset, at half of the clip', await until(() => { const c = clip(item('i2').clip); const y = c?.tracks.find((k) => k.prop === 'y' && !k.when)?.keys.find((k) => k.t === 0.5); return c?.custom && y && y.v.$to === true && y.v.add < -20 }), JSON.stringify(clip(item('i2').clip)?.tracks))
+  await win.keyboard.press('Escape'); await wait(150); await win.keyboard.press('Escape'); await wait(150)
+}
+
 // ============================================================ the show plays the keys
 await s.menu('present'); await win.waitForSelector('.presenter .stage')
 await win.keyboard.press('ArrowRight')

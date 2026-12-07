@@ -98,6 +98,9 @@ export function Timeline(props: {
   onStagger: (itemIds: string[], gap: number, order: StaggerOrder) => void
   /** Keys of the clip an animation plays changed. For a built-in clip the app first asks to make one's own version. */
   onClipEdit: (itemId: string, edits: ClipEdit[], label: string) => void
+  /** The animation whose clip is open (its row has grown into lanes), or null. Kept by the app: recording needs it, and Esc closes it. */
+  openId: string | null
+  onOpen: (itemId: string | null) => void
   /** Give this animation a copy of its clip that only it uses. */
   onSeparate: (itemId: string) => void
   /** Saving, renaming and deleting the presentation's own curves, for the curve of a key. */
@@ -123,7 +126,7 @@ export function Timeline(props: {
     return () => ro.disconnect()
   }, [])
   // The animation whose clip is open: its row has grown into lanes, one per property the clip animates.
-  const [openId, setOpenId] = useState<string | null>(null)
+  const { openId, onOpen: setOpenId } = props
   const [keySel, setKeySel] = useState<KeyAt | null>(null)
   const [keyDrag, setKeyDrag] = useState<(KeyAt & { x: number; span: number; to: number; moved: boolean }) | null>(null)
   const open = items.find((i) => i.id === openId) ?? null
