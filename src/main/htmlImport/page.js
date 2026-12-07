@@ -34,6 +34,13 @@
 
   /** Step 2: find the slides, by the first rule that works. */
   ss.find = () => {
+    // A page SciStage exported (spec I 9): its slides say so.
+    const own = [...document.querySelectorAll('[data-ss-root][data-ss-slide]')]
+    if (own.length > 0) {
+      ss.els = own
+      ss.how = 'SciStage export'
+      return { how: ss.how, n: own.length }
+    }
     if (window.Reveal && typeof Reveal.getSlides === 'function') {
       ss.els = revealSlides()
       ss.how = 'reveal.js'
@@ -405,6 +412,7 @@
         return inner.length > 0 ? inner : [s]
       })
     }
+    if (ss.how === 'SciStage export') return [...doc.querySelectorAll('[data-ss-root][data-ss-slide]')]
     const m = /generic:([A-Z]+)\.(.*)$/.exec(ss.how)
     if (!m) return []
     const sel = m[2] ? `${m[1].toLowerCase()}.${CSS.escape(m[2])}` : m[1].toLowerCase()
@@ -430,10 +438,28 @@
     return { paths, perDepth }
   }
 
-  ss.readSource = async () => {
+  /**
+   * Spec I 9: every element with data-ss-id in the page as written (parsed, no script run), as HTML text,
+   * so a re-import can tell which objects are still what SciStage wrote.
+   */
+  ss.sourceElements = (text) => {
+    const doc = new DOMParser().parseFromString(text, 'text/html')
+    const out = {}
+    for (const e of doc.querySelectorAll('[data-ss-id]')) out[e.getAttribute('data-ss-id')] = e.outerHTML
+    const rootEls = [...doc.querySelectorAll('[data-ss-root][data-ss-slide]')]
+    const slides = rootEls.map((e) => e.getAttribute('data-ss-slide'))
+    // Each slide root's classes as written: the deck's code may move a class (such as "on") while the page plays.
+    const roots = Object.fromEntries(rootEls.map((e) => [e.getAttribute('data-ss-slide'), [...e.classList]]))
+    return { elements: out, slides, roots }
+  }
+
+  ss.readSource = async (given) => {
     try {
-      const text = await (await fetch(location.href, { cache: 'force-cache' })).text()
+      // A SciStage export forbids fetch in its own policy, so the importer hands over the text it read.
+      const text = typeof given === 'string' ? given : await (await fetch(location.href, { cache: 'force-cache' })).text()
       const doc = new DOMParser().parseFromString(text, 'text/html')
+      // A SciStage export takes away what the deck's code made before the code runs again (spec I 9).
+      for (const e of doc.querySelectorAll('[data-ss-made-by-code]')) e.remove()
       const found = sourceSlidesOf(doc)
       sourceSlides = found.map(structureOf)
       return { ok: true, slides: sourceSlides.length }
@@ -487,8 +513,10 @@
   }
 
   /** Every script of the page, so the importer can say which ones it kept (I3) and copy their files. */
+  // SciStage's own parts of an exported page (the deck JSON, the hashes, the player, the runtime) are not deck code.
+  const SCISTAGE_SCRIPTS = new Set(['ss-deck', 'ss-hashes', 'ss-player', 'ss-runtime'])
   ss.scripts = () =>
-    [...document.querySelectorAll('script')].map((s) => ({
+    [...document.querySelectorAll('script')].filter((s) => !SCISTAGE_SCRIPTS.has(s.id) && s.type !== 'application/octet-stream').map((s) => ({
       src: s.src || null,
       id: s.id || null,
       type: s.getAttribute('type') || '',

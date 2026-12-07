@@ -111,7 +111,8 @@ const CLIPS_HELP =
   'A clip has kind, ms, ease, params (knobs) and tracks: [{ prop, keys: [{ t, v, ease? }] }], t from 0 to 1. prop is opacity, x, y, w, h, scale, rotate, clip, fill, color or stroke. ' +
   'Write positions, sizes and turns relative, so the clip works on any object: { "$from": true, "add": -40 } (40 less than before the click), { "$to": true, "add": 200 }, { "$mix": 1.1 } (a little past the end of a change), { "$from": true, "scale": 1.2 }. ' +
   'The ends are fixed: an enter clip ends at "$to", an exit clip starts at "$from", a change goes from "$from" to "$to", an emphasis starts and ends at "$from". ' +
-  'Example, a hop: clips.create { kind: "emphasis", name: "Hop" }, then clips.setKey { clipId, prop: "y", t: 0.5, value: { "$from": true, "add": -60 } }.'
+  'Example, a hop: clips.create { kind: "emphasis", name: "Hop" }, then clips.setKey { clipId, prop: "y", t: 0.5, value: { "$from": true, "add": -60 } }. ' +
+  'A knob lets each use set a value: clips.update { clipId, patch: { params: [{ name: "height", label: "Height", type: "number", default: 60 }] } }, then the key value { "$from": true, "add": { "$param": "height" }, "times": -1 }, and motion.add or motion.update with params { "height": 90 } on a use. A colour key can be { "$param": "<a color knob>" }.'
 
 /** Why a command for the presentation's own clips cannot work on this id. */
 const builtIn = (deck: Deck, clipId: string): string =>

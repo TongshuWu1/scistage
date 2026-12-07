@@ -27,6 +27,8 @@ export interface MappingReport {
   keptAsHtml: number
   /** Why things became html blocks, with how often. */
   htmlBecause: Record<string, number>
+  /** Per object kept as HTML, why (the same words as htmlBecause). */
+  htmlWhy: Record<string, string>
   /** Elements the deck's code made, kept as html blocks (they show what the code drew). */
   madeByCode: number
   /** Sections found, by name. */
@@ -156,6 +158,10 @@ interface Ctx {
   styledTags: Set<string>
   /** What each element path became, for turning the recorded presses into clicks (htmlSteps.ts). */
   places: Map<string, StepPlace>
+  /** Re-import of a SciStage export (spec I 9): an element's data-ss-id becomes its object's id. */
+  ownIds?: boolean
+  /** Ids already given in this deck (and, on a re-import, every id of the exported deck), never given twice. */
+  used: Set<string>
 }
 
 /** SciStage draws these marks with another element (RunView: strong, em, s). */
@@ -266,7 +272,10 @@ const originOf = (ctx: Ctx, n: CapturedElementNode): { x: number; y: number } =>
 }
 
 function base(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: number }, tag = n.tag): { id: string; layout: { x: number; y: number; w: number; h: number }; html: HtmlIdentity } {
-  const b = { id: ctx.next(), layout: box(ctx, n, parent), html: identityOf(n, tag) }
+  const own = ctx.ownIds ? n.attrs['data-ss-id'] : undefined
+  const id = own && /^[A-Za-z0-9_-]{1,64}$/.test(own) && !ctx.used.has(own) ? own : ctx.next()
+  ctx.used.add(id)
+  const b = { id, layout: box(ctx, n, parent), html: identityOf(n, tag) }
   ctx.places.set(n.path, { kind: 'object', id: b.id, classes: b.html.classes ?? [] })
   return b
 }
@@ -277,6 +286,7 @@ export const MADE_BY_CODE = 'data-ss-made-by-code'
 function htmlBlock(ctx: Ctx, n: CapturedElementNode, parent: { x: number; y: number }, why: string, poster?: string): Component {
   ctx.report.htmlBecause[why] = (ctx.report.htmlBecause[why] ?? 0) + 1
   const b = base(ctx, n, parent)
+  ctx.report.htmlWhy[b.id] = why
   // An element that cannot hold children (img, input) is kept whole inside a box of its own.
   const code = VOID.has(n.tag) || n.tag === 'svg' ? serialize(n) : innerHtml(n)
   if (poster) {
@@ -562,11 +572,29 @@ function withStepState(c: Component, classes: Map<string, string[]>, oneByOne: S
   return out
 }
 
+/** Every data-ss-id under a node. */
+function walkIds(n: CapturedElementNode, into: Set<string>): void {
+  const id = n.attrs['data-ss-id']
+  if (id) into.add(id)
+  for (const k of n.children) if (typeof k !== 'string') walkIds(k, into)
+}
+
 const shortName = (s: string): string => (s.length > 80 ? s.slice(0, 79) + '…' : s)
 
 /** Turn a captured deck into a format 5 deck. Throws only if the result fails the model, which would be a bug here. */
-export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingReport } {
-  const report: MappingReport = { objects: {}, editable: 0, keptAsHtml: 0, htmlBecause: {}, madeByCode: 0, sections: [], notMapped: [], code: { kept: 0, data: 0, dropped: [] }, clicks: { beats: 0, animations: 0, left: [], interactions: [], triggers: 0 } }
+export interface MapOptions {
+  /** Spec I 9, re-import of a page SciStage exported: keep each element's data-ss-id as its object id. */
+  ownIds?: boolean
+  /** Ids new objects must not take (the exported deck's ids, so a new paragraph never takes a removed card's id). */
+  reserved?: Iterable<string>
+}
+
+export function mapCapturedDeck(d: CapturedDeck, opts: MapOptions = {}): { deck: Deck; report: MappingReport } {
+  const reserved = new Set(opts.reserved ?? [])
+  const used = new Set<string>()
+  // Object ids the page itself names come first: a new object must not take one that a later slide keeps.
+  if (opts.ownIds) for (const s of d.slides) if (s.tree) walkIds(s.tree, reserved)
+  const report: MappingReport = { objects: {}, editable: 0, keptAsHtml: 0, htmlBecause: {}, htmlWhy: {}, madeByCode: 0, sections: [], notMapped: [], code: { kept: 0, data: 0, dropped: [] }, clicks: { beats: 0, animations: 0, left: [], interactions: [], triggers: 0 } }
   const styledCurrent = /\.current-fragment\b/.test(d.css.slide) ? currentFragmentStyler(d.css.slide) : undefined
   const reveal = d.source.how.startsWith('reveal')
   const frames = d.frames.map((chain, i) => ({ id: `f${i + 1}`, chain: chain.map((f) => identityOf({ tag: f.tag, attrs: { ...f.attrs, ...(f.classes.length ? { class: f.classes.join(' ') } : {}), ...(f.id ? { id: f.id } : {}), ...(f.style ? { style: f.style } : {}) } })) }))
@@ -575,11 +603,19 @@ export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingR
   let footerSeen = false
   const slides: Slide[] = d.slides.map((s, i) => {
     let n = 0
-    const ctx: Ctx = { slide: s, byPath: new Map(s.elements.map((e) => [e.path, e])), next: () => `s${i + 1}-${++n}`, report, styledTags, places: new Map() }
+    const next = (): string => {
+      let id = `s${i + 1}-${++n}`
+      while (reserved.has(id) || used.has(id)) id = `s${i + 1}-${++n}`
+      return id
+    }
+    const ownSlide = opts.ownIds ? s.tree?.attrs['data-ss-slide'] : undefined
+    const slideId = ownSlide && /^[A-Za-z0-9_-]{1,64}$/.test(ownSlide) && !used.has(`slide:${ownSlide}`) ? ownSlide : `slide-${i + 1}`
+    used.add(`slide:${slideId}`)
+    const ctx: Ctx = { slide: s, byPath: new Map(s.elements.map((e) => [e.path, e])), next, report, styledTags, places: new Map(), ownIds: opts.ownIds, used }
     const tree = s.tree
     let components = tree ? elementsOf(tree).map((k) => classify(ctx, k, { x: 0, y: 0 })).filter((c): c is Component => c !== null) : []
     // The presses of Next become clicks (spec I 8).
-    const steps = stepsToBeats(s, `slide-${i + 1}`, ctx.places, { reveal, styledCurrent })
+    const steps = stepsToBeats(s, slideId, ctx.places, { reveal, styledCurrent })
     if (steps.classes.size > 0 || steps.oneByOne.size > 0) components = components.map((c) => withStepState(c, steps.classes, steps.oneByOne))
     report.clicks.beats += steps.beats.length
     report.clicks.animations += steps.beats.reduce((k, b) => k + b.items.length, 0)
@@ -595,7 +631,7 @@ export function mapCapturedDeck(d: CapturedDeck): { deck: Deck; report: MappingR
     const name = sections[i]
     if (name) report.sections.push(name)
     return {
-      id: `slide-${i + 1}`,
+      id: slideId,
       background: bg ? { kind: 'color', color: bg } : { kind: 'theme' },
       notes: s.notes,
       layout: null,

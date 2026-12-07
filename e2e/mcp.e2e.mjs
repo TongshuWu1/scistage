@@ -68,7 +68,10 @@ await win.locator('.ai-connect .ui-toggle').click()
 t.ok('on: the connection file appears', await until(() => existsSync(connection)))
 await win.waitForTimeout(200)
 await win.screenshot({ path: join(outputDir, 'mcp-connect-on.png') })
-t.match('on: the Claude Code line', await win.locator('.ai-connect code').innerText(), /^claude mcp add --scope user scistage -e ELECTRON_RUN_AS_NODE=1 -- ".+" ".+scistage-mcp\.js"$/)
+t.equal('Claude Code and the folders are folded rows', await win.locator('.ai-row-head[aria-expanded="false"]').count(), 2)
+await win.getByRole('button', { name: /^Claude Code/ }).click()
+await win.getByRole('button', { name: /^Folders Claude may always use/ }).click()
+t.match('on: the Claude Code line', await win.locator('.ai-command code').innerText(), /^claude mcp add --scope user scistage -e ELECTRON_RUN_AS_NODE=1 -- ".+" ".+scistage-mcp\.js"$/)
 t.ok('on: remembered in settings.json', await until(() => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')).aiAccess === true))
 t.equal('no allowed folders yet: says so', await win.locator('.ai-folders-empty').innerText(), 'None yet. Claude asks the first time it needs a picture from a folder.')
 await win.screenshot({ path: join(outputDir, 'm2-connect-empty.png') })
@@ -361,6 +364,7 @@ await win.getByRole('menuitem', { name: /^AI activity/ }).click()
 t.equal('AI activity: each picture is one step', (await win.locator('.ai-activity li .ai-label').allInnerTexts()).slice(0, 3), ['add picture more', 'replace picture fig3_results', 'add video clip'])
 await win.getByRole('button', { name: 'Close', exact: true }).click()
 await s.menu('aiConnect')
+await win.getByRole('button', { name: /^Folders Claude may always use\s*2 folders/ }).click()
 await win.waitForSelector('.ai-folders')
 t.equal('Connect: lists the allowed folders', await win.locator('.ai-folders .ai-folder-path').allInnerTexts(), [figures, extra])
 await win.screenshot({ path: join(outputDir, 'm2-connect-folders.png') })
@@ -371,6 +375,24 @@ a = await asked({ slideId: firstSlide, path: join(figures, 'photo.png') }, 'Donâ
 t.ok('a removed folder is asked about again', a.shown && a.r.isError, textOf(a.r))
 
 await client.close()
+
+// ---------- "Undo everything since Claude connected" starts at Claude's first change, not at the connection
+// (spec M3: the bridge now connects as soon as the AI app starts it, long before it changes anything).
+t.ok('the last AI app left', await until(async () => (await win.locator('.ai-chip').innerText()) !== 'Claude connected'))
+const later = await newClient()
+t.ok('a new AI app connects without any call', await until(async () => (await win.locator('.ai-chip').innerText()) === 'Claude connected'))
+const slidesBefore = deckNow().slides.length
+await s.menu('addSlide') // the user's own change, after the connection but before Claude changes anything
+t.ok('the user adds a slide', await until(() => deckNow().slides.length === slidesBefore + 1))
+const titleBefore = deckNow().title
+r = await call(later, 'run_commands', { label: 'Retitle', commands: [{ id: 'deck.set', params: { title: 'Claude again' } }] })
+t.ok('then Claude changes something', !r.isError && (await until(() => deckNow().title === 'Claude again')), textOf(r))
+await win.locator('.ai-chip').click()
+await win.getByRole('menuitem', { name: /^AI activity/ }).click()
+await win.getByRole('button', { name: 'Undo everything since Claude connected' }).click()
+t.ok("undo everything: Claude's change is gone, the user's earlier slide stays, and nothing is asked", await until(() => deckNow().title === titleBefore && deckNow().slides.length === slidesBefore + 1) && (await win.locator('.ai-confirm').count()) === 0)
+await win.getByRole('button', { name: 'Close', exact: true }).click()
+await later.close()
 t.equal('no errors in the page', s.errors, [])
 await s.close()
 

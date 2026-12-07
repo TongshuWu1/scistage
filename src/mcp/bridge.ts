@@ -54,12 +54,34 @@ function readConnection(): ConnectionInfo | null {
 }
 
 class Link {
+  /** Sent with the greeting, so SciStage knows which AI app started this bridge and how (spec M3). */
+  meta: { mcpClient?: string; route?: string } = { route: process.env['SCISTAGE_MCP_ROUTE'] || undefined }
   private socket: Socket | null = null
   private next = 1
   private waiting = new Map<number, (a: ToolAnswer) => void>()
 
-  private async open(): Promise<Socket> {
-    if (this.socket && !this.socket.destroyed) return this.socket
+  /**
+   * Connect now, without a tool call, so SciStage can show "Connected" as soon as the AI app has started this bridge
+   * (spec M3). If SciStage isn't there, nothing is said: it is tried again later, and a tool call explains.
+   */
+  stayConnected(): void {
+    const tryOpen = (): void => void this.open().catch(() => undefined)
+    tryOpen()
+    setInterval(() => {
+      if (!this.socket || this.socket.destroyed) tryOpen()
+    }, 10_000).unref()
+  }
+
+  private opening: Promise<Socket> | null = null
+
+  private open(): Promise<Socket> {
+    if (this.socket && !this.socket.destroyed) return Promise.resolve(this.socket)
+    // A tool call and the background retry must not open two connections.
+    this.opening ??= this.connect().finally(() => (this.opening = null))
+    return this.opening
+  }
+
+  private async connect(): Promise<Socket> {
     const info = readConnection()
     if (!info) throw new Error(NOT_RUNNING)
     if (info.protocol !== PROTOCOL_VERSION) throw new Error(`This SciStage connector and the SciStage app are different versions (protocol ${PROTOCOL_VERSION} and ${info.protocol}). Ask the user to reinstall the connector from Help > Connect an AI app….`)
@@ -107,7 +129,7 @@ class Link {
         for (const [id, done] of this.waiting) done({ id, isError: true, content: [{ type: 'text', text: 'SciStage closed the connection before answering (the user may have pressed Stop, or closed SciStage).' }] })
         this.waiting.clear()
       })
-      s.write(JSON.stringify({ hello: PROTOCOL_VERSION, token: info.token, client: `scistage-mcp ${VERSION}` }) + '\n')
+      s.write(JSON.stringify({ hello: PROTOCOL_VERSION, token: info.token, client: `scistage-mcp ${VERSION}`, ...this.meta }) + '\n')
     })
     this.socket = socket
     return socket
@@ -153,6 +175,10 @@ async function main(): Promise<void> {
       return { isError: true, content: [{ type: 'text', text: (e as Error).message }] }
     }
   })
+  server.oninitialized = () => {
+    link.meta.mcpClient = server.getClientVersion()?.name
+    link.stayConnected()
+  }
   await server.connect(new StdioServerTransport())
 }
 

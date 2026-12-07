@@ -5,7 +5,7 @@ import type { PrintSteps } from '@core/print'
 import type { SaveVersionResult, VersionEntry, VersionList } from '@core/versions'
 import type { ImportEvent, ImportSummary } from '@core/htmlCapture'
 import type { CopyResult, HomeData, HomeOps, OpenResult, PresInfo, WriteResult } from '@core/library'
-import type { McpInfo, McpState } from '../../mcp/protocol'
+import type { DesktopInfo, McpInfo, McpState } from '../../mcp/protocol'
 
 export type PresentRole = 'audience' | 'presenter'
 /** Sent by the main process to every window of a running slide show. */
@@ -137,7 +137,13 @@ declare global {
       mcpSetEnabled(on: boolean): Promise<McpState>
       mcpStop(): Promise<McpState>
       mcpReconnect(): Promise<McpState>
-      mcpOpenBundle(): Promise<{ ok: true } | { ok: false; error: string }>
+      mcpDesktop(): Promise<DesktopInfo>
+      mcpDesktopConnect(anyway: boolean): Promise<{ ok: true } | { ok: false; error: 'none' | 'invalid' | 'failed' }>
+      mcpDesktopRemove(): Promise<DesktopInfo>
+      mcpDesktopRunning(): Promise<number[]>
+      mcpShowBundle(): Promise<boolean>
+      mcpDragBundle(): void
+      mcpGetDesktop(): Promise<void>
       mcpCopyCommand(): Promise<boolean>
       mcpFolders(): Promise<string[]>
       mcpRemoveFolder(folder: string): Promise<string[]>
