@@ -97,6 +97,8 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
 ]
 `;
 
+exports[`what a click plays > every built-in clip, on a shape with a fill and an outline > classes 1`] = `[]`;
+
 exports[`what a click plays > every built-in clip, on a shape with a fill and an outline > disappear 1`] = `[]`;
 
 exports[`what a click plays > every built-in clip, on a shape with a fill and an outline > draw 1`] = `

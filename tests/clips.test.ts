@@ -236,6 +236,10 @@ describe('clips of one\'s own, through the commands', () => {
     const item = d.slides[0]!.beats[0]!.items[0]!
     expect(values(anim(keyframesFor(item, clipDef(clipId, d)!, box(d), box(d), d), 'top'))).toEqual(['500px', '440px', '500px'])
   })
+  it('does not copy the clip that belongs to imported HTML slides', () => {
+    expect(error(deckOf(), 'clips.create', { from: 'classes' })).toMatch(/belongs to imported HTML slides/)
+  })
+
   it('an enter clip of one\'s own hides the object until its click, as a built-in one does', () => {
     const made = result<{ clipId: string }>(deckOf(), 'clips.create', { from: 'fade-in' })
     const d = run(made.deck, 'motion.add', { slideId: 's', click: 'new', item: { target: 'box', clip: made.result.clipId } })

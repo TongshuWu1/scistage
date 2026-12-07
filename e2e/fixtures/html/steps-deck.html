@@ -21,18 +21,25 @@
   .later { visibility: hidden; }
   .later.shown { visibility: visible; }
   .pill { display: inline-block; padding: .4rem 1rem; border-radius: 999px; background: #1d4ed8; }
+  /* It rises in: the importer reads this transition (spec I4) and makes it a rise. */
+  .pill.later { opacity: 0; transform: translateY(20px); transition: opacity .4s ease-out, transform .4s ease-out; }
+  .pill.later.shown { opacity: 1; transform: none; }
+  /* The heading of the steps slide lights up on the second click: a class change (spec I4). */
+  h2.lit { color: #ffd166; transition: color .3s; }
   @media (max-width: 400px) { h1 { font-size: 1rem; } }
   @media print { h1 { color: #000; } }
 </style>
 </head>
 <body class="deck-body">
 <div id="stage">
+  <!-- The deck's own counter, outside the slides: the import leaves it out, and its id becomes a stub (spec I3). -->
+  <div id="counter" hidden></div>
   <section class="slide on" data-notes="Say hello and name the three parts.">
     <h1>Steps Deck</h1>
     <p>An import fixture with clicks, a picture and a canvas.</p>
   </section>
   <section class="slide">
-    <h2>Three things</h2>
+    <h2 data-lit="2">Three things</h2>
     <ul>
       <li class="later" data-step="1">Steps are found by pressing Next</li>
       <li class="later" data-step="2">Pictures are copied into the deck folder</li>
@@ -56,6 +63,7 @@
   function show() {
     slides.forEach((s, i) => s.classList.toggle('on', i === at))
     slides[at].querySelectorAll('[data-step]').forEach((e) => e.classList.toggle('shown', +e.dataset.step <= step))
+    slides[at].querySelectorAll('[data-lit]').forEach((e) => e.classList.toggle('lit', step >= +e.dataset.lit))
   }
   function next() { if (step < maxStep(slides[at])) step++; else if (at < slides.length - 1) { at++; step = 0 } show() }
   function prev() { if (step > 0) step--; else if (at > 0) { at--; step = maxStep(slides[at]) } show() }
@@ -63,6 +71,8 @@
     if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') next()
     if (e.key === 'ArrowLeft' || e.key === 'PageUp') prev()
   })
+  // Something that changes when clicked (spec I4 records it for click triggers, kept for later).
+  document.querySelector('.pill').addEventListener('click', (e) => e.currentTarget.classList.toggle('picked'))
   // An element no one wrote in the HTML: the capture must mark it as made by code.
   const badge = document.createElement('p')
   badge.className = 'by-code'

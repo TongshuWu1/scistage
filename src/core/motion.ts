@@ -15,6 +15,63 @@ function itemsOf(slide: Slide): Found[] {
 }
 const kindOf = (item: ClipUse): ClipKind | null => clipKind(item.clip)
 
+/** An object anywhere on the slide, inside groups too (spec I 8: imported objects are animated at any depth). */
+export function findObject(components: Component[], id: string): Component | null {
+  for (const c of components) {
+    if (c.id === id) return c
+    if (c.type === 'group') {
+      const f = findObject(c.children, id)
+      if (f) return f
+    }
+  }
+  return null
+}
+/** The group an object sits in, or null for a top-level object. */
+function parentOf(components: Component[], id: string, parent: Component | null = null): Component | null | undefined {
+  for (const c of components) {
+    if (c.id === id) return parent
+    if (c.type === 'group') {
+      const f = parentOf(c.children, id, c)
+      if (f !== undefined) return f
+    }
+  }
+  return undefined
+}
+
+/** What a click may animate: the top-level objects, and the objects inside groups that the page of an imported slide draws. */
+function targetsOf(slide: Slide): Set<string> {
+  const out = new Set(slide.components.map((c) => c.id))
+  const walk = (cs: Component[]): void => {
+    for (const c of cs) {
+      if (c.type !== 'group') continue
+      for (const k of c.children) if (drawnByPage(k)) out.add(k.id)
+      walk(c.children)
+    }
+  }
+  walk(slide.components.filter((c) => drawnByPage(c)))
+  return out
+}
+
+/**
+ * What an animation is called in the editor, such as "Pulse x2", or "Style change (open)" for an imported
+ * element whose classes change (spec I 8): the classes it gains, else "no longer …" for the ones it loses.
+ */
+export function clipLabel(item: ClipUse, lib: MotionLib): string {
+  const def = clipDef(item.clip, lib)
+  if (!def) return item.clip
+  if (item.clip === 'classes') {
+    const add = classList(item.params?.['add'])
+    const remove = classList(item.params?.['remove'])
+    const what = add.length > 0 ? add.join(', ') : remove.length > 0 ? `no longer ${remove.join(', ')}` : ''
+    return what ? `${def.name} (${what})` : def.name
+  }
+  const times = def.repeat ? Number(paramOf(def, item.params, def.repeat.$param)) : 1
+  return times > 1 ? `${def.name} x${times}` : def.name
+}
+
+/** Class names as a list, from a classes clip's knob ("on big"). */
+const classList = (v: unknown): string[] => (typeof v === 'string' ? v.split(/\s+/).filter(Boolean) : [])
+
 /** The click on which an object appears. 0 = it is there when the slide opens. */
 export function appearsOn(slide: Slide, id: string): number {
   return itemsOf(slide).find((f) => f.item.target === id && kindOf(f.item) === 'enter')?.beat ?? 0
@@ -52,8 +109,21 @@ export function isVisibleAt(slide: Slide, id: string, s: number): boolean {
 function changedAt(slide: Slide, c: Component, s: number, whole = false): Component {
   let out = c
   for (const f of itemsOf(slide)) {
-    if (f.beat > s || f.item.target !== c.id || kindOf(f.item) !== 'change' || !f.item.set) continue
+    if (f.beat > s || f.item.target !== c.id || kindOf(f.item) !== 'change') continue
+    if (f.item.clip === 'classes' && out.html) {
+      // An imported element's classes from this click on (spec I 8); the deck's CSS draws the difference.
+      const add = classList(f.item.params?.['add'])
+      const remove = new Set(classList(f.item.params?.['remove']))
+      const classes = [...(out.html.classes ?? []).filter((x) => !remove.has(x) && !add.includes(x)), ...add]
+      out = { ...out, html: { ...out.html, classes } } as Component
+      continue
+    }
+    if (!f.item.set) continue
     for (const [path, value] of Object.entries(f.item.set)) out = setPath(out, path, value) ?? out
+  }
+  // What is inside a group changes on its own clicks too.
+  if (out.type === 'group' && out.children.some((k) => k.type === 'group' || itemsOf(slide).some((f) => f.item.target === k.id))) {
+    out = { ...out, children: out.children.map((k) => changedAt(slide, k, s, whole)) } as Component
   }
   if (!whole && out.type === 'text' && out.props.reveal === 'paragraphs') {
     const shown = Math.max(0, s - appearsOn(slide, c.id) + 1)
@@ -68,7 +138,7 @@ export function stateAt(slide: Slide, s: number): Component[] {
 }
 /** One object as it looks after click s, whether or not it is visible then. Null when the slide has no such object. */
 export function objectAt(slide: Slide, id: string, s: number): Component | null {
-  const c = slide.components.find((x) => x.id === id)
+  const c = findObject(slide.components, id)
   return c ? changedAt(slide, c, s) : null
 }
 
@@ -106,7 +176,9 @@ export function badgeOf(slide: Slide, id: string): { appears: number; later: num
  * and changes or is emphasised only on clicks where it is on the slide.
  */
 export function motionProblem(slide: Slide, lib: MotionLib): string | null {
-  const top = new Set(slide.components.map((c) => c.id))
+  // Top-level objects, and objects of an imported HTML slide at any depth (spec I 8, option a): the page
+  // draws those in place. SciStage's own objects inside a group are still animated through their group.
+  const top = targetsOf(slide)
   const ids = new Set<string>()
   for (const b of slide.beats) {
     for (const id of [b.id, ...b.items.map((i) => i.id)]) {
@@ -122,6 +194,11 @@ export function motionProblem(slide: Slide, lib: MotionLib): string | null {
     if (f.item.set && def.kind !== 'change') return `Only the "change" animation can set new values ("${def.name}" on click ${f.beat} has some).`
     if (f.item.ease !== undefined && !easeKnown(f.item.ease, lib)) return `There is no curve (ease) called "${f.item.ease}". Use smooth, slowDown, speedUp, linear, overshoot, bounce, hold, a curve saved in this presentation, or "cubic-bezier(a,b,c,d)" with a and c between 0 and 1.`
     if (f.item.path && !movesAlong(def)) return `"${def.name}" does not move the object, so it cannot have a path (click ${f.beat}).`
+    // left/top mean nothing in a flow layout: moves and size changes are for top-level or freely placed objects.
+    const parent = parentOf(slide.components, f.item.target)
+    if (parent && parent.type === 'group' && parent.props?.arrange === 'flow' && Object.keys(f.item.set ?? {}).some((p) => p.startsWith('layout.'))) {
+      return `Click ${f.beat} moves or resizes "${f.item.target}", which is placed by the layout of its group. Only top-level or freely placed objects can move on a click.`
+    }
   }
   for (const id of top) {
     const mine = all.filter((f) => f.item.target === id)
@@ -189,7 +266,7 @@ export function moveItem(slide: Slide, itemId: string, toBeat: number, toIndex: 
 
 /** Without the animations of objects that are no longer top-level objects of the slide (deleted, or put into a group). */
 export function dropOrphans(slide: Slide): Slide {
-  const top = new Set(slide.components.map((c) => c.id))
+  const top = targetsOf(slide)
   if (itemsOf(slide).every((f) => top.has(f.item.target))) return slide
   return withBeats(slide, slide.beats.map((b) => ({ ...b, items: b.items.filter((i) => top.has(i.target)) })))
 }
@@ -211,7 +288,7 @@ export const ANIMATABLE = ['layout.x', 'layout.y', 'layout.w', 'layout.h', 'rota
 export function editTarget(slide: Slide, objectId: string, editStep: number, paths: string[]): { base: string[]; record: string[] } {
   const there = editStep > 0 && isVisibleAt(slide, objectId, editStep) && appearsOn(slide, objectId) < editStep
   if (!there) return { base: paths, record: [] }
-  const c = slide.components.find((x) => x.id === objectId)
+  const c = findObject(slide.components, objectId)
   const can = c && drawnByPage(c) ? ANIMATABLE.filter((p) => !PAGE_OWNED.includes(p)) : ANIMATABLE
   return { base: paths.filter((p) => !can.includes(p)), record: paths.filter((p) => can.includes(p)) }
 }
@@ -665,7 +742,12 @@ export function settleMotion(before: Slide, after: Slide): Slide {
   if (before.components === after.components) return after
   const was = new Map(before.components.map((c) => [c.id, c]))
   const now = new Set(after.components.map((c) => c.id))
-  if (after.beats.every((b) => b.items.every((i) => now.has(i.target)))) return after
+  // An object that was already inside a group and still is keeps its animations (spec I 8); one that has
+  // just gone into a group is animated through the group, as before.
+  const nestedBefore = new Set([...targetsOf(before)].filter((id) => !was.has(id)))
+  const nestedNow = targetsOf(after)
+  const keeps = (id: string): boolean => now.has(id) || (nestedBefore.has(id) && nestedNow.has(id))
+  if (after.beats.every((b) => b.items.every((i) => keeps(i.target)))) return after
   /** The item that becomes a new group's entrance, by its id, with the group it then belongs to. */
   const entrance = new Map<string, string>()
   for (const g of after.components) {
@@ -689,7 +771,7 @@ export function settleMotion(before: Slide, after: Slide): Slide {
       const add = (x: ClipUse): void => {
         out = { ...out, beats: out.beats.map((ob, i) => (i === bi ? { ...ob, items: [...ob.items, x] } : ob)) }
       }
-      if (now.has(item.target)) add(item)
+      if (keeps(item.target)) add(item)
       else if (entrance.has(item.id)) add({ ...item, target: entrance.get(item.id)! })
       else if (freed.has(item.target) && (kindOf(item) === 'enter' || kindOf(item) === 'exit')) {
         // Ids are made against the old list as well, so that none is used twice.

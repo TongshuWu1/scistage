@@ -48,6 +48,32 @@ export interface StepDiff {
   classes: { path: string; added: string[]; removed: string[] }[]
   /** Moved or resized by more than 2 px. Only the outermost is listed. */
   moved: string[]
+  /** The CSS transitions that started on the press, by element path (spec I 8: how an element came in). Absent in older captures. */
+  ran?: Record<string, TransitionRan>
+}
+
+/** What clicking one element did, at the slide's last step. */
+export interface ClickInteraction {
+  /** The element that listens for clicks. */
+  path: string
+  /** What changed when it was clicked once. */
+  diff: StepDiff
+  /** A second click put everything back (a toggle). */
+  toggles: boolean
+}
+
+/** The CSS transitions one element ran on a press, taken together. */
+export interface TransitionRan {
+  /** The properties that moved, such as ["opacity", "transform"]. */
+  props: string[]
+  /** The longest duration and its delay, in milliseconds. */
+  ms: number
+  delay: number
+  /** The CSS timing function of the longest one ("ease", "cubic-bezier(…)"). */
+  ease: string
+  /** Start and end values of opacity, transform and translate, as CSS text. */
+  from: { opacity?: string; transform?: string; translate?: string }
+  to: { opacity?: string; transform?: string; translate?: string }
 }
 
 /**
@@ -82,6 +108,11 @@ export interface CapturedSlide {
   frame: number
   /** The recorded steps, in order. Empty for a slide without steps. Null if they could not be recorded. */
   steps: StepDiff[] | null
+  /**
+   * Elements that change when clicked (spec I 8: the RL card that opens), found by their click listeners
+   * and clicked once at the last step. Kept for A3 click triggers. Absent in older captures.
+   */
+  clicks?: ClickInteraction[]
   elements: CapturedElement[]
   /** Speaker notes found on the slide (reveal aside.notes, data-notes, .notes, .note), as plain text. */
   notes: string
@@ -109,6 +140,8 @@ export interface CapturedScript {
   /** The text of an inline script. */
   text?: string
   type?: string
+  /** The script element's id: data scripts are read by it (getElementById('data').textContent). */
+  id?: string
 }
 
 export interface CapturedDeck {
@@ -134,6 +167,8 @@ export interface CapturedDeck {
   /** The deck's CSS after its scripts ran, with spec I 3.3's rules applied. Addresses point into assets/. */
   css: { slide: string; doc: string }
   scripts: CapturedScript[]
+  /** Ids of the elements outside the slides and their frame chain, which the import leaves out (spec I 7.4: deck.codeStubs). */
+  removedIds?: string[]
   resources: CapturedResource[]
   report: ImportReport
 }
@@ -220,12 +255,80 @@ export const isStep = (d: StepDiff): boolean => d.shown.length > 0 || d.hidden.l
 
 // ---- size (spec I 6.2) ---------------------------------------------------------------
 
-export const DESIGN_SIZES = [
-  { width: 1280, height: 720 },
-  { width: 1600, height: 900 },
-  { width: 1920, height: 1080 }
-] as const
 export const DEFAULT_DESIGN_SIZE = { width: 1600, height: 900 }
+
+/** The window sizes offered for a deck that fills the window (the import dialog's size cards). */
+export const DESIGN_SIZES = [
+  { width: 1280, height: 720, label: 'small laptop' },
+  { width: 1600, height: 900, label: 'laptop' },
+  { width: 1920, height: 1080, label: 'large screen' }
+] as const
+
+// ---- the import's progress, as the import dialog shows it -------------------------------------
+
+/** The seven named steps of an import, in the order they run. */
+export const IMPORT_STEPS = ['open', 'find', 'clicks', 'capture', 'copy', 'objects', 'check'] as const
+export type ImportStep = (typeof IMPORT_STEPS)[number]
+export const IMPORT_STEP_NAMES: Record<ImportStep, string> = {
+  open: 'Open the deck',
+  find: 'Find the slides',
+  clicks: 'Record the clicks',
+  capture: 'Capture slides',
+  copy: 'Copy pictures, fonts and files',
+  objects: 'Turn elements into objects',
+  check: 'Check every slide against the original'
+}
+/** How long each step takes, in seconds, measured on the 31-slide RL deck: what the time left is guessed from. */
+export const IMPORT_STEP_WEIGHTS: Record<ImportStep, number> = { open: 4, find: 1, clicks: 9, capture: 15, copy: 4.5, objects: 2, check: 12 }
+
+export type ImportEvent =
+  | { kind: 'step'; step: ImportStep; state: 'start' | 'done'; note?: string }
+  | { kind: 'count'; step: ImportStep; done: number; total: number }
+  /** A slide was captured: a small picture of it, as a PNG data URL. */
+  | { kind: 'thumb'; index: number; total: number; png: string }
+
+/** Share of the import done (0 to 1), from the steps done and the count of the current one. */
+export function importFraction(done: Set<ImportStep>, current: ImportStep | null, count: { done: number; total: number } | null): number {
+  const all = IMPORT_STEPS.reduce((a, s) => a + IMPORT_STEP_WEIGHTS[s], 0)
+  let got = 0
+  for (const s of IMPORT_STEPS) if (done.has(s)) got += IMPORT_STEP_WEIGHTS[s]
+  if (current && !done.has(current) && count && count.total > 0) got += IMPORT_STEP_WEIGHTS[current] * Math.min(1, count.done / count.total)
+  return Math.min(1, got / all)
+}
+
+/** What the import dialog's report sheet shows (the full report is the html file). */
+export interface ImportSummary {
+  title: string
+  slides: number
+  seconds: number
+  /** The folder the deck was saved in, for the person to read. */
+  folder: string
+  /** Slides within the pixel limit, of `checked`; null when the check could not run. */
+  same: number | null
+  checked: number
+  editable: number
+  keptAsHtml: number
+  clicks: number
+  copied: number
+  missing: string[]
+  /** Slides that look different, worst first, with small pictures (PNG data URLs) and the areas as fractions of the slide. */
+  different: { slide: number; name: string; differs: number; why: string; original: string; ours: string; boxes: { x: number; y: number; w: number; h: number }[] }[]
+  madeByCode: { objects: number; slides: number; lines: string[] }
+  keptBecause: { why: string; count: number }[]
+  scripts: { kept: number; dropped: string[] }
+  notMapped: string[]
+}
+
+/** A rough time for an import, in seconds, from the number of slides (the start dialog's footer). */
+export const importSecondsFor = (slides: number): number => Math.round(8 + slides * 1.3)
+
+/** How the slides were found, in words for a person (never a function name). */
+export function foundHow(how: string): string {
+  if (how.startsWith('reveal')) return 'a reveal.js deck'
+  if (how.includes('go(i)')) return "from the deck's own navigation"
+  if (how.startsWith('generic')) return 'sections of the page'
+  return 'found in the page'
+}
 
 /**
  * The size to capture at. A framework's own size wins; then a slide whose layout size stays the same
@@ -304,6 +407,9 @@ ${list(why)}
 ${list(x.sections)}
 <h3>Not brought in yet</h3>
 ${list(x.notMapped)}
+<h3>The deck's code</h3>
+<p>${x.code ? `${x.code.kept} ${x.code.kept === 1 ? 'script runs' : 'scripts run'} in the slide show (never in the editor).${x.code.data ? ` ${x.code.data} data ${x.code.data === 1 ? 'block is' : 'blocks are'} kept for the code to read.` : ''}` : 'Not looked at.'}</p>
+${x.code && x.code.dropped.length > 0 ? `<p>Left out:</p>\n${list(x.code.dropped.map((d) => `${d.name}: ${d.why}`))}` : ''}
 <h2>Check against the original</h2>
 <p>${esc(check)}</p>`
 }
@@ -331,6 +437,8 @@ export interface ReportExtra {
   htmlBecause: Record<string, number>
   sections: string[]
   notMapped: string[]
+  /** The deck's scripts (spec I 7.1): kept to run in the slide show, and left out with why. */
+  code?: { kept: number; data?: number; dropped: { name: string; why: string }[] }
   /** Per slide: the share of pixels that differ from the original, and a side-by-side picture when it is over the limit. */
   pixels: { slide: number; differs: number; picture?: string }[] | null
   pixelLimit: number
