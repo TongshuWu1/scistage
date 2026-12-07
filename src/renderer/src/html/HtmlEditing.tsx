@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { findInTree, flowKind, sizeStyle, walkTree, type FlowKind } from '@core/html'
 import type { CommandId } from '@core/commands'
+import { badgeOf } from '@core/motion'
 import { boxInBlock, dropTargetAt, elementOf, kindLabel, type DropTarget, type Rect } from './flowDrag'
 import type { Component, Layout, Slide } from '@core/schema'
 import type { StageEditing } from '../components/Stage'
@@ -92,7 +93,7 @@ const HANDLES_HTML = ['e', 's', 'se'] as const
 
 export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { host: HTMLDivElement | null; stage: HTMLElement | null; scale: number; slide: Slide; editing: StageEditing; height: number }): React.JSX.Element | null {
   const [hover, setHover] = useState<string | null>(null)
-  const [boxes, setBoxes] = useState<{ sel: Box[]; level: Box[]; hover: Box[]; live: Box[] }>({ sel: [], level: [], hover: [], live: [] })
+  const [boxes, setBoxes] = useState<{ sel: Box[]; level: Box[]; hover: Box[]; live: Box[]; frames: Box[] }>({ sel: [], level: [], hover: [], live: [], frames: [] })
   const [drag, setDrag] = useState<DragView | null>(null)
   const level = editing.enteredGroupId && findInTree(slide.components, editing.enteredGroupId) ? editing.enteredGroupId : null
   const latest = useRef({ slide, editing, level, scale })
@@ -380,15 +381,24 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
   const liveIds = all.filter((c) => c.type === 'canvas' && drawnAsHtml(c)).map((c) => c.id)
   const selIds = editing.selectedIds.filter((id) => all.some((c) => c.id === id && drawnAsHtml(c)))
   const hoverIds = hover && !selIds.includes(hover) && !editing.editingId && !drag ? [hover] : []
-  const want = useRef({ selIds, level, hoverIds, liveIds })
-  want.current = { selIds, level, hoverIds, liveIds }
+  // Click badges, the dashed frame of objects that are not on the slide at the picked click, and the
+  // frame around what a click animates (while its chip is pointed at): as on SciStage's own objects.
+  const top = level === null ? slide.components.filter((c) => drawnAsHtml(c) && !c.hidden) : []
+  const ghostIds = top.filter((c) => editing.ghostIds?.includes(c.id)).map((c) => c.id)
+  const badges = top.flatMap((c) => {
+    const badge = editing.hideGhosts && ghostIds.includes(c.id) ? null : badgeOf(slide, c.id)
+    return badge ? [{ id: c.id, badge }] : []
+  })
+  const frameIds = [...new Set([...badges.map((b) => b.id), ...(editing.hideGhosts ? [] : ghostIds), ...top.filter((c) => editing.markIds?.includes(c.id)).map((c) => c.id)])]
+  const want = useRef({ selIds, level, hoverIds, liveIds, frameIds })
+  want.current = { selIds, level, hoverIds, liveIds, frameIds }
   useEffect(() => {
     if (!host || !stage) return
     let frame = 0
     const tick = (): void => {
       const w = want.current
-      const next = { sel: measure(host, stage, scale, w.selIds), level: measure(host, stage, scale, w.level ? [w.level] : []), hover: measure(host, stage, scale, w.hoverIds), live: measure(host, stage, scale, w.liveIds) }
-      setBoxes((b) => (same(b.sel, next.sel) && same(b.level, next.level) && same(b.hover, next.hover) && same(b.live, next.live) ? b : next))
+      const next = { sel: measure(host, stage, scale, w.selIds), level: measure(host, stage, scale, w.level ? [w.level] : []), hover: measure(host, stage, scale, w.hoverIds), live: measure(host, stage, scale, w.liveIds), frames: measure(host, stage, scale, w.frameIds) }
+      setBoxes((b) => (same(b.sel, next.sel) && same(b.level, next.level) && same(b.hover, next.hover) && same(b.live, next.live) && same(b.frames, next.frames) ? b : next))
       frame = requestAnimationFrame(tick)
     }
     tick()
@@ -419,6 +429,20 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
           Live in the show
         </div>
       ))}
+      {boxes.frames.map((b) => {
+        const badge = badges.find((x) => x.id === b.id)?.badge
+        const ghost = !editing.hideGhosts && ghostIds.includes(b.id)
+        return (
+          <div key={`m${b.id}`} className={'html-mark' + (ghost ? ' ghost' : '') + (editing.markIds?.includes(b.id) ? ' marked' : '')} style={at(b)} data-html-mark={b.id}>
+            {badge && (
+              <span className="step-badge" title={badge.title}>
+                {badge.appears > 0 ? badge.appears : ''}
+                {badge.later !== null ? `→${badge.later}` : ''}
+              </span>
+            )}
+          </div>
+        )
+      })}
       {editing.editingId === null &&
         !(drag?.mode === 'flow') &&
         boxes.sel.map((b) => (

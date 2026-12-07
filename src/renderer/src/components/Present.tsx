@@ -122,6 +122,11 @@ export function AudienceView({ deck, state, send, digits, player, countTitle = '
   const codeUrl = code?.url ?? null
   // The slides are drawn as usual until the deck's page has loaded and its code has run.
   const [codeReady, setCodeReady] = useState(false)
+  // Animations play only when the show moves forward by one click on the same slide. Going back, jumping and a new slide show the result at once.
+  const last = useRef<{ slide: number; step: number; from: number | null }>({ slide: state.slide, step: state.step, from: null })
+  if (last.current.slide !== state.slide || last.current.step !== state.step) {
+    last.current = { slide: state.slide, step: state.step, from: last.current.slide === state.slide && state.step === last.current.step + 1 ? last.current.step : null }
+  }
   return (
     <div
       className={'presenter audience' + (active ? ' pointer-on' : '')}
@@ -146,7 +151,7 @@ export function AudienceView({ deck, state, send, digits, player, countTitle = '
         send({ type: 'prev' })
       }}
     >
-      {!codeReady && <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} />}
+      {!codeReady && <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} fromStep={last.current.from} />}
       {code && <CodeFrame key={code.url} url={code.url} state={state} send={send} onReady={() => setCodeReady(true)} onError={code.onError} />}
       {/* Things of the player's own, such as the notes panel: under the controls, above the slide. */}
       {children}

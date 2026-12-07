@@ -40,13 +40,22 @@ describe('deck format', () => {
     expect(r.ok).toBe(true)
     if (!r.ok) return
     expect(r.deck.canvas).toEqual({ width: 1920, height: 1080 })
-    expect(r.deck.slides[0]!.components[0]!.step).toBe(0)
+    expect(r.deck.slides[0]!.beats).toEqual([])
   })
 
   it('rejects invalid JSON with a readable message', () => {
     const r = parseDeck('{ not json')
     expect(r.ok).toBe(false)
     if (!r.ok) expect(r.error).toMatch(/Not valid JSON/)
+  })
+
+  it('opens a format 6 file (clicks as clips, no deck code) as format 7 with its clicks unchanged', () => {
+    const six = { ...sampleDeck, schemaVersion: 6, slides: sampleDeck.slides.map((sl, i) => (i === 0 ? { ...sl, beats: [{ id: 'c1', items: [{ id: 'i1', target: sl.components[0]!.id, clip: 'fade-in', at: 0 }] }] } : sl)) }
+    const r = parseDeck(JSON.stringify(six))
+    if (!r.ok) throw new Error(r.error)
+    expect(r.deck.schemaVersion).toBe(7)
+    expect(r.deck.slides[0]!.beats).toEqual(six.slides[0]!.beats)
+    expect(r.deck.code).toBeUndefined()
   })
 
   it('says so when the file comes from a newer SciStage', () => {
@@ -56,7 +65,7 @@ describe('deck format', () => {
     expect(parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 'two' })).ok).toBe(false)
   })
 
-  it('opens a format 1 file as format 3, with the new fields at their defaults', () => {
+  it('opens a format 1 file as the current format, with the new fields at their defaults', () => {
     const old = {
       schemaVersion: 1,
       title: 'Format one',
@@ -85,7 +94,7 @@ describe('deck format', () => {
     expect('rotation' in l).toBe(false)
     expect(g).toMatchObject({ rotation: 0, locked: false, hidden: false })
     expect(g.type === 'group' && g.children[0]).toMatchObject({ rotation: 0, locked: false, hidden: false })
-    // What is written is format 3, and reads back the same.
+    // What is written is the current format, and reads back the same.
     const again = parseDeck(serializeDeck(r.deck))
     expect(again.ok && again.deck).toEqual(r.deck)
     expect(JSON.parse(serializeDeck(r.deck)).schemaVersion).toBe(SCHEMA_VERSION)
@@ -117,12 +126,12 @@ describe('deck format', () => {
     expect(parseDeck(JSON.stringify(bad)).ok).toBe(false)
   })
 
-  it('rejects negative sizes and fractional steps', () => {
+  it('rejects negative sizes and animations that start before the click', () => {
     const neg = structuredClone(sampleDeck)
     ;(neg.slides[0]!.components[0] as { layout: { w: number } }).layout.w = -5
     expect(parseDeck(JSON.stringify(neg)).ok).toBe(false)
     const frac = structuredClone(sampleDeck)
-    frac.slides[0]!.components[0]!.step = 1.5
+    frac.slides[0]!.beats = [{ id: 'click-1', items: [{ id: 'i', target: frac.slides[0]!.components[0]!.id, clip: 'appear', at: -5 }] }]
     expect(parseDeck(JSON.stringify(frac)).ok).toBe(false)
   })
 

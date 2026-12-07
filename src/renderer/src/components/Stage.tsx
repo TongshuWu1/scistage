@@ -1,10 +1,12 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import katex from 'katex'
 import { normalizeRotation, SHAPES, type Component, type Deck, type Layout, type Slide } from '@core/schema'
-import { isVisible } from '@core/steps'
+import { clipKind } from '@core/clips'
+import { badgeOf, clickCount, isVisibleAt, itemLength, leavesOn, objectAt, stateAt, viewAt } from '@core/motion'
+import { playClick } from '../motion/play'
 import { groupPath } from '@core/groups'
 import { boundsOf, contains, HANDLES, hasMedia, hasRotation, intersects, moveBy, outOfGroup, resize, resizeRotated, resizeTogether, rotationOf, setBounds, snapAngle, snapMove, toLocal, unionBox, visualBounds, type Handle } from '@core/geometry'
-import { CropOverlay, ImageView, MissingMediaContext, VideoView, type VideoMode } from './Media'
+import { CropOverlay, ImageView, MissingMediaContext, VideoView, VideoWaitContext, type VideoMode } from './Media'
 import { LineView, ShapeView } from './Shapes'
 import { RichTextView } from './RichText'
 import type { Committed, RichEditor } from './RichEditor'
@@ -58,6 +60,14 @@ export interface StageEditing {
   /** Relink… on a missing picture or video. Missing files come from MissingMediaContext. */
   onRelink?: (src: string) => void
   onPreviewEnd: () => void
+  /** Objects that are not on the slide at the click being edited. They are drawn faint, and can still be selected. */
+  ghostIds?: string[]
+  /** Leave those objects out instead. */
+  hideGhosts?: boolean
+  /** Shown on the top-left corner of the slide while a click is being edited. */
+  clickLabel?: string
+  /** Objects to outline for a moment (those a click animates, while the pointer is over that click). */
+  markIds?: string[]
   /**
    * Run a command on the deck (spec I: objects of an imported deck are changed by their HTML identity).
    * Commands with the same key in one gesture are one undo step. Returns whether it worked.
@@ -120,13 +130,19 @@ export function Stage(props: {
   slide: Slide
   /** 1-based number shown in the footer when deck.footer.number is on. */
   number: number
-  /** Current click step; null = show everything (editor and thumbnails). */
+  /** The click the slide is shown after (0 = as it opens); null = the editor, or the slide after its last click (thumbnails). */
   step: number | null
+  /** The click shown just before, when the show moved forward by one click on this slide: the animations of `step` then play. */
+  fromStep?: number | null
+  /** The saved slide, when `slide` is the view of a click in the editor (objects as they are after that click). */
+  home?: Slide
   editing?: StageEditing
   /** Show videos as a still picture even in a slide show. Used by the presenter view; only the audience screen plays them. */
   stillVideos?: boolean
 }): React.JSX.Element {
-  const { deck, slide, step, editing, number } = props
+  const { deck, slide, editing, number } = props
+  const step = editing ? null : (props.step ?? clickCount(slide))
+  const playing = step !== null && step > 0 && props.fromStep === step - 1
   const { width, height } = deck.canvas
   const theme = deck.theme
   const assetUrl = useAssetUrl()
@@ -139,6 +155,9 @@ export function Stage(props: {
   /** A locked object was pressed: a click selects it, a drag from it draws a selection box as if the slide were empty there. */
   const pressedLocked = useRef<string | null>(null)
   const missingMedia = useContext(MissingMediaContext)
+  /** Objects that left on the click being played and whose leaving is over. */
+  const [left, setLeft] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] })
+  const playKey = `${slide.id}:${step}`
   const busy = drag !== null || marquee !== null || drawing !== null
   const onBusy = editing?.onBusy
   useEffect(() => onBusy?.(busy), [busy, onBusy])
@@ -153,10 +172,54 @@ export function Stage(props: {
     return () => ro.disconnect()
   }, [width, height])
 
+  // Play the click. React has drawn the slide as it is after it; the animations lead there.
+  const themeRef = useRef(theme)
+  themeRef.current = theme
+  const slideRef = useRef(slide)
+  slideRef.current = slide
+  // The objects of an imported HTML slide are drawn one step after the stage itself; the click plays once they are there.
+  const pageMode = isHtmlSlide(deck, slide)
+  const [pageDrawn, setPageDrawn] = useState(false)
+  const onPageDrawn = useCallback(() => setPageDrawn(true), [])
+  useLayoutEffect(() => {
+    if (!playing || step === null || !stageRef.current || (pageMode && !pageDrawn)) return
+    setLeft({ key: playKey, ids: [] })
+    return playClick(stageRef.current, slideRef.current, step, themeRef.current, (id) => setLeft((l) => (l.key === playKey ? { key: playKey, ids: [...l.ids, id] } : l)))
+  }, [playing, playKey, step, pageMode, pageDrawn])
+
+  /** Is this object on its way out: it leaves on the click being played, and its leaving is not over yet? */
+  const leaving = (id: string): boolean => playing && step !== null && leavesOn(slide, id) === step && isVisibleAt(slide, id, step - 1) && !(left.key === playKey && left.ids.includes(id))
+  /** What a display-only stage draws: the objects after the click, and while a click plays also those that are leaving. */
+  const shown: Component[] =
+    step === null
+      ? slide.components
+      : !playing
+        ? stateAt(slide, step)
+        : slide.components.flatMap((c) => {
+            if (isVisibleAt(slide, c.id, step)) return [objectAt(slide, c.id, step)!]
+            return leaving(c.id) ? [objectAt(slide, c.id, step - 1)!] : []
+          })
+
   // Inside a group, positions are relative to the group's corner: "origin" converts to slide positions.
   /** Slides of an imported HTML deck are drawn in a shadow root (spec I); SciStage's own objects on them are drawn on top. */
-  const htmlMode = isHtmlSlide(deck, slide)
+  const htmlMode = pageMode
   const [htmlHost, setHtmlHost] = useState<HTMLDivElement | null>(null)
+  /** The slide as the HTML layer draws it: every object as it is after the click, also those not on the slide then (they keep their room). */
+  const htmlView = step === null ? slide : viewAt(slide, step)
+  /** How far a click has moved each object from where the saved slide has it. The HTML layer shifts objects in the page flow by this much. */
+  const htmlOffsets: Record<string, { x: number; y: number }> = {}
+  /** Text shown one paragraph per click: how many paragraphs are there after this click. */
+  const htmlParagraphs: Record<string, number> = {}
+  if (htmlMode) {
+    const home = props.home ?? slide
+    for (const c of htmlView.components) {
+      if (!drawnAsHtml(c)) continue
+      const was = home.components.find((x) => x.id === c.id)
+      if (was && was.type !== 'line' && c.type !== 'line' && (was.layout.x !== c.layout.x || was.layout.y !== c.layout.y)) htmlOffsets[c.id] = { x: c.layout.x - was.layout.x, y: c.layout.y - was.layout.y }
+      const cut = step === null ? null : objectAt(slide, c.id, step)
+      if (c.type === 'text' && cut?.type === 'text' && cut.props.content.length < c.props.content.length) htmlParagraphs[c.id] = cut.props.content.length
+    }
+  }
   // Groups can sit inside groups; `path` is the chain from the slide down to the group being edited.
   // A group drawn by the HTML layer is edited there, so SciStage's own layer stays at slide level.
   const entered = editing?.enteredGroupId ? groupPath(slide, editing.enteredGroupId) : []
@@ -286,7 +349,7 @@ export function Stage(props: {
   const live = (c: Component): Component => drag?.cur.find((d) => d.id === c.id) ?? c
   const inv = 1 / scale
   const cropping = editing ? items.find((c) => c.id === editing.croppingId && c.type === 'image') : undefined
-  const videoMode = (c: Component): VideoMode => (!editing && step !== null && !props.stillVideos ? 'present' : editing?.previewId === c.id ? 'preview' : 'still')
+  const videoMode = (c: Component): VideoMode => (!editing && props.step !== null && !props.stillVideos ? 'present' : editing?.previewId === c.id ? 'preview' : 'still')
 
   /** An object the user can click, drag and edit. */
   const interactive = (orig: Component): React.JSX.Element | null => {
@@ -294,6 +357,9 @@ export function Stage(props: {
     if (cropping?.id === orig.id) return null
     // Hidden while editing: not drawn and not clickable here. It still shows in the slide show and in exports.
     if (orig.hidden) return null
+    const ghost = !scope && (editing.ghostIds?.includes(orig.id) ?? false)
+    if (ghost && editing.hideGhosts) return null
+    const badge = scope ? null : badgeOf(slide, orig.id)
     const c = live(orig)
     const l = boundsOf(c)
     const isEditingText = editing.editingId === c.id && (c.type === 'text' || c.type === 'shape')
@@ -302,7 +368,7 @@ export function Stage(props: {
       <div
         key={c.id}
         data-id={c.id}
-        className={`comp editable type-${c.type}` + (c.locked ? ' locked' : '') + (drag?.mode === 'move' && drag.moved && drag.cur.some((d) => d.id === c.id) ? ' dragging' : '')}
+        className={`comp editable type-${c.type}` + (c.locked ? ' locked' : '') + (ghost ? ' ghost' : '') + (!scope && editing.markIds?.includes(orig.id) ? ' marked' : '') + (drag?.mode === 'move' && drag.moved && drag.cur.some((d) => d.id === c.id) ? ' dragging' : '')}
         style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c) }}
         onPointerDown={(e) => !isEditingText && begin(e, orig, 'move')}
         onPointerMove={move}
@@ -335,17 +401,30 @@ export function Stage(props: {
         ) : (
           <Node c={c} turn={scopeTurn + rotationOf(c)} showPlaceholder videoMode={videoMode(c)} onPreviewEnd={editing.onPreviewEnd} />
         )}
-        {c.step > 0 && !scope && <span className="step-badge" title={`Appears on click ${c.step}`}>{c.step}</span>}
+        {badge && (
+          <span className="step-badge" title={badge.title}>
+            {badge.appears > 0 ? badge.appears : ''}
+            {badge.later !== null ? `→${badge.later}` : ''}
+          </span>
+        )}
       </div>
     )
   }
 
+  /** A video that comes in on the click being played starts when its entrance is over. */
+  const videoWait = (c: Component): number => {
+    if (!playing || step === null || c.type !== 'video') return 0
+    const enter = slide.beats[step - 1]?.items.find((i) => i.target === c.id && clipKind(i.clip) === 'enter')
+    return enter ? enter.at + itemLength(enter) : 0
+  }
   /** An object that is only shown. `base`: how far the groups around it are turned. */
   const still = (c: Component, extra = '', base = 0): React.JSX.Element => {
     const l = boundsOf(c)
     return (
       <div key={c.id} data-id={c.id} className={`comp type-${c.type}${extra}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c) }}>
-        <Node c={c} turn={base + rotationOf(c)} showPlaceholder={false} videoMode={videoMode(c)} />
+        <VideoWaitContext.Provider value={videoWait(c)}>
+          <Node c={c} turn={base + rotationOf(c)} showPlaceholder={false} videoMode={videoMode(c)} />
+        </VideoWaitContext.Provider>
       </div>
     )
   }
@@ -423,7 +502,7 @@ export function Stage(props: {
     }
     // What the box touches is judged by the boxes you see on the slide, also for turned objects.
     // Locked and hidden objects are passed over: lock a full-slide picture, then box-select what lies on it.
-    const hit = items.filter((c) => !c.locked && !c.hidden && intersects(visualBounds(onSlide(c)), box)).map((c) => c.id)
+    const hit = items.filter((c) => !c.locked && !c.hidden && !(editing.hideGhosts && !scope && editing.ghostIds?.includes(c.id)) && intersects(visualBounds(onSlide(c)), box)).map((c) => c.id)
     editing.onSelect(marquee.shift ? [...new Set([...selectedIds, ...hit])] : hit)
   }
 
@@ -484,11 +563,17 @@ export function Stage(props: {
         {htmlMode && (
           <HtmlSlide
             deck={deck}
-            slide={slide}
+            // Objects are drawn as they are after this click. Those not on the slide then are hidden in place; one that is leaving stays until its animation is over.
+            slide={htmlView}
             hostRef={setHtmlHost}
+            onDrawn={onPageDrawn}
             paused={editing?.pauseAnimations}
             state={{
               step,
+              hidden: step === null ? [] : slide.components.filter((c) => !isVisibleAt(slide, c.id, step) && !leaving(c.id)).map((c) => c.id),
+              ghosts: editing?.ghostIds && editing.ghostIds.length > 0 ? { ids: editing.ghostIds, hide: !!editing.hideGhosts } : undefined,
+              offsets: htmlOffsets,
+              paragraphs: htmlParagraphs,
               editing: !!editing,
               playVideos: !editing && step !== null && !props.stillVideos,
               editingId: editing?.editingId ?? null,
@@ -498,9 +583,8 @@ export function Stage(props: {
             }}
           />
         )}
-        {slide.components.map((c) => {
+        {shown.map((c) => {
           if (htmlMode && drawnAsHtml(c)) return null
-          if (step !== null && !isVisible(c, step)) return null
           if (!editing) return still(c)
           return inScope(c, 0, 0)
         })}
@@ -513,6 +597,11 @@ export function Stage(props: {
           </div>
         )}
 
+        {editing?.clickLabel && (
+          <div className="click-label" role="status">
+            {editing.clickLabel}
+          </div>
+        )}
         {editing && htmlMode && <HtmlEditLayer host={htmlHost} stage={stageRef.current} scale={scale} slide={slide} editing={editing} height={deck.canvas.height} />}
 
         {editing && (

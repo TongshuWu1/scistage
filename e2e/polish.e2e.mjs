@@ -88,7 +88,12 @@ t.equal('the selected tab has a 2 px accent bar', await win.locator('.ui-tabrail
 
 // ---------- wrong values, put right
 await pick('Animation')
-t.match('animation hint: says what happens today', await win.locator('.props-panels').innerText(), /This object appears with the slide\. Click steps arrive in the next version\./)
+// The Animation tab is real now (spec A1b): no promise of a later version, and at Start it says where to go.
+{
+  const text = await win.locator('.props-panels').innerText()
+  t.match('animation hint: says what to do today', text, /pick that click under the slide first/)
+  t.ok('animation hint: no placeholder left', !/arrive in the next version|will arrive here/.test(text), text)
+}
 await pick('Slide show')
 const slides = JSON.parse(readFileSync(join(library, readdirSync(library)[0], `${readdirSync(library)[0]}.scistage`), 'utf8')).slides.length
 t.equal('count preview: the real numbers of this deck', (await win.locator('.prop-row[data-row="Count"]').innerText()).replace(/\s+/g, ' ').trim().replace(/^Count /, ''), `1 / ${slides}`)
