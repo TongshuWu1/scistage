@@ -88,7 +88,7 @@ function lookCtx(items: Component[]): PropsCtx {
     update: nothing,
     replace: nothing,
     execute: () => ({ ok: false, error: 'The gallery changes nothing.' }),
-    act: { reorder: nothing, align: nothing, distribute: nothing, group: nothing, ungroup: nothing, duplicate: nothing, remove: nothing, openNotes: nothing },
+    act: { reorder: nothing, align: nothing, distribute: nothing, group: nothing, ungroup: nothing, duplicate: nothing, remove: nothing, openNotes: nothing, presentHere: nothing },
     media: { cropping: false, startCrop: nothing, replace: nothing, resetCrop: nothing, resetSize: nothing, previewing: false, togglePreview: nothing, setPoster: nothing, clearPoster: nothing },
     pickImage: async () => null,
     focusToken: 0
@@ -104,15 +104,15 @@ const PROPERTY_STATES: { name: string; items: Component[]; tab: TabId }[] = [
   { name: 'Nothing selected, Slide', items: [], tab: 'slide' }
 ]
 
-function Board({ theme }: { theme: 'light' | 'dark' }): React.JSX.Element {
+function Board(): React.JSX.Element {
   const [seg, setSeg] = useState('left')
   const [tab, setTab] = useState('slides')
   const [rail, setRail] = useState('object')
   const [slider, setSlider] = useState(60)
   const [on, setOn] = useState(true)
   return (
-    <div className="g-board" data-theme={theme} data-board={theme}>
-      <h2>{theme === 'light' ? 'Light' : 'Dark'}</h2>
+    <div className="g-board">
+      <h2>Shared components</h2>
 
       <h3>Button</h3>
       <States name="default" extra={['selected']} render={(s, cls, d) => <Button className={cls} disabled={d} selected={s === 'selected' ? true : undefined} icon={<Icon of={Type} />}>Text</Button>} />
@@ -242,8 +242,7 @@ export function Gallery(): React.JSX.Element {
   }, [])
   return (
     <div className="gallery" data-ready={ready}>
-      <Board theme="light" />
-      <Board theme="dark" />
+      <Board />
     </div>
   )
 }

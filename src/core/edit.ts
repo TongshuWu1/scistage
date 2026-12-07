@@ -219,7 +219,8 @@ export function reorderComponent(deck: Deck, slideId: string, compId: string, to
 
 export function addSlide(deck: Deck, afterIndex: number, layout: SlideLayout = 'content'): { deck: Deck; index: number } {
   const make = idMaker(deck)
-  const slide: Slide = { id: make('slide'), background: { kind: 'theme' }, notes: '', layout: null, components: layoutComponents(layout, make) }
+  // A title slide carries no footer, as in PowerPoint.
+  const slide: Slide = { id: make('slide'), background: { kind: 'theme' }, notes: '', layout: null, showFooter: layout !== 'title', components: layoutComponents(layout, make) }
   const slides = [...deck.slides]
   slides.splice(afterIndex + 1, 0, slide)
   return { deck: { ...deck, slides }, index: afterIndex + 1 }
@@ -229,8 +230,10 @@ export function duplicateSlide(deck: Deck, index: number): { deck: Deck; index: 
   const source = deck.slides[index]
   if (!source) return { deck, index }
   const make = idMaker(deck)
+  const { section: _section, ...rest } = source
   const copy: Slide = {
-    ...source,
+    // The copy comes right after its source, in the same section: it does not start a second one.
+    ...rest,
     id: make('slide'),
     // Everything inside groups gets a new id too: an id may be used only once in a presentation.
     components: source.components.map((c) => reId(c, make))
@@ -250,7 +253,11 @@ export function moveSlide(deck: Deck, from: number, to: number): { deck: Deck; i
 
 export function removeSlide(deck: Deck, index: number): Deck {
   if (deck.slides.length <= 1) return deck
-  return { ...deck, slides: deck.slides.filter((_, i) => i !== index) }
+  const gone = deck.slides[index]
+  const after = deck.slides[index + 1]
+  // Deleting the first slide of a section keeps the section: the slide after it starts it now.
+  const handOver = gone?.section !== undefined && after !== undefined && after.section === undefined
+  return { ...deck, slides: deck.slides.flatMap((s, i) => (i === index ? [] : handOver && i === index + 1 ? [{ ...s, section: gone.section }] : [s])) }
 }
 
 /**

@@ -4,6 +4,7 @@ import { addSlide, duplicateSlide, groupItems, groupPath, idMaker, moveItemsTo, 
 import { boundsOf, moveBy } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
 import { allIds, Component, Deck, type Slide } from './schema'
+import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme } from './theme'
 
 /**
@@ -136,15 +137,22 @@ export const commands = {
       slideId,
       background: Background.optional(),
       notes: z.string().optional(),
+      section: z.string().max(80).nullable().optional().describe('Start a section with this name at this slide. null or an empty name: the slide starts no section.'),
+      showFooter: z.boolean().optional().describe("Draw the deck's footer on this slide."),
       backgroundOnAllSlides: z.boolean().default(false).describe('Give every slide this background (the one given, or else the one this slide has). Notes are never copied.')
     }),
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
+      let next: Slide = { ...slide, ...(p.background !== undefined ? { background: p.background } : {}), ...(p.notes !== undefined ? { notes: p.notes } : {}), ...(p.showFooter !== undefined ? { showFooter: p.showFooter } : {}) }
+      if (p.section !== undefined) {
+        const { section: _old, ...rest } = next
+        const name = p.section?.trim() ?? ''
+        next = name === '' ? rest : { ...rest, section: name }
+      }
       if (p.backgroundOnAllSlides) {
         const background = p.background ?? slide.background
-        return { deck: { ...deck, slides: deck.slides.map((s) => ({ ...s, background, ...(s === slide && p.notes !== undefined ? { notes: p.notes } : {}) })) }, result: null }
+        return { deck: { ...deck, slides: deck.slides.map((s) => (s === slide ? { ...next, background } : { ...s, background })) }, result: null }
       }
-      const next: Slide = { ...slide, ...(p.background !== undefined ? { background: p.background } : {}), ...(p.notes !== undefined ? { notes: p.notes } : {}) }
       return { deck: { ...deck, slides: deck.slides.map((s) => (s === slide ? next : s)) }, result: null }
     }
   }),
@@ -314,9 +322,21 @@ export const commands = {
 
   'deck.set': define({
     title: 'Change presentation settings',
-    params: z.object({ title: z.string().min(1).optional(), slideNumbers: z.boolean().optional() }),
+    params: z.object({
+      title: z.string().min(1).optional(),
+      footer: FooterPatch.optional().describe('Any of text, number (show slide numbers) and color, merged into the footer.'),
+      controls: ControlsPatch.optional().describe('Any part of the slide show controls, merged into what is there.')
+    }),
     run(deck, p) {
-      return { deck: { ...deck, ...(p.title !== undefined ? { title: p.title } : {}), ...(p.slideNumbers !== undefined ? { slideNumbers: p.slideNumbers } : {}) }, result: null }
+      return {
+        deck: {
+          ...deck,
+          ...(p.title !== undefined ? { title: p.title } : {}),
+          ...(p.footer !== undefined ? { footer: { ...deck.footer, ...Object.fromEntries(Object.entries(p.footer).filter(([, v]) => v !== undefined)) } } : {}),
+          ...(p.controls !== undefined ? { controls: mergeControls(deck.controls, p.controls) } : {})
+        },
+        result: null
+      }
     }
   }),
 

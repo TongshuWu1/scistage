@@ -4,10 +4,10 @@ import { describe, expect, it } from 'vitest'
 
 const css = readFileSync(join(__dirname, '../src/renderer/src/theme/tokens.css'), 'utf8')
 
-/** The colour tokens of one theme block, by name. */
-function tokens(theme: 'light' | 'dark'): Record<string, string> {
-  const block = css.match(new RegExp(`\\[data-theme='${theme}'\\]\\s*{([^}]*)}`))?.[1]
-  if (!block) throw new Error(`tokens.css has no block for the ${theme} theme`)
+/** The colour tokens, by name: the first :root block of the file. */
+function tokens(): Record<string, string> {
+  const block = css.match(/:root\s*{([^}]*)}/)?.[1]
+  if (!block) throw new Error('tokens.css has no :root block')
   return Object.fromEntries([...block.matchAll(/(--[a-z-]+):\s*(#[0-9a-f]{6})\s*;/g)].map((m) => [m[1]!, m[2]!]))
 }
 
@@ -51,8 +51,8 @@ const OUTLINE_PAIRS: [string, string][] = [
   ['--accent', '--bg-app']
 ]
 
-describe.each(['light', 'dark'] as const)('%s theme tokens', (theme) => {
-  const t = tokens(theme)
+describe('colour tokens', () => {
+  const t = tokens()
 
   it('defines every colour token', () => {
     for (const name of ['--bg-app', '--bg-surface', '--bg-sunken', '--bg-hover', '--bg-active', '--border', '--border-control', '--text', '--text-muted', '--text-disabled', '--accent', '--on-accent', '--accent-soft', '--on-accent-soft', '--danger', '--success', '--warning']) {
@@ -69,11 +69,7 @@ describe.each(['light', 'dark'] as const)('%s theme tokens', (theme) => {
   })
 })
 
-describe('the two themes', () => {
-  it('define the same set of tokens, so nothing is missing in one of them', () => {
-    expect(Object.keys(tokens('dark')).sort()).toEqual(Object.keys(tokens('light')).sort())
-  })
-
+describe('contrast', () => {
   it('the contrast maths is right (black on white is 21)', () => {
     expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5)
   })
@@ -82,20 +78,15 @@ describe('the two themes', () => {
 describe('window background', () => {
   it('matches --bg-app, so the window shows the right colour before the page draws', async () => {
     const { WINDOW_BACKGROUND } = await import('../src/core/appearance')
-    expect(WINDOW_BACKGROUND.light).toBe(tokens('light')['--bg-app'])
-    expect(WINDOW_BACKGROUND.dark).toBe(tokens('dark')['--bg-app'])
+    expect(WINDOW_BACKGROUND).toBe(tokens()['--bg-app'])
   })
 })
 
-describe('appearance setting', () => {
-  it('falls back to Light for a missing, broken or unknown settings file', async () => {
-    const { parseSettings, resolveTheme } = await import('../src/core/appearance')
-    expect(parseSettings(null).appearance).toBe('light')
-    expect(parseSettings('{not json').appearance).toBe('light')
-    expect(parseSettings('{"appearance":"pink"}').appearance).toBe('light')
-    expect(parseSettings('{"appearance":"dark"}').appearance).toBe('dark')
-    expect(resolveTheme('system', true)).toBe('dark')
-    expect(resolveTheme('system', false)).toBe('light')
-    expect(resolveTheme('light', true)).toBe('light')
+describe('settings file', () => {
+  it('ignores an appearance choice from the time when there was a light theme, and keeps the rest', async () => {
+    const { parseSettings } = await import('../src/core/appearance')
+    expect(parseSettings(null)).toEqual({ miniToolbar: true })
+    expect(parseSettings('{not json')).toEqual({ miniToolbar: true })
+    expect(parseSettings('{"appearance":"light","miniToolbar":false}')).toEqual({ miniToolbar: false })
   })
 })

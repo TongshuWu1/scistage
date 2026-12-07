@@ -1,42 +1,13 @@
 /*
  * SciStage design tokens (spec V1). The app's own interface uses ONLY these names:
  * no colour values anywhere else in the interface's CSS or components.
- * A theme applies to the whole window (data-theme on <html>), and to any element that carries
- * data-theme itself, which is how the component gallery shows both side by side.
+ * The interface is dark, always: there is one set of colours.
  * The slide itself never uses them: it is drawn from the deck's theme (see deck.css).
  *
  * tests/tokens.test.ts reads this file and checks the contrast of the pairs below,
  * so a later colour tweak cannot quietly make text hard to read.
  */
-:root,
-[data-theme='light'] {
-  color-scheme: light;
-  --bg-app: #eceef2;
-  --bg-surface: #ffffff;
-  --bg-sunken: #f3f4f7;
-  --bg-hover: #f1f3f6;
-  --bg-active: #e9effc;
-  --border: #e2e5eb;
-  --border-control: #828a97;
-  --text: #1a1d23;
-  --text-muted: #59616d;
-  --text-disabled: #8b93a0;
-  --accent: #1f5fd6;
-  --on-accent: #ffffff;
-  --accent-soft: #e9effc;
-  --on-accent-soft: #1b4fb3;
-  --danger: #c0303b;
-  --success: #1a7f4b;
-  --warning: #8a5a00;
-  --shadow-pop: 0 8px 24px rgba(20, 25, 35, .14);
-  --shadow-slide: 0 10px 30px rgba(20, 25, 35, .16);
-  /* Derived surfaces: tinted backgrounds for banners, and the scrim behind dialogs. */
-  --danger-soft: color-mix(in srgb, var(--danger) 10%, var(--bg-surface));
-  --warning-soft: color-mix(in srgb, var(--warning) 12%, var(--bg-surface));
-  --scrim: rgba(20, 25, 35, .32);
-}
-
-[data-theme='dark'] {
+:root {
   color-scheme: dark;
   --bg-app: #121417;
   --bg-surface: #1b1e23;
@@ -57,13 +28,12 @@
   --warning: #f2b84b;
   --shadow-pop: 0 8px 24px rgba(0, 0, 0, .5);
   --shadow-slide: 0 10px 30px rgba(0, 0, 0, .5);
-  /* Declared again so that they are mixed from this theme's colours. */
+  /* Derived surfaces: tinted backgrounds for banners, and the scrim behind dialogs. */
   --danger-soft: color-mix(in srgb, var(--danger) 14%, var(--bg-surface));
   --warning-soft: color-mix(in srgb, var(--warning) 14%, var(--bg-surface));
   --scrim: rgba(0, 0, 0, .55);
 }
 
-/* The same in both themes. */
 :root {
   --sp-1: 4px;
   --sp-2: 8px;

@@ -10,8 +10,6 @@ const t = checker('hardening')
 const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
 const userData = mkdtempSync(join(tmpdir(), 'scistage-userdata-'))
 const s = await launchApp({}, { library, userData })
-// The app's interface is dark from v0.19 on: the screenshots for review are taken in it.
-await s.clickMenu(['View', 'Appearance', 'Dark'])
 const { app, win } = s
 const file = join(library, 'Example presentation', 'Example presentation.scistage')
 const read = () => JSON.parse(readFileSync(file, 'utf8'))

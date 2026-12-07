@@ -99,7 +99,7 @@ const boxOf = (r: Rubber): Layout => ({ x: Math.min(r.x0, r.x1), y: Math.min(r.y
 export function Stage(props: {
   deck: Deck
   slide: Slide
-  /** 1-based number shown in the corner when deck.slideNumbers is on. */
+  /** 1-based number shown in the footer when deck.footer.number is on. */
   number: number
   /** Current click step; null = show everything (editor and thumbnails). */
   step: number | null
@@ -461,7 +461,13 @@ export function Stage(props: {
           return inScope(c, 0, 0)
         })}
 
-        {deck.slideNumbers && <div className="slide-number">{number}</div>}
+        {slide.showFooter && (deck.footer.text.trim() !== '' || deck.footer.number) && (
+          // The footer belongs to the slide: it prints, and click steps never hide it.
+          <div className="slide-footer" style={{ color: resolveColor(deck.footer.color, theme) }}>
+            {deck.footer.text.trim() !== '' && <div className="footer-text">{deck.footer.text}</div>}
+            {deck.footer.number && <div className="slide-number">{number}</div>}
+          </div>
+        )}
 
         {editing && (
           framed(<>

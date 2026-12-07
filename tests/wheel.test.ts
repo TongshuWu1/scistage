@@ -24,7 +24,7 @@ describe('quick wheel', () => {
 describe('settings: the mini toolbar', () => {
   it('is on unless it was switched off', () => {
     expect(parseSettings(null).miniToolbar).toBe(true)
-    expect(parseSettings('{"appearance":"dark"}')).toEqual({ appearance: 'dark', miniToolbar: true })
+    expect(parseSettings('{"appearance":"light"}')).toEqual({ miniToolbar: true })
     expect(parseSettings('{"miniToolbar":false}').miniToolbar).toBe(false)
     expect(parseSettings('{"miniToolbar":"no"}').miniToolbar).toBe(true)
     expect(parseSettings('not json').miniToolbar).toBe(true)

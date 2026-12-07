@@ -244,10 +244,34 @@ describe('deck commands', () => {
   })
   it('deck.set', () => {
     const r = ok('deck.set', { title: 'New title' })
-    expect([r.deck.title, r.deck.slideNumbers]).toEqual(['New title', true])
-    expect(ok('deck.set', { slideNumbers: false }).deck.slideNumbers).toBe(false)
+    expect([r.deck.title, r.deck.footer.number]).toEqual(['New title', true])
     refused('deck.set', { title: '' }, /title/)
-    refused('deck.set', { slideNumbers: 'yes' }, /slideNumbers/)
+  })
+  it('deck.set merges the footer and the controls into what is there', () => {
+    const a = ok('deck.set', { footer: { text: 'Intro to Robotics' } }).deck
+    expect(a.footer).toEqual({ text: 'Intro to Robotics', number: true, color: 'theme:muted' })
+    const b = runCommand(a, 'deck.set', { footer: { number: false } })
+    expect(b.ok && b.deck.footer).toEqual({ text: 'Intro to Robotics', number: false, color: 'theme:muted' })
+    const c = ok('deck.set', { controls: { style: 'bar', progress: 'sections' } }).deck
+    expect(c.controls).toMatchObject({ style: 'bar', progress: 'sections', show: 'move', position: 'bottom', count: true, buttons: { notes: true, fullscreen: true }, color: 'theme:accent1', custom: null })
+    // A part of "buttons" leaves the other button as it was.
+    const d = runCommand(c, 'deck.set', { controls: { buttons: { notes: false } } })
+    expect(d.ok && d.deck.controls.buttons).toEqual({ notes: false, fullscreen: true })
+    expect(d.ok && d.deck.controls.style).toBe('bar')
+    refused('deck.set', { controls: { style: 'fancy' } }, /style/)
+    refused('deck.set', { footer: { number: 'yes' } }, /number/)
+    refused('deck.set', { slideNumbers: false, controls: { show: 'never' } }, /show/)
+  })
+  it('slides.set starts, renames and removes a section, and switches the footer', () => {
+    const id = deck.slides[1]!.id
+    const a = ok('slides.set', { slideId: id, section: '  Background ' }).deck
+    expect(a.slides[1]!.section).toBe('Background')
+    const b = runCommand(a, 'slides.set', { slideId: id, section: null })
+    expect(b.ok && 'section' in b.deck.slides[1]!).toBe(false)
+    const c = runCommand(a, 'slides.set', { slideId: id, section: '' })
+    expect(c.ok && 'section' in c.deck.slides[1]!).toBe(false)
+    expect(ok('slides.set', { slideId: id, showFooter: false }).deck.slides[1]!.showFooter).toBe(false)
+    refused('slides.set', { slideId: id, section: 'x'.repeat(81) }, /section/)
   })
 })
 
