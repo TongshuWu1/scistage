@@ -5,7 +5,7 @@ import { badgeOf } from '@core/motion'
 import { clickTrigger } from '@core/triggers'
 import { boxInBlock, dropTargetAt, elementOf, kindLabel, type DropTarget, type Rect } from './flowDrag'
 import type { Component, Layout, Slide } from '@core/schema'
-import { HandIcon, type StageEditing } from '../components/Stage'
+import { HandIcon, passPress, StatePill, type StageEditing } from '../components/Stage'
 import { drawnAsHtml, IsolatedObject } from './HtmlSlide'
 import { setEditedHost } from './computed'
 import { useClassPreview } from './sheets'
@@ -94,6 +94,21 @@ interface Box extends Layout {
 }
 
 /** Element rectangles in slide pixels. */
+/** Marks the parts inside `el` that the page keeps out of sight, the topmost of each, as dashed ghosts (C2.1). */
+function markHidden(el: Element): void {
+  for (const child of el.children) {
+    if (child.hasAttribute('data-ss-peek')) continue
+    const cs = getComputedStyle(child)
+    if (cs.display === 'none' || cs.display === 'contents') {
+      if (cs.display === 'contents') markHidden(child)
+      continue
+    }
+    const r = child.getBoundingClientRect()
+    if ((Number(cs.opacity) < 0.05 || cs.visibility === 'hidden') && r.width > 0 && r.height > 0) child.setAttribute('data-ss-peek', '')
+    else markHidden(child)
+  }
+}
+
 function measure(host: HTMLDivElement, stage: HTMLElement, scale: number, ids: string[]): Box[] {
   const root = host.shadowRoot
   if (!root) return []
@@ -580,6 +595,37 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
     for (const el of sh.querySelectorAll('[data-ss-lifted]')) el.removeAttribute('data-ss-lifted')
   })
 
+  // What a click trigger shows when clicked, while it is shown closed: the parts of its objects the page keeps
+  // out of sight (opacity 0 or visibility hidden, as RL's card answers) are drawn as dashed ghosts (C2.1).
+  // They are found once the page's own transitions have ended, and kept while the same objects are peeked
+  // into: taking the mark off would start the page's fade, and the next look would see it half way.
+  const peekKey = editing.hideGhosts ? '' : (editing.peekIds ?? []).join(' ')
+  const peekedFor = useRef<string | null>(null)
+  useEffect(() => {
+    const root = host?.shadowRoot
+    if (!root) return
+    if (peekedFor.current !== peekKey) {
+      for (const el of root.querySelectorAll('[data-ss-peek]')) el.removeAttribute('data-ss-peek')
+      peekedFor.current = peekKey
+    }
+    if (peekKey === '') return
+    let gone = false
+    const ids = peekKey.split(' ')
+    const look = (): void => {
+      if (gone) return
+      for (const id of ids) {
+        const top = root.querySelector(`[data-ss-id="${CSS.escape(id)}"]`)
+        if (top) markHidden(top)
+      }
+    }
+    const fading = root.getAnimations().filter((a) => a instanceof CSSTransition)
+    if (fading.length === 0) look()
+    else void Promise.allSettled(fading.map((a) => a.finished)).then(look)
+    return () => {
+      gone = true
+    }
+  }, [host, peekKey, slide])
+
   // Rectangles follow the layout every frame: fonts arrive, text reflows, a style edit moves things.
   const all = walkTree(slide.components)
   // What the deck's own code draws or made (C2.4): canvases always carry the label (they run in the show);
@@ -615,6 +661,8 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
     return () => cancelAnimationFrame(frame)
   }, [host, stage, scale])
 
+  /** The page's own element of an object, for a press on a mark over it that turns into a drag. */
+  const pageEl = (id: string): Element | null => host?.shadowRoot?.querySelector(`[data-ss-id="${CSS.escape(id)}"]`) ?? null
   const at = (b: Layout): React.CSSProperties => ({ left: b.x, top: b.y, width: b.w, height: b.h })
   const lockedOrHidden = (id: string): string => {
     const c = all.find((x) => x.id === id)
@@ -643,9 +691,11 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
         const badge = badges.find((x) => x.id === b.id)?.badge
         const ghost = !editing.hideGhosts && ghostIds.includes(b.id)
         return (
-          <div key={`m${b.id}`} className={'html-mark' + (ghost ? ' ghost' : '') + (editing.markIds?.includes(b.id) ? ' marked' : '') + (hands.includes(b.id) ? ' has-trigger' : '') + (hands.includes(b.id) && !slide.components.some((c) => c.id === b.id) ? ' nested' : '')} style={at(b)} data-html-mark={b.id}>
-            {hands.includes(b.id) && (
-              <span className="hand-badge editor" title="Clickable in the show. Point here to see what it plays." onPointerEnter={() => editing.onHandHover?.(b.id)} onPointerLeave={() => editing.onHandHover?.(null)}>
+          <div key={`m${b.id}`} className={'html-mark' + (ghost ? ' ghost' + (editing.triggerGhostIds?.includes(b.id) ? ' trigger-ghost' : '') : '') + (editing.markIds?.includes(b.id) ? ' marked' : '') + (hands.includes(b.id) ? ' has-trigger' : '') + (hands.includes(b.id) && !slide.components.some((c) => c.id === b.id) ? ' nested' : '')} style={at(b)} data-html-mark={b.id}>
+            {hands.includes(b.id) && editing.statePill?.ids.includes(b.id) ? (
+              <StatePill id={b.id} pill={editing.statePill} onHover={editing.onHandHover} target={() => pageEl(b.id)} />
+            ) : hands.includes(b.id) && (
+              <span className="hand-badge editor" title="Clickable in the show. Point here to see what it plays." onPointerDown={(e) => passPress(e, () => pageEl(b.id))} onPointerEnter={() => editing.onHandHover?.(b.id)} onPointerLeave={() => editing.onHandHover?.(null)}>
                 <HandIcon />
               </span>
             )}
