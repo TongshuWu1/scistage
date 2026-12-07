@@ -67,8 +67,6 @@ export interface StageEditing {
   ghostIds?: string[]
   /** Leave those objects out instead. */
   hideGhosts?: boolean
-  /** Shown on the top-left corner of the slide while a click is being edited. */
-  clickLabel?: string
   /** Objects to outline for a moment (those a click animates, while the pointer is over that click). */
   markIds?: string[]
   /** While a click is being edited: draw the ways its objects take, and let the selected one's be bent (spec A2). */
@@ -167,6 +165,23 @@ export function HandIcon(): React.JSX.Element {
   )
 }
 
+/** A mode of the editor that changes what an edit means, for the banner over the slide. */
+export interface EditMode {
+  /** Which mode: its colour follows the frame around the slide (blue for a click, violet for a trigger). */
+  kind: 'click' | 'trigger' | 'held'
+  /** Shown before the name, such as the recording note while a clip is open at a held moment. */
+  lead?: React.ReactNode
+  /** "Click 2", "Shown open: Card clicked". */
+  name: string
+  /** What an edit does here, in a few words. */
+  says?: string
+  /** The button, saying where it goes: "Back to Start", "Show closed". */
+  backLabel: string
+  /** More about where it goes, for its tooltip. */
+  backTip: string
+  back: () => void
+}
+
 export function Stage(props: {
   deck: Deck
   slide: Slide
@@ -184,7 +199,11 @@ export function Stage(props: {
    */
   moment?: { ms: number; run: boolean; token: number }
   /** Shown on the top-left corner of the slide, where the editor has its click label: what a display-only stage is showing, and the way back. */
-  note?: React.ReactNode
+  /**
+   * A mode that changes what an edit means (a click, a trigger shown open, the playhead holding a moment):
+   * a banner on the slide's top-left corner names it and offers the way back (cleanup C1.3).
+   */
+  mode?: EditMode
   /**
    * Recording (spec A2, 3.2), while a moment is held: this object can be moved where it is at that moment.
    * `onMove` gets how far the object is from where the slide draws it without its animation, and how far
@@ -972,14 +991,14 @@ export function Stage(props: {
             {recFrame.sized && HANDLES.map((h) => <span key={h} className={`handle h-${h}`} data-handle={h} />)}
           </div>
         )}
-        {!editing && props.note && (
-          <div className="click-label note" role="status">
-            {props.note}
-          </div>
-        )}
-        {editing?.clickLabel && (
-          <div className="click-label" role="status">
-            {editing.clickLabel}
+        {props.mode && (
+          <div className={`click-label mode-banner mode-${props.mode.kind}${props.mode.kind === 'held' ? ' held-chip' : ''}`} role="status" onPointerDown={(e) => e.stopPropagation()}>
+            {props.mode.lead}
+            <b className="mode-name">{props.mode.name}</b>
+            {props.mode.says && <span className="mode-says">{props.mode.says}</span>}
+            <button type="button" className="mode-back" onClick={props.mode.back} title={`${props.mode.backTip} (Esc)`}>
+              {props.mode.backLabel}
+            </button>
           </div>
         )}
         {editing?.paths && props.home && !editing.editingId && scope === null && (

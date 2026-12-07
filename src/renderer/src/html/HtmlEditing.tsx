@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { findInTree, flowKind, isOriginalCode, sizeStyle, walkTree, type FlowKind } from '@core/html'
+import { findInTree, flowKind, isOriginalCode, nudgeStyle, sizeStyle, walkTree, type FlowKind, type NudgeBase } from '@core/html'
 import type { CommandId } from '@core/commands'
 import { badgeOf } from '@core/motion'
 import { clickTrigger } from '@core/triggers'
@@ -15,33 +15,78 @@ import { useClassPreview } from './sheets'
  * a shadow root; selection, hover outlines and badges stay in the editor's own layer above it, placed from
  * each object's element rectangle.
  *
- * A click selects the outermost object under the pointer at the current level; a double click goes one
- * level deeper (into a flow group) or edits the text; Esc goes up, as with groups.
+ * A press selects the outermost object under the pointer that is not a plain wrapper (cleanup C2.2): it
+ * passes through wrappers that draw nothing, and stops at the first thing that draws something (a card) or
+ * at a leaf (a heading, a paragraph, a picture). The group it sits in becomes the level, so the breadcrumb and
+ * Esc go out through the wrappers it passed. A double click goes one level deeper or edits the text.
  */
 
-/** The ids of the objects under the pointer, outermost first. */
-function idsAt(e: Event): string[] {
+/** The elements of the objects under the pointer, outermost first. */
+function elementsAt(e: Event): Element[] {
   return e
     .composedPath()
     .filter((n): n is Element => n instanceof Element && n.hasAttribute('data-ss-id'))
-    .map((el) => el.getAttribute('data-ss-id')!)
     .reverse()
 }
+const idOf = (el: Element): string => el.getAttribute('data-ss-id')!
 
-export type Pick = { kind: 'hit'; id: string; next: string | null } | { kind: 'level' } | { kind: 'outside'; top: string } | { kind: 'none' }
+const clear = (c: string): boolean => c === 'transparent' || /^rgba\(.*,\s*0(\.0+)?\)$/.test(c) || / \/ 0\)$/.test(c)
+/** Draws something of its own: a background, a border, a shadow or an outline. */
+export function paints(el: Element): boolean {
+  const s = getComputedStyle(el)
+  if (!clear(s.backgroundColor) || s.backgroundImage !== 'none') return true
+  for (const side of ['Top', 'Right', 'Bottom', 'Left'] as const) if (parseFloat(s[`border${side}Width`]) > 0 && s[`border${side}Style`] !== 'none' && !clear(s[`border${side}Color`])) return true
+  if (s.boxShadow !== 'none') return true
+  return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0
+}
+const MEDIA = /^(img|svg|canvas|video|iframe|picture|audio|object|embed)$/i
+/**
+ * A plain wrapper: it draws nothing of its own, has no words of its own, and holds at least one element with
+ * a box. A press passes through it. (Measured on RL and samples b, c, d: design, cleanup C2.2.)
+ */
+export function plainWrapper(el: Element): boolean {
+  if (MEDIA.test(el.tagName) || paints(el)) return false
+  if ([...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '')) return false
+  return [...el.children].some((k) => {
+    const r = k.getBoundingClientRect()
+    return r.width > 0 && r.height > 0
+  })
+}
+
+/**
+ * The object a press picks, from the elements under the pointer (outermost first), at a level: the
+ * outermost one inside the level that is not a plain wrapper, else the innermost. One of SciStage's own
+ * groups (no HTML identity) is never passed through. Its parent in the chain is the level it is picked in.
+ */
+export function pressPick(chain: Element[], level: string | null, slide: Slide): { id: string; parent: string | null; next: string | null } | null {
+  const ids = chain.map(idOf)
+  const from = level === null ? 0 : ids.indexOf(level) + 1
+  const start = from <= 0 ? 0 : from
+  if (start >= chain.length) return null
+  let at = chain.length - 1
+  for (let i = start; i < chain.length; i++) {
+    const c = findInTree(slide.components, ids[i]!)?.node
+    if (!c || !c.html || !plainWrapper(chain[i]!)) {
+      at = i
+      break
+    }
+  }
+  return { id: ids[at]!, parent: at === 0 ? null : ids[at - 1]!, next: ids[at + 1] ?? null }
+}
+
+export type Pick = { kind: 'hit'; id: string; parent: string | null; next: string | null } | { kind: 'level' } | { kind: 'none' }
 
 /**
  * What a press at this point means at the current level (the group the user is in, or the slide).
- * hit = the object of this level under the pointer (and the one inside it, for a double click);
- * level = the background of the group the user is in; outside = an object outside that group.
+ * hit = the object a press picks (pressPick) and the group it sits in; level = the background of the group
+ * the user is in. A press outside that group picks from the slide down.
  */
-export function pickAt(chain: string[], level: string | null): Pick {
+export function pickAt(e: Event, level: string | null, slide: Slide): Pick {
+  const chain = elementsAt(e)
   if (chain.length === 0) return { kind: 'none' }
-  if (level === null) return { kind: 'hit', id: chain[0]!, next: chain[1] ?? null }
-  const at = chain.indexOf(level)
-  if (at < 0) return { kind: 'outside', top: chain[0]! }
-  const id = chain[at + 1]
-  return id ? { kind: 'hit', id, next: chain[at + 2] ?? null } : { kind: 'level' }
+  const inLevel = level !== null && chain.some((el) => idOf(el) === level)
+  const p = pressPick(chain, inLevel ? level : null, slide)
+  return p ? { kind: 'hit', ...p } : { kind: 'level' }
 }
 
 interface Box extends Layout {
@@ -81,6 +126,43 @@ interface Gesture {
   clone?: HTMLElement
   /** The flow layout the object sits in, for resizing: which sizes flex decides. */
   parentKind?: FlowKind
+  /** In a flow, a plain drag nudges (C2.2): the items that move, with what their inline style had. */
+  nudge?: NudgeItem[]
+  /** Why this one cannot be nudged (it has its own position). */
+  refused?: string
+}
+
+interface NudgeItem {
+  id: string
+  el: HTMLElement
+  base: NudgeBase
+  /** The inline values the drag's preview overwrites, to put back. */
+  had: Record<string, string>
+  /** Screen pixels per pixel of the space its translate is in (its parent's), measured: the editor's zoom and any scaled frame. */
+  k: { x: number; y: number }
+}
+
+/**
+ * Screen pixels per CSS pixel of the space an element's translate moves it in: its parent's, with every
+ * transform of the frames around it (a fixed stage scaled to fit) and the editor's zoom. Measured, not
+ * assumed. A rotated frame is not undone (its box is not a scale).
+ */
+export function screenScaleOf(el: Element, fallback: number): { x: number; y: number } {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const h = p as HTMLElement
+    if (h.offsetWidth > 0 && h.offsetHeight > 0) {
+      const r = h.getBoundingClientRect()
+      return { x: r.width / h.offsetWidth, y: r.height / h.offsetHeight }
+    }
+  }
+  return { x: fallback, y: fallback }
+}
+const NUDGE_PROPS = ['translate', 'position', 'left', 'top'] as const
+
+/** What a nudge item's element shows now, for nudgeStyle. */
+export function nudgeBaseOf(el: Element): NudgeBase {
+  const cs = getComputedStyle(el)
+  return { display: cs.display, position: cs.position, translate: cs.translate, left: cs.left, top: cs.top }
 }
 
 /** What the layer draws while dragging. */
@@ -88,6 +170,8 @@ interface DragView {
   target: DropTarget | null
   alt: boolean
   mode: Gesture['mode']
+  /** Shown instead of moving (C2.2). */
+  refused?: string
 }
 
 const HANDLES_HTML = ['e', 's', 'se'] as const
@@ -126,9 +210,9 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
 
     /** Undo what a drag showed on the slide. */
     const unshow = (g: Gesture): void => {
-      g.el.style.removeProperty('translate')
-      g.el.removeAttribute('data-ss-lifted')
-      g.clone?.remove()
+      if (g.nudge) unNudge(g)
+      else g.el.style.removeProperty('translate')
+      dropClone(g)
       if (g.kind === 'resize') {
         g.el.style.removeProperty('width')
         g.el.style.removeProperty('height')
@@ -166,12 +250,35 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
       document.addEventListener('visibilitychange', interrupted)
     }
     cancel.current = end
+    /** Put back the inline values a nudge preview overwrote. */
+    const unNudge = (g: Gesture): void => {
+      for (const n of g.nudge ?? []) for (const k of NUDGE_PROPS) {
+        if (n.had[k] !== undefined) n.el.style.setProperty(k, n.had[k]!)
+        else n.el.style.removeProperty(k)
+      }
+    }
+    const dropClone = (g: Gesture): void => {
+      g.el.removeAttribute('data-ss-lifted')
+      g.clone?.remove()
+      delete g.clone
+    }
+    /** The overrides a nudge by dx, dy gives each item; a reason instead when one of them cannot be nudged. */
+    /** dx, dy in screen pixels; each item gets them in its own space. */
+    const nudgeSets = (g: Gesture, dx: number, dy: number): { id: string; set: Record<string, string | null> }[] | string => {
+      const out: { id: string; set: Record<string, string | null> }[] = []
+      for (const n of g.nudge ?? []) {
+        const set = nudgeStyle(n.base, dx / n.k.x, dy / n.k.y)
+        if ('refused' in set) return set.refused as string
+        out.push({ id: n.id, set })
+      }
+      return out
+    }
     const run = (id: CommandId, params: unknown, label: string): void => {
       latest.current.editing.onCommand?.(id, params, { label })
     }
 
     /** Start following a press on an object, for a drag. */
-    const begin = (e: PointerEvent, id: string): void => {
+    const begin = (e: PointerEvent, id: string, together: string[] = [id]): void => {
       const { slide, editing } = latest.current
       const found = findInTree(slide.components, id)
       const sh = root()
@@ -184,7 +291,22 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
       const mode: Gesture['mode'] = c.html?.style?.['position'] === 'absolute' ? 'abs' : arrange === 'free' ? 'layout' : 'flow'
       // A gesture still open (its release never came) ends first, so its copy does not stay behind.
       if (gesture.current) end()
-      gesture.current = { kind: 'drag', id, x0: e.clientX, y0: e.clientY, started: false, mode, el, r0: el.getBoundingClientRect() }
+      const g: Gesture = { kind: 'drag', id, x0: e.clientX, y0: e.clientY, started: false, mode, el, r0: el.getBoundingClientRect() }
+      if (mode === 'flow') {
+        // A plain drag nudges: this item, or every flow item of the selection it belongs to.
+        const ids = together.includes(id) ? together : [id]
+        g.nudge = ids.flatMap((nid): NudgeItem[] => {
+          const f = findInTree(slide.components, nid)
+          const nel = f && !f.node.locked && f.node.html && f.node.html.style?.['position'] !== 'absolute' ? elementOf(sh, nid) : null
+          if (!nel) return []
+          const had: Record<string, string> = {}
+          for (const k of NUDGE_PROPS) if (nel.style.getPropertyValue(k)) had[k] = nel.style.getPropertyValue(k)
+          return [{ id: nid, el: nel, base: nudgeBaseOf(nel), had, k: screenScaleOf(nel, latest.current.scale) }]
+        })
+        const r = nudgeSets(g, 0, 0)
+        if (typeof r === 'string') g.refused = r
+      }
+      gesture.current = g
       follow()
     }
 
@@ -200,8 +322,8 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
         g.started = true
         latest.current.editing.onBusy?.(true)
         host.ownerDocument.getSelection()?.removeAllRanges()
-        if (g.kind === 'drag' && g.mode === 'flow') {
-          // The card lifts off: a copy follows the pointer, its place stays faint.
+        if (g.kind === 'drag' && g.mode === 'flow' && e.altKey) {
+          // Alt: the card lifts off to go to another place in the layout: a copy follows the pointer, its place stays faint.
           const clone = g.el.cloneNode(true) as HTMLElement
           clone.removeAttribute('data-ss-id')
           clone.querySelectorAll('[data-ss-id]').forEach((n) => n.removeAttribute('data-ss-id'))
@@ -226,13 +348,41 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
         setDrag({ target: null, alt: false, mode: g.mode })
         return
       }
+      if (!e.altKey) {
+        // A nudge: the items are drawn where they go, the layout stays as it is.
+        if (g.clone) dropClone(g)
+        if (g.refused) return setDrag({ target: null, alt: false, mode: 'flow', refused: g.refused })
+        unNudge(g)
+        const sets = nudgeSets(g, dx, dy)
+        if (typeof sets === 'string') return setDrag({ target: null, alt: false, mode: 'flow', refused: sets })
+        for (const { id, set } of sets) {
+          const n = g.nudge!.find((x) => x.id === id)!
+          for (const [k, v] of Object.entries(set)) {
+            if (v === null) n.el.style.removeProperty(k)
+            else n.el.style.setProperty(k, v)
+          }
+        }
+        return setDrag({ target: null, alt: false, mode: 'flow' })
+      }
+      if (!g.clone) {
+        unNudge(g)
+        const clone = g.el.cloneNode(true) as HTMLElement
+        clone.removeAttribute('data-ss-id')
+        clone.querySelectorAll('[data-ss-id]').forEach((n) => n.removeAttribute('data-ss-id'))
+        clone.setAttribute('data-ss-ghost', '')
+        clone.style.width = `${g.r0.width / sc}px`
+        clone.style.height = `${g.r0.height / sc}px`
+        g.el.after(clone)
+        g.clone = clone
+        g.el.setAttribute('data-ss-lifted', '')
+      }
       // The copy sits where the pointer carries it: placed at 0,0 first, then moved by what is left.
-      const clone = g.clone!
+      const clone = g.clone
       clone.style.translate = '0px 0px'
       const at = clone.getBoundingClientRect()
       clone.style.translate = `${(g.r0.left + dx - at.left) / sc}px ${(g.r0.top + dy - at.top) / sc}px`
-      const target = e.altKey ? null : dropTargetAt(sh, latest.current.slide, e.clientX, e.clientY, g.id, sc)
-      setDrag({ target, alt: e.altKey, mode: 'flow' })
+      const target = dropTargetAt(sh, latest.current.slide, e.clientX, e.clientY, g.id, sc)
+      setDrag({ target, alt: true, mode: 'flow' })
     }
 
     const up = (e: PointerEvent): void => {
@@ -276,15 +426,18 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
         run('objects.move', { slideId: slide.id, ...(parent ? { groupId: parent.id } : {}), ids: [c.id], dx, dy }, 'Move')
         return
       }
-      // In a flow: Alt places it freely where it was dropped; otherwise it goes to the place the line shows.
-      g.el.removeAttribute('data-ss-lifted')
-      const block = boxInBlock(g.el, sc)
-      const target = e.altKey ? null : dropTargetAt(sh, slide, e.clientX, e.clientY, g.id, sc)
-      end()
-      if (e.altKey) {
-        if (block) run('objects.setArrange', { slideId: slide.id, id: c.id, arrange: 'free', at: { ...block, x: block.x + dx, y: block.y + dy } }, 'Place freely')
+      // In a flow: a plain drag nudges (one undo step for all items); Alt moves it to the place the line shows.
+      if (!e.altKey) {
+        const sets = g.refused ? [] : nudgeSets(g, e.clientX - g.x0, e.clientY - g.y0)
+        end()
+        if (typeof sets === 'string') return
+        const key = `nudge:${sets.map((x) => x.id).join(',')}:${g.x0},${g.y0}`
+        for (const { id, set } of sets) latest.current.editing.onCommand?.('html.setStyle', { slideId: slide.id, ids: [id], set }, { label: 'Nudge', key })
         return
       }
+      g.el.removeAttribute('data-ss-lifted')
+      const target = dropTargetAt(sh, slide, e.clientX, e.clientY, g.id, sc)
+      end()
       if (!target) return
       const parentNow = found.ancestors.at(-1)?.id ?? null
       const siblings = parentNow === null ? slide.components : (found.ancestors.at(-1) as Extract<Component, { type: 'group' }>).children
@@ -306,36 +459,47 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
     const down = (e: PointerEvent): void => {
       if (e.button === 2) {
         // The right button selects what it is on (at this level) before the list opens, as on the stage.
-        const p = pickAt(idsAt(e), latest.current.level)
-        if (p.kind === 'hit' && !latest.current.editing.selectedIds.includes(p.id)) latest.current.editing.onSelect([p.id])
+        const { editing, level, slide } = latest.current
+        const p = pickAt(e, level, slide)
+        if (p.kind === 'hit' && p.parent !== level) editing.onEnterGroup(p.parent, [p.id])
+        else if (p.kind === 'hit' && !editing.selectedIds.includes(p.id)) editing.onSelect([p.id])
         return
       }
       if (e.button !== 0) return
       const { editing, level, slide } = latest.current
       // While words are edited, presses in the text belong to the editor.
       if (editing.editingId && e.composedPath().some((n) => n instanceof Element && n.hasAttribute('data-ss-editing'))) return
-      const p = pickAt(idsAt(e), level)
+      const p = pickAt(e, level, slide)
       if (p.kind === 'none') return
-      if (p.kind === 'outside') return editing.onEnterGroup(null, [p.top])
       if (p.kind === 'level') {
         // A click on the group's own background: one level up, with the group selected, as with groups.
         const up = findInTree(slide.components, level!)?.ancestors.at(-1)?.id ?? null
         return editing.onEnterGroup(up, [level!])
+      }
+      if (p.parent !== level) {
+        // Picked inside wrappers it passed through: their group becomes the level (the breadcrumb names them).
+        // With Shift (or Ctrl), what was selected in that group stays selected.
+        const ids = (e.shiftKey || e.ctrlKey || e.metaKey) ? editing.selectedIds.filter((x) => x !== p.id && (findInTree(slide.components, x)?.ancestors.at(-1)?.id ?? null) === p.parent) : []
+        editing.onEnterGroup(p.parent, [...ids, p.id])
+        if (ids.length > 0) return
+        e.preventDefault()
+        return begin(e, p.id)
       }
       if (e.shiftKey || e.ctrlKey || e.metaKey) {
         const ids = editing.selectedIds
         editing.onSelect(ids.includes(p.id) ? ids.filter((x) => x !== p.id) : [...ids, p.id])
         return
       }
+      const together = editing.selectedIds.includes(p.id) ? editing.selectedIds : [p.id]
       if (!editing.selectedIds.includes(p.id)) editing.onSelect([p.id])
       // Keep the browser from selecting the slide's words while the object is dragged.
       e.preventDefault()
-      begin(e, p.id)
+      begin(e, p.id, together)
     }
     const dbl = (e: MouseEvent): void => {
       const { editing, level, slide } = latest.current
       if (editing.editingId) return
-      const p = pickAt(idsAt(e), level)
+      const p = pickAt(e, level, slide)
       if (p.kind !== 'hit') return
       e.preventDefault()
       const c = findInTree(slide.components, p.id)?.node
@@ -344,15 +508,18 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
     }
     const hoverMove = (e: PointerEvent): void => {
       if (gesture.current?.started) return setHover(null)
-      const p = pickAt(idsAt(e), latest.current.level)
+      const p = pickAt(e, latest.current.level, latest.current.slide)
       setHover(p.kind === 'hit' ? p.id : null)
+      // What a press here would pick, readable at once (the press-pick check reads it for many points).
+      host.dataset['ssPick'] = p.kind === 'hit' ? p.id : ''
     }
     const leave = (): void => setHover(null)
     const menu = (e: MouseEvent): void => {
-      const { editing, level } = latest.current
-      const p = pickAt(idsAt(e), level)
+      const { editing, level, slide } = latest.current
+      const p = pickAt(e, level, slide)
       if (p.kind !== 'hit') return
-      if (!editing.selectedIds.includes(p.id)) editing.onSelect([p.id])
+      if (p.parent !== level) editing.onEnterGroup(p.parent, [p.id])
+      else if (!editing.selectedIds.includes(p.id)) editing.onSelect([p.id])
     }
     /** A press on a resize handle of the selection (in the editor's layer, outside the shadow root). */
     const handleDown = (e: Event): void => {
@@ -458,7 +625,7 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
   const resizable = one && oneNode && !oneNode.locked && oneNode.type !== 'line' && editing.onCommand
   const t = drag?.target ?? null
   const preview = useClassPreview()
-  const hint = drag?.mode === 'flow' ? (drag.alt ? 'Drop to place it here, outside the layout' : t ? `Drop to move it to place ${t.place}` : 'Move over a layout to put it there') : null
+  const hint = drag?.mode === 'flow' ? (drag.refused ?? (drag.alt ? (t ? `Drop to move it to place ${t.place}` : 'Move over a layout to put it there') : 'Nudged: the layout stays as it is')) : null
   return (
     <div className="overlay html-overlay">
       {boxes.level.map((b) => (
@@ -492,7 +659,7 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
         )
       })}
       {editing.editingId === null &&
-        !(drag?.mode === 'flow') &&
+        !(drag?.mode === 'flow' && drag.alt) &&
         boxes.sel.map((b) => (
           <div key={`s${b.id}`} className={'selection' + (boxes.sel.length > 1 ? ' multi' : '') + lockedOrHidden(b.id)} style={at(b)} data-html-selection={b.id}>
             {resizable && one.id === b.id &&
@@ -536,11 +703,11 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
       {hint && (
         <div className="flow-hint" data-flow-hint="" style={{ top: height }}>
           {hint}
-          {!drag?.alt && (
+          {!drag?.alt && !drag?.refused && (
             <>
               {' · hold '}
               <kbd>Alt</kbd>
-              {' to place it freely'}
+              {' to move it to another slot'}
             </>
           )}
         </div>

@@ -33,7 +33,7 @@ import { NotesPane } from './components/Notes'
 import { NameDialog } from './components/NameDialog'
 import { SkinDialog } from './components/SkinDialog'
 import { AudienceView, PresenterView, hasCode, useCodeFrame, usePresentKeys } from './components/Present'
-import { Stage, type Box, type Drawn, type StageEditing, type Tool } from './components/Stage'
+import { Stage, type Box, type Drawn, type EditMode, type StageEditing, type Tool } from './components/Stage'
 import { Dock, storedDockWidth, type DockTab } from './properties/Dock'
 import { kindOf, Properties } from './properties/Properties'
 import { ObjectsList } from './components/ObjectsList'
@@ -51,6 +51,8 @@ import { HtmlTextEditor } from './html/HtmlTextEditor'
 import { isHtmlSlide } from './html/HtmlSlide'
 import { staticSlide } from './html/staticSlide'
 import { editedElement } from './html/computed'
+import { nudgeBaseOf } from './html/HtmlEditing'
+import { nudgeStyle } from '@core/html'
 import { boxInBlock, flowTargetUnder } from './html/flowDrag'
 import { flowParentOf, isPlaced } from './properties/panels/flow'
 import { clearMark } from '@core/richtext'
@@ -1084,7 +1086,21 @@ export function App(): React.JSX.Element {
   const nudge = (dx: number, dy: number): void => {
     if (selectedItems.length === 0) return
     const free = unlocked()
-    if (free.length > 0) execute('objects.move', { ...scope, ids: free.map((c) => c.id), dx, dy }, { key: `${selectedIds.join(',')}:nudge` })
+    const key = `${selectedIds.join(',')}:nudge`
+    // Items of a flow layout (imported decks) are nudged by their style; the layout stays as it is (C2.2).
+    const inFlow = free.filter((c) => c.html && c.html.style?.['position'] !== 'absolute' && flowParentOf(slide, c))
+    const rest = free.filter((c) => !inFlow.includes(c))
+    for (const c of inFlow) {
+      const el = editedElement(c.id)
+      if (!el) continue
+      const set = nudgeStyle(nudgeBaseOf(el), dx, dy)
+      if ('refused' in set) {
+        setToast(set.refused as string)
+        continue
+      }
+      execute('html.setStyle', { slideId: slide.id, ids: [c.id], set }, { label: 'Nudge', key })
+    }
+    if (rest.length > 0) execute('objects.move', { ...scope, ids: rest.map((c) => c.id), dx, dy }, { key })
   }
   const toggleText = (key: 'bold' | 'italic'): void => {
     const texts = selectedItems.filter((c) => c.type === 'text' || c.type === 'shape')
@@ -1817,6 +1833,17 @@ export function App(): React.JSX.Element {
   ]
 
 
+  /**
+   * The mode that changes what an edit means, for the banner over the slide (cleanup C1.3). Every one of them
+   * is left with "Back to normal" or Esc. The playhead's held moment has its own, on the held stage.
+   */
+  const editModeNow = (): EditMode | undefined => shownOpen
+    ? { kind: 'trigger', name: `Shown open: ${triggerName(shownOpen.on.click)} clicked`, says: 'changes you make here happen when it is clicked', backLabel: 'Show closed', backTip: 'Show it as it is before the click', back: () => setTrig((t) => (t && t.kind === 'click' ? { ...t, open: false } : t)) }
+    : trigView?.kind === 'open'
+      ? { kind: 'trigger', name: 'When the slide opens', says: 'what plays by itself when the slide opens', backLabel: 'Back to Start', backTip: 'Back to Start, where edits change the slide itself', back: () => setTrig(null) }
+      : editStep > 0
+        ? { kind: 'click', name: `Click ${editStep}`, says: 'changes you make here happen on this click', backLabel: 'Back to Start', backTip: 'Back to Start, where edits change the slide itself', back: () => pickClick(0) }
+        : undefined
   /** Select a click of this slide to edit (0 = Start). Open text is closed first, and what is selected stays selected. */
   const pickClick = (click: number): void => {
     if (editingId !== null) commitText()
@@ -1925,13 +1952,6 @@ export function App(): React.JSX.Element {
     onCropCancel: () => setCroppingId(null),
     ghostIds,
     hideGhosts,
-    clickLabel: shownOpen
-      ? `☝ ${triggerName(shownOpen.on.click)} clicked · shown open`
-      : trigView?.kind === 'open'
-        ? 'When the slide opens'
-        : editStep > 0
-          ? `Click ${editStep} · changes happen on this click`
-          : undefined,
     markIds:
       hoverHand !== null
         ? (clickTrigger(realSlide, hoverHand)?.items.map((i) => i.target) ?? [])
@@ -2349,25 +2369,25 @@ export function App(): React.JSX.Element {
                 stillVideos
                 record={recordAt !== null && openItem ? { id: openItem.target, onChange: recordChange } : undefined}
                 // While the playhead holds a moment the slide is a picture of that moment: it says so, and how to get back.
-                note={
-                  <span className="held-chip">
-                    {recordAt !== null && openItem && (
-                      <>
-                        <i className="rec-dot" aria-hidden="true" />
-                        <span data-testid="recording">Recording into {clipTitle(openItem, deck)}</span>
-                      </>
-                    )}
-                    Click {editStep} at {(Math.round(held.ms) / 1000).toFixed(2)} s
-                    <button type="button" onClick={() => setMoment(null)} title="Show the end of the click again, where objects can be edited (Esc)">
-                      Back to editing
-                    </button>
-                  </span>
-                }
+                mode={{
+                  kind: 'held',
+                  lead: recordAt !== null && openItem ? (
+                    <>
+                      <i className="rec-dot" aria-hidden="true" />
+                      <span data-testid="recording">Recording into {clipTitle(openItem, deck)}</span>
+                    </>
+                  ) : undefined,
+                  name: `Click ${editStep} at ${(Math.round(held.ms) / 1000).toFixed(2)} s`,
+                  says: recordAt !== null && openItem ? 'drag the dashed frame to write a key here' : 'a picture of this moment · can’t be edited',
+                  backLabel: `Back to the end of click ${editStep}`,
+                  backTip: 'Show the end of the click again, where objects can be edited',
+                  back: () => setMoment(null)
+                }}
               />
             ) : playingNow ? (
               <Stage key={playingNow.token} deck={deck} slide={realSlide} number={index + 1} step={playingNow.click} fromStep={playingNow.click - 1} stillVideos />
             ) : (
-              <Stage deck={deck} slide={slide} home={realSlide} number={index + 1} step={null} editing={editing} />
+              <Stage deck={deck} slide={slide} home={realSlide} number={index + 1} step={null} editing={editing} mode={editModeNow()} />
             )}
             {hiddenHere.length > 0 && !preview && !held && (
               <div className="hidden-chip" role="status">

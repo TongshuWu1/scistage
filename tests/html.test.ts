@@ -205,6 +205,12 @@ describe('html commands', () => {
     expect(find(b, 'h3-a').html!.style).toBeUndefined()
   })
 
+  it('objects.setArrange on a nudged item places it where it is drawn and drops the nudge (C2.2)', () => {
+    const n = run(htmlDeck, 'html.setStyle', { slideId: 'slide-2', ids: ['h3-a'], set: { translate: '12px 4px' } })
+    const a = run(n, 'objects.setArrange', { slideId: 'slide-2', id: 'h3-a', arrange: 'free', at: { x: 22, y: 24, w: 200, h: 40 } })
+    expect(find(a, 'h3-a').html!.style).toEqual({ position: 'absolute', left: '22px', top: '24px', width: '200px', height: '40px', margin: '0', 'box-sizing': 'border-box' })
+  })
+
   it('html.setCode changes an html block and a vector graphic, and checks what it is given', () => {
     const a = run(htmlDeck, 'html.setCode', { slideId: 'slide-2', id: 'html-2', html: 'Figure 1' })
     expect(find(a, 'html-2').type === 'html' && find(a, 'html-2').props).toMatchObject({ code: 'Figure 1' })
