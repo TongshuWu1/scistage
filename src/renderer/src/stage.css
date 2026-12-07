@@ -9,7 +9,9 @@
 .comp .text { white-space: pre-wrap; overflow-wrap: break-word; width: 100%; height: 100%; line-height: 1.3; }
 .comp .latex { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
 .comp .latex .katex-display { margin: 0; }
-.slide-number { position: absolute; right: 60px; bottom: 36px; font-size: 26px; color: var(--sc-muted, var(--deck-muted)); font-family: var(--sc-sans, 'Segoe UI', system-ui, sans-serif); pointer-events: none; }
+.slide-footer { pointer-events: none; font-family: var(--sc-sans, 'Segoe UI', system-ui, sans-serif); }
+.slide-footer .footer-text { position: absolute; left: 60px; bottom: 36px; max-width: 1400px; font-size: 22px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slide-number { position: absolute; right: 60px; bottom: 36px; font-size: 26px; line-height: 1.3; pointer-events: none; }
 
 /* ---- pictures and video ---- */
 .comp .media { position: relative; width: 100%; height: 100%; overflow: hidden; }
@@ -55,8 +57,6 @@
 .presenter { position: fixed; inset: 0; background: var(--show-black); cursor: none; }
 .presenter .comp .media video { cursor: pointer; }
 .presenter .rt a { cursor: pointer; }
-.presenter-hud { position: fixed; right: 12px; bottom: 6px; color: var(--show-hud); font: 11px/1.4 system-ui, 'Segoe UI', sans-serif; opacity: 0; transition: opacity .2s; }
-.presenter:hover .presenter-hud { opacity: 1; }
 .blank-screen { position: fixed; inset: 0; z-index: 5; background: var(--show-black); }
 .blank-screen[data-blank=white] { background: var(--show-white); }
 

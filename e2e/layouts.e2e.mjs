@@ -61,7 +61,7 @@ t.equal('adding it was one undo step', await undoTip(), 'Undo: Add slide')
 // ---------- the Layout panel
 await win.keyboard.press('Escape')
 t.equal('Layout panel: the six layouts, the slide\'s own one marked', [await panel().locator('.layout-grid button').count(), await panel().locator('.layout-grid button[aria-checked=true]').getAttribute('data-layout')], [6, 'two'])
-t.equal('Layout panel: above Background', await win.locator('.props .prop-panel').evaluateAll((els) => els.map((e) => e.dataset.panel).slice(0, 2)), ['slide.layout', 'slide.background'])
+t.equal('Layout panel: first in the Slide tab, above Section and Background', await win.locator('.props .prop-panel').evaluateAll((els) => els.map((e) => e.dataset.panel).slice(0, 3)), ['slide.layout', 'slide.section', 'slide.background'])
 await typeInto('title', 'Results')
 {
   // Words typed into an empty title are bold like its hint, on the slide and in the file.

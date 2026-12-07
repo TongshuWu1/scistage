@@ -332,3 +332,17 @@ export function IconToggle({ icon, on, title, shortcut, onClick, disabled }: { i
     </Tooltip>
   )
 }
+
+/** Two or three short choices side by side, as words. A choice can be unavailable, with a tooltip saying why. */
+export function ChoiceField<T extends string>({ value, options, onChange, label, disabled: off }: { value: T | null; options: { value: T; label: string; title?: string; disabled?: boolean }[]; onChange: (v: T) => void; label: string; disabled?: boolean }): React.JSX.Element {
+  const disabled = useDisabled(off)
+  return (
+    <div className="prop-seg words" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} title={o.title} disabled={disabled || o.disabled} onClick={() => o.value !== value && onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}

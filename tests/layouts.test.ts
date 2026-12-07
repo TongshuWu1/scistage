@@ -10,7 +10,7 @@ const idFor = (p: string): string => `${p}-new-${++n}`
 const texts = (s: Slide): Extract<Component, { type: 'text' }>[] => s.components.filter((c) => c.type === 'text')
 const byRole = (s: Slide, role: string) => texts(s).find((c) => c.role === role)
 const write = (s: Slide, role: string, words: string): Slide => ({ ...s, components: s.components.map((c) => (c.type === 'text' && c.role === role ? { ...c, props: { ...c.props, content: fromPlain(words) } } : c)) })
-const slideWith = (layout: (typeof SLIDE_LAYOUTS)[number]): Slide => ({ id: 's', background: { kind: 'theme' }, notes: '', layout, components: layoutComponents(layout, idFor) })
+const slideWith = (layout: (typeof SLIDE_LAYOUTS)[number]): Slide => ({ id: 's', background: { kind: 'theme' }, notes: '', layout, showFooter: true, components: layoutComponents(layout, idFor) })
 
 describe('slide layouts', () => {
   it('there is one for every id of the format, with the parts the spec lists', () => {
