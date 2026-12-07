@@ -44,8 +44,8 @@ describe('edit helpers', () => {
 
   it('updates one component by id', () => {
     const eq = sampleDeck.slides[0]!.components.find((c) => c.id === 'eq-1')!
-    const d = updateComponent(sampleDeck, 'slide-1', { ...eq, step: 5 })
-    expect(d.slides[0]!.components.find((c) => c.id === 'eq-1')!.step).toBe(5)
+    const d = updateComponent(sampleDeck, 'slide-1', { ...eq, name: 'Energy' })
+    expect(d.slides[0]!.components.find((c) => c.id === 'eq-1')!.name).toBe('Energy')
   })
 
   it('keeps at least one slide', () => {
@@ -71,7 +71,7 @@ describe('edit helpers', () => {
     const d = setLayout(sampleDeck, 'slide-1', 'eq-1', { x: 1, y: 2, w: 3, h: 4 })
     const eq = d.slides[0]!.components[1]!
     expect(boundsOf(eq)).toEqual({ x: 1, y: 2, w: 3, h: 4 })
-    expect(eq.step).toBe(1)
+    expect(eq.type).toBe('latex')
   })
 
   it('duplicates a slide with fresh ids and the same content', () => {

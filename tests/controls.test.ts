@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_CONTROLS, effectiveProgress, mergeControls, progressOf, sectionAt, sectionLabel, sectionsOf } from '@core/controls'
 import { addSlide, duplicateSlide, removeSlide } from '@core/edit'
-import { parseDeck, serializeDeck, type Deck } from '@core/schema'
+import { parseDeck, SCHEMA_VERSION, serializeDeck, type Deck } from '@core/schema'
 
 /** A deck whose slides carry these section markers (undefined = no marker). */
 function deckWith(markers: (string | undefined)[]): Deck {
@@ -15,14 +15,14 @@ describe('format 3', () => {
     for (const slideNumbers of [true, false]) {
       const r = parseDeck(JSON.stringify({ schemaVersion: 2, slideNumbers, slides: [{ id: 's1', components: [] }] }))
       if (!r.ok) throw new Error(r.error)
-      expect(r.deck.schemaVersion).toBe(3)
+      expect(r.deck.schemaVersion).toBe(SCHEMA_VERSION)
       expect(r.deck.footer).toEqual({ text: '', number: slideNumbers, color: 'theme:muted' })
       expect(r.deck.controls).toEqual(DEFAULT_CONTROLS)
       expect(r.deck.slides[0]!.showFooter).toBe(true)
       expect('section' in r.deck.slides[0]!).toBe(false)
       const written = JSON.parse(serializeDeck(r.deck))
       expect('slideNumbers' in written).toBe(false)
-      expect(written.schemaVersion).toBe(3)
+      expect(written.schemaVersion).toBe(SCHEMA_VERSION)
     }
   })
   it('opens format 1 the same way, with slide numbers on', () => {

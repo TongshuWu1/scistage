@@ -4,10 +4,12 @@ import { serializeDeck, type Component, type Deck, type Layout } from '@core/sch
 import { blankDeck, type SlideLayout } from '@core/sample'
 import { retryDelayMs, UNTITLED, type OpenResult, type PresInfo } from '@core/library'
 import { next, prev, maxStep, type Position } from '@core/steps'
+import { badgeOf, beatLength, changedPaths, clickCount, isVisibleAt, appearsOn, viewAt } from '@core/motion'
+import { StepStrip } from './components/StepStrip'
 import { commit, initHistory, redo, redoLabel, undo, undoLabel, type History } from '@core/history'
 import { boundsOf, intoGroup, moveBy, outOfGroup, setBounds, turn } from '@core/geometry'
 import type { AlignMode } from '@core/arrange'
-import { runCommand, type CommandId, type CommandOutcome, type ParamsOf, type ResultOf } from '@core/commands'
+import { runCommandAt, type CommandId, type CommandOutcome, type ParamsOf, type ResultOf } from '@core/commands'
 import { Component as ComponentSchema, normalizeRotation, SHAPES } from '@core/schema'
 import { cropFromBox, fitInsideSlide, uncroppedFrame } from '@core/assets'
 import { COLOR_LABELS, THEME_COLORS, themeRef } from '@core/theme'
@@ -66,6 +68,8 @@ function withText(c: Component, r: Committed): Component {
   return c.type === 'text' && c.props.autofit === 'grow' && r.height > 0 ? setBounds(next, { ...boundsOf(c), h: Math.max(20, Math.ceil(r.height + c.props.padding.t + c.props.padding.b)) }) : next
 }
 
+/** Set once the note "Text and style changes apply on every click" has been shown. */
+const EVERY_CLICK_KEY = 'scistage.everyClickTold'
 const MINI_KEY = 'scistage.miniToolbar'
 const LEFT_TAB_KEY = 'scistage.leftTab'
 /** How often the quick wheel was used on this computer. The right-click list stops pointing to it after three times. */
@@ -163,13 +167,21 @@ export function App(): React.JSX.Element {
   const [update, setUpdate] = useState<UpdateStatus>({ state: 'idle' })
   // The menu stores only what was clicked. Its items are built during render, so they
   // always act on the current selection and deck, never on a stale snapshot.
-  const [menu, setMenu] = useState<{ x: number; y: number; kind: 'object' | 'canvas' | 'layouts' | 'arrange' | 'shapes' } | { x: number; y: number; kind: 'slide'; slide: number } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; kind: 'object' | 'canvas' | 'layouts' | 'arrange' | 'shapes' } | { x: number; y: number; kind: 'slide'; slide: number } | { x: number; y: number; kind: 'click'; click: number } | null>(null)
   /** Sections folded in the slide list, by the id of their first slide. Not saved: only this window's view. */
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
   /** The "Start a section here" / "Rename section" dialog. */
   const [sectionAsk, setSectionAsk] = useState<{ slide: number; initial: string; rename: boolean } | null>(null)
   /** The custom controls editor is open. */
   const [skinOpen, setSkinOpen] = useState(false)
+  /** The click being edited on a slide (0 = Start). It belongs to one slide: on any other slide it counts as Start. */
+  const [edit, setEdit] = useState<{ slideId: string; click: number }>({ slideId: '', click: 0 })
+  /** Leave out the objects that are not on the slide at the click being edited, instead of drawing them faint. */
+  const [hideGhosts, setHideGhosts] = useState(false)
+  /** A click playing on the editor's slide, as a preview. */
+  const [playingClick, setPlayingClick] = useState<{ slideId: string; click: number; token: number } | null>(null)
+  /** The click whose chip the pointer is over: its objects are outlined. */
+  const [hoverClick, setHoverClick] = useState<number | null>(null)
   /** Objects copied inside the app, in slide coordinates. */
   const clipboard = useRef<Component[]>([])
 
@@ -177,7 +189,27 @@ export function App(): React.JSX.Element {
   const histRef = useRef(hist)
   histRef.current = hist
   const index = Math.min(slideIndex, deck.slides.length - 1)
-  const slide = deck.slides[index]!
+  /** The slide as it is saved. */
+  const realSlide = deck.slides[index]!
+  const editStep = edit.slideId === realSlide.id ? Math.min(edit.click, clickCount(realSlide)) : 0
+  /**
+   * The slide as the editor shows it: with a click selected, every object as it is after that click.
+   * Everything below reads this, and every change goes through `execute`, which sorts out what belongs
+   * to the click and what to the object on every click (runCommandAt).
+   */
+  const slide = useMemo(() => viewAt(realSlide, editStep), [realSlide, editStep])
+  const editAt = useRef({ slideId: realSlide.id, click: editStep })
+  editAt.current = { slideId: realSlide.id, click: editStep }
+  const ghostIds = useMemo(() => (editStep > 0 ? realSlide.components.filter((c) => !isVisibleAt(realSlide, c.id, editStep)).map((c) => c.id) : []), [realSlide, editStep])
+  // A click played as a preview ends by itself. (Hooks stay up here: further down the slide show returns early.)
+  const playingNow = playingClick && playingClick.slideId === realSlide.id && playingClick.click <= clickCount(realSlide) ? playingClick : null
+  const playLength = playingNow ? beatLength(realSlide, playingNow.click) : 0
+  const playToken = playingNow?.token ?? 0
+  useEffect(() => {
+    if (playToken === 0) return
+    const t = setTimeout(() => setPlayingClick(null), playLength + 250)
+    return () => clearTimeout(t)
+  }, [playToken, playLength])
   // "Scope" is what the user is editing: the slide's objects, or the children of the group they double-clicked into.
   // Groups can sit inside groups: double-click goes one level deeper, Esc one level up. scopePath is the chain, outermost first.
   const scopePath = groupPath(slide, enteredGroupId)
@@ -199,7 +231,7 @@ export function App(): React.JSX.Element {
   const execute = useCallback(<K extends CommandId>(id: K, params: ParamsOf<K>, opts: { source?: 'user' | 'ai' | 'script'; label?: string; key?: string | null } = {}): CommandOutcome<ResultOf<K>> => {
     // A version that is only being looked at cannot be changed.
     const viewing = previewRef.current
-    const r: CommandOutcome<ResultOf<K>> = viewing ? { ok: false, error: `Viewing ${viewing.entry.kind === 'manual' ? `V${viewing.entry.n}` : 'an automatic version'}. Restore it to edit.` } : runCommand(histRef.current.present, id, params)
+    const r: CommandOutcome<ResultOf<K>> = viewing ? { ok: false, error: `Viewing ${viewing.entry.kind === 'manual' ? `V${viewing.entry.n}` : 'an automatic version'}. Restore it to edit.` } : (runCommandAt(histRef.current.present, editAt.current, id, params) as CommandOutcome<ResultOf<K>>)
     if (!r.ok) {
       setStatus({ kind: viewing ? 'info' : 'error', text: r.error })
       return r
@@ -210,6 +242,20 @@ export function App(): React.JSX.Element {
     const joins = joinsGesture()
     const now = joins && key !== null && key === histRef.current.lastKey ? histRef.current.lastTime : Date.now()
     const next = commit(histRef.current, r.deck, key, now, opts.label ?? r.title)
+    // The first time a change made on a click lands on the object itself (words, font, style), say that it shows on every click.
+    const at = editAt.current
+    if (at.click > 0 && (id === 'objects.update' || id === 'objects.replace') && localStorage.getItem(EVERY_CLICK_KEY) === null) {
+      const before = histRef.current.present.slides.find((x) => x.id === at.slideId)
+      const after = r.deck.slides.find((x) => x.id === at.slideId)
+      const told = before?.components.some((c) => {
+        const now = after?.components.find((x) => x.id === c.id)
+        return now !== undefined && now !== c && appearsOn(before, c.id) < at.click && isVisibleAt(before, c.id, at.click) && changedPaths(c, now).some((p) => p.startsWith('props.'))
+      })
+      if (told) {
+        localStorage.setItem(EVERY_CLICK_KEY, '1')
+        setStatus({ kind: 'info', text: 'Text and style changes apply on every click.' })
+      }
+    }
     histRef.current = next
     setHist(next)
     return r
@@ -261,9 +307,10 @@ export function App(): React.JSX.Element {
   const deckToWrite = (): { deck: Deck; base: Deck; draft: string | null } => {
     const l = live.current
     const r = l.editingId ? peekActiveEditor() : null
-    const c = r ? l.items.find((x) => x.id === l.editingId) : undefined
+    // The objects as they are saved, not as a selected click shows them: words belong to the object on every click.
+    const c = r ? l.savedItems.find((x) => x.id === l.editingId) : undefined
     if (!r || !c) return { deck: l.deck, base: l.deck, draft: null }
-    return { deck: setScopeItems(l.deck, l.slideId, l.entered, replaceItems(l.items, [withText(c, r)])), base: l.deck, draft: JSON.stringify(r) }
+    return { deck: setScopeItems(l.deck, l.slideId, l.entered, replaceItems(l.savedItems, [withText(c, r)])), base: l.deck, draft: JSON.stringify(r) }
   }
 
   /** Write now. Resolves true when everything is on disk. */
@@ -641,6 +688,8 @@ export function App(): React.JSX.Element {
     // Only clamp at zero here: the deck may have just gained a slide in the same event.
     // The upper bound is applied where the index is read.
     setSlideIndex(Math.max(0, i))
+    // Every slide opens at Start.
+    setEdit({ slideId: '', click: 0 })
     setSelectedId(null)
     setEnteredGroupId(null)
     setTool(null)
@@ -1174,9 +1223,11 @@ export function App(): React.JSX.Element {
       // Leave the group, one level up, and keep it selected.
       setEnteredGroupId(scopePath.length > 1 ? scopePath[scopePath.length - 2]!.id : null)
       setSelectedId(entered)
-    } else setSelectedIds([])
+    } else if (selectedIds.length > 0) setSelectedIds([])
+    // With nothing else to leave, Esc goes back from a click to Start.
+    else if (editStep > 0) setEdit({ slideId: realSlide.id, click: 0 })
   }
-  const liveNow = { openShortcuts: () => setSheet('shortcuts'), pasteFromEvent, toggleLock, owner: hist.owner, view, pres, editingId, entered, slideId: slide.id, presenting, showRole: show?.role ?? null, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
+  const liveNow = { savedItems: scopeItems(realSlide, entered), openShortcuts: () => setSheet('shortcuts'), pasteFromEvent, toggleLock, owner: hist.owner, view, pres, editingId, entered, slideId: slide.id, presenting, showRole: show?.role ?? null, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
   const live = useRef(liveNow)
   live.current = liveNow
 
@@ -1514,6 +1565,36 @@ export function App(): React.JSX.Element {
     { label: 'Blank', onClick: () => insertSlide('blank') }
   ]
 
+  /** Select a click of this slide to edit (0 = Start). Open text is closed first, and what is selected stays selected. */
+  const pickClick = (click: number): void => {
+    if (editingId !== null) commitText()
+    setCroppingId(null)
+    setEnteredGroupId(null)
+    setEdit({ slideId: realSlide.id, click })
+  }
+  /** Play one click on the editor's slide, from the click before it. Nothing moves when the system asks for reduced motion. */
+  const playClickNow = (click: number): void => {
+    if (click < 1) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setStatus({ kind: 'info', text: 'Animations are turned off in the system settings, so the preview has nothing to play. The slide show still plays them.' })
+      return
+    }
+    if (editingId !== null) commitText()
+    setPlayingClick({ slideId: realSlide.id, click, token: Date.now() })
+  }
+  const clickMenu = (click: number): MenuItem[] => [
+    {
+      label: 'Insert click before',
+      onClick: () => {
+        const r = execute('beats.insert', { slideId: realSlide.id, at: click - 1 })
+        if (r.ok) pickClick(click)
+      }
+    },
+    { label: 'Play this click', icon: <Play size={14} />, onClick: () => playClickNow(click) },
+    // A click that only a "one by one" text box uses has nothing of its own to delete.
+    { label: 'Delete click', danger: true, separatorBefore: true, disabled: click > realSlide.beats.length, onClick: () => execute('beats.remove', { slideId: realSlide.id, click }) }
+  ]
+
   const editing: StageEditing = {
     selectedIds,
     enteredGroupId: entered,
@@ -1551,6 +1632,10 @@ export function App(): React.JSX.Element {
     croppingId,
     onCropApply: applyCrop,
     onCropCancel: () => setCroppingId(null),
+    ghostIds,
+    hideGhosts,
+    clickLabel: editStep > 0 ? `Click ${editStep} · changes happen on this click` : undefined,
+    markIds: hoverClick !== null ? (realSlide.beats[hoverClick - 1]?.items.map((i) => i.target) ?? []) : [],
     previewId,
     onPreviewEnd: () => setPreviewId(null),
     onRelink: preview ? undefined : (src) => void relink(src)
@@ -1845,6 +1930,7 @@ export function App(): React.JSX.Element {
           {leftTab === 'objects' ? (
             <ObjectsList
               items={slide.components}
+              badgeOf={(id) => badgeOf(realSlide, id)}
               selectedIds={selectedIds}
               enteredGroupId={entered}
               disabled={preview !== null}
@@ -1931,8 +2017,12 @@ export function App(): React.JSX.Element {
               <FormatBar comps={selectedItems} slides={deck.slides.map((x) => x.id)} onChange={(changed, key) => changeItems(changed, key)} />
             </div>
           )}
-          <div className="canvas-stage">
-            <Stage deck={deck} slide={slide} number={index + 1} step={null} editing={editing} />
+          <div className={'canvas-stage' + (editStep > 0 ? ' at-click' : '')}>
+            {playingNow ? (
+              <Stage key={playingNow.token} deck={deck} slide={realSlide} number={index + 1} step={playingNow.click} fromStep={playingNow.click - 1} stillVideos />
+            ) : (
+              <Stage deck={deck} slide={slide} number={index + 1} step={null} editing={editing} />
+            )}
             {hiddenHere.length > 0 && !preview && (
               <div className="hidden-chip" role="status">
                 {hiddenHere.length} hidden
@@ -1942,6 +2032,21 @@ export function App(): React.JSX.Element {
               </div>
             )}
           </div>
+          <StepStrip
+            slide={realSlide}
+            step={editStep}
+            disabled={preview !== null}
+            hideGhosts={hideGhosts}
+            onPick={pickClick}
+            onAdd={() => {
+              const r = execute('beats.insert', { slideId: realSlide.id })
+              if (r.ok) pickClick(r.result.click)
+            }}
+            onPlay={playClickNow}
+            onToggleGhosts={() => setHideGhosts((v) => !v)}
+            onHover={setHoverClick}
+            onMenu={(click, at) => setMenu({ x: at.x, y: at.y, kind: 'click', click })}
+          />
           <NotesPane
             value={slide.notes}
             onChange={(notes) => execute('slides.set', { slideId: slide.id, notes }, { key: `${slide.id}:notes`, label: 'Edit notes' })}
@@ -2069,6 +2174,8 @@ export function App(): React.JSX.Element {
           items={
             menu.kind === 'slide'
               ? slideMenu(menu.slide)
+              : menu.kind === 'click'
+                ? clickMenu(menu.click)
               : menu.kind === 'layouts'
                 ? layoutMenu
                 : menu.kind === 'arrange'

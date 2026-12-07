@@ -63,18 +63,16 @@ export function makeGroup(id: string, items: Component[]): GroupComponent {
     rotation: 0,
     locked: false,
     hidden: false,
-    // One click step for the whole group: it appears when its earliest member would have.
-    step: Math.min(...items.map((c) => c.step)),
-    children: items.map((c) => ({ ...moveBy(c, -box.x, -box.y), step: 0 }))
+    children: items.map((c) => moveBy(c, -box.x, -box.y))
   }
 }
 
 /**
- * The group's children, back in the coordinates the group itself is in. They take over its click step,
- * and a turned group hands its angle to each of them, so the slide looks the same.
+ * The group's children, back in the coordinates the group itself is in. A turned group
+ * hands its angle to each of them, so the slide looks the same. (When they appear is kept by settleMotion.)
  */
 export function groupChildren(g: GroupComponent): Component[] {
-  return g.children.map((c) => ({ ...outOfGroup(g, c), step: g.step }))
+  return g.children.map((c) => outOfGroup(g, c))
 }
 
 /** After children were edited: make the group's box fit them again without moving them on the slide. */
