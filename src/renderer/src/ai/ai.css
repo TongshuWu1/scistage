@@ -36,3 +36,17 @@
 
 .ai-confirm p { margin: 0 0 var(--sp-2); color: var(--text); line-height: 1.5; }
 .ai-confirm p.ai-hint { color: var(--text-muted); }
+
+/* Spec M2: "Claude wants to use a picture from your PC", and the folders Claude may always use. */
+.ui-dialog:has(.ai-consent) { width: min(520px, calc(100vw - 48px)); }
+.ai-consent { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ai-consent p { margin: 0; }
+.ai-consent .ai-file { color: var(--text); font: 600 14px var(--font-code); word-break: break-all; }
+.ai-consent .ai-folder { display: flex; align-items: flex-start; gap: var(--sp-2); color: var(--text-muted); font: 12px/1.45 var(--font-code); word-break: break-all; }
+.ai-consent .ai-folder svg { flex: none; margin-top: 2px; }
+.ai-consent .ai-hint { margin-top: var(--sp-2); }
+.ai-folders { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: var(--sp-1); }
+.ai-folders li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--text-muted); }
+.ai-folders li svg { flex: none; }
+.ai-folder-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font: 12px var(--font-code); }
+.ai-consent .ai-wait { margin: 0; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }

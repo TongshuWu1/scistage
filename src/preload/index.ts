@@ -104,6 +104,8 @@ const api = {
   mcpReconnect: () => ipcRenderer.invoke('mcp:reconnect'),
   mcpOpenBundle: () => ipcRenderer.invoke('mcp:openBundle'),
   mcpCopyCommand: () => ipcRenderer.invoke('mcp:copyCommand'),
+  mcpFolders: () => ipcRenderer.invoke('mcp:folders'),
+  mcpRemoveFolder: (folder: string) => ipcRenderer.invoke('mcp:removeFolder', folder),
   onMcpState: (cb: (s: unknown) => void) => {
     const fn = (_e: unknown, s: unknown): void => cb(s)
     ipcRenderer.on('mcp:state', fn)

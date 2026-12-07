@@ -561,6 +561,8 @@ if (!app.requestSingleInstanceLock()) {
       lookAt: printing.lookAt,
       setting: () => settings.aiAccess(),
       setSetting: (on) => settings.setAiAccess(on),
+      folders: () => settings.aiFolders(),
+      setFolders: (list) => settings.setAiFolders(list),
       onChange: () => undefined
     })
     mcp.start()

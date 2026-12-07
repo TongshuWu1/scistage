@@ -2,7 +2,7 @@
 // as Node), talks MCP over stdio to a real MCP client here, and edits the presentation open in the real app.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -46,7 +46,8 @@ const call = (client, name, args = {}) => client.callTool({ name, arguments: arg
 t.ok('the bridge was built', existsSync(bridge))
 t.ok('the Claude Desktop extension was built', existsSync(join(root, 'resources', 'mcp', 'scistage.mcpb')))
 
-const s = await launchApp({}, { library, userData })
+// The folder question gives up quickly here, so that the test of no answer is short.
+const s = await launchApp({ SCISTAGE_AI_CONSENT_MS: '6000' }, { library, userData })
 const { win } = s
 const file = join(library, 'Example presentation', 'Example presentation.scistage')
 const read = () => JSON.parse(readFileSync(file, 'utf8'))
@@ -55,7 +56,7 @@ const read = () => JSON.parse(readFileSync(file, 'utf8'))
 t.ok('off by default: no connection file', !existsSync(connection))
 const client = await newClient()
 const tools = (await client.listTools()).tools.map((x) => x.name)
-t.equal('the bridge lists the tools', tools, ['get_guide', 'get_deck', 'get_slide', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'create_presentation', 'select'])
+t.equal('the bridge lists the tools', tools, ['get_guide', 'get_deck', 'get_slide', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'create_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
 let r = await call(client, 'get_deck')
 t.ok('off: a call says SciStage is not reachable', r.isError && /not reachable/.test(textOf(r)), textOf(r))
 
@@ -69,6 +70,8 @@ await win.waitForTimeout(200)
 await win.screenshot({ path: join(outputDir, 'mcp-connect-on.png') })
 t.match('on: the Claude Code line', await win.locator('.ai-connect code').innerText(), /^claude mcp add --scope user scistage -e ELECTRON_RUN_AS_NODE=1 -- ".+" ".+scistage-mcp\.js"$/)
 t.ok('on: remembered in settings.json', await until(() => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')).aiAccess === true))
+t.equal('no allowed folders yet: says so', await win.locator('.ai-folders-empty').innerText(), 'None yet. Claude asks the first time it needs a picture from a folder.')
+await win.screenshot({ path: join(outputDir, 'm2-connect-empty.png') })
 await win.getByRole('button', { name: 'Done' }).click()
 
 // ---------- the wrong token is refused
@@ -201,6 +204,7 @@ r = await call(client, 'create_presentation', { title: 'Q-learning intro', theme
 t.ok('create_presentation: made and opened', !r.isError && json(r).open === true, textOf(r))
 t.ok('create_presentation: a new folder in the library', existsSync(join(library, 'Q-learning intro', 'Q-learning intro.scistage')))
 r = await call(client, 'create_presentation', { title: 'Q-learning intro' })
+const secondName = json(r).created
 t.ok('create_presentation: never overwrites, the second gets its own name', !r.isError && json(r).created !== 'Q-learning intro' && readdirSync(library).filter((n) => n.startsWith('Q-learning intro')).length === 2, textOf(r))
 r = await call(client, 'get_deck')
 t.equal('the new presentation is the open one', [json(r).title.startsWith('Q-learning intro'), json(r).theme], [true, 'Clean Light'])
@@ -220,6 +224,96 @@ await win.getByRole('menuitem', { name: /^Reconnect/ }).click()
 t.ok('Reconnect', await until(() => existsSync(connection)))
 r = await call(client, 'get_deck')
 t.ok('after Reconnect calls work again', !r.isError, textOf(r))
+
+// ---------- pictures and video (spec M2)
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+const secondDir = join(library, secondName)
+const deckNow = () => JSON.parse(readFileSync(join(secondDir, `${secondName}.scistage`), 'utf8'))
+const firstSlide = json(await call(client, 'get_deck')).slides[0].id
+const objectsNow = () => deckNow().slides[0].components
+r = await call(client, 'add_image', { slideId: firstSlide, data: PNG, mime: 'image/png', name: 'dot' })
+t.ok('add_image from data: added', !r.isError && /^assets\/[0-9a-f]{8}-dot\.png$/.test(json(r).src), textOf(r))
+const dot = json(r)
+t.ok('…copied into the presentation\'s assets', await until(() => existsSync(join(secondDir, dot.src))))
+t.ok('…and saved on the slide', await until(() => objectsNow().some((c) => c.id === dot.id && c.props.src === dot.src && c.name === 'dot')))
+const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" onload="alert(1)"><script>alert(2)</script><rect width="400" height="300" fill="#1f6feb"/><image href="https://example.com/x.png"/></svg>'
+r = await call(client, 'add_image', { slideId: firstSlide, data: Buffer.from(svg).toString('base64'), mime: 'image/svg+xml', name: 'diagram', box: { x: 100, y: 100, w: 400, h: 300 } })
+t.ok('add_image SVG: added, and says what was removed', !r.isError && /Removed from the SVG: 1 script, 1 event handler, 1 outside file/.test(textOf(r)), textOf(r))
+const svgFile = join(secondDir, json(r).src)
+t.ok('…the stored SVG has no script, handler or outside address', await until(() => existsSync(svgFile)) && !/script|onload|example\.com/.test(readFileSync(svgFile, 'utf8')))
+t.ok('…in the box given', await until(() => JSON.stringify(objectsNow().find((c) => c.id === json(r).id)?.layout) === JSON.stringify({ x: 100, y: 100, w: 400, h: 300 })))
+r = await call(client, 'add_image', { slideId: firstSlide, data: PNG, mime: 'image/jpeg' })
+t.ok('add_image: data that is not what mime says is refused', r.isError && /first bytes/.test(textOf(r)), textOf(r))
+
+const figures = mkdtempSync(join(tmpdir(), 'scistage-figures-'))
+const privateDir = mkdtempSync(join(tmpdir(), 'scistage-private-'))
+const extra = mkdtempSync(join(tmpdir(), 'scistage-extra-'))
+writeFileSync(join(figures, 'fig3_results.png'), Buffer.concat([Buffer.from(PNG, 'base64'), Buffer.from('fig3')]))
+writeFileSync(join(figures, 'photo.png'), Buffer.concat([Buffer.from(PNG, 'base64'), Buffer.from('x')]))
+writeFileSync(join(figures, 'clip.mp4'), readFileSync(join(root, 'e2e', 'fixtures', 'clip.mp4')))
+writeFileSync(join(privateDir, 'secret.png'), Buffer.from(PNG, 'base64'))
+writeFileSync(join(extra, 'more.png'), Buffer.from(PNG, 'base64'))
+const settings = () => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8'))
+/** Call a tool that asks the person, and answer with a button (or not at all). */
+async function asked(args, button, tool = 'add_image') {
+  const pending = call(client, tool, args)
+  const shown = await until(() => win.locator('.ai-consent').isVisible(), 8000)
+  if (shown && button) await win.getByRole('button', { name: button, exact: true }).click()
+  return { shown, r: await pending }
+}
+let a = await asked({ slideId: firstSlide, path: join(figures, 'fig3_results.png') }, null)
+t.ok('a new folder: SciStage asks', a.shown)
+t.ok('no answer: Claude is told to ask in the chat first', a.r.isError && /didn't answer\. Ask them in the chat first/.test(textOf(a.r)), textOf(a.r))
+t.equal('no answer: a note says Claude stopped waiting', await win.locator('.ui-toast').innerText(), 'Claude stopped waiting for fig3_results.png. Ask again in Claude.')
+t.ok('…and the question goes away', await until(async () => !(await win.locator('.ai-consent').isVisible())))
+const pending = call(client, 'add_image', { slideId: firstSlide, path: join(figures, 'fig3_results.png') })
+await until(() => win.locator('.ai-consent').isVisible(), 8000)
+await win.screenshot({ path: join(outputDir, 'm2-consent.png') })
+// Here Claude waits only 6 s, so the line counts down from the start (the 50 s wording is a unit test).
+t.match('the question says how long Claude waits', await win.locator('.ai-consent .ai-wait').innerText(), /^Claude stops waiting in [1-6] s$/)
+t.equal('the question names the file and its folder', [await win.locator('.ai-consent .ai-file').innerText(), await win.locator('.ai-consent .ai-folder').innerText()], ['fig3_results.png', `in ${figures}`])
+t.ok('the first focus is on Don\'t allow', await until(() => win.evaluate(() => document.activeElement?.textContent === 'Don’t allow')))
+await win.getByRole('button', { name: 'Allow this time', exact: true }).click()
+r = await pending
+t.ok('Allow this time: added', !r.isError && /fig3_results\.png$/.test(json(r).src), textOf(r))
+const fig = json(r)
+a = await asked({ slideId: firstSlide, path: join(figures, 'fig3_results.png') }, 'Always allow this folder')
+t.ok('the same folder again: asked again', a.shown && !a.r.isError, textOf(a.r))
+t.equal('Always: the folder is kept in settings.json', settings().aiFolders, [figures])
+let started = Date.now()
+r = await call(client, 'add_video', { slideId: firstSlide, path: join(figures, 'clip.mp4') })
+t.ok('an allowed folder: no question', !r.isError && !(await win.locator('.ai-consent').isVisible()) && Date.now() - started < 5000, textOf(r))
+t.ok('add_video: a video object', await until(() => objectsNow().some((c) => c.id === json(r).id && c.type === 'video')))
+r = await call(client, 'list_media', { folder: figures })
+t.equal('list_media: the pictures and videos in an allowed folder', !r.isError && json(r).files.map((f) => f.name), ['clip.mp4', 'fig3_results.png', 'photo.png'])
+r = await call(client, 'list_media', { folder: privateDir })
+t.ok('list_media: not a folder that was never allowed', r.isError && /has not allowed that folder/.test(textOf(r)), textOf(r))
+a = await asked({ slideId: firstSlide, path: join(privateDir, 'secret.png') }, 'Don’t allow')
+t.ok('Don\'t allow: Claude is told', a.shown && a.r.isError && textOf(a.r) === 'The person said no to that folder.', textOf(a.r))
+// Through an allowed folder and back out of it: the folder that counts is where the file really is.
+a = await asked({ slideId: firstSlide, path: join(figures, '..', privateDir.split(/[\\/]/).pop(), 'secret.png') }, 'Don’t allow')
+t.ok('".." does not get around the question', a.shown && a.r.isError, textOf(a.r))
+r = await call(client, 'add_image', { slideId: firstSlide, path: '\\\\server\\share\\fig.png' })
+t.ok('a network share is refused', r.isError && /network share/.test(textOf(r)), textOf(r))
+const figBox = objectsNow().find((c) => c.id === fig.id).layout
+r = await call(client, 'replace_media', { objectId: fig.id, path: join(figures, 'photo.png') })
+t.ok('replace_media: new file, same box', !r.isError && (await until(() => { const c = objectsNow().find((x) => x.id === fig.id); return c.props.src === json(r).src && /photo\.png$/.test(c.props.src) && JSON.stringify(c.layout) === JSON.stringify(figBox) })), textOf(r))
+a = await asked({ slideId: firstSlide, path: join(extra, 'more.png') }, 'Always allow this folder')
+t.ok('a second folder, always allowed', !a.r.isError, textOf(a.r))
+
+await win.locator('.ai-chip').click()
+await win.getByRole('menuitem', { name: /^AI activity/ }).click()
+t.equal('AI activity: each picture is one step', (await win.locator('.ai-activity li .ai-label').allInnerTexts()).slice(0, 3), ['add picture more', 'replace picture fig3_results', 'add video clip'])
+await win.getByRole('button', { name: 'Close', exact: true }).click()
+await s.menu('aiConnect')
+await win.waitForSelector('.ai-folders')
+t.equal('Connect: lists the allowed folders', await win.locator('.ai-folders .ai-folder-path').allInnerTexts(), [figures, extra])
+await win.screenshot({ path: join(outputDir, 'm2-connect-folders.png') })
+await win.locator('.ai-folders li').first().getByRole('button', { name: 'Remove' }).click()
+t.ok('Remove: gone from the list and from settings.json', await until(async () => (await win.locator('.ai-folders .ai-folder-path').allInnerTexts()).join() === extra && settings().aiFolders.join() === extra))
+await win.getByRole('button', { name: 'Done', exact: true }).click()
+a = await asked({ slideId: firstSlide, path: join(figures, 'photo.png') }, 'Don’t allow')
+t.ok('a removed folder is asked about again', a.shown && a.r.isError, textOf(a.r))
 
 await client.close()
 t.equal('no errors in the page', s.errors, [])
