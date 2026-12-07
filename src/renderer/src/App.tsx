@@ -478,7 +478,13 @@ export function App(): React.JSX.Element {
       setStatus({ kind: 'info', text: 'Exporting…' })
       const deck = live.current.deck
       // An imported HTML deck is exported as the deck's own page (spec I 9): its slides drawn as markup here, by the editor's own components.
-      const slides = deck.styles ? deck.slides.map((s) => ({ id: s.id, markup: staticSlideMarkup(deck, s) })) : undefined
+      // If that ever fails, the export falls back to the earlier player rather than failing.
+      let slides: { id: string; markup: string }[] | undefined
+      try {
+        slides = deck.styles ? deck.slides.map((s) => ({ id: s.id, markup: staticSlideMarkup(deck, s) })) : undefined
+      } catch (e) {
+        console.warn('static slide markup failed; exporting with the earlier player', e)
+      }
       void window.scistage.exportHtml(serializeDeck(deck), slides).then((r) => {
         if (r.ok) {
           const size = r.bytes >= 1024 * 1024 ? `${(r.bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(r.bytes / 1024))} KB`
