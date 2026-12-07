@@ -304,6 +304,15 @@ function buildMenu(): void {
         { type: 'separator' },
         { label: 'Properties', enabled: editing, click: act('toggleProperties') },
         { label: 'Versions', enabled: editing, click: act('versions') },
+        {
+          label: 'Mini Toolbar',
+          type: 'checkbox',
+          checked: appearance?.miniToolbar() ?? true,
+          click: (item) => {
+            appearance?.setMiniToolbar(item.checked)
+            act(item.checked ? 'miniToolbarOn' : 'miniToolbarOff')()
+          }
+        },
         { type: 'separator' },
         { role: 'togglefullscreen' },
         ...(app.isPackaged ? [] : ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[]))

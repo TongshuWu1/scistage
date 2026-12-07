@@ -31,7 +31,7 @@ export type UpdateStatus =
   | { state: 'error'; message: string }
 
 export type MenuAction =
-  | 'new' | 'open' | 'home' | 'saveCopy' | 'saveVersion' | 'versions' | 'toggleProperties' | 'exportHtml' | 'exportPdf' | 'exportPng'
+  | 'new' | 'open' | 'home' | 'saveCopy' | 'saveVersion' | 'versions' | 'toggleProperties' | 'miniToolbarOn' | 'miniToolbarOff' | 'exportHtml' | 'exportPdf' | 'exportPng'
   | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete' | 'bringFront' | 'sendBack'
   | 'selectAll' | 'bringForward' | 'sendBackward' | 'group' | 'ungroup'
   | 'alignLeft' | 'alignCenter' | 'alignRight' | 'alignTop' | 'alignMiddle' | 'alignBottom' | 'distributeH' | 'distributeV'

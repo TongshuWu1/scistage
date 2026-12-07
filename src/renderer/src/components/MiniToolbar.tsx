@@ -1,0 +1,160 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import { AlignStartVertical, Bold, CopyPlus, Crop, Ellipsis, Group, PaintBucket, Play, Replace, Scissors, Square, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2, Type, Ungroup, type LucideIcon } from 'lucide-react'
+import { sharedValue } from '@core/paths'
+import { contentAfterBoxChange } from '@core/richtext'
+import type { Component } from '@core/schema'
+import { resolveColor } from '@core/theme'
+import type { PropsCtx } from '../properties/types'
+import { Icon, IconButton } from '../ui'
+import { ColorPicker } from './ColorPicker'
+import { useTheme } from './Theme'
+
+type TextLike = Extract<Component, { type: 'text' | 'shape' }>
+const SIZES = [18, 20, 24, 28, 32, 36, 40, 48, 60, 72, 84, 96, 120]
+const ALIGN_ICONS: Record<string, LucideIcon> = { left: TextAlignStart, center: TextAlignCenter, right: TextAlignEnd }
+const NEXT_ALIGN: Record<string, 'left' | 'center' | 'right'> = { left: 'center', center: 'right', right: 'left' }
+const GAP = 12
+
+const shared = <T,>(list: Component[], path: string): T | null => {
+  const v = sharedValue(list, path)
+  return v.mixed || v.value === undefined ? null : (v.value as T)
+}
+const keyOf = (list: Component[], what: string): string => `${list.map((c) => c.id).join(',')}:${what}`
+
+/**
+ * The small bar that floats above the selection with the few things done most often to it.
+ * Everything in it is also in the Properties dock and the right-click list, and runs the same commands.
+ * It is drawn over the window (not inside the slide), so the slide's zoom does not change its size.
+ */
+export function MiniToolbar(props: {
+  ctx: PropsCtx
+  /** Open the right-click list at this point of the window. */
+  onMore: (x: number, y: number) => void
+  /** Open a submenu-like list (align and distribute) under a button. */
+  onAlignMenu: (x: number, y: number) => void
+  /** Show the Media tab of the Properties dock (for trimming a video). */
+  onShowMedia: () => void
+}): React.JSX.Element | null {
+  const { ctx } = props
+  const theme = useTheme()
+  const bar = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
+  const [, redraw] = useState(0)
+
+  // Above the selection, or below it when there is no room. Measured after every draw, because the selection moves with the deck.
+  useLayoutEffect(() => {
+    const el = bar.current
+    const area = document.querySelector('main.canvas')?.getBoundingClientRect()
+    const boxes = [...document.querySelectorAll('main.canvas .overlay .selection')].map((s) => s.getBoundingClientRect())
+    if (!el || !area || boxes.length === 0) return setPos((old) => (old === null ? old : null))
+    const left = Math.min(...boxes.map((b) => b.left))
+    const right = Math.max(...boxes.map((b) => b.right))
+    const top = Math.min(...boxes.map((b) => b.top))
+    const bottom = Math.max(...boxes.map((b) => b.bottom))
+    const { width: w, height: h } = el.getBoundingClientRect()
+    const above = top - GAP - h
+    const y = above >= area.top + 4 ? above : bottom + GAP + h <= area.bottom - 4 ? bottom + GAP : Math.max(area.top + 4, above)
+    const x = Math.min(Math.max((left + right) / 2 - w / 2, area.left + 4), area.right - w - 4)
+    setPos((old) => (old && Math.abs(old.left - x) < 0.5 && Math.abs(old.top - y) < 0.5 ? old : { left: Math.round(x), top: Math.round(y) }))
+  })
+  // The window or the panels beside the slide changed size: measure again.
+  useLayoutEffect(() => {
+    const area = document.querySelector('main.canvas')
+    if (!area) return
+    const ro = new ResizeObserver(() => redraw((n) => n + 1))
+    ro.observe(area)
+    return () => ro.disconnect()
+  }, [])
+
+  const items = ctx.items
+  if (items.length === 0) return null
+  const one = items.length === 1 ? items[0]! : null
+  const texts = items.filter((c): c is TextLike => c.type === 'text' || c.type === 'shape')
+  const allText = texts.length === items.length
+  const shapes = items.filter((c) => c.type === 'shape')
+  const setBox = (patch: Record<string, unknown>, what: string): void =>
+    ctx.replace(texts.map((c) => ({ ...c, props: { ...c.props, ...patch, content: contentAfterBoxChange(c.props.content, Object.keys(patch)) } }) as Component), keyOf(texts, what))
+  const under = (e: React.MouseEvent): [number, number] => {
+    const b = e.currentTarget.getBoundingClientRect()
+    return [Math.round(b.left), Math.round(b.bottom + 4)]
+  }
+
+  const fill = shared<string>(shapes, 'props.fill')
+  const color = shared<string>(texts, 'props.color')
+  const bold = shared<boolean>(texts, 'props.bold') === true
+  const size = shared<number>(texts, 'props.fontSize')
+  const alignNow = shared<'left' | 'center' | 'right'>(texts, 'props.align')
+  const sizes = size !== null && !SIZES.includes(size) ? [...SIZES, size].sort((a, b) => a - b) : SIZES
+  const swatch = (v: string | null): React.CSSProperties => ({ background: v === null ? 'transparent' : resolveColor(v, theme) })
+
+  return (
+    <div ref={bar} className="mini-toolbar" role="toolbar" aria-label="Quick actions for the selection" style={pos ? { left: pos.left, top: pos.top } : { left: 0, top: 0, visibility: 'hidden' }} onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+      {allText && shapes.length === items.length && (
+        <ColorPicker className="ui-btn icon-only mini-color" title="Fill color" value={fill} onChange={(v) => ctx.update(shapes, [{ path: 'props.fill', value: v }], keyOf(shapes, 'props.fill'))} onClear={() => ctx.update(shapes, [{ path: 'props.fill', value: 'transparent' }], keyOf(shapes, 'props.fill'))}>
+          <Icon of={PaintBucket} />
+          <span className="mini-swatch" style={swatch(fill)} />
+        </ColorPicker>
+      )}
+      {allText && (
+        <>
+          <ColorPicker className="ui-btn icon-only mini-color" title="Text color" value={color} onChange={(v) => setBox({ color: v }, 'color')}>
+            <Icon of={Type} />
+            <span className="mini-swatch" style={swatch(color)} />
+          </ColorPicker>
+          <IconButton label="Bold" shortcut="Ctrl+B" selected={bold} aria-pressed={bold} icon={<Icon of={Bold} />} onClick={() => setBox({ bold: !bold }, 'bold')} />
+          <select className="mini-size" title="Font size" aria-label="Font size" value={size ?? ''} onChange={(e) => setBox({ fontSize: Number(e.target.value) }, 'size')} onKeyDown={(e) => e.stopPropagation()}>
+            <option value="" hidden />
+            {sizes.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+          {shapes.length === 0 && (
+            <IconButton
+              label={alignNow ? `Text is ${alignNow === 'left' ? 'left-aligned' : alignNow === 'center' ? 'centered' : 'right-aligned'}. Click to change.` : 'Text alignment'}
+              icon={<Icon of={ALIGN_ICONS[alignNow ?? 'left']!} />}
+              onClick={() => {
+                setBox({ align: NEXT_ALIGN[alignNow ?? 'right']! }, 'align')
+              }}
+            />
+          )}
+        </>
+      )}
+      {one?.type === 'image' && (
+        <>
+          <IconButton label="Crop" selected={ctx.media.cropping} icon={<Icon of={Crop} />} onClick={ctx.media.startCrop} />
+          <IconButton label="Replace image…" icon={<Icon of={Replace} />} onClick={ctx.media.replace} />
+          <ColorPicker
+            className="ui-btn icon-only mini-color"
+            title="Border color"
+            value={one.props.border.color}
+            // A border nobody can see is no border: choosing a colour gives it a width.
+            onChange={(v) => ctx.update([one], [{ path: 'props.border.color', value: v }, ...(one.props.border.width === 0 ? [{ path: 'props.border.width', value: 4 }] : [])], keyOf([one], 'props.border.color'))}
+            onClear={() => ctx.update([one], [{ path: 'props.border.width', value: 0 }], keyOf([one], 'props.border.width'))}
+          >
+            <Icon of={Square} />
+            <span className="mini-swatch" style={swatch(one.props.border.width === 0 ? null : one.props.border.color)} />
+          </ColorPicker>
+        </>
+      )}
+      {one?.type === 'video' && (
+        <>
+          <IconButton label={ctx.media.previewing ? 'Stop preview' : 'Play preview'} selected={ctx.media.previewing} icon={<Icon of={ctx.media.previewing ? Square : Play} />} onClick={ctx.media.togglePreview} />
+          <IconButton label="Trim…" icon={<Icon of={Scissors} />} onClick={props.onShowMedia} />
+        </>
+      )}
+      {items.length >= 2 && (
+        <>
+          <IconButton label="Align and distribute" icon={<Icon of={AlignStartVertical} />} onClick={(e) => props.onAlignMenu(...under(e))} />
+          {!ctx.inGroup && <IconButton label="Group" shortcut="Ctrl+G" icon={<Icon of={Group} />} onClick={ctx.act.group} />}
+        </>
+      )}
+      {one?.type === 'group' && !ctx.inGroup && <IconButton label="Ungroup" shortcut="Ctrl+Shift+G" icon={<Icon of={Ungroup} />} onClick={ctx.act.ungroup} />}
+      <span className="mini-sep" />
+      <IconButton label="Duplicate" shortcut="Ctrl+D" icon={<Icon of={CopyPlus} />} onClick={ctx.act.duplicate} />
+      <IconButton label="Delete" shortcut="Del" className="danger" icon={<Icon of={Trash2} />} onClick={ctx.act.remove} />
+      <IconButton label="More" icon={<Icon of={Ellipsis} />} onClick={(e) => props.onMore(...under(e))} />
+    </div>
+  )
+}

@@ -130,7 +130,7 @@ export interface Locked {
  * The Properties side of the right dock: a rail of tabs, the selected object's name, a search
  * box, and the panels of the current tab. Which panels exist is decided by registry.ts.
  */
-export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: { ctx: PropsCtx; locked?: Locked | null; panels?: PanelDef[]; initialTab?: TabId; /** Asks for a page tab from outside (the Design button); a new token asks again. */ show?: { tab: 'slide' | 'deck'; token: number } }): React.JSX.Element {
+export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: { ctx: PropsCtx; locked?: Locked | null; panels?: PanelDef[]; initialTab?: TabId; /** Asks for a tab from outside (the Design button, Trim in the mini toolbar); a new token asks again. */ show?: { tab: TabId; token: number } }): React.JSX.Element {
   const [query, setQuery] = useState('')
   /** The tab the user chose for objects, and a look at Slide or Presentation while something is selected. */
   const [objectTab, setObjectTab] = useState<TabId | null>(initialTab && initialTab !== 'slide' && initialTab !== 'deck' ? initialTab : null)
@@ -141,7 +141,8 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
   useEffect(() => setPeek(null), [ids])
   useEffect(() => {
     if (!show || show.token === 0) return
-    setPageTab(show.tab)
+    if (show.tab === 'slide' || show.tab === 'deck') setPageTab(show.tab)
+    else setObjectTab(show.tab)
     setPeek(null)
     // Only when asked again.
     // eslint-disable-next-line react-hooks/exhaustive-deps

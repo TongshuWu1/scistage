@@ -22,12 +22,14 @@ export const resolveTheme = (choice: Appearance, systemIsDark: boolean): Resolve
 export const WINDOW_BACKGROUND: Record<ResolvedTheme, string> = { light: '#eceef2', dark: '#121417' }
 
 /** Reads the settings file's text. Anything unreadable or unknown gives the default. */
-export function parseSettings(text: string | null): { appearance: Appearance } {
+export function parseSettings(text: string | null): { appearance: Appearance; miniToolbar: boolean } {
   try {
     const raw: unknown = text ? JSON.parse(text) : null
     const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>)['appearance'] : undefined
-    return { appearance: isAppearance(a) ? a : DEFAULT_APPEARANCE }
+    // The mini toolbar is on unless it was switched off.
+    const mini = raw && typeof raw === 'object' ? (raw as Record<string, unknown>)['miniToolbar'] !== false : true
+    return { appearance: isAppearance(a) ? a : DEFAULT_APPEARANCE, miniToolbar: mini }
   } catch {
-    return { appearance: DEFAULT_APPEARANCE }
+    return { appearance: DEFAULT_APPEARANCE, miniToolbar: true }
   }
 }

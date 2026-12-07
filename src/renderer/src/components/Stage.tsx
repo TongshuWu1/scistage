@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import katex from 'katex'
 import { SHAPES, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 import { isVisible } from '@core/steps'
@@ -35,6 +35,8 @@ export interface StageEditing {
   /** The in-box text editor closed. */
   onCommitText: (id: string, result: Committed) => void
   onContextMenu: (e: React.MouseEvent, onObject: boolean) => void
+  /** Something is being dragged, resized, drawn or rubber-banded on the slide (true), or that ended (false). */
+  onBusy?: (busy: boolean) => void
   /** Image being cropped, if any. */
   croppingId: string | null
   /** Crop finished: box is the part to keep, frame is where the whole picture sits. */
@@ -92,6 +94,9 @@ export function Stage(props: {
   const [drag, setDrag] = useState<Drag | null>(null)
   const [marquee, setMarquee] = useState<Rubber | null>(null)
   const [drawing, setDrawing] = useState<Rubber | null>(null)
+  const busy = drag !== null || marquee !== null || drawing !== null
+  const onBusy = editing?.onBusy
+  useEffect(() => onBusy?.(busy), [busy, onBusy])
 
   useLayoutEffect(() => {
     const el = outer.current

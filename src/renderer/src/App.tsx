@@ -20,7 +20,8 @@ import { AudienceView, PresenterView, usePresentKeys } from './components/Presen
 import { Stage, type Drawn, type StageEditing, type Tool } from './components/Stage'
 import { Dock, storedDockWidth, type DockTab } from './properties/Dock'
 import { Properties } from './properties/Properties'
-import type { MediaActions, PropsCtx } from './properties/types'
+import type { MediaActions, PropsCtx, TabId } from './properties/types'
+import { MiniToolbar } from './components/MiniToolbar'
 import { captureVideoFrame, measureMedia } from './mediaTools'
 import { activeEditor, commitActiveEditor, onEditorChange, peekActiveEditor, RichEditor, type Committed } from './components/RichEditor'
 import { clearMark } from '@core/richtext'
@@ -51,6 +52,7 @@ function withText(c: Component, r: Committed): Component {
   return c.type === 'text' && c.props.autofit === 'grow' && r.height > 0 ? setBounds(next, { ...boundsOf(c), h: Math.max(20, Math.ceil(r.height)) }) : next
 }
 
+const MINI_KEY = 'scistage.miniToolbar'
 /** How often the quick wheel was used on this computer. The right-click list stops pointing to it after three times. */
 const WHEEL_KEY = 'scistage.wheel.uses'
 const wheelUses = (): number => Number(localStorage.getItem(WHEEL_KEY)) || 0
@@ -102,7 +104,11 @@ export function App(): React.JSX.Element {
   const setSelectedId = (id: string | null): void => setSelectedIds(id ? [id] : [])
   const [focusToken, setFocusToken] = useState(0)
   /** The Design button asks the Properties dock for its Presentation tab. */
-  const [showPage, setShowPage] = useState<{ tab: 'slide' | 'deck'; token: number }>({ tab: 'deck', token: 0 })
+  const [showPage, setShowPage] = useState<{ tab: TabId; token: number }>({ tab: 'deck', token: 0 })
+  /** Something is being dragged on the slide: the mini toolbar stays out of the way. */
+  const [stageBusy, setStageBusy] = useState(false)
+  /** View > Mini Toolbar. */
+  const [miniOn, setMiniOn] = useState(() => localStorage.getItem(MINI_KEY) !== 'off')
   const [croppingId, setCroppingId] = useState<string | null>(null)
   const [previewId, setPreviewId] = useState<string | null>(null)
   const [dropping, setDropping] = useState(false)
@@ -930,6 +936,8 @@ export function App(): React.JSX.Element {
     saveCopy: () => saveCopy('ask'),
     saveVersion: () => saveVersion(),
     versions: toggleVersions,
+    miniToolbarOn: () => (localStorage.setItem(MINI_KEY, 'on'), setMiniOn(true)),
+    miniToolbarOff: () => (localStorage.setItem(MINI_KEY, 'off'), setMiniOn(false)),
     toggleProperties: () => {
       if (dockOpen && dockTab === 'properties') return setDockOpen(false)
       setDockOpen(true)
@@ -1228,6 +1236,7 @@ export function App(): React.JSX.Element {
       const next = withText(c, r)
       if (JSON.stringify(next) !== JSON.stringify(c)) changeItems([next])
     },
+    onBusy: setStageBusy,
     onContextMenu: (e, onObject) => {
       e.preventDefault()
       setMenu({ x: e.clientX, y: e.clientY, kind: onObject ? 'object' : 'canvas' })
@@ -1467,12 +1476,6 @@ export function App(): React.JSX.Element {
           <IconChevron />
         </Button>
       </header>
-      {/* The text format row is always there, with its controls greyed out when no text is selected.
-          Showing it only for text made the slide jump down on the first click of a double-click,
-          so the second click missed the text box. */}
-      <div className="toolbar format-row" role="toolbar" aria-label="Text format">
-        <FormatBar comps={selectedItems} slides={deck.slides.map((x) => x.id)} onChange={(changed, key) => changeItems(changed, key)} />
-      </div>
 
       <UpdateBanner status={update} onDismiss={() => setUpdate({ state: 'idle' })} />
       {preview && (
@@ -1548,6 +1551,14 @@ export function App(): React.JSX.Element {
             void insertFrom(window.scistage.importDropped(files))
           }}
         >
+          {/* The text format row shows only while a text box is open. It floats in room that is always kept
+              above the slide, so the slide never jumps when it comes and goes (a jump on the first click
+              of a double-click used to make the second click miss the box). */}
+          {editingId !== null && (
+            <div className="toolbar format-row" role="toolbar" aria-label="Text format">
+              <FormatBar comps={selectedItems} slides={deck.slides.map((x) => x.id)} onChange={(changed, key) => changeItems(changed, key)} />
+            </div>
+          )}
           <div className="canvas-stage">
             <Stage deck={deck} slide={slide} number={index + 1} step={null} editing={editing} />
           </div>
@@ -1602,6 +1613,19 @@ export function App(): React.JSX.Element {
       )}
       {dialogs}
 
+      {miniOn && selectedItems.length > 0 && !stageBusy && editingId === null && croppingId === null && tool === null && !preview && (
+        <MiniToolbar
+          ctx={propsCtx}
+          onMore={(x, y) => setMenu({ x, y, kind: 'object' })}
+          onAlignMenu={(x, y) => setMenu({ x, y, kind: 'arrange' })}
+          onShowMedia={() => {
+            setDockOpen(true)
+            setDockTab('properties')
+            setDockDot(false)
+            setShowPage((p) => ({ tab: 'media', token: p.token + 1 }))
+          }}
+        />
+      )}
       {menu && (
         <ContextMenu
           x={menu.x}

@@ -73,8 +73,19 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .thumb .stage-outer { pointer-events: none; }
 .thumb .step-badge { display: none; }
 .thumb a { pointer-events: none; }
-.canvas { padding: var(--sp-6) var(--sp-6) var(--sp-3); min-width: 0; min-height: 0; background: var(--bg-app); display: flex; flex-direction: column; }
+.canvas { position: relative; padding: 52px var(--sp-6) var(--sp-3); min-width: 0; min-height: 0; background: var(--bg-app); display: flex; flex-direction: column; }
 .canvas-stage { flex: 1; min-height: 0; }
+/* The text format row floats in the room above the slide, only while text is being typed. */
+.canvas > .toolbar.format-row { position: absolute; z-index: 20; top: 6px; left: 50%; translate: -50% 0; width: max-content; max-width: calc(100% - 16px); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-pop); animation: ui-menu-in var(--t-fast); }
+/* The mini toolbar above the selection. */
+.mini-toolbar { position: fixed; z-index: 40; display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); box-shadow: var(--shadow-pop); animation: ui-menu-in var(--t-fast); }
+.mini-toolbar .ui-btn.danger { color: var(--danger); }
+.mini-toolbar .mini-sep { width: 1px; height: 18px; margin: 0 3px; background: var(--border); }
+.mini-color { position: relative; flex-direction: column; gap: 1px; width: var(--h-control); padding: 0; }
+.mini-color svg { width: 15px; height: 15px; }
+.mini-swatch { width: 16px; height: 4px; border-radius: 1px; box-shadow: 0 0 0 1px var(--border-control); }
+.mini-size { height: var(--h-control); padding: 0 2px 0 6px; border: 1px solid transparent; border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); font: 500 12px var(--font-ui); font-variant-numeric: tabular-nums; cursor: pointer; }
+.mini-size:hover { border-color: var(--border-control); }
 .canvas-stage .stage { box-shadow: var(--shadow-slide); }
 .canvas.drop-target { outline: 2px dashed var(--accent); outline-offset: -8px; }
 .notes-pane { flex: none; margin-top: var(--sp-3); display: flex; flex-direction: column; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
