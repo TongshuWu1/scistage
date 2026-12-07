@@ -271,6 +271,47 @@
     })
 
   /**
+   * Spec I4: the CSS transitions running inside slide i right after a press, by element path, so the
+   * importer can tell how an element came in (fade, rise). Looked at twice (next frames, then a moment
+   * later, for decks that add their class from a timer); the first sight of an element wins.
+   */
+  ss.transitions = (i) =>
+    new Promise((resolve) => {
+      const slide = ss.els[i]
+      const out = {}
+      if (!slide) return resolve(out)
+      const KEEP = ['opacity', 'transform', 'translate']
+      const look = () => {
+        const seen = {}
+        for (const a of document.getAnimations()) {
+          if (typeof CSSTransition === 'undefined' || !(a instanceof CSSTransition)) continue
+          const el = a.effect && a.effect.target
+          if (!el || !(el instanceof Element) || !slide.contains(el)) continue
+          const path = el === slide ? '' : pathOf(slide, el)
+          if (out[path]) continue
+          const t = a.effect.getTiming()
+          const ms = typeof t.duration === 'number' ? t.duration : 0
+          const kf = a.effect.getKeyframes()
+          const r = (seen[path] = seen[path] || { props: [], ms: 0, delay: 0, ease: 'ease', from: {}, to: {} })
+          const prop = a.transitionProperty
+          if (!r.props.includes(prop)) r.props.push(prop)
+          if (ms >= r.ms) { r.ms = ms; r.delay = t.delay || 0; r.ease = t.easing || 'ease' }
+          if (KEEP.includes(prop) && kf.length >= 2) {
+            const first = kf[0][prop]
+            const last = kf[kf.length - 1][prop]
+            if (first !== undefined) r.from[prop] = String(first)
+            if (last !== undefined) r.to[prop] = String(last)
+          }
+        }
+        Object.assign(out, seen)
+      }
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        look()
+        setTimeout(() => { look(); resolve(out) }, 150)
+      }))
+    })
+
+  /**
    * For the screenshot only: hide what is fixed on the window outside slide i (counters, progress bars,
    * key hints), which an import turns into SciStage's own controls. showChrome() puts it back.
    */

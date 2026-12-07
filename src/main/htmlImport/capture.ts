@@ -34,7 +34,8 @@ import {
   type ElementState,
   type FrameElement,
   type ImportReport,
-  type StepDiff
+  type StepDiff,
+  type TransitionRan
 } from '../../core/htmlCapture'
 import { mapUrls, rewriteDeckCss, rewriteUnits } from '../../core/css'
 import PAGE_SCRIPT from './page.js?raw'
@@ -366,7 +367,11 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
       let dead = 0
       for (let p = 0; p < MAX_PRESSES * n; p++) {
         await press(h, driven)
-        await quiet()
+        // How things came in (spec I 8), read while the transitions run, alongside the wait for them to end.
+        const [ran] = await Promise.all([
+          h.js<string>(`window.__ss.transitions(${at}).then((r) => JSON.stringify(r))`).then((t) => JSON.parse(t) as Record<string, TransitionRan>).catch((): Record<string, TransitionRan> => ({})),
+          quiet()
+        ])
         const now = await current()
         if (now !== at && now >= 0) {
           at = now
@@ -379,6 +384,9 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
         const d = diffStates(before, after)
         before = after
         if (isStep(d)) {
+          // Only for what the press showed or hid: a transition elsewhere (a hover, a clock) says nothing.
+          const mine = Object.fromEntries(Object.entries(ran).filter(([path]) => d.shown.includes(path) || d.hidden.includes(path)))
+          if (Object.keys(mine).length > 0) d.ran = mine
           steps[at]!.push(d)
           dead = 0
         } else if (++dead >= DEAD_PRESSES) break

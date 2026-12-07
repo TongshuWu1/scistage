@@ -21,6 +21,9 @@
   .later { visibility: hidden; }
   .later.shown { visibility: visible; }
   .pill { display: inline-block; padding: .4rem 1rem; border-radius: 999px; background: #1d4ed8; }
+  /* It rises in: the importer reads this transition (spec I4) and makes it a rise. */
+  .pill.later { opacity: 0; transform: translateY(20px); transition: opacity .4s ease-out, transform .4s ease-out; }
+  .pill.later.shown { opacity: 1; transform: none; }
   @media (max-width: 400px) { h1 { font-size: 1rem; } }
   @media print { h1 { color: #000; } }
 </style>
