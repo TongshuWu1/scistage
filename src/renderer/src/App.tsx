@@ -213,7 +213,7 @@ export function App(): React.JSX.Element {
   const ghostIds = useMemo(() => (editStep > 0 ? realSlide.components.filter((c) => !isVisibleAt(realSlide, c.id, editStep)).map((c) => c.id) : []), [realSlide, editStep])
   // A click played as a preview ends by itself. (Hooks stay up here: further down the slide show returns early.)
   const playingNow = playingClick && playingClick.slideId === realSlide.id && playingClick.click <= clickCount(realSlide) ? playingClick : null
-  const playLength = playingNow ? beatLength(realSlide, playingNow.click) : 0
+  const playLength = playingNow ? beatLength(realSlide, playingNow.click, deck) : 0
   const playToken = playingNow?.token ?? 0
   useEffect(() => {
     if (playToken === 0) return

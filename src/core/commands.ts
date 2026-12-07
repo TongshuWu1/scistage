@@ -392,7 +392,7 @@ export const commands = {
     }),
     run(deck, p) {
       let slide = slideOf(deck, p.slideId)
-      const def = clipDef(p.item.clip) ?? fail(`There is no clip called "${p.item.clip}".`)
+      const def = clipDef(p.item.clip, deck) ?? fail(`There is no clip called "${p.item.clip}".`)
       const n = p.click === 'new' ? slide.beats.length + 1 : clickOf(slide, p.click)
       slide = withClicks(slide, n)
       const item = { ...p.item, id: freeMotionId(slide, `${p.item.target}-${def.id}`) }
@@ -475,7 +475,7 @@ export const commands = {
       const slide = slideOf(deck, p.slideId)
       pick(slide.components, p.ids)
       const clip = p.clip ?? 'disappear'
-      if (clipDef(clip)?.kind !== 'exit') fail(`"${clip}" is not a way of leaving. Use disappear, fade-out, fly-out or zoom-out.`)
+      if (clipDef(clip, deck)?.kind !== 'exit') fail(`"${clip}" is not a way of leaving. Use disappear, fade-out, fly-out or zoom-out.`)
       return { deck: onSlide(deck, p.slideId, (s) => setLeaves(s, p.ids, p.click, clip)), result: null }
     }
   }),
@@ -581,7 +581,7 @@ function deckProblem(deck: Deck): string | null {
       if (seen.has(key)) return `the id "${key}" would be used twice`
       seen.add(key)
     }
-    const motion = motionProblem(s)
+    const motion = motionProblem(s, deck)
     if (motion) return motion
   }
   return null

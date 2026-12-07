@@ -171,6 +171,8 @@ export function Stage(props: {
   themeRef.current = theme
   const slideRef = useRef(slide)
   slideRef.current = slide
+  const libRef = useRef(deck)
+  libRef.current = deck
   // The objects of an imported HTML slide are drawn one step after the stage itself; the click plays once they are there.
   const pageMode = isHtmlSlide(deck, slide)
   const [pageDrawn, setPageDrawn] = useState(false)
@@ -178,7 +180,7 @@ export function Stage(props: {
   useLayoutEffect(() => {
     if (!playing || step === null || !stageRef.current || (pageMode && !pageDrawn)) return
     setLeft({ key: playKey, ids: [] })
-    return playClick(stageRef.current, slideRef.current, step, themeRef.current, (id) => setLeft((l) => (l.key === playKey ? { key: playKey, ids: [...l.ids, id] } : l)))
+    return playClick(stageRef.current, slideRef.current, step, themeRef.current, libRef.current, (id) => setLeft((l) => (l.key === playKey ? { key: playKey, ids: [...l.ids, id] } : l)))
   }, [playing, playKey, step, pageMode, pageDrawn])
 
   /** Is this object on its way out: it leaves on the click being played, and its leaving is not over yet? */
@@ -409,7 +411,7 @@ export function Stage(props: {
   const videoWait = (c: Component): number => {
     if (!playing || step === null || c.type !== 'video') return 0
     const enter = slide.beats[step - 1]?.items.find((i) => i.target === c.id && clipKind(i.clip) === 'enter')
-    return enter ? enter.at + itemLength(enter) : 0
+    return enter ? enter.at + itemLength(enter, deck) : 0
   }
   /** An object that is only shown. `base`: how far the groups around it are turned. */
   const still = (c: Component, extra = '', base = 0): React.JSX.Element => {

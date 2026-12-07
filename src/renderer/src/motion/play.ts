@@ -1,4 +1,4 @@
-import { clipDef } from '@core/clips'
+import { clipDef, type MotionLib } from '@core/clips'
 import { boundsOf } from '@core/geometry'
 import { isVisibleAt, keyframesFor, objectAt, paragraphEnter, type Anim } from '@core/motion'
 import type { Component } from '@core/schema'
@@ -161,7 +161,7 @@ function moveEnds(el: HTMLElement, a: Anim, to: Component | null): Animation[] {
  * leave on it are still drawn as they were). `onLeft` is called for each leaving object when its
  * animations are over. Returns a function that ends everything at once.
  */
-export function playClick(stage: HTMLElement, slide: Slide, step: number, theme: Theme, onLeft: (id: string) => void): () => void {
+export function playClick(stage: HTMLElement, slide: Slide, step: number, theme: Theme, lib: MotionLib, onLeft: (id: string) => void): () => void {
   const beat = slide.beats[step - 1]
   const running: Animation[] = []
   let stopped = false
@@ -170,7 +170,7 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
   const page = stage.querySelector(':scope > .html-host')?.shadowRoot ?? null
   const pageEl = (id: string): Element | null => page?.querySelector(`[data-ss-id="${CSS.escape(id)}"]`) ?? null
   for (const item of beat?.items ?? []) {
-    const def = clipDef(item.clip)
+    const def = clipDef(item.clip, lib)
     const el = ownEl(item.target)
     if (!def) continue
     const from = isVisibleAt(slide, item.target, step - 1) ? objectAt(slide, item.target, step - 1) : null
@@ -183,7 +183,7 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
       return at
     }
     const mine = el
-      ? keyframesFor(item, def, from, to).flatMap((a) => {
+      ? keyframesFor(item, def, from, to, lib).flatMap((a) => {
           const on = elementOf(a)
           if (!on) return []
           return a.part === 'line' ? moveEnds(on, a, to) : start(on, a, theme, leaves)
@@ -191,7 +191,7 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
       : []
     const inPage = el ? null : pageEl(item.target)
     const drawn = to ?? from
-    if (inPage && drawn) mine.push(...startHtml(inPage, keyframesFor(item, def, from, to), drawn, theme, leaves, def.tracks === 'auto'))
+    if (inPage && drawn) mine.push(...startHtml(inPage, keyframesFor(item, def, from, to, lib), drawn, theme, leaves, def.tracks === 'auto'))
     running.push(...mine)
     if (leaves) {
       void Promise.all(mine.map((a) => a.finished)).then(
@@ -202,11 +202,11 @@ export function playClick(stage: HTMLElement, slide: Slide, step: number, theme:
   }
   // A text box that shows its paragraphs one by one: the paragraph of this click comes in the way the box did.
   for (const c of slide.components) {
-    const enter = paragraphEnter(slide, c, step)
-    const def = enter ? clipDef(enter.item.clip) : undefined
+    const enter = paragraphEnter(slide, c, step, lib)
+    const def = enter ? clipDef(enter.item.clip, lib) : undefined
     if (!enter || !def) continue
     const shown = objectAt(slide, c.id, step)
-    const boxAnims = keyframesFor(enter.item, def, null, shown).filter((a) => a.part === 'box')
+    const boxAnims = keyframesFor(enter.item, def, null, shown, lib).filter((a) => a.part === 'box')
     const paragraph = ownEl(c.id)?.querySelectorAll<HTMLElement>(':scope > .rt-box > .rt > *')[enter.paragraph]
     // What moves the whole box (fade, fly, zoom, wipe) moves the paragraph; the rest has no meaning for one paragraph.
     if (paragraph) for (const a of boxAnims) running.push(...start(paragraph, a, theme, false))

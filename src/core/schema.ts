@@ -7,7 +7,7 @@ import { Arrange, HtmlIdentity } from './html'
 export { AssetRef }
 
 /** Current on-disk format version. Bump it and add a migration when the format changes. */
-export const SCHEMA_VERSION = 6
+export const SCHEMA_VERSION = 7
 /** The format in which clicks became lists of clips (slide.beats) and objects lost their `step` number. Every older file, 3 or 5, still has steps. */
 export const BEATS_FORMAT = 6
 
@@ -335,6 +335,60 @@ export const Component = z.discriminatedUnion('type', [
 
 /** How an animation moves through its time. The curves are in clips.ts. */
 export const EASE_IDS = ['smooth', 'slowDown', 'speedUp', 'linear', 'overshoot', 'bounce', 'hold'] as const
+/** A curve by reference: one of the presets above, the id of a curve saved in the deck (deck.eases), or "cubic-bezier(a,b,c,d)". */
+export const EaseRef = z.string().min(1).max(120)
+/** A curve saved in the presentation by name ("My curves"). x values (a and c) stay between 0 and 1. */
+export const SavedEase = z.object({ id, name: z.string().min(1).max(80), bezier: z.tuple([z.number().min(0).max(1), z.number().min(-2).max(3), z.number().min(0).max(1), z.number().min(-2).max(3)]) })
+
+// ---- clips people make themselves (spec A2). The same shape as the built-in ones in clips.ts. ----
+const CLIP_KINDS = ['enter', 'exit', 'change', 'emphasis'] as const
+const TRACK_PROPS = ['opacity', 'x', 'y', 'w', 'h', 'scale', 'rotate', 'clip', 'draw', 'fill', 'color', 'stroke'] as const
+const ParamRef = z.strictObject({ $param: z.string().min(1) })
+/** A key's value: see `Value` in clips.ts. */
+const KeyValue = z.union([
+  z.number(),
+  z.string(),
+  ParamRef,
+  z.strictObject({ $from: z.literal(true).optional(), $to: z.literal(true).optional(), add: z.union([z.number(), ParamRef]), times: z.number().optional() }),
+  z.strictObject({ $from: z.literal(true), scale: z.number() }),
+  z.strictObject({ $mix: z.number().min(-5).max(5), add: z.number().optional() })
+])
+const ClipTrack = z.object({
+  prop: z.enum(TRACK_PROPS),
+  when: z.object({ param: z.string(), is: z.string() }).optional(),
+  keys: z.array(z.object({ t: z.number().min(0).max(1), v: KeyValue, ease: EaseRef.optional() })).min(1).max(200)
+})
+const ClipParam = z.object({
+  name: z.string().min(1).max(40),
+  label: z.string().min(1).max(60),
+  type: z.enum(['number', 'choice', 'color']),
+  default: z.union([z.number(), z.string()]),
+  min: z.number().optional(),
+  max: z.number().optional(),
+  choices: z.array(z.object({ value: z.string(), label: z.string() })).optional()
+})
+/**
+ * A clip saved in the presentation. Its id starts with "c-<kind>-", so that the kind of an animation (does the
+ * object come, go, change or draw attention?) can be read from the use alone, as for the built-in ones.
+ */
+export const CustomClip = z
+  .object({
+    id: z.string().regex(/^c-(enter|exit|change|emphasis)-[A-Za-z0-9_-]{1,40}$/),
+    name: z.string().min(1).max(80),
+    kind: z.enum(CLIP_KINDS),
+    ms: z.number().min(0).max(600000),
+    ease: EaseRef,
+    params: z.array(ClipParam).max(20).default([]),
+    /** "auto" (change clips only): one track for every property that differs before and after. */
+    tracks: z.union([z.literal('auto'), z.array(ClipTrack).max(40)]),
+    repeat: ParamRef.optional(),
+    easeEachPart: z.boolean().optional(),
+    /** The built-in or clip it was copied from, shown as "based on Fly in". */
+    from: z.string().optional(),
+    custom: z.literal(true)
+  })
+  .refine((c) => c.id.startsWith(`c-${c.kind}-`), { message: 'The id of a clip must start with "c-<its kind>-".' })
+  .refine((c) => c.tracks !== 'auto' || c.kind === 'change', { message: 'Only a change clip can have "auto" tracks.' })
 
 /**
  * One animation: a clip (such as "fade-in") used on one object on one click. What a clip is and
@@ -350,11 +404,24 @@ export const ClipUse = z.object({
   at: z.number().min(0).max(600000).default(0),
   /** How long it takes, in milliseconds. Left out: the clip's own length. */
   ms: z.number().min(0).max(600000).optional(),
-  ease: z.enum(EASE_IDS).optional(),
+  ease: EaseRef.optional(),
   /** The clip's knobs, such as { direction: "left", distance: 200 }. */
   params: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).optional(),
   /** "change" clips only: the values the object has from this click on, by path ("layout.x", "props.fill"). */
-  set: z.record(z.string(), z.unknown()).optional()
+  set: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * A curved way from where the object starts to where it ends, for a use that moves it. The two handles of a
+   * cubic Bezier, in a frame where the straight line from start to end runs from (0,0) to (1,0) and v points
+   * to the left of the direction of travel. So the bend keeps its shape when the end point is moved later.
+   */
+  path: z
+    .object({
+      c1: z.tuple([z.number().min(-20).max(20), z.number().min(-20).max(20)]),
+      c2: z.tuple([z.number().min(-20).max(20), z.number().min(-20).max(20)]),
+      /** Turn the object to follow the path. */
+      turn: z.boolean().optional()
+    })
+    .optional()
 })
 
 /** One click of a slide: everything that happens when the presenter clicks once. */
@@ -423,8 +490,10 @@ export const Deck = z.object({
   /** The deck's own fonts. */
   fonts: z.array(DeckFont).optional(),
   slides: z.array(Slide).min(1),
-  /** Kept for clips people make themselves. Always empty for now. */
-  clips: z.array(z.unknown()).default([])
+  /** Clips people made themselves, used by id from any slide ("linked": changing one changes every use). */
+  clips: z.array(CustomClip).default([]),
+  /** Curves saved by name ("My curves"). */
+  eases: z.array(SavedEase).default([])
 })
 
 export type Layout = z.infer<typeof Layout>
@@ -445,8 +514,9 @@ export type Frame = z.infer<typeof Frame>
 export type Shadow = z.infer<typeof Shadow>
 export type Stroke = ShapeComponent['props']['stroke']
 export type Crop = ImageComponent['props']['crop']
-export type EaseId = (typeof EASE_IDS)[number]
 export type ClipUse = z.infer<typeof ClipUse>
+export type CustomClip = z.infer<typeof CustomClip>
+export type SavedEase = z.infer<typeof SavedEase>
 export type Beat = z.infer<typeof Beat>
 export type Slide = z.infer<typeof Slide>
 export type Deck = z.infer<typeof Deck>
@@ -494,6 +564,7 @@ export function parseDeck(text: string): ParseResult {
     const v = (raw as Record<string, unknown>)['schemaVersion']
     if (typeof v === 'number' && v > SCHEMA_VERSION) return { ok: false, error: `This presentation was made with a newer SciStage (format ${v}). Update SciStage to open it.` }
     // Each step brings a file one format further, in order: sections and footer (3), then clicks as lists of clips (6).
+    // Format 7 (clips and curves of your own, curved paths) only added fields that may be left out.
     // Format 5 (HTML decks) only added optional fields to 3 and still had `step` numbers, and 4 was never used,
     // so the step to clicks runs for every file below 6.
     if (typeof v === 'number' && v >= 1 && v < SCHEMA_VERSION) {
