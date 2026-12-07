@@ -23,15 +23,16 @@ describe('format 5', () => {
     const again = parseDeck(serializeDeck(htmlDeck))
     expect(again.ok).toBe(true)
     if (again.ok) expect(again.deck).toEqual(htmlDeck)
-    expect(htmlDeck.schemaVersion).toBe(5)
-    expect(SCHEMA_VERSION).toBe(5)
+    // The HTML deck model arrived in format 5; clicks as lists of clips made it 6 (spec A1).
+    expect(htmlDeck.schemaVersion).toBe(SCHEMA_VERSION)
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(5)
   })
 
-  it('opens a format 3 file as format 5, with the new fields left out', () => {
+  it('opens a format 3 file as the current format, with the new fields left out', () => {
     const r = parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 3 }))
     expect(r.ok).toBe(true)
     if (!r.ok) return
-    expect(r.deck.schemaVersion).toBe(5)
+    expect(r.deck.schemaVersion).toBe(SCHEMA_VERSION)
     expect(r.deck.styles).toBeUndefined()
     expect(r.deck.frames).toBeUndefined()
     expect('root' in r.deck.slides[0]!).toBe(false)
@@ -251,6 +252,32 @@ describe('relink reaches posters of HTML blocks and canvases', () => {
     const r = replaceAsset(deck, src, 'assets/9999ffff-new.png')
     expect(r.count).toBeGreaterThan(0)
     expect(slidesUsing(r.deck, ['assets/9999ffff-new.png'])).toContain(i)
+  })
+})
+
+describe('deck code (spec I3, format 7)', () => {
+  const withCode = {
+    ...htmlDeck,
+    code: [
+      { id: 'code-1', name: 'chart.umd.js', file: 'assets/code/chart.umd.js' },
+      { id: 'code-2', name: 'Inline script 1', text: 'window.x = 1' }
+    ],
+    modules: [{ id: 'mod-1', name: 'Deck code', owns: ['c1'], actions: { play: 'start()' } }],
+    codeStubs: ['prev', 'next', 'progress']
+  }
+  it('keeps code, modules and stubs through a save', () => {
+    const r = parseDeck(serializeDeck(withCode as Deck))
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.deck).toEqual(withCode)
+  })
+  it('opens a format 5 deck as format 7, without code', () => {
+    const r = parseDeck(JSON.stringify({ ...htmlDeck, schemaVersion: 5 }))
+    expect(r.ok && r.deck.schemaVersion).toBe(7)
+    expect(r.ok && r.deck.code).toBeUndefined()
+  })
+  it('refuses script files outside assets/', () => {
+    const bad = { ...withCode, code: [{ id: 'c', name: 'x', file: 'assets/../x.js' }] }
+    expect(parseDeck(JSON.stringify(bad)).ok).toBe(false)
   })
 })
 

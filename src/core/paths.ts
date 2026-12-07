@@ -6,14 +6,14 @@ import { boundsOf, setBounds } from './geometry'
  * the `objects.update` command both use these, so anything a row can change a command can change too.
  *
  * Paths that exist: `layout.x|y|w|h` (the box around any object, lines and groups included),
- * `step`, `name`, `rotation` (degrees clockwise; lines have none), `locked`, `hidden`, and `props.…`. An object's id, type and children are not properties.
+ * `name`, `rotation` (degrees clockwise; lines have none), `locked`, `hidden`, and `props.…`. An object's id, type and children are not properties.
  */
 
 const LAYOUT_KEYS = ['x', 'y', 'w', 'h'] as const
 type LayoutKey = (typeof LAYOUT_KEYS)[number]
 const isLayoutKey = (k: string): k is LayoutKey => (LAYOUT_KEYS as readonly string[]).includes(k)
 /** Properties that sit beside layout and props. */
-const TOP_LEVEL = ['step', 'name', 'rotation', 'locked', 'hidden']
+const TOP_LEVEL = ['name', 'rotation', 'locked', 'hidden']
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** Why a path cannot be used, or null when it is fine. */
@@ -24,7 +24,7 @@ export function pathProblem(path: string): string | null {
   if (head === 'layout') return rest.length === 1 && isLayoutKey(rest[0]!) ? null : `"${path}" is not a property path. The layout has x, y, w and h.`
   if (TOP_LEVEL.includes(head!)) return rest.length === 0 ? null : `"${path}" is not a property path.`
   if (head === 'props') return rest.length >= 1 ? null : `"props" cannot be replaced as a whole. Name one property, such as "props.fill".`
-  return `"${path}" is not a property path. Paths start with layout, props, step, name, rotation, locked or hidden.`
+  return `"${path}" is not a property path. Paths start with layout, props, name, rotation, locked or hidden.`
 }
 
 /** The value at a path, or undefined when the object has no such property. */

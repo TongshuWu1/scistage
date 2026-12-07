@@ -92,11 +92,11 @@ try {
 
   c.match('the app said what came out', JSON.stringify(asked), /4 slides, \d+ editable objects/)
 
-  // ---- the mapping (6.4, 6.5): a format 5 deck next to the capture ----
+  // ---- the mapping (6.4, 6.5): a deck in the current format next to the capture ----
   const deckFile = join(out, 'steps-deck.scistage')
   const sd = JSON.parse(readFileSync(deckFile, 'utf8'))
   if (process.env.DUMP_DECK) console.log(JSON.stringify(sd))
-  c.equal('the deck is format 5 with four slides', [sd.schemaVersion, sd.slides.length], [5, 4])
+  c.equal('the deck is in the current format (7) with four slides', [sd.schemaVersion, sd.slides.length], [7, 4])
   c.equal('the frame chain went into the deck', sd.frames[0].chain.map((f) => f.tag), ['html', 'body', 'div'])
   c.equal('every slide keeps its root box', sd.slides.map((s) => [s.root.html.tag, s.root.box.w, s.root.box.h, s.frame]), Array(4).fill(['section', 1600, 900, 'f1']))
   c.equal('notes went across', sd.slides[0].notes, 'Say hello and name the three parts.')
@@ -117,6 +117,10 @@ try {
   const close = (mapping.pixels ?? []).filter((p) => p.differs <= mapping.pixelLimit)
   c.ok('at least 3 of 4 slides draw like the original', close.length >= 3, JSON.stringify(mapping.pixels))
   c.match('the report shows the pixel check', readFileSync(join(out, '.scistage', 'import-report.html'), 'utf8'), /pixel/i)
+  // ---- the deck's code (spec I3) ----
+  c.equal('the capture lists the ids it left out', d.removedIds, ['counter'])
+  c.equal("the deck's script is kept, and the left-out id is a stub", [sd.code?.map((x) => [x.id, x.name, typeof x.text]), sd.codeStubs], [[['code-1', 'Inline script 1', 'string']], ['counter']])
+  c.match('the report says how many scripts run in the show', readFileSync(join(out, '.scistage', 'import-report.html'), 'utf8'), /1 script runs in the slide show/)
   c.equal('no errors in the app window', app.errors, [])
 } finally {
   await app.close()

@@ -1,5 +1,5 @@
 import type { PanelDef, PropsCtx, TabId } from './types'
-import { appearPanel } from './panels/animation'
+import { buildOrderPanel, objectMotionPanel } from './panels/animation'
 import { controlsPanel, customizeThemePanel, deckColorsPanel, exportButtonsPanel, presentationPanel, themePanel } from './panels/deck'
 import { equationPanel } from './panels/equation'
 import { canvasPanel, htmlCodePanel, htmlElementPanel, htmlStylePanel } from './panels/html'
@@ -43,7 +43,8 @@ export const PANELS: PanelDef[] = [
   imagePanel,
   videoPanel,
   equationPanel,
-  appearPanel,
+  objectMotionPanel,
+  buildOrderPanel,
   slideLayoutPanel,
   slideSectionPanel,
   slideBackgroundPanel,
@@ -74,6 +75,7 @@ export function tabsFor(ctx: PropsCtx, panels: PanelDef[] = PANELS): TabId[] {
 
 /** The tab to show: the one the user was on if it still applies, else Object for a selection and Slide for none. */
 export function tabToShow(wanted: TabId | null, tabs: TabId[], hasSelection: boolean): TabId {
-  if (wanted && tabs.includes(wanted) && (hasSelection || isPageTab(wanted))) return wanted
+  // Without a selection: the page tabs, and Animation while a click is selected (its build order).
+  if (wanted && tabs.includes(wanted) && (hasSelection || isPageTab(wanted) || wanted === 'animation')) return wanted
   return hasSelection && tabs.includes('object') ? 'object' : 'slide'
 }

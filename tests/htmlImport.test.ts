@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { colorVariables, deckFonts, identityOf, mapCapturedDeck, parseStyle, styledMarkTags } from '../src/core/htmlImport'
 import { comparePixels, sideBySide, type Bitmap } from '../src/core/pixels'
 import type { CapturedDeck, CapturedElement, CapturedElementNode, CapturedNode } from '../src/core/htmlCapture'
-import type { Component } from '../src/core/schema'
+import { SCHEMA_VERSION, type Component } from '../src/core/schema'
 
 // ---- a tiny captured deck builder ------------------------------------------------------
 
@@ -123,14 +123,43 @@ describe('deckFonts', () => {
 // ---- classification (6.5) ----------------------------------------------------------------
 
 describe('mapCapturedDeck', () => {
-  it('makes a format 5 deck with the slide root, frame and notes', () => {
+  it('makes a deck in the current format with the slide root, frame and notes', () => {
     const d = deckOf([[h('h1', {}, 'Hello')]])
     d.slides[0]!.notes = 'Say hi'
     const { deck, report } = mapCapturedDeck(d)
-    expect(deck.schemaVersion).toBe(5)
+    expect(deck.schemaVersion).toBe(SCHEMA_VERSION)
     expect(deck.slides[0]).toMatchObject({ id: 'slide-1', notes: 'Say hi', frame: 'f1', root: { html: { tag: 'section', classes: ['slide'] }, arrange: 'flow', box: { w: 1600, h: 900 } } })
     expect(deck.frames![0]!.chain.map((f) => f.tag)).toEqual(['html', 'body'])
     expect(report.objects).toEqual({ text: 1 })
+  })
+
+  it("keeps the deck's own code in order, with stubs for the ids the import left out (spec I3)", () => {
+    const d = deckOf([[h('h1', {}, 'Hello')]])
+    d.scripts = [{ file: 'assets/reveal.js', src: 'file:///x/reveal.js' }, { file: 'assets/chart.umd.js', src: 'file:///x/chart.umd.js' }, { file: null, text: 'draw()' }]
+    d.removedIds = ['prev', 'progress']
+    const { deck, report } = mapCapturedDeck(d)
+    expect(deck.code).toEqual([
+      { id: 'code-1', name: 'chart.umd.js', file: 'assets/chart.umd.js' },
+      { id: 'code-2', name: 'Inline script 1', text: 'draw()' }
+    ])
+    expect(deck.codeStubs).toEqual(['prev', 'progress'])
+    expect(report.code).toEqual({ kept: 2, data: 0, dropped: [{ name: 'reveal.js', why: 'reveal.js, the presentation framework' }] })
+  })
+  it('a data block stays with the code that reads it; data alone is no code', () => {
+    const d = deckOf([[h('h1', {}, 'Hello')]])
+    d.scripts = [{ file: null, text: '[1,2]', type: 'application/json', id: 'pts' }, { file: null, text: 'plot()' }]
+    const a = mapCapturedDeck(d)
+    expect(a.deck.code?.map((c) => [c.name, c.type ?? null, c.elementId ?? null])).toEqual([['Data #pts', 'application/json', 'pts'], ['Inline script 1', null, null]])
+    expect(a.report.code).toMatchObject({ kept: 1, data: 1 })
+    d.scripts = [d.scripts[0]!]
+    expect(mapCapturedDeck(d).deck.code).toBeUndefined()
+  })
+  it('a deck whose scripts were all replaced has no code, so its show draws as usual', () => {
+    const d = deckOf([[h('h1', {}, 'Hello')]])
+    d.scripts = [{ file: 'assets/reveal.js', src: 'file:///x/reveal.js' }]
+    d.removedIds = ['controls']
+    const { deck } = mapCapturedDeck(d)
+    expect([deck.code, deck.codeStubs]).toEqual([undefined, undefined])
   })
 
   it('turns headings and paragraphs into text, with plain marks, links and styled spans', () => {

@@ -41,7 +41,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'get_slide',
     title: 'One slide',
-    description: 'One slide as compact JSON: background, notes and every object with its id, layout and props. Objects of an imported HTML deck also carry their HTML identity (tag, classes, inline style), with lengths in the units the deck was written in (vh, rem).',
+    description: 'One slide as compact JSON: background, notes and every object with its id, layout and props. Its clicks are in beats (each click a list of animations). Objects of a presentation imported from HTML also have their HTML identity (html), with inline-style lengths in the units the deck was written in (vh, rem), and flow groups (arrange); see get_guide.',
     inputSchema: { type: 'object', properties: { slideId }, required: ['slideId'] },
     readOnly: true
   },
@@ -88,7 +88,7 @@ export const TOOLS: ToolDef[] = [
     name: 'run_commands',
     title: 'Change the presentation',
     description:
-      'Run editing commands (see list_commands) as one step the user can undo with Ctrl+Z. All or nothing: if one command fails, nothing changes and the answer says which and why. The answer has each command\'s result (such as new ids) and check_slide problems for the slides that changed. A command can use an id made by an earlier command in the same list by writing "$<n>.<field>", for example "$1.slideId" or "$2.ids.0" (commands counted from 1).',
+      'Run editing commands (see list_commands), such as adding objects, changing them, or click animations (motion.*), as one step the user can undo with Ctrl+Z. All or nothing: if one command fails, nothing changes and the answer says which and why. The answer has each command\'s result (such as new ids) and check_slide problems for the slides that changed. A command can use an id made by an earlier command in the same list by writing "$<n>.<field>", for example "$1.slideId" or "$2.ids.0" (commands counted from 1).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -155,7 +155,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'replace_media',
     title: 'Replace a picture or video',
-    description: 'Swap the file of a picture or video for another one ("data" + "mime", or "path", as in add_image). It keeps its box and click step; a crop is reset.',
+    description: 'Swap the file of a picture or video for another one ("data" + "mime", or "path", as in add_image). It keeps its box and its animations; a crop is reset.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -189,3 +189,19 @@ describe('check_slide rules', () => {
     expect(describeProblems('s', [{ id: 'a', kind: 'overflow', message: 'Too long.' }])).toBe('Slide s: 1 problem.\n- a [overflow]: Too long.')
   })
 })
+
+describe('the guide\'s animation recipes run as written', () => {
+  it('three objects fade in one after another on a new click', () => {
+    const sh = (id: string) => ({ id, type: 'shape', layout: { x: 0, y: 0, w: 100, h: 100 }, props: {} })
+    const p = parseDeck(JSON.stringify({ schemaVersion: 1, title: 'x', slides: [{ id: 's1', components: [sh('a'), sh('b'), sh('c')] }] }))
+    if (!p.ok) throw new Error(p.error)
+    const r = runBatch(p.deck, [
+      { id: 'motion.add', params: { slideId: 's1', click: 'new', item: { target: 'a', clip: 'fade-in' } } },
+      { id: 'motion.add', params: { slideId: 's1', click: '$1.click', item: { target: 'b', clip: 'fade-in' } } },
+      { id: 'motion.add', params: { slideId: 's1', click: '$1.click', item: { target: 'c', clip: 'fade-in' } } },
+      { id: 'motion.stagger', params: { slideId: 's1', itemIds: ['$1.itemId', '$2.itemId', '$3.itemId'], gap: 300 } }
+    ])
+    if (!r.ok) throw new Error(r.error)
+    expect(r.deck.slides[0]!.beats.map((b) => b.items.map((i) => [i.target, i.clip, i.at]))).toEqual([[['a', 'fade-in', 0], ['b', 'fade-in', 300], ['c', 'fade-in', 600]]])
+  })
+})

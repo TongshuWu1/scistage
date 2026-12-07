@@ -62,15 +62,14 @@ export function setLayout(deck: Deck, slideId: string, compId: string, layout: L
 /** A new text box or equation as Insert makes it, without an id yet. */
 export function starterObject(type: 'text' | 'latex'): Omit<TextComponent, 'id'> | Omit<LatexComponent, 'id'> {
   return type === 'latex'
-    ? { type: 'latex', layout: { x: 460, y: 440, w: 1000, h: 200 }, step: 0, rotation: 0, locked: false, hidden: false, props: { latex: 'E = mc^2', fontSize: 72, color: themeRef('text') } }
+    ? { type: 'latex', layout: { x: 460, y: 440, w: 1000, h: 200 }, rotation: 0, locked: false, hidden: false, props: { latex: 'E = mc^2', fontSize: 72, color: themeRef('text') } }
     : {
         type: 'text',
         layout: { x: 460, y: 480, w: 1000, h: 120 },
-        step: 0,
         rotation: 0,
         locked: false,
         hidden: false,
-        props: { content: [], fontSize: 40, bold: false, italic: false, font: 'sans', color: themeRef('text'), align: 'left', valign: 'top', autofit: 'none', padding: { t: 0, r: 0, b: 0, l: 0 }, shadow: null }
+        props: { content: [], fontSize: 40, bold: false, italic: false, font: 'sans', color: themeRef('text'), align: 'left', valign: 'top', autofit: 'none', padding: { t: 0, r: 0, b: 0, l: 0 }, shadow: null, reveal: 'all' }
       }
 }
 
@@ -220,7 +219,7 @@ export function reorderComponent(deck: Deck, slideId: string, compId: string, to
 export function addSlide(deck: Deck, afterIndex: number, layout: SlideLayout = 'content'): { deck: Deck; index: number } {
   const make = idMaker(deck)
   // A title slide carries no footer, as in PowerPoint.
-  const slide: Slide = { id: make('slide'), background: { kind: 'theme' }, notes: '', layout, showFooter: layout !== 'title', components: layoutComponents(layout, make, deck.canvas) }
+  const slide: Slide = { id: make('slide'), background: { kind: 'theme' }, notes: '', layout, showFooter: layout !== 'title', components: layoutComponents(layout, make, deck.canvas), beats: [] }
   const slides = [...deck.slides]
   slides.splice(afterIndex + 1, 0, slide)
   return { deck: { ...deck, slides }, index: afterIndex + 1 }
@@ -237,12 +236,16 @@ export function duplicateSlide(deck: Deck, index: number): { deck: Deck; index: 
   if (!source) return { deck, index }
   const make = idMaker(deck)
   const { section: _section, ...rest } = source
+  // Everything inside groups gets a new id too: an id may be used only once in a presentation.
+  const components = source.components.map((c) => reId(c, make))
+  const renamed = new Map(source.components.map((c, i) => [c.id, components[i]!.id]))
   const copy: Slide = {
     // The copy comes right after its source, in the same section: it does not start a second one.
     ...rest,
     id: make('slide'),
-    // Everything inside groups gets a new id too: an id may be used only once in a presentation.
-    components: source.components.map((c) => reId(c, make))
+    components,
+    // The clicks come along and animate the copies. Their own ids need to be different only within a slide.
+    beats: source.beats.map((b) => ({ ...b, items: b.items.map((i) => ({ ...i, target: renamed.get(i.target) ?? i.target })) }))
   }
   const slides = [...deck.slides]
   slides.splice(index + 1, 0, copy)

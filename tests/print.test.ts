@@ -4,7 +4,7 @@ import { sampleDeck } from '../src/core/sample'
 
 describe('print pages', () => {
   const deck = sampleDeck
-  const steps = deck.slides.map((s) => s.components.reduce((m, c) => Math.max(m, c.step), 0))
+  const steps = deck.slides.map((s) => s.beats.length)
 
   it('final: one page per slide, showing every click step', () => {
     expect(printPages(deck, 'final')).toEqual(steps.map((step, slide) => ({ slide, step })))
@@ -21,7 +21,7 @@ describe('print pages', () => {
   })
 
   it('a deck without click steps has the same pages either way', () => {
-    const flat = { ...deck, slides: deck.slides.map((s) => ({ ...s, components: s.components.map((c) => ({ ...c, step: 0 })) })) }
+    const flat = { ...deck, slides: deck.slides.map((s) => ({ ...s, beats: [] })) }
     expect(hasSteps(flat)).toBe(false)
     expect(printPages(flat, 'all')).toEqual(printPages(flat, 'final'))
   })

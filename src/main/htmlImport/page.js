@@ -154,6 +154,55 @@
     return true
   }
 
+  /** What the import dialog lists before an import: live demos, and whether build-ups are likely. */
+  ss.probe = () => {
+    let canvases = 0
+    let videos = 0
+    let clicks = false
+    for (const el of ss.els) {
+      canvases += el.querySelectorAll('canvas').length
+      videos += el.querySelectorAll('video').length
+      if (el.querySelector('.fragment,[data-fragment-index],[data-step],[data-k],.step,.reveal-item,.hidden-until')) clicks = true
+    }
+    return { canvases, videos, clicks }
+  }
+
+  /**
+   * How many slides have content outside their own box at this window size (the size cards of the import
+   * dialog). A hidden slide is shown for a moment, the way the slide on screen is shown, to be measured.
+   */
+  ss.overflow = () => {
+    const shown = ss.els.find((e) => vis(e))
+    const display = shown ? getComputedStyle(shown).display : 'block'
+    let count = 0
+    for (const el of ss.els) {
+      const hidden = !vis(el)
+      const before = el.getAttribute('style')
+      if (hidden) el.style.cssText += ';display:' + (display === 'none' ? 'block' : display) + ' !important;visibility:visible !important;opacity:1 !important;transition:none !important'
+      const box = el.getBoundingClientRect()
+      let out = el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2
+      if (!out) {
+        const all = el.querySelectorAll('*')
+        for (let k = 0; k < all.length && k < 600; k++) {
+          const r = all[k].getBoundingClientRect()
+          if (r.width === 0 || r.height === 0) continue
+          if (r.top < box.top - 2 || r.bottom > box.bottom + 2 || r.left < box.left - 2 || r.right > box.right + 2) {
+            const cs = getComputedStyle(all[k])
+            if (cs.position === 'fixed' || cs.visibility === 'hidden') continue
+            out = true
+            break
+          }
+        }
+      }
+      if (hidden) {
+        if (before === null) el.removeAttribute('style')
+        else el.setAttribute('style', before)
+      }
+      if (out) count++
+    }
+    return count
+  }
+
   /** Last resort when keys do nothing: reveal every step item of slide i by hand. */
   ss.showAll = (i) => {
     const el = ss.els[i]
@@ -370,9 +419,27 @@
   ss.scripts = () =>
     [...document.querySelectorAll('script')].map((s) => ({
       src: s.src || null,
+      id: s.id || null,
       type: s.getAttribute('type') || '',
       text: s.src ? null : (s.textContent || '').slice(0, 200000)
     }))
+
+  /**
+   * Ids of the elements the import leaves out: outside every slide and not on the frame chain around them
+   * (nav buttons, a progress bar, a counter). The deck's code may still look them up, so the player gives
+   * it hidden placeholders for these ids (spec I 7.4, deck.codeStubs). Read after the deck's scripts ran,
+   * so ids its scripts made are in the list too; the player only fills in an id when the page has none.
+   */
+  ss.removedIds = () => {
+    const ids = new Set()
+    for (const el of document.body.querySelectorAll('[id]')) {
+      if (!el.id || el.localName === 'script' || el.localName === 'style' || el.localName === 'template') continue
+      if (ss.els.some((s) => s === el || s.contains(el) || el.contains(s))) continue
+      ids.add(el.id)
+      if (ids.size >= 500) break
+    }
+    return [...ids]
+  }
 
   // ---- step 4: capture one slide ----
 

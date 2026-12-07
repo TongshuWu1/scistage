@@ -1,0 +1,680 @@
+import { clipDef, clipKind, EASES, paramOf, type ClipDef, type ClipKind, type TrackProp, type Value } from './clips'
+import { boundsOf, rotationOf, setBounds } from './geometry'
+import { getPath, sameValue, setPath } from './paths'
+import { allIds, type Beat, type ClipUse, type Component, type Slide } from './schema'
+
+// Clicks. A slide's beats say what happens on each click: beats[0] is click 1. Everything here is a
+// pure function of the slide, so the editor, the show, thumbnails, PDF and an AI all read the same thing.
+// Click 0 is "Start": the slide as it opens.
+
+type Found = { beat: number; index: number; item: ClipUse }
+
+/** Every item with the click it is on (1 = first click). */
+function itemsOf(slide: Slide): Found[] {
+  return slide.beats.flatMap((b, i) => b.items.map((item, index) => ({ beat: i + 1, index, item })))
+}
+const kindOf = (item: ClipUse): ClipKind | null => clipKind(item.clip)
+
+/** The click on which an object appears. 0 = it is there when the slide opens. */
+export function appearsOn(slide: Slide, id: string): number {
+  return itemsOf(slide).find((f) => f.item.target === id && kindOf(f.item) === 'enter')?.beat ?? 0
+}
+/** The click on which an object leaves, or null when it stays. */
+export function leavesOn(slide: Slide, id: string): number | null {
+  return itemsOf(slide).find((f) => f.item.target === id && kindOf(f.item) === 'exit')?.beat ?? null
+}
+/** The clicks, after the one it appears on, on which an object changes. */
+export function changesOn(slide: Slide, id: string): number[] {
+  return [...new Set(itemsOf(slide).filter((f) => f.item.target === id && kindOf(f.item) === 'change').map((f) => f.beat))]
+}
+
+/** A text box that shows its paragraphs one by one uses one click per paragraph, starting on the click it appears. */
+function paragraphClicks(slide: Slide, c: Component): number {
+  if (c.type !== 'text' || c.props.reveal !== 'paragraphs' || c.props.content.length === 0) return 0
+  return appearsOn(slide, c.id) + c.props.content.length - 1
+}
+
+/** How many clicks the slide takes (0 when everything shows at once). */
+export function clickCount(slide: Slide): number {
+  return Math.max(slide.beats.length, ...slide.components.map((c) => paragraphClicks(slide, c)))
+}
+
+/** Is the object on the slide after click s? */
+export function isVisibleAt(slide: Slide, id: string, s: number): boolean {
+  const out = leavesOn(slide, id)
+  return appearsOn(slide, id) <= s && (out === null || out > s)
+}
+
+/**
+ * One object after click s, with every change up to that click applied. Does not look at whether it is visible.
+ * `whole` keeps all the paragraphs of a text box that shows them one by one (the editor works on the whole text).
+ */
+function changedAt(slide: Slide, c: Component, s: number, whole = false): Component {
+  let out = c
+  for (const f of itemsOf(slide)) {
+    if (f.beat > s || f.item.target !== c.id || kindOf(f.item) !== 'change' || !f.item.set) continue
+    for (const [path, value] of Object.entries(f.item.set)) out = setPath(out, path, value) ?? out
+  }
+  if (!whole && out.type === 'text' && out.props.reveal === 'paragraphs') {
+    const shown = Math.max(0, s - appearsOn(slide, c.id) + 1)
+    if (shown < out.props.content.length) out = { ...out, props: { ...out.props, content: out.props.content.slice(0, shown) } }
+  }
+  return out
+}
+
+/** The objects as they look after click s (0 = when the slide opens). Objects that are not there are left out. */
+export function stateAt(slide: Slide, s: number): Component[] {
+  return slide.components.filter((c) => isVisibleAt(slide, c.id, s)).map((c) => changedAt(slide, c, s))
+}
+/** One object as it looks after click s, whether or not it is visible then. Null when the slide has no such object. */
+export function objectAt(slide: Slide, id: string, s: number): Component | null {
+  const c = slide.components.find((x) => x.id === id)
+  return c ? changedAt(slide, c, s) : null
+}
+
+/**
+ * The slide as the editor shows it while click s is selected: every object as it is after that click,
+ * with its whole text, including the objects that are not on the slide then (the editor draws those as ghosts).
+ */
+export function viewAt(slide: Slide, s: number): Slide {
+  if (s <= 0) return slide
+  return { ...slide, components: slide.components.map((c) => changedAt(slide, c, s, true)) }
+}
+
+/**
+ * What the small badges on an object say: the click it appears on (0 = with the slide), the last click
+ * on which it then changes or leaves (null when it does neither), and the same in words.
+ */
+export function badgeOf(slide: Slide, id: string): { appears: number; later: number | null; title: string } | null {
+  const appears = appearsOn(slide, id)
+  const changes = changesOn(slide, id)
+  const leaves = leavesOn(slide, id)
+  if (appears === 0 && changes.length === 0 && leaves === null) return null
+  const words = [
+    appears > 0 ? `Appears on click ${appears}` : '',
+    changes.length > 0 ? `Changes on click ${changes.join(', ')}` : '',
+    leaves !== null ? `Leaves on click ${leaves}` : ''
+  ].filter((w) => w !== '')
+  return { appears, later: leaves ?? changes.at(-1) ?? null, title: words.join('. ') }
+}
+
+// ---- rules ---------------------------------------------------------------------
+
+/**
+ * What is wrong with a slide's clicks, in plain words, or null when all is well:
+ * an object appears at most once and leaves at most once, appears before it leaves,
+ * and changes or is emphasised only on clicks where it is on the slide.
+ */
+export function motionProblem(slide: Slide): string | null {
+  const top = new Set(slide.components.map((c) => c.id))
+  const ids = new Set<string>()
+  for (const b of slide.beats) {
+    for (const id of [b.id, ...b.items.map((i) => i.id)]) {
+      if (ids.has(id)) return `Two clicks or animations have the id "${id}".`
+      ids.add(id)
+    }
+  }
+  const all = itemsOf(slide)
+  for (const f of all) {
+    const def = clipDef(f.item.clip)
+    if (!def) return `There is no animation called "${f.item.clip}".`
+    if (!top.has(f.item.target)) return `Click ${f.beat} animates "${f.item.target}", which is not an object of this slide. Objects inside a group are animated as one, through their group.`
+    if (f.item.set && def.kind !== 'change') return `Only the "change" animation can set new values ("${def.name}" on click ${f.beat} has some).`
+  }
+  for (const id of top) {
+    const mine = all.filter((f) => f.item.target === id)
+    const enters = mine.filter((f) => kindOf(f.item) === 'enter')
+    const exits = mine.filter((f) => kindOf(f.item) === 'exit')
+    if (enters.length > 1) return `"${id}" appears twice (on clicks ${enters.map((f) => f.beat).join(' and ')}). An object can appear only once.`
+    if (exits.length > 1) return `"${id}" leaves twice (on clicks ${exits.map((f) => f.beat).join(' and ')}). An object can leave only once.`
+    const enter = enters[0]?.beat ?? 0
+    const exit = exits[0]?.beat ?? null
+    if (exit !== null && exit <= enter) return `"${id}" would leave on click ${exit}, before or as it appears on click ${enter}. Make it appear first.`
+    for (const f of mine) {
+      const kind = kindOf(f.item)
+      if (kind !== 'change' && kind !== 'emphasis') continue
+      if (f.beat < enter) return `"${id}" is not on the slide yet on click ${f.beat}: it appears on click ${enter}.`
+      if (exit !== null && f.beat >= exit) return `"${id}" has left the slide by click ${f.beat}: it leaves on click ${exit}.`
+    }
+  }
+  return null
+}
+
+// ---- editing the list of clicks ------------------------------------------------------
+
+const withBeats = (slide: Slide, beats: Beat[]): Slide => ({ ...slide, beats })
+
+/** A new, empty click before the one now at position `at` (0 = before the first click; beats.length = at the end). */
+export function insertBeat(slide: Slide, at: number, id: string): Slide {
+  const beats = [...slide.beats]
+  beats.splice(Math.max(0, Math.min(at, beats.length)), 0, { id, items: [] })
+  return withBeats(slide, beats)
+}
+
+/**
+ * Take out the click at position `at`. What its changes set moves to the click before (or onto the
+ * objects themselves when it was the first click), so every later click ends as it did. Its other
+ * animations go with it: an object that appeared on it is then there from the click it is on now.
+ */
+export function removeBeat(slide: Slide, at: number): Slide {
+  const gone = slide.beats[at]
+  if (!gone) return slide
+  let components = slide.components
+  const beats = slide.beats.filter((_, i) => i !== at).map((b) => ({ ...b, items: [...b.items] }))
+  for (const item of gone.items) {
+    if (kindOf(item) !== 'change' || !item.set) continue
+    const before = beats[at - 1]
+    if (!before) {
+      components = components.map((c) => (c.id === item.target ? Object.entries(item.set!).reduce<Component>((o, [p, v]) => setPath(o, p, v) ?? o, c) : c))
+      continue
+    }
+    const same = before.items.findIndex((x) => x.target === item.target && kindOf(x) === 'change')
+    if (same >= 0) before.items[same] = { ...before.items[same]!, set: { ...before.items[same]!.set, ...item.set } }
+    else before.items.push(item)
+  }
+  return { ...slide, components, beats }
+}
+
+/** Move one animation to another click (1 = first) and place in its list. */
+export function moveItem(slide: Slide, itemId: string, toBeat: number, toIndex: number): Slide {
+  const found = itemsOf(slide).find((f) => f.item.id === itemId)
+  if (!found || toBeat < 1 || toBeat > slide.beats.length) return slide
+  const beats = slide.beats.map((b) => ({ ...b, items: b.items.filter((i) => i.id !== itemId) }))
+  const list = beats[toBeat - 1]!.items
+  list.splice(Math.max(0, Math.min(toIndex, list.length)), 0, found.item)
+  return withBeats(slide, beats)
+}
+
+/** Without the animations of objects that are no longer top-level objects of the slide (deleted, or put into a group). */
+export function dropOrphans(slide: Slide): Slide {
+  const top = new Set(slide.components.map((c) => c.id))
+  if (itemsOf(slide).every((f) => top.has(f.item.target))) return slide
+  return withBeats(slide, slide.beats.map((b) => ({ ...b, items: b.items.filter((i) => top.has(i.target)) })))
+}
+
+// ---- editing on a click ----------------------------------------------------------------
+
+/** Properties that a change can animate. Everything else belongs to the object on every click. */
+export const ANIMATABLE = ['layout.x', 'layout.y', 'layout.w', 'layout.h', 'rotation', 'props.opacity', 'props.fill', 'props.stroke.color', 'props.color', 'props.points']
+
+/**
+ * Where an edit made while click `editStep` is shown goes. `base` paths change the object itself,
+ * on every click. `record` paths become what the object changes to on that click.
+ * - On Start, for an object that is not on the slide at that click, and for one that appears on it: all base.
+ * - For an object that was already there before the click: animatable properties are recorded,
+ *   the rest (words, font, shape kind, crop, padding) is base.
+ * - For an object of an imported HTML slide, colour and opacity are base too: the page draws those,
+ *   and nothing would animate.
+ */
+export function editTarget(slide: Slide, objectId: string, editStep: number, paths: string[]): { base: string[]; record: string[] } {
+  const there = editStep > 0 && isVisibleAt(slide, objectId, editStep) && appearsOn(slide, objectId) < editStep
+  if (!there) return { base: paths, record: [] }
+  const c = slide.components.find((x) => x.id === objectId)
+  const can = c && drawnByPage(c) ? ANIMATABLE.filter((p) => !PAGE_OWNED.includes(p)) : ANIMATABLE
+  return { base: paths.filter((p) => !can.includes(p)), record: paths.filter((p) => can.includes(p)) }
+}
+
+/**
+ * Is the object drawn by the page of an imported HTML deck (its own element and CSS)? Shapes and lines
+ * are always SciStage's own drawing.
+ */
+export const drawnByPage = (c: Component): boolean => c.html !== undefined && c.type !== 'shape' && c.type !== 'line'
+
+/** What the page's CSS gives such an object, so a change of it on a click would not play: it is never recorded on a click. */
+const PAGE_OWNED = ['props.opacity', 'props.fill', 'props.stroke.color', 'props.color']
+
+/** The properties, among those an edit can touch, in which two versions of an object differ. */
+export function changedPaths(before: Component, after: Component): string[] {
+  const out: string[] = []
+  const a = boundsOf(before)
+  const b = boundsOf(after)
+  // A line's box follows its ends: when the ends moved in any other way than a plain shift or stretch, say so as "props.points".
+  for (const k of ['x', 'y', 'w', 'h'] as const) if (a[k] !== b[k]) out.push(`layout.${k}`)
+  for (const k of ['rotation', 'name', 'locked', 'hidden'] as const) if (!sameValue((before as Record<string, unknown>)[k], (after as Record<string, unknown>)[k])) out.push(k)
+  const pa = ('props' in before ? before.props : {}) as Record<string, unknown>
+  const pb = ('props' in after ? after.props : {}) as Record<string, unknown>
+  for (const k of new Set([...Object.keys(pa), ...Object.keys(pb)])) {
+    if (sameValue(pa[k], pb[k])) continue
+    if (k === 'stroke' && typeof pa[k] === 'object' && typeof pb[k] === 'object' && pa[k] && pb[k]) {
+      for (const s of new Set([...Object.keys(pa[k] as object), ...Object.keys(pb[k] as object)])) if (!sameValue((pa[k] as Record<string, unknown>)[s], (pb[k] as Record<string, unknown>)[s])) out.push(`props.stroke.${s}`)
+    } else if (k === 'points' && out.some((p) => p.startsWith('layout.'))) {
+      // The box already says it, unless the line also flipped.
+      const moved = setPath(setPath(setPath(setPath(before, 'layout.x', b.x) ?? before, 'layout.y', b.y) ?? before, 'layout.w', b.w) ?? before, 'layout.h', b.h) ?? before
+      if (!sameValue((moved as { props: Record<string, unknown> }).props['points'], pb[k])) out.push('props.points')
+    } else out.push(`props.${k}`)
+  }
+  if (before.type === 'group' && after.type === 'group' && !sameValue(before.children, after.children) && out.length === 0) out.push('children')
+  return out
+}
+
+// ---- playing a click ---------------------------------------------------------------------
+
+/** Which element of the drawn object an animation runs on. */
+export type Part = 'box' | 'look' | 'fill' | 'stroke' | 'text' | 'outline' | 'line'
+
+/** One Web Animations call: `element.animate(keyframes, timing)` on a part of the object. Colours may be theme references. */
+export interface Anim {
+  part: Part
+  /** The CSS property the keyframes set. */
+  css: string
+  /** For an object inside the animated group: the ids that lead to it, outermost first. */
+  inside?: string[]
+  keyframes: { offset: number; value: string | number; easing?: string }[]
+  delay: number
+  duration: number
+  easing: string
+  iterations: number
+}
+
+const CSS_OF: Record<TrackProp, { part: Part; css: string; unit?: string }> = {
+  opacity: { part: 'box', css: 'opacity' },
+  x: { part: 'box', css: 'left', unit: 'px' },
+  y: { part: 'box', css: 'top', unit: 'px' },
+  w: { part: 'box', css: 'width', unit: 'px' },
+  h: { part: 'box', css: 'height', unit: 'px' },
+  scale: { part: 'box', css: 'scale' },
+  rotate: { part: 'box', css: 'rotate', unit: 'deg' },
+  clip: { part: 'box', css: 'clipPath' },
+  draw: { part: 'outline', css: 'strokeDashoffset' },
+  fill: { part: 'fill', css: 'fill' },
+  color: { part: 'text', css: 'color' },
+  stroke: { part: 'stroke', css: 'stroke' }
+}
+
+/** The value a track's property has on an object, or undefined when the object has no such property. */
+function valueOf(c: Component | null, prop: TrackProp): number | string | undefined {
+  if (!c) return undefined
+  switch (prop) {
+    case 'x':
+    case 'y':
+    case 'w':
+    case 'h':
+      return boundsOf(c)[prop]
+    case 'rotate':
+      return rotationOf(c)
+    case 'opacity':
+    case 'scale':
+      return 1
+    case 'clip':
+      return 'inset(0 0 0 0)'
+    case 'draw':
+      return 0
+    case 'fill':
+      return c.type === 'shape' ? c.props.fill : undefined
+    case 'color':
+      return c.type === 'text' || c.type === 'latex' || c.type === 'shape' ? c.props.color : undefined
+    case 'stroke':
+      return c.type === 'line' ? c.props.stroke.color : c.type === 'shape' && c.props.stroke.width > 0 ? c.props.stroke.color : undefined
+  }
+}
+
+/** Has the object a line that can be drawn along its length? */
+const hasOutline = (c: Component | null): boolean => c !== null && (c.type === 'line' || (c.type === 'shape' && c.props.stroke.width > 0))
+
+/**
+ * The animations that play one item, as plain data. `from` is the object after the click before,
+ * `to` the object after this click; either is null when the object is not on the slide then.
+ * React has drawn the `to` state (or, for an object that leaves, still draws `from`); every
+ * animation holds its first frame during its delay, so nothing shows early.
+ */
+export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null, to: Component | null): Anim[] {
+  const duration = Math.max(0, item.ms ?? def.ms)
+  const easing = EASES[item.ease ?? def.ease].css
+  const iterations = def.repeat ? Math.max(1, Math.round(Number(paramOf(def, item.params, def.repeat.$param)))) : 1
+  // An out-and-back clip gives its curve to each half (on the keys), and runs evenly as a whole.
+  const base = { delay: item.at, duration, easing: def.easeEachPart ? 'linear' : easing, iterations }
+  const a = from ?? to
+  const b = to ?? from
+  if (!a || !b) return []
+
+  if (def.tracks === 'auto') {
+    // Change: one animation for every animatable property that differs.
+    const out: Anim[] = []
+    const two = (part: Part, css: string, x: string | number, y: string | number): void => {
+      if (x !== y) out.push({ part, css, keyframes: [{ offset: 0, value: x }, { offset: 1, value: y }], ...base })
+    }
+    const ba = boundsOf(a)
+    const bb = boundsOf(b)
+    // A line whose ends move differently (it turns, or gets longer) is redrawn frame by frame between
+    // its two pairs of ends; the keyframes carry the ends. A line that only moves goes as a box does.
+    const turns = a.type === 'line' && b.type === 'line' && !sameValue(a.props.points.map(([x, y]) => [x - ba.x, y - ba.y]), b.props.points.map(([x, y]) => [x - bb.x, y - bb.y]))
+    if (turns && a.type === 'line' && b.type === 'line') {
+      out.push({ part: 'line', css: 'points', keyframes: [{ offset: 0, value: JSON.stringify(a.props.points) }, { offset: 1, value: JSON.stringify(b.props.points) }], ...base })
+    } else {
+      two('box', 'left', `${ba.x}px`, `${bb.x}px`)
+      two('box', 'top', `${ba.y}px`, `${bb.y}px`)
+      two('box', 'width', `${ba.w}px`, `${bb.w}px`)
+      two('box', 'height', `${ba.h}px`, `${bb.h}px`)
+    }
+    two('box', 'rotate', `${rotationOf(a)}deg`, `${rotationOf(b)}deg`)
+    // A group that changes size takes the objects inside it along: each of them goes to its new place and size.
+    const inside = (ga: Component, gb: Component, path: string[]): void => {
+      if (ga.type !== 'group' || gb.type !== 'group') return
+      for (const ka of ga.children) {
+        const kb = gb.children.find((k) => k.id === ka.id)
+        if (!kb) continue
+        const la = boundsOf(ka)
+        const lb = boundsOf(kb)
+        const at = [...path, ka.id]
+        for (const [css, k] of [['left', 'x'], ['top', 'y'], ['width', 'w'], ['height', 'h']] as const) {
+          if (la[k] !== lb[k]) out.push({ part: 'box', css, inside: at, keyframes: [{ offset: 0, value: `${la[k]}px` }, { offset: 1, value: `${lb[k]}px` }], ...base })
+        }
+        inside(ka, kb, at)
+      }
+    }
+    inside(a, b, [])
+    const op = (c: Component): number => (c.type === 'shape' || c.type === 'image' ? c.props.opacity : 1)
+    two('look', 'opacity', op(a), op(b))
+    for (const prop of ['fill', 'color', 'stroke'] as const) {
+      const x = valueOf(a, prop)
+      const y = valueOf(b, prop)
+      if (x !== undefined && y !== undefined) two(CSS_OF[prop].part, CSS_OF[prop].css, x, y)
+    }
+    return out
+  }
+
+  const resolve = (v: Value, prop: TrackProp): number | string | undefined => {
+    if (v === '$from') return valueOf(a, prop)
+    if (v === '$to') return valueOf(b, prop)
+    if (typeof v === 'number' || typeof v === 'string') return v
+    if ('$param' in v) return paramOf(def, item.params, v.$param)
+    const start = valueOf(v.$from ? a : b, prop)
+    const add = typeof v.add === 'number' ? v.add : Number(paramOf(def, item.params, v.add.$param))
+    return typeof start === 'number' ? start + add * (v.times ?? 1) : start
+  }
+  // Draw works on an outline. Without one the object fades in instead.
+  const tracks = def.tracks.some((t) => t.prop === 'draw') && !hasOutline(b) ? [{ prop: 'opacity' as const, keys: [{ t: 0, v: 0 }, { t: 1, v: 1 }] }] : def.tracks
+  const out: Anim[] = []
+  for (const t of tracks) {
+    if ('when' in t && t.when && paramOf(def, item.params, t.when.param) !== t.when.is) continue
+    const { part, css, unit } = CSS_OF[t.prop]
+    const keyframes: Anim['keyframes'] = []
+    for (const k of t.keys) {
+      const v = resolve(k.v, t.prop)
+      if (v === undefined) break
+      const curve = k.ease ? EASES[k.ease].css : def.easeEachPart && k !== t.keys.at(-1) ? easing : null
+      keyframes.push({ offset: k.t, value: typeof v === 'number' && unit ? `${v}${unit}` : v, ...(curve ? { easing: curve } : {}) })
+    }
+    // A track the object has nothing for (a fill on a text box) is left out.
+    if (keyframes.length === t.keys.length && keyframes.length > 0) out.push({ part, css, keyframes, ...base })
+  }
+  // Appear and Disappear have nothing to play, but when they start late the object must wait for its moment.
+  if (out.length === 0 && item.at > 0 && (def.kind === 'enter' || def.kind === 'exit')) {
+    const shown = def.kind === 'enter' ? [0, 1] : [1, 0]
+    out.push({ part: 'box', css: 'opacity', keyframes: [{ offset: 0, value: shown[0]! }, { offset: 1, value: shown[1]! }], ...base, duration: 0, easing: 'linear', iterations: 1 })
+  }
+  return out
+}
+
+/**
+ * The item a paragraph of a "one by one" text box comes in with on click s: the box's own way of entering,
+ * without its delay. Null when no paragraph of that box comes on that click, or the box just appears.
+ */
+export function paragraphEnter(slide: Slide, c: Component, s: number): { item: ClipUse; paragraph: number } | null {
+  if (c.type !== 'text' || c.props.reveal !== 'paragraphs') return null
+  const found = itemsOf(slide).find((f) => f.item.target === c.id && kindOf(f.item) === 'enter')
+  const first = found?.beat ?? 0
+  const paragraph = s - first
+  if (!found || paragraph < 1 || paragraph >= c.props.content.length || itemLength(found.item) === 0) return null
+  return { item: { ...found.item, at: 0 }, paragraph }
+}
+
+/** How long a click's animations take in all, in milliseconds. */
+export function beatLength(slide: Slide, s: number): number {
+  const beat = slide.beats[s - 1]
+  const paragraphs = slide.components.map((c) => paragraphEnter(slide, c, s)).map((p) => (p ? itemLength(p.item) : 0))
+  return Math.max(0, ...paragraphs, ...(beat?.items ?? []).map((i) => i.at + itemLength(i)))
+}
+
+// ---- ids ---------------------------------------------------------------------------------
+
+/** An id for a new click or animation that the slide does not use yet: `base`, or `base-2`, `base-3`… */
+export function freeMotionId(slide: Slide, base: string): string {
+  const used = new Set(slide.beats.flatMap((b) => [b.id, ...b.items.map((i) => i.id)]))
+  if (!used.has(base)) return base
+  let n = 2
+  while (used.has(`${base}-${n}`)) n++
+  return `${base}-${n}`
+}
+/** The id a new click gets. */
+export const newBeatId = (slide: Slide): string => {
+  let n = slide.beats.length + 1
+  const used = new Set(slide.beats.map((b) => b.id))
+  while (used.has(`click-${n}`)) n++
+  return freeMotionId(slide, `click-${n}`)
+}
+
+/** With empty clicks added until the slide has at least `count`. */
+export function withClicks(slide: Slide, count: number): Slide {
+  let out = slide
+  while (out.beats.length < count) out = insertBeat(out, out.beats.length, newBeatId(out))
+  return out
+}
+
+// ---- when objects appear -----------------------------------------------------------------
+
+/**
+ * Make objects appear on a click (0 = with the slide). An object that already appears on a click keeps
+ * its animation and only moves; others get a plain "appear". Missing clicks are added. A click that is
+ * left empty at the end of the list is taken away again.
+ */
+export function setAppears(slide: Slide, ids: string[], click: number): Slide {
+  let out = slide
+  for (const id of ids) {
+    const old = itemsOf(out).find((f) => f.item.target === id && kindOf(f.item) === 'enter')
+    if (old && old.beat === click) continue
+    let beats = out.beats.map((b) => ({ ...b, items: b.items.filter((i) => i !== old?.item) }))
+    if (click > 0) {
+      out = withClicks({ ...out, beats }, click)
+      const item: ClipUse = old?.item ?? { id: freeMotionId(out, `${id}-appear`), target: id, clip: 'appear', at: 0 }
+      beats = out.beats.map((b, i) => (i === click - 1 ? { ...b, items: [...b.items, item] } : b))
+    }
+    if (old && old.beat === beats.length && beats.at(-1)!.items.length === 0) beats = beats.slice(0, -1)
+    out = { ...out, beats }
+  }
+  return out
+}
+
+/**
+ * The same slide with these objects leaving on `click` (null = they stay). An object that already leaves
+ * keeps its way of leaving (its clip, knobs and timing); otherwise it disappears with `clip`.
+ */
+export function setLeaves(slide: Slide, ids: string[], click: number | null, clip = 'disappear'): Slide {
+  let out = slide
+  for (const id of ids) {
+    const old = itemsOf(out).find((f) => f.item.target === id && kindOf(f.item) === 'exit')
+    if ((old?.beat ?? null) === click) continue
+    let beats = out.beats.map((b) => ({ ...b, items: b.items.filter((i) => i !== old?.item) }))
+    if (click !== null) {
+      out = withClicks({ ...out, beats }, click)
+      const item: ClipUse = old?.item ?? { id: freeMotionId(out, `${id}-${clip}`), target: id, clip, at: 0 }
+      beats = out.beats.map((b, i) => (i === click - 1 ? { ...b, items: [...b.items, item] } : b))
+    }
+    if (old && old.beat === beats.length && beats.at(-1)!.items.length === 0) beats = beats.slice(0, -1)
+    out = { ...out, beats }
+  }
+  return out
+}
+
+/** How long one item plays, with its repeats, without its delay. */
+export function itemLength(item: ClipUse): number {
+  const def = clipDef(item.clip)
+  if (!def) return 0
+  const times = def.repeat ? Math.max(1, Math.round(Number(paramOf(def, item.params, def.repeat.$param)))) : 1
+  return Math.max(0, item.ms ?? def.ms) * times
+}
+
+export type Starts = 'with' | 'after' | 'delay'
+/**
+ * When an item of a click starts, in the words of the build order: together with the item before it
+ * (the first one: on the click), when the item before it has ended, or after a delay of its own.
+ */
+export function startsOf(beat: Beat, index: number): Starts {
+  const item = beat.items[index]
+  const prev = beat.items[index - 1]
+  if (!item) return 'with'
+  if (item.at === (prev?.at ?? 0)) return 'with'
+  if (prev && item.at === prev.at + itemLength(prev)) return 'after'
+  return 'delay'
+}
+/** The delay that makes an item start with, or after, the item before it. */
+export function delayFor(beat: Beat, index: number, starts: 'with' | 'after'): number {
+  const prev = beat.items[index - 1]
+  if (!prev) return 0
+  return starts === 'with' ? prev.at : prev.at + itemLength(prev)
+}
+
+/** The same slide with these items of one click starting one after the other, `gap` milliseconds apart, from the first one's start. */
+export function staggerItems(slide: Slide, itemIds: string[], gap: number): Slide {
+  return {
+    ...slide,
+    beats: slide.beats.map((b) => {
+      const mine = b.items.filter((i) => itemIds.includes(i.id))
+      if (mine.length < 2) return b
+      const start = mine[0]!.at
+      return { ...b, items: b.items.map((i) => (mine.includes(i) ? { ...i, at: start + mine.indexOf(i) * gap } : i)) }
+    })
+  }
+}
+
+// ---- keeping clicks right when objects change ---------------------------------------------
+
+/**
+ * A text box that has just been switched to show its paragraphs one by one, and is there from Start,
+ * now comes in on click 1 (as in PowerPoint), so that every paragraph has a click of its own:
+ * four paragraphs, four clicks. A box that already comes in on a click keeps that click.
+ */
+export function oneByOneFromClick(before: Slide, after: Slide): Slide {
+  if (before.components === after.components) return after
+  const was = new Map(before.components.map((c) => [c.id, c]))
+  const ids = after.components
+    .filter((c) => {
+      const b = was.get(c.id)
+      return c.type === 'text' && c.props.reveal === 'paragraphs' && b?.type === 'text' && b.props.reveal !== 'paragraphs' && appearsOn(after, c.id) === 0
+    })
+    .map((c) => c.id)
+  return ids.length > 0 ? setAppears(after, ids, 1) : after
+}
+
+/**
+ * After the objects of a slide changed: the clicks that go with them.
+ * - A new group appears when its earliest member did (with the slide if any member did), with that member's animation.
+ * - The objects of a group that was taken apart appear and leave as the group did.
+ * - Animations of objects that are gone, or now inside a group, are dropped.
+ */
+export function settleMotion(before: Slide, after: Slide): Slide {
+  if (before.components === after.components) return after
+  const was = new Map(before.components.map((c) => [c.id, c]))
+  const now = new Set(after.components.map((c) => c.id))
+  if (after.beats.every((b) => b.items.every((i) => now.has(i.target)))) return after
+  /** The item that becomes a new group's entrance, by its id, with the group it then belongs to. */
+  const entrance = new Map<string, string>()
+  for (const g of after.components) {
+    if (g.type !== 'group' || was.has(g.id)) continue
+    const members = g.children.filter((k) => was.has(k.id))
+    const enters = members.map((k) => itemsOf(after).find((f) => f.item.target === k.id && kindOf(f.item) === 'enter'))
+    if (members.length === 0 || enters.some((e) => e === undefined)) continue
+    const first = enters.reduce((a, b) => (b!.beat < a!.beat ? b : a))!
+    entrance.set(first.item.id, g.id)
+  }
+  /** The objects that came out of a group, by the group's id. */
+  const freed = new Map<string, string[]>()
+  for (const g of before.components) {
+    if (g.type !== 'group' || now.has(g.id)) continue
+    const kids = g.children.filter((k) => now.has(k.id) && !was.has(k.id)).map((k) => k.id)
+    if (kids.length > 0) freed.set(g.id, kids)
+  }
+  let out: Slide = { ...after, beats: after.beats.map((b) => ({ ...b, items: [] as ClipUse[] })) }
+  after.beats.forEach((b, bi) => {
+    for (const item of b.items) {
+      const add = (x: ClipUse): void => {
+        out = { ...out, beats: out.beats.map((ob, i) => (i === bi ? { ...ob, items: [...ob.items, x] } : ob)) }
+      }
+      if (now.has(item.target)) add(item)
+      else if (entrance.has(item.id)) add({ ...item, target: entrance.get(item.id)! })
+      else if (freed.has(item.target) && (kindOf(item) === 'enter' || kindOf(item) === 'exit')) {
+        // Ids are made against the old list as well, so that none is used twice.
+        for (const kid of freed.get(item.target)!) add({ ...item, id: freeMotionId({ ...out, beats: [...out.beats, ...after.beats] }, `${kid}-${item.clip}`), target: kid })
+      }
+    }
+  })
+  return out
+}
+
+/**
+ * Bring an edit made in the editor's view of click s (see viewAt) back to the real slide.
+ * `edited` is that view after the edit. For every object that differs from the view, editTarget says
+ * which differences belong to the object on every click and which are what it changes to on click s.
+ * Objects that are new (drawn, pasted, added) appear on click s.
+ */
+export function recordEdits(slide: Slide, s: number, edited: Slide): Slide {
+  if (s <= 0) return edited
+  const base = new Map(slide.components.map((c) => [c.id, c]))
+  const view = new Map(viewAt(slide, s).components.map((c) => [c.id, c]))
+  const known = new Set(allIds(slide.components))
+  let out: Slide = withClicks({ ...edited, components: [] }, s)
+  const fresh: string[] = []
+  const components = edited.components.map((e) => {
+    const b = base.get(e.id)
+    const shown = view.get(e.id)
+    if (!b || !shown) {
+      // Something new, unless it is made of what was already there (a new group, or the objects of one taken apart).
+      if (!allIds([e]).some((id) => known.has(id))) fresh.push(e.id)
+      return e
+    }
+    if (e === shown) return b
+    // An edit inside a group (not a plain resize of the whole group) changes the group itself, on every click:
+    // objects inside a group are animated as one. The group may be shown larger or smaller than it is stored
+    // (a Change resized it), so its edited children are brought back to the stored size.
+    const inner = b.type === 'group' && shown.type === 'group' && e.type === 'group' && !sameValue(shown.children, e.children) && !sameValue(setBounds(shown, e.layout).children, e.children)
+    const paths = changedPaths(shown, e).filter((p) => p !== 'children' || !inner)
+    const where = editTarget(slide, e.id, s, paths)
+    let next = b
+    if (inner && b.type === 'group' && shown.type === 'group' && e.type === 'group') {
+      const sx = shown.layout.w / b.layout.w
+      const sy = shown.layout.h / b.layout.h
+      const box = { x: b.layout.x + (e.layout.x - shown.layout.x) / sx, y: b.layout.y + (e.layout.y - shown.layout.y) / sy, w: e.layout.w / sx, h: e.layout.h / sy }
+      next = { ...b, layout: box, children: setBounds(e, box).children }
+      // The group is stored with a new box. What it changes to on its clicks is kept in step: a width or
+      // height it takes on a click keeps its proportion to the stored one, and a place keeps its distance.
+      const fx = box.w / b.layout.w
+      const fy = box.h / b.layout.h
+      const dx = box.x - b.layout.x
+      const dy = box.y - b.layout.y
+      out = {
+        ...out,
+        beats: out.beats.map((beat, bi) => ({
+          ...beat,
+          items: beat.items.map((i) => {
+            if (i.target !== e.id || kindOf(i) !== 'change' || !i.set) return i
+            const then = boundsOf(changedAt(slide, b, bi + 1, true))
+            const set = { ...i.set }
+            if (typeof set['layout.w'] === 'number') set['layout.w'] = set['layout.w'] * fx
+            if (typeof set['layout.h'] === 'number') set['layout.h'] = set['layout.h'] * fy
+            if (typeof set['layout.x'] === 'number') set['layout.x'] = set['layout.x'] + dx * (then.w / b.layout.w)
+            if (typeof set['layout.y'] === 'number') set['layout.y'] = set['layout.y'] + dy * (then.h / b.layout.h)
+            return sameValue(set, i.set) ? i : { ...i, set }
+          })
+        }))
+      }
+    }
+    for (const p of where.base) {
+      if (inner && p.startsWith('layout.')) continue
+      next = p === 'children' ? ({ ...next, children: (e as { children: Component[] }).children } as Component) : (setPath(next, p, getPath(e, p)) ?? next)
+    }
+    // With the group itself refitted, only what the click still shows differently has to be recorded.
+    const record = inner ? where.record.filter((p) => !sameValue(getPath(changedAt({ ...out, components: [next] }, next, s, true), p), getPath(e, p))) : where.record
+    if (record.length > 0) {
+      const set = Object.fromEntries(record.map((p) => [p, getPath(e, p)]))
+      const beat = out.beats[s - 1]!
+      const mine = beat.items.find((i) => i.target === e.id && kindOf(i) === 'change')
+      const items = mine
+        ? beat.items.map((i) => (i === mine ? { ...i, set: { ...i.set, ...set } } : i))
+        : [...beat.items, { id: freeMotionId(out, `${e.id}-change`), target: e.id, clip: 'change', at: 0, set }]
+      out = { ...out, beats: out.beats.map((x, i) => (i === s - 1 ? { ...x, items } : x)) }
+    }
+    return next
+  })
+  out = { ...out, components }
+  return fresh.length > 0 ? setAppears(out, fresh, s) : out
+}

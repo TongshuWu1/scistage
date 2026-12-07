@@ -67,6 +67,36 @@ export function ShapeView({ c, editor }: { c: ShapeComponent; editor?: React.Rea
   )
 }
 
+type Cap = { kind: 'dot'; cx: number; cy: number; r: number } | { kind: 'arrow'; points: string } | null
+type XY = readonly [number, number]
+
+/**
+ * Where the parts of a line are drawn, for ends a and z measured from the corner of its box.
+ * Also used while a line animates from one pair of ends to another, so that both draw it the same way.
+ */
+export function lineParts(a: XY, z: XY, width: number, startCap: string, endCap: string): { shaft: [XY, XY]; start: Cap; end: Cap } {
+  const sw = Math.max(1, width)
+  const len = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1
+  const ux = (z[0] - a[0]) / len
+  const uy = (z[1] - a[1]) / len
+  const head = Math.max(18, sw * 5)
+  // The shaft stops inside an arrow head, so its square end does not poke out of the tip.
+  const pull = (cap: string): number => (cap === 'arrow' ? Math.min(head * 0.8, len / 2) : 0)
+  const cap = (kind: string, tip: XY, dir: 1 | -1): Cap => {
+    if (kind === 'dot') return { kind: 'dot', cx: tip[0], cy: tip[1], r: Math.max(5, sw * 1.8) }
+    if (kind !== 'arrow') return null
+    const bx = tip[0] - dir * ux * head
+    const by = tip[1] - dir * uy * head
+    const hw = head * 0.42
+    return { kind: 'arrow', points: `${tip[0]},${tip[1]} ${bx - uy * hw},${by + ux * hw} ${bx + uy * hw},${by - ux * hw}` }
+  }
+  return {
+    shaft: [[a[0] + ux * pull(startCap), a[1] + uy * pull(startCap)], [z[0] - ux * pull(endCap), z[1] - uy * pull(endCap)]],
+    start: cap(startCap, a, -1),
+    end: cap(endCap, z, 1)
+  }
+}
+
 /** A line or arrow, drawn relative to the top-left corner of its bounding box. */
 export function LineView({ c }: { c: LineComponent }): React.JSX.Element {
   const theme = useTheme()
@@ -74,23 +104,12 @@ export function LineView({ c }: { c: LineComponent }): React.JSX.Element {
   const p = c.props
   const color = resolveColor(p.stroke.color, theme)
   const sw = Math.max(1, p.stroke.width)
-  const [a, z] = p.points.map(([x, y]) => [x - b.x, y - b.y] as const) as [readonly [number, number], readonly [number, number]]
-  const len = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1
-  const ux = (z[0] - a[0]) / len
-  const uy = (z[1] - a[1]) / len
-  const head = Math.max(18, sw * 5)
-  // The shaft stops inside an arrow head, so its square end does not poke out of the tip.
-  const pull = (cap: string): number => (cap === 'arrow' ? Math.min(head * 0.8, len / 2) : 0)
-  const s0 = [a[0] + ux * pull(p.startCap), a[1] + uy * pull(p.startCap)]
-  const s1 = [z[0] - ux * pull(p.endCap), z[1] - uy * pull(p.endCap)]
-  const cap = (kind: string, tip: readonly [number, number], dir: 1 | -1): React.JSX.Element | null => {
-    if (kind === 'dot') return <circle cx={tip[0]} cy={tip[1]} r={Math.max(5, sw * 1.8)} fill={color} />
-    if (kind !== 'arrow') return null
-    const bx = tip[0] - dir * ux * head
-    const by = tip[1] - dir * uy * head
-    const hw = head * 0.42
-    return <polygon points={`${tip[0]},${tip[1]} ${bx - uy * hw},${by + ux * hw} ${bx + uy * hw},${by - ux * hw}`} fill={color} />
-  }
+  const [a, z] = p.points.map(([x, y]) => [x - b.x, y - b.y] as const) as [XY, XY]
+  const parts = lineParts(a, z, p.stroke.width, p.startCap, p.endCap)
+  const [s0, s1] = parts.shaft
+  // The class says which end a cap is on: an animation of the line's ends moves each to its place.
+  const cap = (k: Cap, end: 'start' | 'end'): React.JSX.Element | null =>
+    k === null ? null : k.kind === 'dot' ? <circle className={`cap-${end}`} cx={k.cx} cy={k.cy} r={k.r} fill={color} /> : <polygon className={`cap-${end}`} points={k.points} fill={color} />
   return (
     <svg className="line" width={b.w} height={b.h} style={{ overflow: 'visible' }}>
       {/* Wide invisible stroke: makes a thin line easy to click. */}
@@ -105,8 +124,8 @@ export function LineView({ c }: { c: LineComponent }): React.JSX.Element {
         strokeDasharray={dashArray(p.stroke)}
         strokeLinecap={p.stroke.dash === 'dot' ? 'round' : 'butt'}
       />
-      {cap(p.startCap, a, -1)}
-      {cap(p.endCap, z, 1)}
+      {cap(parts.start, 'start')}
+      {cap(parts.end, 'end')}
     </svg>
   )
 }

@@ -19,7 +19,7 @@ describe('property paths', () => {
     expect(getPath(rect, 'layout.x')).toBe(10)
     expect(getPath(rect, 'props.fill')).toBe('#ff0000')
     expect(getPath(rect, 'props.stroke.width')).toBe(2)
-    expect(getPath(rect, 'step')).toBe(0)
+    expect(getPath(rect, 'locked')).toBe(false)
     expect(getPath(rect, 'props.nothing')).toBeUndefined()
     expect(getPath(rect, 'props.fill.deeper')).toBeUndefined()
   })
@@ -28,7 +28,7 @@ describe('property paths', () => {
     expect(next.props.stroke).toEqual({ ...(rect as typeof next).props.stroke, width: 6 })
     expect(getPath(rect, 'props.stroke.width')).toBe(2)
     expect(getPath(setPath(rect, 'layout.w', 500)!, 'layout.w')).toBe(500)
-    expect(getPath(setPath(rect, 'step', 2)!, 'step')).toBe(2)
+    expect(getPath(setPath(rect, 'locked', true)!, 'locked')).toBe(true)
   })
   it('gives a line a box, and moves and sizes it through that box', () => {
     expect(getPath(line, 'layout.x')).toBe(100)
@@ -47,7 +47,7 @@ describe('property paths', () => {
     expect(getPath(setPath(group, 'layout.x', 0)!, 'layout.x')).toBe(0)
   })
   it('refuses what is not a property', () => {
-    for (const bad of ['id', 'type', 'children', 'props', 'layout', 'layout.z', 'layout.x.y', '', 'props..fill', 'props.__proto__.x', 'step.x']) {
+    for (const bad of ['id', 'type', 'children', 'props', 'layout', 'layout.z', 'layout.x.y', '', 'props..fill', 'props.__proto__.x', 'locked.x', 'step']) {
       expect(pathProblem(bad), bad).not.toBeNull()
       expect(setPath(rect, bad, 1), bad).toBeNull()
       expect(getPath(rect, bad), bad).toBeUndefined()
