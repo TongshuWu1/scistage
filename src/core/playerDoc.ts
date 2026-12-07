@@ -156,8 +156,9 @@ export function buildPlayerDocument(o: PlayerDocumentInput): string {
     o.player ? `<script type="module" id="ss-player">${rawText(o.player, 'script')}</script>` : '',
     o.runtime ? `<script id="ss-runtime">${rawText(o.runtime, 'script')}</script>` : '',
     // What the deck's code made was kept as markup at import, so the page reads well without script.
-    // The code makes it again: take the kept copy away first, so there is one (a classic script: it runs before the code).
-    code.length > 0 ? `<script id="ss-before-code">for (const e of document.querySelectorAll('[data-ss-made-by-code]')) e.remove()</script>` : '',
+    // The code makes it again: take the kept copy away first, so there is one (a classic script: it runs before the code;
+    // when the code waits for the deck's fonts, it waits too, so the copies show until the code makes them again).
+    code.length > 0 ? `<script id="ss-before-code"${families.length > 0 ? ` type="${INERT_CODE}"` : ''}>for (const e of document.querySelectorAll('[data-ss-made-by-code]')) e.remove()</script>` : '',
     ...code,
     families.length > 0 ? `<script id="ss-code-loader">${rawText(codeLoaderScript(families), 'script')}</script>` : ''
   ].filter(Boolean)

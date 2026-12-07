@@ -170,12 +170,16 @@ describe('deck code waits for the deck\'s fonts (core/codeLoader)', () => {
     expect(page).toContain('<script type="application/json" id="data">{"n": 1}</script>')
     expect(page.lastIndexOf('<script')).toBe(page.indexOf('<script id="ss-code-loader">'))
     expect(page).toContain('["Deck Font"]')
+    // The kept copies of code-made elements go when the code runs, not while it waits.
+    expect(page).toMatch(/<script id="ss-before-code" type="text\/x-ss-code">/)
+    expect(page.indexOf('id="ss-before-code"')).toBeLessThan(page.indexOf('src="assets/code/deck.js"'))
   })
 
   it('leaves the page as it was without deck fonts', () => {
     const page = build('')
     expect(page).not.toContain('x-ss-code')
     expect(page).not.toContain('ss-code-loader')
+    expect(page).toContain('<script id="ss-before-code">')
     expect(page).toContain('<script type="module">go()</script>')
   })
 

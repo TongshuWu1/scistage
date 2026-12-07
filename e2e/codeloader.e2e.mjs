@@ -19,7 +19,9 @@ t.equal('the deck\'s families come from its @font-face rules', fontFaceFamilies(
 const inert = (body, extra = '') => `<script type="${INERT_CODE}"${extra}>${body}</script>`
 const page = (loader) => `<!doctype html><html><head><style>${css}</style></head><body>
 <p id="p">text</p>
+<footer id="made" data-ss-made-by-code>page 1</footer>
 <script>window.order = []</script>
+${loader ? inert("for (const e of document.querySelectorAll('[data-ss-made-by-code]')) e.remove()", ' id="ss-before-code"') : ''}
 ${(loader ? inert : (b, e = '') => `<script${e.replace(` data-ss-type="module"`, ' type="module"')}>${b}</script>`)(`
   window.order.push('inline:' + document.fonts.check('16px "Deck Font"'))
   document.addEventListener('DOMContentLoaded', () => window.order.push('DOMContentLoaded'))
@@ -31,7 +33,7 @@ ${(loader ? inert : (b, e = '') => `<script${e.replace(` data-ss-type="module"`,
 <script type="application/json" id="data">{"a": 1}</script>
 ${(loader ? inert : (b) => `<script>${b}</script>`)("window.order.push('last inline'); window.dataText = document.getElementById('data').textContent")}
 ${loader ? `<script id="ss-code-loader">${codeLoaderScript(['Deck Font'])}</script>` : ''}
-<script>window.addEventListener('ss:code-ran', () => window.order.push('ss:code-ran'))</script>
+<script>window.madeWhileWaiting = !!document.getElementById('made'); window.addEventListener('ss:code-ran', () => window.order.push('ss:code-ran'))</script>
 </body></html>`
 writeFileSync(join(dir, 'with.html'), page(true))
 writeFileSync(join(dir, 'without.html'), page(false))
@@ -43,6 +45,7 @@ tab.on('pageerror', (e) => errors.push(e.message))
 await tab.goto(pathToFileURL(join(dir, 'with.html')).href)
 await tab.waitForFunction(() => window.order?.includes('ss:code-ran'), null, { timeout: 5000 }).catch(() => undefined)
 t.equal('with the loader: written order, the deck font ready, then the load listeners, then ss:code-ran', await tab.evaluate(() => window.order), ['inline:true', 'external:true', 'module', 'last inline', 'DOMContentLoaded', 'load', 'onload', 'ss:code-ran'])
+t.equal('the kept copies of code-made elements show while the code waits, and go just before it runs', await tab.evaluate(() => [window.madeWhileWaiting, !!document.getElementById('made')]), [true, false])
 t.equal('the data block is as written', await tab.evaluate(() => [window.dataText, document.getElementById('data').type]), ['{"a": 1}', 'application/json'])
 t.equal('no inert script is left', await tab.evaluate((ty) => document.querySelectorAll(`script[type="${ty}"]`).length, INERT_CODE), 0)
 t.equal('window.onload and addEventListener are the browser\'s own again', await tab.evaluate(() => [Object.prototype.hasOwnProperty.call(document, 'addEventListener'), typeof window.onload]), [false, 'function'])
