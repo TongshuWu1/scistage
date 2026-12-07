@@ -435,8 +435,8 @@ export async function captureHtmlDeck(file: string, o: ImportOptions): Promise<I
         stopped()
       }
     }
-    const clicks = steps.reduce((t, s) => t + (s?.length ?? 0), 0)
-    done('clicks', `${clicks} ${clicks === 1 ? 'click' : 'clicks'}`)
+    const pressCount = steps.reduce((t, s) => t + (s?.length ?? 0), 0)
+    done('clicks', `${pressCount} ${pressCount === 1 ? 'click' : 'clicks'}`)
 
     begin('capturing slides')
     start('capture')
