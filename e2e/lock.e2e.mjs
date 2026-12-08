@@ -79,10 +79,7 @@ t.equal('Ctrl+A passes over the locked object', [all, await win.locator('main.ca
 // Delete, nudge and Cut leave locked objects alone and say so.
 await win.keyboard.press('Escape')
 await win.mouse.click(...(await at(900, 950))); await wait(100)
-t.equal('locked: Delete is greyed in the mini toolbar', await win.locator('.mini-toolbar button[aria-label="Delete"]').isDisabled(), true)
-await win.locator('.mini-toolbar button[aria-label="Delete"]').hover({ force: true })
-t.ok('locked: its tooltip says Locked', await until(() => win.locator('.ui-tooltip').innerText().then((x) => x.trim() === 'Locked'), 2000))
-await win.mouse.move(...(await at(900, 950)))
+t.equal('locked: the mini toolbar has no Delete (W1)', [await win.locator('.mini-toolbar').count(), await win.locator('.mini-toolbar button[aria-label="Delete"]').count()], [1, 0])
 await win.keyboard.press('Delete'); await wait(400)
 t.ok('Delete on a locked object keeps it', !!byText('Backdrop'))
 t.match('Delete on a locked object: a message says how to unlock', await toast(), /^Locked\. Unlock it first \(Ctrl\+Shift\+L\)$/)

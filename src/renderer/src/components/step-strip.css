@@ -1,5 +1,6 @@
 /* The clicks of the slide, in a row under it. Look: design/look-mockups/timeline-a1-a2.html. */
-.step-strip { flex: none; container-type: inline-size; display: flex; align-items: center; gap: 6px; height: 40px; margin: var(--sp-2) calc(-1 * var(--sp-6)) 0; padding: 0 14px; background: var(--bg-surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); min-width: 0; }
+/* Above the panel grip's grab area (properties.css), so the buttons at its right end keep their edge. */
+.step-strip { position: relative; z-index: 6; flex: none; container-type: inline-size; display: flex; align-items: center; gap: 6px; height: 40px; margin: var(--sp-2) calc(-1 * var(--sp-6)) 0; padding: 0 14px; background: var(--bg-surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); min-width: 0; }
 /* Only the chips give way when the strip is narrow: they scroll sideways (wheel, keyboard, the selected one kept in view).
    Every other control keeps its size. At least two chips stay visible. */
 .step-chips { flex: 0 1 auto; display: flex; align-items: center; gap: 6px; min-width: 80px; overflow-x: auto; scrollbar-width: none; }
@@ -16,8 +17,8 @@
 .step-chip:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .step-dots { display: inline-flex; align-items: center; gap: 2px; }
 .step-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .7; }
-.step-dots b { font-size: 9px; line-height: 1; font-weight: 700; opacity: .7; }
-.step-strip .step-add { flex: none; height: 26px; }
+.step-dots b { font-size: 11px; line-height: 1; font-weight: 700; opacity: .7; }
+.step-strip .step-add { flex: none; }
 /* A narrow strip: the "Clicks" label goes first; then "Add click", "Plays on open" and Timeline show only their
    icons (their names stay), so that every control stays whole and reachable at the smallest window. */
 .step-opens-icon { display: none; flex: none; }
@@ -25,7 +26,7 @@
 @container (max-width: 600px) {
   .step-add .step-add-text, .step-timeline .step-timeline-text, .step-chip.opens .step-opens-text { display: none; }
   .step-chip.opens .step-opens-icon { display: block; }
-  .step-strip .step-add { width: 26px; padding: 0; justify-content: center; }
+  .step-strip .step-add { width: 28px; padding: 0; justify-content: center; }
 }
 /* "Clicks": what the chips after it are (UI audit W7). A divider sets them apart from the slide's opening. */
 .step-label { flex: none; padding: 0 2px; color: var(--text-muted); font: 400 12px var(--font-ui); }
@@ -70,7 +71,7 @@
 .mode-banner .mode-name, .mode-banner .mode-back { flex: none; }
 .stage > .mode-banner.over-handle { bottom: calc(100% + 36px * var(--inv)); }
 .mode-banner .mode-says { font-weight: 500; opacity: .85; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mode-banner .mode-back { height: 16px; padding: 0 6px; border: 0; border-radius: 3px; background: var(--on-accent); color: var(--accent-soft); font: 600 10.5px var(--font-ui); cursor: pointer; }
+.mode-banner .mode-back { height: 16px; padding: 0 6px; border: 0; border-radius: 3px; background: var(--on-accent); color: var(--accent-soft); font: 600 11px var(--font-ui); cursor: pointer; }
 .mode-banner .mode-back:focus-visible { outline: 2px solid var(--on-accent); outline-offset: 1px; }
 .canvas-stage.at-trigger .mode-banner .mode-back { background: var(--trigger-bg); color: var(--trigger-border); }
 /* "Show me" in the Animation tab: the strip lights up twice. */
