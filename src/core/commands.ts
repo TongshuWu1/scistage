@@ -163,10 +163,10 @@ function namedItems(slide: Slide, items: Omit<ClipUse, 'id'>[], taken: string[],
 
 const MODULES_HELP =
   'An animation module is a few animations that belong together, with slots for objects and knobs (get_blocks lists them with an example each). ' +
-  'Its animations are ordinary items of a click or trigger, each with "use" set to the use\'s id; they change only through modules.setKnobs, modules.setSlots, modules.remove or modules.unlink. ' +
+  'A use may leave objects out of "$others" with except: [ids] (modules.apply, modules.setSlots). Its animations are ordinary items of a click or trigger, each with "use" set to the use\'s id; they change only through modules.setKnobs, modules.setSlots, modules.remove or modules.unlink. ' +
   'reveal: clicking "clicked" in the show brings in "shows" (and takes away "hides"), clicking again takes them back. focus: on a click everything else dims (knob dim, in %) until another focus or an unfocus. unfocus: on a click, ends the focus before it.'
 const MODULE_DEF_HELP =
-  'A module of the presentation\'s own. slots: [{ name, label, many, optional }]; knobs: like a clip\'s ({ name, label, type: number | choice | color, default, min, max, choices }); ' +
+  'A module of the presentation\'s own. slots: [{ name, label, many, optional }]; knobs: like a clip\'s ({ name, label, type: number | choice | color, default, min, max, choices, shownWhen: { knob, is } to apply only for one choice of another knob }); ' +
   'start: { kind: "step" } (on a click), { kind: "clicked", slot, mode: "toggle" | "replay" } or { kind: "open", loop }; ' +
   'parts: [{ slot, clip, at, ms, ease, params, set, when: { knob, is }, stagger }], where slot may also be "$others" (every other object on the slide) and a value may be { "$knob": "<name>" }. ' +
   'Built-in modules cannot be changed: copy one with modules.copyDef.'
@@ -251,6 +251,22 @@ function checkedSlots(slide: Slide, def: AnyModule, given: Record<string, string
   }
   if (whole) for (const s of def.slots) if (!s.optional && (given[s.name]?.length ?? 0) === 0) fail(`"${s.label}" needs an object: slots: { "${s.name}": ["<object id>"] }.`)
   return Object.fromEntries(Object.entries(given).filter(([, list]) => list.length > 0))
+}
+/** The objects a use leaves out of "$others" (format 12): top-level objects of the slide, in no slot of the use. */
+function checkedExcept(slide: Slide, slots: Record<string, string[]>, given: string[]): string[] {
+  const targets = targetsOf(slide)
+  const inSlots = new Set(Object.values(slots).flat())
+  for (const o of given) {
+    if (!targets.has(o)) fail(`"${o}" is not an object of this slide. Objects inside a group are left out as one, through their group.`)
+    if (inSlots.has(o)) fail(`"${o}" is in a slot of this use, so "$others" does not hold it anyway.`)
+  }
+  return [...new Set(given)]
+}
+/** A use with its except list, written only when it holds something. */
+function withExcept(use: ModuleUse, except: string[] | undefined): ModuleUse {
+  if (except === undefined) return use
+  const { except: _old, ...rest } = use
+  return except.length > 0 ? { ...rest, except } : rest
 }
 /** Knob values checked against the module. */
 function checkedKnobs(def: AnyModule, given: Record<string, unknown>): ModuleUse['knobs'] {
@@ -827,7 +843,8 @@ export const commands = {
         module: id.describe('A module from get_blocks: a built-in one ("reveal", "focus", "unfocus") or one of the presentation\'s own.'),
         slots: z.record(z.string(), z.array(id)).default({}).describe('Slot name to object ids, such as { "clicked": ["card"], "shows": ["answer"] }. Top-level objects (a group counts as one). An object fills one slot.'),
         knobs: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).optional().describe('Knob name to value. Left out: the module\'s defaults.'),
-        click: z.union([click, z.literal('new')]).optional().describe('For a module that plays on a click: the click (1 = the first) or "new". Left out: the click on which its first object appears.')
+        click: z.union([click, z.literal('new')]).optional().describe('For a module that plays on a click: the click (1 = the first) or "new". Left out: the click on which its first object appears.'),
+        except: z.array(id).optional().describe('Objects to leave out of "$others" (for Focus: objects that must not dim). Top-level objects in no slot.')
       })
       .describe(MODULES_HELP),
     run(deck, p) {
@@ -868,7 +885,7 @@ export const commands = {
         at = { trigger: t.id }
         result = { useId, itemIds: [], triggerId: t.id }
       }
-      const use: ModuleUse = { id: useId, module: def.id, slots, knobs, at }
+      const use: ModuleUse = withExcept({ id: useId, module: def.id, slots, knobs, at }, p.except === undefined ? undefined : checkedExcept(slide, slots, p.except))
       slide = { ...slide, uses: [...(slide.uses ?? []), use] }
       const items = expandUse(def, use, slide, deck)
       if (items.length === 0) fail(`${def.name} would animate nothing here${def.id === 'unfocus' ? ': there is no Focus on an earlier click' : ''}.`)
@@ -896,7 +913,12 @@ export const commands = {
 
   'modules.setSlots': define({
     title: 'Change animation module',
-    params: z.object({ slideId, use: id, slots: z.record(z.string(), z.array(id)).describe('Slot name to object ids, replacing what the slot held. [] empties an optional slot. Slots left out keep their objects.') }),
+    params: z.object({
+      slideId,
+      use: id,
+      slots: z.record(z.string(), z.array(id)).default({}).describe('Slot name to object ids, replacing what the slot held. [] empties an optional slot. Slots left out keep their objects.'),
+      except: z.array(id).optional().describe('Replaces the objects left out of "$others"; [] leaves none out. Left out: unchanged.')
+    }),
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
       const use = useOf(slide, p.use)
@@ -904,7 +926,10 @@ export const commands = {
       const start = def.start
       if (start.kind === 'clicked' && p.slots[start.slot] !== undefined && !sameIds(p.slots[start.slot]!, use.slots[start.slot] ?? [])) fail(`${def.name} starts when "${use.slots[start.slot]?.[0] ?? start.slot}" is clicked. To start it from another object, remove it (modules.remove) and apply it again.`)
       const slots = checkedSlots(slide, def, { ...use.slots, ...p.slots }, false)
-      return { deck: onSlide(deck, p.slideId, (s) => withUse(s, { ...use, slots })), result: null }
+      // Objects now in a slot leave the except list (they are no longer among "$others").
+      const inSlots = new Set(Object.values(slots).flat())
+      const except = p.except !== undefined ? checkedExcept(slide, slots, p.except) : use.except?.filter((o) => !inSlots.has(o))
+      return { deck: onSlide(deck, p.slideId, (s) => withUse(s, withExcept({ ...use, slots }, except))), result: null }
     }
   }),
 
