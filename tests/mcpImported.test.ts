@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { guideFor, importedOnlyCommand, toolsFor } from '../src/mcp/imported'
+import { guideFor, guideNow, importedOnlyCommand, studioOnlyCommand, toolsFor } from '../src/mcp/imported'
 import { INSTRUCTIONS, parseToolsAnswer, TOOLS } from '../src/mcp/tools'
 import { bridgeVersion, parseHelloMeta } from '../src/mcp/protocol'
 import { COMMAND_IDS } from '../src/core/commands'
@@ -25,10 +25,28 @@ describe('what Claude is offered for a deck made in SciStage (N2)', () => {
   })
 })
 
+describe('animation modules only with the Studio switch on (spec A4a)', () => {
+  it('the guide leaves out its modules section with the switch off, and nothing else', () => {
+    const off = guideNow(guide, true, false)
+    expect(off).not.toMatch(/## Animation modules|modules\.|get_blocks/)
+    expect(off).toContain('## Presentations imported from HTML')
+    expect(guideNow(guide, true, true)).toBe(guide)
+    expect(guideNow(guide, false, true)).toBe(guideFor(guide, false))
+  })
+  it('the commands are modules.*', () => {
+    const only = COMMAND_IDS.filter(studioOnlyCommand)
+    expect(only).toEqual(['modules.apply', 'modules.setKnobs', 'modules.setSlots', 'modules.remove', 'modules.unlink', 'modules.define', 'modules.updateDef', 'modules.deleteDef', 'modules.copyDef'])
+    expect(COMMAND_IDS.filter((id) => id.includes('module') && !studioOnlyCommand(id))).toEqual([])
+  })
+})
+
 describe('the app sends the bridge its tools (thin bridge)', () => {
   it('lists every tool for an imported deck, and all but get_styles for one made in SciStage', () => {
-    expect(toolsFor(true).tools.map((t) => t.name)).toEqual(TOOLS.map((t) => t.name))
-    expect(toolsFor(false).tools.map((t) => t.name)).toEqual(TOOLS.map((t) => t.name).filter((n) => n !== 'get_styles'))
+    expect(toolsFor(true, true).tools.map((t) => t.name)).toEqual(TOOLS.map((t) => t.name))
+    expect(toolsFor(false, true).tools.map((t) => t.name)).toEqual(TOOLS.map((t) => t.name).filter((n) => n !== 'get_styles'))
+    // get_blocks only with the Studio switch on (spec A4a: modules are not shown to people yet either).
+    expect(toolsFor(true).tools.map((t) => t.name)).toEqual(TOOLS.map((t) => t.name).filter((n) => n !== 'get_blocks'))
+    expect(toolsFor(false).tools.map((t) => t.name)).toEqual(TOOLS.map((t) => t.name).filter((n) => n !== 'get_styles' && n !== 'get_blocks'))
     expect(toolsFor(false).instructions).toBe(INSTRUCTIONS)
     const t = toolsFor(false).tools[0]!
     expect(t.inputSchema['type']).toBe('object')

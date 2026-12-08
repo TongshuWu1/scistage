@@ -142,6 +142,12 @@ t.equal('screenshot_slide: 960 px wide, slide-shaped', image ? pngSize(image.dat
 if (image) writeFileSync(join(outputDir, 'mcp-screenshot.png'), Buffer.from(image.data, 'base64'))
 r = await call(client, 'list_commands')
 t.ok('list_commands: every command with its parameters', json(r).some((c) => c.id === 'objects.add' && c.params.properties.objects))
+// Spec A4a: animation modules only with the Studio switch on (off here).
+t.equal('Studio switch off: no modules.* in list_commands', json(r).filter((c) => c.id.startsWith('modules.')).map((c) => c.id), [])
+r = await call(client, 'get_blocks')
+t.ok('Studio switch off: get_blocks says it is not there yet', r.isError && /not available in this version/.test(textOf(r)), textOf(r))
+r = await call(client, 'run_commands', { label: 'Focus', commands: [{ id: 'modules.apply', params: { slideId, module: 'focus', slots: { this: ['x'] }, click: 1 } }] })
+t.ok('Studio switch off: run_commands refuses modules.*', r.isError && /not available in this version/.test(textOf(r)), textOf(r))
 
 // ---------- writing: one batch is one undo step
 const before = read()

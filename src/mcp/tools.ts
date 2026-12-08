@@ -120,6 +120,14 @@ export const TOOLS: ToolDef[] = [
     readOnly: true
   },
   {
+    name: 'get_blocks',
+    title: 'Animations to choose from',
+    description:
+      'Every animation effect (for motion.add) and every animation module (for modules.apply) this presentation can use, built-in and its own: what each does, its slots and knobs, and one example run_commands entry with <placeholders> for the ids. Prefer a module where one fits (Reveal: click an object to show others; Focus: dim everything else), then plain effects.',
+    inputSchema: { type: 'object', properties: {} },
+    readOnly: true
+  },
+  {
     name: 'run_commands',
     title: 'Change the presentation',
     description:

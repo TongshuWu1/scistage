@@ -4,14 +4,14 @@ import { align, distribute, type AlignMode } from './arrange'
 import { addSlide, starterObject, duplicateSlide, groupItems, groupPath, idMaker, setSlideLayout, moveItemsTo, moveSlide, prefixOf, reId, removeItems, removeSlide, reorderItems, replaceAsset, replaceItems, scopeItems, setScopeItems, ungroupItems } from './edit'
 import { boundsOf, moveBy, rotationOf } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
-import { allIds, ClipUse, Component, CustomClip, Deck, normalizeRotation, SLIDE_LAYOUTS, type ClickTrigger, type OpenTrigger, type Slide, type Trigger } from './schema'
+import { allIds, ClipUse, Component, CustomClip, Deck, ModuleDef, normalizeRotation, SLIDE_LAYOUTS, type ClickTrigger, type ModuleUse, type OpenTrigger, type Slide, type Trigger } from './schema'
 import { bezierOf, clipDef, clipKind, type MotionLib, type TrackProp, type Value } from './clips'
 import { clipNameTaken, clipProblem, customClip, newClip, usesInWords, usesOfClip, usesOfEase, withKey, withoutKey } from './clipEdit'
-import { changeLanes, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
+import { appearsOn, changeLanes, findObject, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
-import { moduleDef, settleUses } from './modules'
+import { BUILTIN_MODULES, expandUse, freeUseId, knobValueProblem, moduleDef, moduleDefProblem, placeItems, settleUses, usesOf, usesOfModule, type AnyModule } from './modules'
 import { addedProblem, moduleItemRefusal } from './rules'
 import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, recordTriggerEdits, triggerEnds, triggerProblem, triggersOf, viewWithTrigger, withTrigger } from './triggers'
 
@@ -159,6 +159,107 @@ function namedItems(slide: Slide, items: Omit<ClipUse, 'id'>[], taken: string[],
     out.push({ ...item, at: item.at ?? 0, id: freeTriggerId(slide, `${item.target}-${def.id}`, [...taken, ...out.map((o) => o.id)]) } as ClipUse)
   }
   return out
+}
+
+const MODULES_HELP =
+  'An animation module is a few animations that belong together, with slots for objects and knobs (get_blocks lists them with an example each). ' +
+  'Its animations are ordinary items of a click or trigger, each with "use" set to the use\'s id; they change only through modules.setKnobs, modules.setSlots, modules.remove or modules.unlink. ' +
+  'reveal: clicking "clicked" in the show brings in "shows" (and takes away "hides"), clicking again takes them back. focus: on a click everything else dims (knob dim, in %) until another focus or an unfocus. unfocus: on a click, ends the focus before it.'
+const MODULE_DEF_HELP =
+  'A module of the presentation\'s own. slots: [{ name, label, many, optional }]; knobs: like a clip\'s ({ name, label, type: number | choice | color, default, min, max, choices }); ' +
+  'start: { kind: "step" } (on a click), { kind: "clicked", slot, mode: "toggle" | "replay" } or { kind: "open", loop }; ' +
+  'parts: [{ slot, clip, at, ms, ease, params, set, when: { knob, is }, stagger }], where slot may also be "$others" (every other object on the slide) and a value may be { "$knob": "<name>" }. ' +
+  'Built-in modules cannot be changed: copy one with modules.copyDef.'
+
+/** A use of the slide by its id, or a plain-words error. */
+function useOf(slide: Slide, useId: string): ModuleUse {
+  return (slide.uses ?? []).find((u) => u.id === useId) ?? fail(`Slide "${slide.id}" has no animation module with the id "${useId}". get_slide lists them under uses.`)
+}
+/** The slide with this use in place of its old record (settleUses then writes its items again). */
+const withUse = (slide: Slide, use: ModuleUse): Slide => ({ ...slide, uses: (slide.uses ?? []).map((u) => (u.id === use.id ? use : u)) })
+/** The slide without this use, its items kept as plain ones (M7). */
+function unlinked(slide: Slide, useId: string): Slide {
+  const strip = (list: ClipUse[]): ClipUse[] =>
+    list.map((i) => {
+      if (i.use !== useId) return i
+      const { use: _u, ...plain } = i
+      return plain
+    })
+  return {
+    ...slide,
+    uses: (slide.uses ?? []).filter((u) => u.id !== useId),
+    beats: slide.beats.map((b) => ({ ...b, items: strip(b.items) })),
+    ...(slide.triggers ? { triggers: slide.triggers.map((t) => ({ ...t, items: strip(t.items) })) } : {})
+  }
+}
+const sameIds = (a: string[], b: string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i])
+const sameStart = (a: ModuleDef['start'], b: ModuleDef['start']): boolean => JSON.stringify(a) === JSON.stringify(b)
+const timesWords = (n: number): string => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`)
+const loopWords = (l: boolean | number): string => (l === true ? 'forever' : l === false ? 'not at all' : `${l} times`)
+function slideWords(deck: Deck, uses: { slideId: string }[]): string {
+  const numbers = [...new Set(uses.map((u) => deck.slides.findIndex((s) => s.id === u.slideId) + 1))].sort((a, b) => a - b)
+  return `slide${numbers.length === 1 ? '' : 's'} ${numbers.join(', ')}`
+}
+/** Why a module cannot be changed here: built-in (M9), or not there. */
+const readOnly = (deck: Deck, moduleId: string): string => {
+  const m = moduleDef(moduleId, deck)
+  return m ? `${m.name} is built in and cannot be changed. Make your own copy first: modules.copyDef { module: "${m.id}" }.` : `This presentation has no module with the id "${moduleId}".`
+}
+/** A module name no other module has: "Reveal 2", "Reveal 3"… */
+function copyName(deck: Deck, name: string): string {
+  const taken = (n: string): boolean => moduleNameTaken(deck, n, null)
+  let i = 2
+  while (taken(`${name} ${i}`)) i++
+  return `${name} ${i}`.slice(0, 80)
+}
+const moduleNameTaken = (deck: Deck, name: string, except: string | null): boolean =>
+  [...BUILTIN_MODULES, ...(deck.moduleDefs ?? [])].some((m) => m.id !== except && m.name.trim().toLowerCase() === name.trim().toLowerCase())
+/** m-<name>, with a number when taken. */
+function freeModuleId(deck: Deck, name: string): string {
+  const base = `m-${name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 34) || 'module'}`
+  const taken = (x: string): boolean => (deck.moduleDefs ?? []).some((m) => m.id === x)
+  if (!taken(base)) return base
+  let n = 2
+  while (taken(`${base}-${n}`)) n++
+  return `${base}-${n}`
+}
+/** A module of the deck's own, checked against the format and spec A4 2.1. */
+function checkedDef(deck: Deck, raw: unknown, except: string | null): ModuleDef {
+  const r = ModuleDef.safeParse(raw)
+  if (!r.success) {
+    const issue = r.error.issues[0]
+    return fail(`The module would not fit the format: ${issue ? `${issue.path.join('.') || '(module)'}: ${issue.message}` : 'unknown problem'}`)
+  }
+  if ((deck.moduleDefs ?? []).some((m) => m.id === r.data.id && m.id !== except)) fail(`Another module already has the id "${r.data.id}".`)
+  if (moduleNameTaken(deck, r.data.name, except)) fail(`Another module is already called "${r.data.name}".`)
+  const why = moduleDefProblem(r.data, deck)
+  return why ? fail(why) : r.data
+}
+/** Slot objects checked against the module and the slide. `whole`: every required slot must be filled. */
+function checkedSlots(slide: Slide, def: AnyModule, given: Record<string, string[]>, whole: boolean): Record<string, string[]> {
+  const targets = targetsOf(slide)
+  const seen = new Set<string>()
+  for (const [name, list] of Object.entries(given)) {
+    const slot = def.slots.find((s) => s.name === name) ?? fail(`${def.name} has no slot "${name}". Its slots: ${def.slots.map((s) => s.name).join(', ') || 'none'}.`)
+    if (!slot.many && list.length > 1) fail(`"${slot.label}" holds one object.`)
+    if (!slot.optional && list.length === 0) fail(`"${slot.label}" needs an object.`)
+    for (const o of list) {
+      if (!targets.has(o)) fail(`"${o}" is not an object of this slide. Objects inside a group are animated as one, through their group.`)
+      if (seen.has(o)) fail(`"${o}" is in two slots. An object fills one slot.`)
+      seen.add(o)
+    }
+  }
+  if (whole) for (const s of def.slots) if (!s.optional && (given[s.name]?.length ?? 0) === 0) fail(`"${s.label}" needs an object: slots: { "${s.name}": ["<object id>"] }.`)
+  return Object.fromEntries(Object.entries(given).filter(([, list]) => list.length > 0))
+}
+/** Knob values checked against the module. */
+function checkedKnobs(def: AnyModule, given: Record<string, unknown>): ModuleUse['knobs'] {
+  for (const [name, v] of Object.entries(given)) {
+    const k = def.knobs.find((x) => x.name === name) ?? fail(`${def.name} has no knob "${name}". Its knobs: ${def.knobs.map((x) => x.name).join(', ') || 'none'}.`)
+    const why = knobValueProblem(k, v)
+    if (why) fail(why)
+  }
+  return given as ModuleUse['knobs']
 }
 
 const inScope = (deck: Deck, p: { slideId: string; groupId?: string | undefined }, items: Component[]): Deck => setScopeItems(deck, p.slideId, p.groupId ?? null, items)
@@ -714,6 +815,191 @@ export const commands = {
       const items = t.items.filter((i) => i.id !== p.itemId)
       items.splice(Math.min(p.toIndex, items.length), 0, item)
       return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, (x) => x.id === t.id, { ...t, items })), result: null }
+    }
+  }),
+
+  // ---- animation modules (spec A4 section 7): a use writes ordinary items, tagged with its id (settleUses keeps them right)
+  'modules.apply': define({
+    title: 'Add animation module',
+    params: z
+      .object({
+        slideId,
+        module: id.describe('A module from get_blocks: a built-in one ("reveal", "focus", "unfocus") or one of the presentation\'s own.'),
+        slots: z.record(z.string(), z.array(id)).default({}).describe('Slot name to object ids, such as { "clicked": ["card"], "shows": ["answer"] }. Top-level objects (a group counts as one). An object fills one slot.'),
+        knobs: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).optional().describe('Knob name to value. Left out: the module\'s defaults.'),
+        click: z.union([click, z.literal('new')]).optional().describe('For a module that plays on a click: the click (1 = the first) or "new". Left out: the click on which its first object appears.')
+      })
+      .describe(MODULES_HELP),
+    run(deck, p) {
+      const def = moduleDef(p.module, deck) ?? fail(`There is no module called "${p.module}". get_blocks lists them.`)
+      let slide = slideOf(deck, p.slideId)
+      const slots = checkedSlots(slide, def, p.slots, true)
+      const knobs = checkedKnobs(def, p.knobs ?? {})
+      const useId = freeUseId(slide, def.id)
+      let at: ModuleUse['at']
+      let result: { useId: string; itemIds: string[]; click?: number; triggerId?: string }
+      if (def.start.kind === 'step') {
+        let n: number
+        if (p.click === 'new') n = slide.beats.length + 1
+        else if (p.click !== undefined) n = clickOf(slide, p.click)
+        else {
+          // S2: on the object's own click when it appears later; otherwise the click must be named.
+          const first = Object.values(slots).flat().find((o) => appearsOn(slide, o) > 0)
+          n = first !== undefined ? appearsOn(slide, first) : fail(`Say on which click ${def.name} plays: click: 1 for the first, or "new".`)
+        }
+        slide = withClicks(slide, n)
+        at = { beat: slide.beats[n - 1]!.id }
+        result = { useId, itemIds: [], click: n }
+      } else if (def.start.kind === 'clicked') {
+        // S1, T5: one click trigger per object, made by the module.
+        const object = slots[def.start.slot]![0]!
+        const name = findObject(slide.components, object)?.name
+        if (clickTrigger(slide, object)) fail(`"${name ?? object}" already does something when clicked. Remove that first (triggers.setClick with mode null), or use another object.`)
+        const t: ClickTrigger = { id: freeTriggerId(slide, `${object}-clicked`, []), on: { click: object }, mode: def.start.mode, items: [] }
+        slide = withTrigger(slide, () => false, t)
+        at = { trigger: t.id }
+        result = { useId, itemIds: [], triggerId: t.id }
+      } else {
+        // T5: one open trigger per slide. A module joins it when it loops the same way.
+        const old = openTrigger(slide)
+        if (old && old.loop !== def.start.loop) fail(`What plays when this slide opens already loops ${loopWords(old.loop)}, and ${def.name} loops ${loopWords(def.start.loop)}. Change one of them first.`)
+        const t: OpenTrigger = old ?? { id: freeTriggerId(slide, 'slide-opens', []), on: { open: true }, loop: def.start.loop, items: [] }
+        if (!old) slide = withTrigger(slide, isOpen, t)
+        at = { trigger: t.id }
+        result = { useId, itemIds: [], triggerId: t.id }
+      }
+      const use: ModuleUse = { id: useId, module: def.id, slots, knobs, at }
+      slide = { ...slide, uses: [...(slide.uses ?? []), use] }
+      const items = expandUse(def, use, slide, deck)
+      if (items.length === 0) fail(`${def.name} would animate nothing here${def.id === 'unfocus' ? ': there is no Focus on an earlier click' : ''}.`)
+      slide = placeItems(slide, use, items)
+      return { deck: onSlide(deck, p.slideId, () => slide), result: { ...result, itemIds: items.map((i) => i.id) } }
+    }
+  }),
+
+  'modules.setKnobs': define({
+    title: 'Change animation module',
+    params: z.object({ slideId, use: id.describe('The id of the use (get_slide: uses[].id).'), knobs: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()]).nullable()).describe('Knob name to value; null goes back to the module\'s default.') }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      const use = useOf(slide, p.use)
+      const def = moduleDef(use.module, deck) ?? fail(`The module "${use.module}" of this use is missing.`)
+      const merged: Record<string, unknown> = { ...use.knobs }
+      for (const [k, v] of Object.entries(p.knobs)) {
+        if (v === null) delete merged[k]
+        else merged[k] = v
+      }
+      const knobs = checkedKnobs(def, merged)
+      return { deck: onSlide(deck, p.slideId, (s) => withUse(s, { ...use, knobs })), result: null }
+    }
+  }),
+
+  'modules.setSlots': define({
+    title: 'Change animation module',
+    params: z.object({ slideId, use: id, slots: z.record(z.string(), z.array(id)).describe('Slot name to object ids, replacing what the slot held. [] empties an optional slot. Slots left out keep their objects.') }),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      const use = useOf(slide, p.use)
+      const def = moduleDef(use.module, deck) ?? fail(`The module "${use.module}" of this use is missing.`)
+      const start = def.start
+      if (start.kind === 'clicked' && p.slots[start.slot] !== undefined && !sameIds(p.slots[start.slot]!, use.slots[start.slot] ?? [])) fail(`${def.name} starts when "${use.slots[start.slot]?.[0] ?? start.slot}" is clicked. To start it from another object, remove it (modules.remove) and apply it again.`)
+      const slots = checkedSlots(slide, def, { ...use.slots, ...p.slots }, false)
+      return { deck: onSlide(deck, p.slideId, (s) => withUse(s, { ...use, slots })), result: null }
+    }
+  }),
+
+  'modules.remove': define({
+    title: 'Remove animation module',
+    params: z.object({ slideId, use: id }).describe('Removes the use and every animation it made. A click trigger that is left with nothing to play goes too.'),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      const use = useOf(slide, p.use)
+      let next = placeItems({ ...slide, uses: (slide.uses ?? []).filter((u) => u.id !== use.id) }, use, [])
+      if ('trigger' in use.at) {
+        const tid = use.at.trigger
+        const t = triggersOf(next).find((x) => x.id === tid)
+        if (t && t.items.length === 0) next = withTrigger(next, (x) => x.id === tid, null)
+      }
+      return { deck: onSlide(deck, p.slideId, () => next), result: null }
+    }
+  }),
+
+  'modules.unlink': define({
+    title: 'Unlink animation module',
+    params: z.object({ slideId, use: id }).describe('Keeps the animations as plain ones, which can then be changed one by one, and forgets the module (spec A4 M7). One way: they do not follow the module any more.'),
+    run(deck, p) {
+      const slide = slideOf(deck, p.slideId)
+      const use = useOf(slide, p.use)
+      return { deck: onSlide(deck, p.slideId, () => unlinked(slide, use.id)), result: null }
+    }
+  }),
+
+  'modules.define': define({
+    title: 'New animation module',
+    params: z.object({ def: z.looseObject({}).describe('A module as get_blocks shows one: name, description, category, slots, knobs, start, parts. Its id is made from its name when left out (m-<name>).') }).describe(MODULE_DEF_HELP),
+    run(deck, p) {
+      const raw: Record<string, unknown> = { ...(p.def as Record<string, unknown>), custom: true }
+      const name = typeof raw['name'] === 'string' ? raw['name'].trim() : ''
+      if (raw['id'] === undefined) raw['id'] = freeModuleId(deck, name)
+      const def = checkedDef(deck, raw, null)
+      return { deck: { ...deck, moduleDefs: [...(deck.moduleDefs ?? []), def] }, result: { moduleId: def.id } }
+    }
+  }),
+
+  'modules.updateDef': define({
+    title: 'Change animation module',
+    params: z.object({ id: id.describe('The id of one of the presentation\'s own modules (m-…).'), patch: z.record(z.string(), z.unknown()).describe('Any of name, description, category, slots, knobs, start, parts. Every use of the module, on every slide, is written again (spec A4 M4); the answer lists those slides.') }),
+    run(deck, p) {
+      const old = (deck.moduleDefs ?? []).find((m) => m.id === p.id) ?? fail(readOnly(deck, p.id))
+      const merged: Record<string, unknown> = { ...old }
+      for (const [k, v] of Object.entries(p.patch)) {
+        if (k === 'id' || k === 'custom' || k === 'from') fail(`A module's ${k} cannot be changed.`)
+        if (v === null || v === undefined) delete merged[k]
+        else merged[k] = v
+      }
+      const def = checkedDef(deck, merged, old.id)
+      const uses = usesOfModule(deck, old.id)
+      if (uses.length > 0 && !sameStart(old.start, def.start)) fail(`"${old.name}" is used ${timesWords(uses.length)}, so how it starts cannot change. Make a new module instead (modules.copyDef).`)
+      return { deck: { ...deck, moduleDefs: (deck.moduleDefs ?? []).map((m) => (m.id === old.id ? def : m)) }, result: { slideIds: [...new Set(uses.map((u) => u.slideId))] } }
+    }
+  }),
+
+  'modules.deleteDef': define({
+    title: 'Delete animation module',
+    params: z.object({ id, unlink: z.boolean().optional().describe('true: its uses keep their animations as plain ones (modules.unlink on each). Without it, a module that is used is not deleted (spec A4 M5).') }),
+    run(deck, p) {
+      const old = (deck.moduleDefs ?? []).find((m) => m.id === p.id) ?? fail(readOnly(deck, p.id))
+      const uses = usesOfModule(deck, old.id)
+      if (uses.length > 0 && !p.unlink) fail(`"${old.name}" is used ${timesWords(uses.length)} (${slideWords(deck, uses)}). Delete it with unlink: true to keep those animations as plain ones, or remove the uses first.`)
+      const slides = deck.slides.map((s) => usesOf(s).filter((u) => u.module === old.id).reduce((acc, u) => unlinked(acc, u.id), s))
+      return { deck: { ...deck, slides, moduleDefs: (deck.moduleDefs ?? []).filter((m) => m.id !== old.id) }, result: { unlinked: uses.length } }
+    }
+  }),
+
+  'modules.copyDef': define({
+    title: 'Copy animation module',
+    params: z
+      .object({
+        module: id.optional().describe('The module to copy: a built-in one or one of the presentation\'s own.'),
+        slideId: slideId.optional(),
+        use: id.optional().describe('With slideId: copy the module of this use and point the use at the copy, so it can change on its own.')
+      })
+      .describe('A copy of the presentation\'s own, which can then be changed (modules.updateDef). Give module, or slideId and use.'),
+    run(deck, p) {
+      let target: { slideId: string; use: ModuleUse } | null = null
+      if (p.use !== undefined) {
+        const slide = slideOf(deck, p.slideId ?? fail('Give the slideId of the use too.'))
+        target = { slideId: slide.id, use: useOf(slide, p.use) }
+      } else if (p.module === undefined) fail('Give module, or slideId and use.')
+      const fromId = target?.use.module ?? p.module!
+      const from = moduleDef(fromId, deck) ?? fail(`There is no module called "${fromId}".`)
+      const { custom: _c, ...plain } = from as ModuleDef
+      const name = copyName(deck, from.name)
+      const def = checkedDef(deck, { ...plain, id: freeModuleId(deck, name), name, from: from.id, custom: true }, null)
+      const withDef = { ...deck, moduleDefs: [...(deck.moduleDefs ?? []), def] }
+      if (!target) return { deck: withDef, result: { moduleId: def.id } }
+      const t = target
+      return { deck: onSlide(withDef, t.slideId, (s) => withUse(s, { ...t.use, module: def.id })), result: { moduleId: def.id } }
     }
   }),
 
