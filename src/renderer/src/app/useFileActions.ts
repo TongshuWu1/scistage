@@ -49,7 +49,8 @@ export function useFileActions(c: VersionsCtx) {
   /** "Exported NAME." with Show in folder (W18.8). `named`: the file or folder to name; `path`: what the result calls it. */
   const exportedNote = (named: string, path: string, more = ''): void => {
     setFailNote(null)
-    setExportNote({ text: `Exported ${named.split(/[\\/]/).pop() ?? named}.${more}`, path })
+    // One line is read in 8 seconds; with the sentence about the notes it stays 12.
+    setExportNote({ text: `Exported ${named.split(/[\\/]/).pop() ?? named}.${more}`, path, ms: more ? 12000 : 8000 })
   }
 
   /** The sentence every export adds when pictures or videos are not on disk (W14.4). */

@@ -150,8 +150,19 @@ try {
   t.ok('pictures with a missing picture: finished, and says what was left out', /^Exported \d+ pictures to /.test(r.status) && r.status.endsWith(LOST) && readdirSync(pngDir).length > 0, r.status)
   t.equal('pictures: the note names the folder, and Show in folder shows the first picture', [await exportNotes(), await showInFolder()], [[`Exported ${base(pngDir)}. Show in folder`], [join(pngDir, readdirSync(pngDir).sort()[0])]])
   t.equal('a path that was not exported is never shown', await win.evaluate(async () => { await window.scistage.showExported('/etc'); return true }).then(() => s.app.evaluate(() => globalThis.__shown.length)), 1)
-  await win.waitForTimeout(8300)
-  t.equal('the note goes away after 8 s', await exportNotes(), [])
+  // It stays while the pointer is over it or its button has the focus, then goes after its 8 s.
+  await win.locator('.ui-toasts .ui-toast', { hasText: 'Exported ' }).hover()
+  await win.waitForTimeout(9000)
+  t.equal('the note stays under the pointer', (await exportNotes()).length, 1)
+  // The button kept the focus from the click above: the pointer leaving must not let the note go.
+  await win.mouse.move(700, 300)
+  await win.waitForTimeout(9000)
+  t.equal('the note stays while its button has the focus', (await exportNotes()).length, 1)
+  await win.evaluate(() => document.activeElement?.blur())
+  await win.waitForTimeout(7000)
+  t.equal('left alone: still there after 7 s', (await exportNotes()).length, 1)
+  await win.waitForTimeout(1500)
+  t.equal('left alone: gone after 8 s', await exportNotes(), [])
   const htmlLost = join(out, 'missing.html')
   await answers({ 'Large presentation': 1 }); await s.stubSave(htmlLost)
   r = await run('exportHtml')
@@ -197,6 +208,13 @@ try {
       t.match(`${kind}, notes ${on ? 'on' : 'off'}: exported`, await s.status(), /^Exported one file/)
       t.equal(`${kind}, notes ${on ? 'on' : 'off'}: the notes text is ${on ? '' : 'not '}in the file`, page.includes(NOTE), on)
       t.equal(`${kind}, notes ${on ? 'on' : 'off'}: one note, naming the file${on ? ' and saying the notes are inside' : ''}`, (await win.locator('.ui-toasts .ui-toast:not(.danger) > span').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()), [`Exported notes-${n}.html.${on ? ' Speaker notes are included. Anyone with the file can read them.' : ''} Show in folder`])
+      if (kind === 'made here' && on) {
+        await win.mouse.move(700, 300)
+        await win.waitForTimeout(9500)
+        t.equal('with the notes sentence the note is still there after 9.5 s', await win.locator('.ui-toasts .ui-toast', { hasText: 'Exported ' }).count(), 1)
+        await win.waitForTimeout(3000)
+        t.equal('and gone after 12 s', await win.locator('.ui-toasts .ui-toast', { hasText: 'Exported ' }).count(), 0)
+      }
       t.equal(`${kind}, notes ${on ? 'on' : 'off'}: the presentation keeps its notes`, JSON.parse(readFileSync(file, 'utf8')).slides[0].notes, NOTE)
     }
   }

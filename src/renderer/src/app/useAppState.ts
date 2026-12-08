@@ -54,11 +54,19 @@ export function useAppState() {
     return () => clearTimeout(t)
   }, [failNote])
   /** An export just finished (W18.8): a note names what was written and offers to show it, for 8 seconds. */
-  const [exportNote, setExportNote] = useState<{ text: string; path: string } | null>(null)
+  const [exportNote, setExportNote] = useState<{ text: string; path: string; ms: number } | null>(null)
+  /** The pointer is over the note, or its button has the focus: it stays, and its time starts again afterwards. */
+  // Two reasons, kept apart: the pointer leaving must not let go of a note whose button still has the focus.
+  const [exportNoteHeld, setExportNoteHeldState] = useState({ pointer: false, focus: false })
+  const setExportNoteHeld = useCallback((why: 'pointer' | 'focus', on: boolean) => setExportNoteHeldState((h) => (h[why] === on ? h : { ...h, [why]: on })), [])
+  const held = exportNoteHeld.pointer || exportNoteHeld.focus
   useEffect(() => {
-    if (!exportNote) return
-    const t = setTimeout(() => setExportNote(null), 8000)
+    if (!exportNote || held) return
+    const t = setTimeout(() => setExportNote(null), exportNote.ms)
     return () => clearTimeout(t)
+  }, [exportNote, held])
+  useEffect(() => {
+    if (!exportNote) setExportNoteHeldState({ pointer: false, focus: false })
   }, [exportNote])
   /** What the system said about the failed save, word for word: shown under Details. */
   const [saveDetail, setSaveDetail] = useState('')
@@ -259,7 +267,7 @@ export function useAppState() {
   /** What the long-lived listeners read: set further down (useMenus), each draw. Created here so that autosave and the file actions, which come first, can read it too. */
   const live = useRef<LiveNow>(null!)
   return {
-    view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, failNote, setFailNote, exportNote, setExportNote, saveDetail, setSaveDetail, saveStuck, setSaveStuck, opening, setOpening, homeError, damaged, setDamaged,
+    view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, failNote, setFailNote, exportNote, setExportNote, setExportNoteHeld, saveDetail, setSaveDetail, saveStuck, setSaveStuck, opening, setOpening, homeError, damaged, setDamaged,
     setHomeError, renaming, setRenaming, toast, setToast, undoNote, setUndoNote, leftTab, setLeftTab, pickLeftTab, drop, setDrop, starting, setStarting, latest, setLatest,
     versionDeck, setVersionDeck, dockOpen, setDockOpen, dockTab, setDockTab, dockWidth, setDockWidth, dockDot, setDockDot, versionsOpen,
     toggleVersions, justSaved, setJustSaved, preview, setPreview, previewRef, ask, setAsk, slideIndex, setSlideIndex, missing, setMissing, unreadable, unreadableSet, setUnreadable,
