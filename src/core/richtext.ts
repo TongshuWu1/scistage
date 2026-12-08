@@ -80,6 +80,21 @@ export function isEmpty(content: RichText): boolean {
 }
 
 /**
+ * What an emptied box keeps (W18.2): nothing, or one empty paragraph that keeps the first paragraph's list, so a
+ * bulleted part left empty is still bulleted when it is next typed in. Backspace on the empty bullet makes it plain.
+ */
+export function emptyContent(content: RichText): RichText {
+  const list = content[0]?.list ?? null
+  return list ? [{ type: 'p', list, level: 0, runs: [] }] : []
+}
+
+/** Every paragraph of the box made this kind of list, or plain (null); an empty box keeps one empty paragraph of it. */
+export function setListAll(content: RichText, kind: 'bullet' | 'number' | null): RichText {
+  if (isEmpty(content)) return emptyContent(kind ? [{ type: 'p', list: kind, level: 0, runs: [] }] : [])
+  return content.map((p) => ({ ...p, list: kind, level: kind ? p.level : 0 }))
+}
+
+/**
  * Projects saved before rich text stored a plain string in props.text.
  * Turn it into props.content when a file is read. Applied to text boxes and shapes.
  */

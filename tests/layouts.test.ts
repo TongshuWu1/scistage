@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { runCommand } from '@core/commands'
 import { applyLayout, LAYOUTS, layoutComponents, placeholdersOf, slideTitle } from '@core/layouts'
-import { fromPlain } from '@core/richtext'
+import { fromPlain, isEmpty } from '@core/richtext'
 import { blankDeck, sampleDeck } from '@core/sample'
 import { parseDeck, SLIDE_LAYOUTS, type Component, type Deck, type Slide } from '@core/schema'
 
@@ -35,9 +35,13 @@ describe('slide layouts', () => {
     expect(old[0]!.fontSize).toBe(45)
   })
 
-  it('new boxes are empty, know their part, and shrink their text to fit', () => {
+  it('new boxes are empty, know their part, and shrink their text to fit; body parts start as a bulleted list (W18.2)', () => {
     const made = layoutComponents('two', idFor)
-    expect(made.map((c) => (c.type === 'text' ? [c.role, c.props.content.length, c.props.autofit] : null))).toEqual([['title', 0, 'shrink'], ['body', 0, 'shrink'], ['body2', 0, 'shrink']])
+    expect(made.map((c) => (c.type === 'text' ? [c.role, isEmpty(c.props.content), c.props.content.map((p) => p.list), c.props.autofit] : null))).toEqual([
+      ['title', true, [], 'shrink'],
+      ['body', true, ['bullet'], 'shrink'],
+      ['body2', true, ['bullet'], 'shrink']
+    ])
   })
 })
 
@@ -53,7 +57,7 @@ describe('changing a slide\'s layout', () => {
     expect(body.layout).toEqual({ x: 120, y: 240, w: 810, h: 700 })
     expect({ ...body, layout: null }).toEqual({ ...before, layout: null })
     // The part the slide lacked is added, empty.
-    expect(byRole(after, 'body2')!.props.content).toEqual([])
+    expect(byRole(after, 'body2')!.props.content).toEqual([{ type: 'p', list: 'bullet', level: 0, runs: [] }])
     expect(byRole(after, 'body2')!.layout).toEqual({ x: 990, y: 240, w: 810, h: 700 })
     expect(texts(after)).toHaveLength(3)
   })

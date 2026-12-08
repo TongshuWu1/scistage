@@ -58,6 +58,8 @@ const chip = (n) => win.locator(`.step-chip[data-click="${n}"]`)
 
 // ---- 900 x 600 (the smallest window), two clicks and the slide's opening
 await win.setViewportSize({ width: 900, height: 600 })
+// Narrowing folds the panel (audit W1); open it again, as a person would, to keep the narrowest strip and slide.
+await win.waitForTimeout(300); if (await win.locator('.dock[hidden]').count()) await win.locator('.props-rail').getByRole('tab', { name: 'Slide', exact: true }).click()
 await win.waitForTimeout(400)
 for (const c of controls) t.equal(`900x600, 2 clicks: ${c} is whole and reachable`, await reachable(c), 'ok')
 t.equal('900x600: Add click shows only its plus, and keeps its name', [await win.locator('.step-add .step-add-text').isVisible(), await win.locator('.step-add').getAttribute('aria-label')], [false, 'Add click'])

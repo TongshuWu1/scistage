@@ -374,3 +374,6 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .dock .dock-grip { left: -67px; }
 .dock[hidden] { display: none; }
 .prop-latex-error { margin: 4px 0 0; color: var(--warning); font: 12px/1.45 var(--font-code); overflow-wrap: anywhere; }
+/* W18.4: the equation hint's example, a piece of code to click. Not a full button: it sits in the sentence. */
+.prop-hint .prop-example { height: auto; padding: 0 4px; border: 1px solid var(--border); border-radius: 4px; background: transparent; color: var(--text); font: 12px var(--font-code); cursor: pointer; vertical-align: baseline; }
+.prop-hint .prop-example:hover:not(:disabled) { border-color: var(--accent-text); }

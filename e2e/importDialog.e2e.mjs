@@ -27,7 +27,8 @@ try {
 
   // ---- 1. start: what was found, and the size ----
   await app.stubOpen([deck])
-  await win.getByRole('button', { name: 'Import HTML…' }).click()
+  c.equal('W18.10: no Import HTML button in the Home header', await win.locator('.home header').getByRole('button', { name: 'Import HTML…' }).count(), 0)
+  await app.clickMenu(['File', 'Import HTML…'])
   await win.waitForSelector('.imp', { timeout: 10_000 })
   c.match('the dialog names the file and says it is never changed', await win.locator('.imp-head').innerText(), /Import “steps-deck\.html”[\s\S]*the file is never changed/)
   c.ok('the quick look finishes', await until(() => win.locator('.imp-pill').count().then((n) => n > 0), 30_000))

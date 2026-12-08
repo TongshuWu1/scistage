@@ -13,7 +13,7 @@ import type { MenuAction, PresentBroadcast } from '../env'
 import { type Box } from '../components/Stage'
 import { activeEditor, commitActiveEditor } from '../components/RichEditor'
 import { matchShortcut } from '@core/shortcuts'
-import { isTextField, keysActOnObjects, keysReachSelection, MINI_KEY, TIMELINE_KEY } from './shared'
+import { isTextField, keysActOnObjects, keysReachSelection, MINI_KEY, showFullscreen, TIMELINE_KEY } from './shared'
 
 import type { EditCtx } from './useEditActions'
 
@@ -300,8 +300,9 @@ export function useMenus(c: EditCtx) {
 
       const handled = ((): boolean => {
         if (!sc) {
-          // Typing on a selected shape starts writing its text, as in PowerPoint.
-          if (!typing && onSelection && s.selected?.type === 'shape' && !ctrl && !e.altKey && e.key.length === 1) return s.startEdit(s.selected.id, e.key), true
+          // Typing on a selected shape or text box starts writing its text, as in PowerPoint (W18.1): the letter is the
+          // first letter of an empty box, or goes at the end of the words already there. Never lost.
+          if (!typing && onSelection && (s.selected?.type === 'shape' || s.selected?.type === 'text') && !ctrl && !e.altKey && e.key.length === 1) return s.startEdit(s.selected.id, e.key), true
           return false
         }
         // Ctrl+V is left to the browser, which then sends a paste event: only that event carries files copied in Explorer. See onPaste.
@@ -377,7 +378,14 @@ export function useMenus(c: EditCtx) {
   // Leaving fullscreen by other means also ends the presentation.
   useEffect(() => {
     const onFs = (): void => {
-      if (!document.fullscreenElement && live.current.showRole === 'audience') window.scistage.presentIntent({ type: 'exit' })
+      if (document.fullscreenElement) return
+      // The app's own leaving at the end of a show: a show started meanwhile stays, and goes full screen now.
+      if (showFullscreen.leaving) {
+        showFullscreen.leaving = false
+        if (live.current.showRole === 'audience') void document.documentElement.requestFullscreen?.().catch(() => undefined)
+        return
+      }
+      if (live.current.showRole === 'audience') window.scistage.presentIntent({ type: 'exit' })
     }
     document.addEventListener('fullscreenchange', onFs)
     return () => document.removeEventListener('fullscreenchange', onFs)

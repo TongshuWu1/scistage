@@ -90,3 +90,9 @@ export const wheelUses = (): number => Number(localStorage.getItem(WHEEL_KEY)) |
 /** How often the quick wheel has opened: its first three times bring a one-line hint (spec V8). */
 export const WHEEL_OPENS_KEY = 'scistage.wheel.opens'
 export const WHEEL_HINT = 'Let go, then pick'
+
+/**
+ * Full screen that the app itself is leaving at the end of a slide show. Leaving takes a moment; a show started in
+ * that moment must not be ended by the late "left full screen" event, and asks for full screen again once it is out.
+ */
+export const showFullscreen = { leaving: false }
