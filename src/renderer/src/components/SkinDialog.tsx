@@ -23,7 +23,8 @@ export function SkinDialog({ deck, slide, onSave, onClose }: { deck: Deck; slide
   const code = (label: string, value: string, set: (v: string) => void): React.JSX.Element => (
     <label className="skin-code">
       <span>{label}</span>
-      <textarea aria-label={label} spellCheck={false} value={value} onChange={(e) => set(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+      {/* Keys typed here stay here, except Esc (closes the dialog) and Tab (moves on, round inside the dialog). */}
+      <textarea aria-label={label} spellCheck={false} value={value} onChange={(e) => set(e.target.value)} onKeyDown={(e) => e.key !== 'Escape' && e.key !== 'Tab' && e.stopPropagation()} />
     </label>
   )
   return (

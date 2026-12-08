@@ -4,11 +4,12 @@
 .dock { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border); background: var(--bg-surface); animation: dock-in var(--t-panel); }
 /* The dock slides in from the right edge when it opens (spec V8). */
 @keyframes dock-in { from { opacity: 0; translate: 16px 0; } }
-.dock-grip { position: absolute; left: -3px; top: 0; bottom: 0; z-index: 5; width: 6px; cursor: ew-resize; }
+.dock-grip { position: absolute; left: -6px; top: 0; bottom: 0; z-index: 5; width: 6px; cursor: ew-resize; }
 .dock-grip:hover, .dock-grip:active { background: color-mix(in srgb, var(--accent) 40%, transparent); }
-/* The standard ring (UI audit K3), and 24 px to grab (K5): the grab area reaches 9 px either side of the drawn edge. */
+/* The standard ring (UI audit K3), and 24 px to grab (K5): the grab area reaches out toward the slide only, never over
+   the rail. The timeline drawer sits above it (timeline.css), so its lanes keep their right edge. */
 .dock-grip:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 0; background: var(--accent-text); }
-.dock-grip::before { content: ''; position: absolute; top: 0; bottom: 0; left: -9px; right: -9px; }
+.dock-grip::before { content: ''; position: absolute; top: 0; bottom: 0; left: -18px; right: 0; }
 .dock-head { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 var(--sp-1) 0 6px; border-bottom: 1px solid var(--border); }
 .dock-head button[role=tab] { position: relative; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); font: 600 12px var(--font-ui); letter-spacing: .01em; cursor: pointer; }
 .dock-head button[role=tab]:hover { color: var(--text); background: var(--bg-hover); }

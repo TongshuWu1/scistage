@@ -5,7 +5,7 @@
 // "Turn on the switch above first" line sits under its switch (U7).
 import { readdirSync, renameSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { launchApp, checker } from './helpers.mjs'
+import { launchApp, checker, fixture } from './helpers.mjs'
 
 const t = checker('keyboard')
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -30,13 +30,24 @@ async function dialogKeys(win, label, open, { opener, back = 'opener' } = {}) {
   await open()
   t.ok(`${label}: opens`, await until(async () => (await win.locator('[role=dialog][aria-modal=true]').count()) > dialogs))
   t.ok(`${label}: the keyboard is inside the dialog when it opens`, await until(() => win.evaluate(() => !!document.activeElement?.closest('[role=dialog][aria-modal=true]'))), await win.evaluate(() => document.activeElement?.outerHTML.slice(0, 80)))
+  // Tab through: it stays inside, and every control Tab can reach is reached before the walk comes round again.
+  const stops = await win.evaluate(() => {
+    const box = [...document.querySelectorAll('[role=dialog][aria-modal=true]')].pop()
+    const list = [...box.querySelectorAll('button, input, select, textarea, a[href], [tabindex]')].filter((el) => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length > 0)
+    list.forEach((el, i) => el.setAttribute('data-kt', String(i)))
+    return list.length
+  })
   const outside = []
-  for (let i = 0; i < 12; i++) {
+  const seen = new Set()
+  for (let i = 0; i < Math.max(12, stops * 2 + 6); i++) {
     await win.keyboard.press('Tab')
     const where = await win.evaluate(() => (document.activeElement?.closest('[role=dialog][aria-modal=true]') ? null : (document.activeElement?.outerHTML ?? 'nothing').slice(0, 60)))
     if (where) outside.push(where)
+    const k = await win.evaluate(() => document.activeElement?.getAttribute('data-kt'))
+    if (k !== null && k !== undefined) seen.add(Number(k))
   }
-  t.equal(`${label}: 12 Tabs stay inside`, outside, [])
+  t.equal(`${label}: Tab stays inside`, outside, [])
+  t.equal(`${label}: Tab reaches all ${stops} controls`, [...Array(stops).keys()].filter((i) => !seen.has(i)), [])
   await win.keyboard.press('Escape')
   t.ok(`${label}: Esc closes it`, await until(async () => (await win.locator('[role=dialog][aria-modal=true]').count()) === dialogs))
   await closeAll(win, dialogs)
@@ -139,6 +150,12 @@ async function target(win, label, locator) {
   await win.keyboard.press('Escape')
   t.ok('E4: Esc on the Shape menu puts the keyboard back on the Shape button', await until(() => shape.evaluate((el) => document.activeElement === el)), await win.evaluate(() => document.activeElement?.outerHTML.slice(0, 80)))
 
+  const arrow = win.locator('.split-arrow')
+  await arrow.click()
+  await win.locator('.layout-popover').waitFor()
+  await win.keyboard.press('Escape')
+  t.ok('E4: Esc on the layout popup puts the keyboard back on its arrow', await until(() => arrow.evaluate((el) => document.activeElement === el)), await win.evaluate(() => document.activeElement?.outerHTML.slice(0, 80)))
+
   // ---------- K3: focus rings
   await win.keyboard.press('Tab') // keyboard use, so :focus-visible applies to what gets focus next
   await win.locator('.notes-pane textarea').focus()
@@ -150,6 +167,7 @@ async function target(win, label, locator) {
   // ---------- K5: 24 px targets
   await target(win, 'K5: layout arrow next to New slide', win.locator('.split-arrow'))
   await target(win, 'K5: panel resize grip', win.locator('.dock-grip'))
+  t.ok('K5: the grip\'s grab area stays off the rail (a press 2 px inside the panel lands on the rail)', await win.evaluate(() => { const d = document.querySelector('.dock').getBoundingClientRect(); const tab = document.querySelector('.dock [role=tablist] [role=tab]').getBoundingClientRect(); const top = document.elementFromPoint(d.left + 2, tab.top + tab.height / 2); return !!top && !top.closest('.dock-grip') }))
   await target(win, 'K5: notes resize grip', win.locator('.notes-grip'))
   await target(win, 'K5: Versions filter', win.locator('.versions .ui-segmented button'))
   await s.menu('versions') // back to Properties
@@ -197,6 +215,10 @@ async function target(win, label, locator) {
   const newFolder = win.locator('[data-place="library"]')
   await dialogKeys(win, 'New folder (from a menu)', async () => { await newFolder.click({ button: 'right' }); await win.getByRole('menuitem', { name: 'New folder', exact: true }).click() }, { back: null })
   t.equal('K4: no faint text on Home', await faint(win, '.home'), [])
+  // Import HTML is its own modal box; the same rules.
+  await s.stubOpen([fixture(join('html', 'steps-deck.html'))])
+  const importButton = win.getByRole('button', { name: 'Import HTML…' }).first()
+  await dialogKeys(win, 'Import HTML', async () => { await importButton.click(); await win.locator('.imp').waitFor({ timeout: 10000 }); await until(() => win.locator('.imp-foot button').count().then((n) => n > 0), 30000) }, { opener: importButton })
   await s.close()
 }
 

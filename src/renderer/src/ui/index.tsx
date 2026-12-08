@@ -501,25 +501,45 @@ function dialogStart(box: HTMLElement): HTMLElement {
   return typing ?? actions[actions.length - 1] ?? stops[0] ?? box
 }
 
-/** A question or a form in the middle of the window. Buttons go in `actions`, the main one last. Escape calls onClose. */
-export function Dialog({ title, children, actions, onClose, wide, className }: { title: string; children: ReactNode; actions: ReactNode; onClose: () => void; wide?: boolean; className?: string }): React.JSX.Element {
-  const id = useId()
-  const ref = useRef<HTMLDivElement>(null)
-  // What has the keyboard before the dialog, read while rendering: by the time an effect runs, a field with autoFocus
-  // inside the dialog has it already. Opened from a menu item, that is what had the keyboard before the menu.
-  const [before] = useState(() => {
-    const now = document.activeElement
-    if (now?.closest('.ui-menu')) {
-      for (let m = now.closest('.ui-menu'); m; m = m.parentElement?.closest('.ui-menu') ?? null) if (menuOpeners.has(m)) return menuOpeners.get(m)!
-      return null
-    }
-    return now instanceof HTMLElement && now !== document.body ? now : null
-  })
+/** What has the keyboard now, read while rendering; inside a menu, what had it before the menu opened. */
+function focusBefore(): HTMLElement | null {
+  const now = document.activeElement
+  if (now?.closest('.ui-menu')) {
+    for (let m = now.closest('.ui-menu'); m; m = m.parentElement?.closest('.ui-menu') ?? null) if (menuOpeners.has(m)) return menuOpeners.get(m)!
+    return null
+  }
+  return now instanceof HTMLElement && now !== document.body ? now : null
+}
+
+/**
+ * For a popup that takes the keyboard when it opens (UI audit E4): when it closes, the keyboard goes back to what had
+ * it before, unless the popup's choice has put it somewhere else.
+ */
+export function useReturnFocus(): void {
+  const [before] = useState(focusBefore)
+  useEffect(
+    () => () => {
+      const now = document.activeElement
+      if (before?.isConnected && (!now || now === document.body || !now.isConnected)) before.focus({ preventScroll: true })
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  )
+}
+
+/**
+ * The keyboard rules of a modal box (UI audit K1), for <Dialog> and the other modal boxes: the keyboard goes inside
+ * when it opens and back to what had it when it closes; it never falls to the page behind; Tab and Shift+Tab go
+ * round inside. Put the returned handler in the box's onKeyDown. The box needs tabIndex={-1}.
+ */
+export function useModalFocus(ref: React.RefObject<HTMLElement | null>): (e: React.KeyboardEvent) => void {
+  // Read while rendering: by the time an effect runs, a field with autoFocus inside the box has the keyboard already.
+  const [before] = useState(focusBefore)
   useEffect(() => {
     const box = ref.current
     if (box && !box.contains(document.activeElement)) dialogStart(box).focus()
     // If the focused control goes away (a button that hides itself, a row that closes), the keyboard would fall to the
-    // page behind, where Tab and Esc no longer reach the dialog: catch it and put it back on the dialog.
+    // page behind, where Tab and Esc no longer reach the box: catch it and put it back on the box.
     let check = 0
     const out = (e: FocusEvent): void => {
       if (e.relatedTarget) return
@@ -534,7 +554,46 @@ export function Dialog({ title, children, actions, onClose, wide, className }: {
       box?.removeEventListener('focusout', out)
       if (before?.isConnected) before.focus()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  return (e) => {
+    const box = ref.current
+    if (e.key !== 'Tab' || !box) return
+    const stops = tabStops(box)
+    const first = stops[0]
+    const last = stops[stops.length - 1]
+    if (!first || !last) return e.preventDefault()
+    const now = document.activeElement
+    if (now === box) {
+      e.preventDefault()
+      ;(e.shiftKey ? last : first).focus()
+      return
+    }
+    const at = stops.indexOf(now as HTMLElement)
+    if (at === -1) {
+      // Inside something the list cannot see into, such as the shadow root of a preview: Tab moves on as usual, and
+      // if that takes it out of the box, it goes round to the other end instead.
+      const back = e.shiftKey
+      setTimeout(() => {
+        if (box.isConnected && !box.contains(document.activeElement)) (back ? last : first).focus()
+      })
+      return
+    }
+    if (e.shiftKey && at === 0) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && at === stops.length - 1) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
+}
+
+/** A question or a form in the middle of the window. Buttons go in `actions`, the main one last. Escape calls onClose. */
+export function Dialog({ title, children, actions, onClose, wide, className }: { title: string; children: ReactNode; actions: ReactNode; onClose: () => void; wide?: boolean; className?: string }): React.JSX.Element {
+  const id = useId()
+  const ref = useRef<HTMLDivElement>(null)
+  const keys = useModalFocus(ref)
   return createPortal(
     <div className="ui-scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
@@ -547,21 +606,7 @@ export function Dialog({ title, children, actions, onClose, wide, className }: {
         onKeyDown={(e) => {
           e.stopPropagation()
           if (e.key === 'Escape') onClose()
-          // Keep Tab inside the dialog, also when the dialog box itself has the keyboard.
-          if (e.key === 'Tab' && ref.current) {
-            const stops = tabStops(ref.current)
-            const first = stops[0]
-            const last = stops[stops.length - 1]
-            if (!first || !last) return e.preventDefault()
-            const at = stops.indexOf(document.activeElement as HTMLElement)
-            if (e.shiftKey && at <= 0) {
-              e.preventDefault()
-              last.focus()
-            } else if (!e.shiftKey && (at === -1 || at === stops.length - 1)) {
-              e.preventDefault()
-              first.focus()
-            }
-          }
+          keys(e)
         }}
       >
         <h2 id={id} className="ui-dialog-title">
