@@ -279,12 +279,18 @@ export function useEditActions(c: FileCtx) {
   /** Delete the selection. Every delete says what went and offers Undo (W1); Cut says nothing, since Paste brings it back. */
   const deleteSelected = (opts: { quiet?: boolean } = {}): void => {
     if (selectedItems.length === 0) return
-    const free = unlocked()
-    if (free.length === 0) return
+    // Cut, or everything locked: the usual short message about locked objects.
+    if (opts.quiet || selectedItems.every((c) => c.locked)) {
+      if (unlocked().length === 0) return
+    }
+    const free = selectedItems.filter((c) => !c.locked)
+    const kept = selectedItems.length - free.length
     const r = execute('objects.delete', { ...scope, ids: free.map((c) => c.id) })
     if (!r.ok) return
     setSelectedIds(selectedIds.filter((id) => !free.some((c) => c.id === id)))
-    if (!opts.quiet) setUndoNote({ text: `Deleted ${free.length === 1 ? nameOf(free[0]!) : `${free.length} objects`}.`, deck: r.deck })
+    // One note says both what went and what stayed (the two used to race for the same place).
+    const keptText = kept === 0 ? '' : kept === 1 ? ' 1 locked object was kept.' : ` ${kept} locked objects were kept.`
+    if (!opts.quiet) setUndoNote({ text: `Deleted ${free.length === 1 ? nameOf(free[0]!) : `${free.length} objects`}.${keptText}`, deck: r.deck })
   }
   const copySelected = (list: Component[] = selectedItems): void => {
     if (list.length === 0) return
