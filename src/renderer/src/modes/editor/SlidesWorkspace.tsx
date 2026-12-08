@@ -229,7 +229,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
           onPickOpens={pickOpens}
           play={
             trigView?.kind === 'open'
-              ? { label: 'Play “when the slide opens”', disabled: !openTrigger(realSlide)?.items.length, onPlay: () => { const t = openTrigger(realSlide); if (t) playTriggerNow(t.id) } }
+              ? { label: 'Play on open', disabled: !openTrigger(realSlide)?.items.length, onPlay: () => { const t = openTrigger(realSlide); if (t) playTriggerNow(t.id) } }
               : shownOpen ?? closedTrigger
                 ? { label: 'Play “when clicked”', disabled: (shownOpen ?? closedTrigger)!.items.length === 0, onPlay: () => playTriggerNow((shownOpen ?? closedTrigger)!.id) }
                 : undefined
