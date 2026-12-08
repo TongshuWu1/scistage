@@ -23,7 +23,7 @@ export const shapePanel: PanelDef = {
   tab: 'style',
   title: 'Shape',
   kinds: ['shape'],
-  rows: [{ label: 'Kind', keywords: 'rectangle ellipse circle triangle diamond chevron', widget: 'select', path: 'props.shape', options: SHAPES.map((k) => ({ value: k, label: SHAPE_NAMES[k] })) }]
+  rows: [{ label: 'Shape', keywords: 'kind rectangle ellipse circle triangle diamond chevron', widget: 'select', path: 'props.shape', options: SHAPES.map((k) => ({ value: k, label: SHAPE_NAMES[k] })) }]
 }
 
 export const fillPanel: PanelDef = {
@@ -101,7 +101,7 @@ function ShadowSwitch({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
   const targets = ctx.items.filter(canShadow)
   const on = targets.filter((c) => c.props.shadow !== null).length
   const value = on === 0 ? false : on === targets.length ? true : null
-  return <SwitchField label="Shadow" value={value} onChange={(v) => ctx.update(targets, [{ path: 'props.shadow', value: v ? {} : null }], shadowKey(targets, 'on'))} />
+  return <SwitchField label="Show a shadow" text="Show a shadow" value={value} onChange={(v) => ctx.update(targets, [{ path: 'props.shadow', value: v ? {} : null }], shadowKey(targets, 'on'))} />
 }
 
 /** Soft, Lifted, Hard, or Custom once a number was changed by hand. Picking one sets the four numbers and keeps the colour. */

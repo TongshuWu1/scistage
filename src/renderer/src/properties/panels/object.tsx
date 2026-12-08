@@ -34,7 +34,7 @@ function RotationRow({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
 export const transformPanel: PanelDef = {
   id: 'object.transform',
   tab: 'object',
-  title: 'Transform',
+  title: 'Position and size',
   // An object a flow layout places (or one placed freely in it) has Size and Placement instead.
   when: (ctx) => ctx.items.length > 0 && !ctx.items.every((c) => placedByHtml(ctx.slide, c)),
   rows: [
@@ -150,7 +150,7 @@ export const visibilityPanel: PanelDef = {
       <>
         <DataRows ctx={ctx} rows={[{ label: 'Opacity', keywords: 'transparent transparency see-through fade', widget: 'slider', path: 'props.opacity', applies: (c) => c.type === 'shape' || c.type === 'image', reset: 1 }]} />
         <Row label="Hide" keywords="hide hidden show eye visible while editing">
-          <SwitchField label="Hide while editing" value={value} on="While editing" off="While editing" onChange={(v) => ctx.update(ctx.items, [{ path: 'hidden', value: v }], 'hidden', v ? 'Hide' : 'Show')} />
+          <SwitchField label="Hide while editing" text="Hide while editing" value={value} onChange={(v) => ctx.update(ctx.items, [{ path: 'hidden', value: v }], 'hidden', v ? 'Hide' : 'Show')} />
         </Row>
         {value !== false && <Hint>Hidden only here, so you can reach what is under it. It still shows in the slide show and in every export.</Hint>}
       </>

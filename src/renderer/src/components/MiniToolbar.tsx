@@ -55,7 +55,9 @@ export function MiniToolbar(props: {
     const pills = [...document.querySelectorAll('main.canvas .state-pill')].map((p) => p.getBoundingClientRect()).filter((p) => boxes.some((b) => p.left < b.right && p.right > b.left && p.top < b.top && p.bottom > b.top))
     const top = Math.min(...boxes.map((b) => b.top), ...pills.map((p) => p.top))
     const bottom = Math.max(...boxes.map((b) => b.bottom))
-    const { width: w, height: h } = el.getBoundingClientRect()
+    // Its layout size, not its drawn one: it grows in with a short scale animation, and a size measured mid-way
+    // let it poke past the slide area's right edge (audit F3).
+    const [w, h] = [el.offsetWidth, el.offsetHeight]
     const x = Math.min(Math.max((left + right) / 2 - w / 2, area.left + 4), area.right - w - 4)
     const above = top - GAP - h
     const below = bottom + GAP
