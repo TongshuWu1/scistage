@@ -23,7 +23,7 @@ const until = async (fn, ms = 5000) => {
   }
 }
 const wait = (ms) => win.waitForTimeout(ms)
-const tab = async (name) => { await win.locator('.props [role=tablist]').getByRole('tab', { name, exact: true }).click(); await wait(250) }
+const tab = async (name) => { await win.locator('.props-rail').getByRole('tab', { name, exact: true }).click(); await wait(250) }
 const stage = win.locator('main.canvas .stage').first()
 const at = async (x, y) => { const b = await stage.boundingBox(); return [b.x + (x / 1920) * b.width, b.y + (y / 1080) * b.height] }
 const editing = () => win.locator('main.canvas [contenteditable=true]').count()
