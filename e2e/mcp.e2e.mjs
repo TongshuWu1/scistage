@@ -419,7 +419,7 @@ await call(client, 'run_commands', { label: 'Remove the test clicks', commands: 
   await call(client, 'get_slide', { slideId: firstSlide })
   const beatsNow = () => deckNow().slides[0].beats ?? []
   const beats0 = beatsNow().length
-  await win.getByRole('button', { name: 'Add a click', exact: true }).click()
+  await win.getByRole('button', { name: 'Add click', exact: true }).click()
   t.ok('guard: the person adds a click step by hand', await until(() => beatsNow().length === beats0 + 1))
   r = await call(client, 'run_commands', { label: 'Box A on a click', commands: [{ id: 'motion.appearOn', params: { slideId: firstSlide, ids: [boxA], click: beats0 + 1 } }] })
   t.ok('guard: a click change on top of the hand-made step is refused, with the steps as they are now', r.isError && textOf(r).includes('the click steps or triggers changed since you read them') && textOf(r).includes('"beats":[') && beatsNow().length === beats0 + 1, textOf(r))

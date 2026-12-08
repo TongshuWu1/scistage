@@ -70,7 +70,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
             onRename={(id, name, groupId) => execute('objects.update', { slideId: slide.id, ...(groupId ? { groupId } : {}), ids: [id], patch: [{ path: 'name', value: name === '' ? undefined : name }] }, { label: 'Rename' })}
             onFlag={(flag, id, on, groupId) => setFlag(flag, [id], on, groupId)}
             onReorder={(id, toIndex, groupId) => execute('objects.reorder', { slideId: slide.id, ...(groupId ? { groupId } : {}), ids: [id], toIndex })}
-            onDelete={deleteSelected}
+            onDelete={() => deleteSelected()}
             onLeave={() => (document.activeElement as HTMLElement | null)?.blur()}
           />
         ) : (
@@ -191,7 +191,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
           onPickOpens={pickOpens}
           play={
             trigView?.kind === 'open'
-              ? { label: 'Play “when the slide opens”', disabled: !openTrigger(realSlide)?.items.length, onPlay: () => { const t = openTrigger(realSlide); if (t) playTriggerNow(t.id) } }
+              ? { label: 'Play on open', disabled: !openTrigger(realSlide)?.items.length, onPlay: () => { const t = openTrigger(realSlide); if (t) playTriggerNow(t.id) } }
               : shownOpen ?? closedTrigger
                 ? { label: 'Play “when clicked”', disabled: (shownOpen ?? closedTrigger)!.items.length === 0, onPlay: () => playTriggerNow((shownOpen ?? closedTrigger)!.id) }
                 : undefined
