@@ -65,7 +65,7 @@ export function SkinDialog({ deck, slide, onSave, onClose }: { deck: Deck; slide
             </>
           }
         >
-          <p>The HTML and CSS you changed are not saved. Save keeps them; discarding cannot be undone.</p>
+          <p>Your changes to the HTML and CSS are not saved yet. Discarding them cannot be undone.</p>
         </Dialog>
       )}
       <div className="skin-dialog">

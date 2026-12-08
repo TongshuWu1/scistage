@@ -59,9 +59,46 @@ const seen = await others()
 t.ok('150 %: the unseen and slide show windows that opened all stayed at 100 %', seen.length >= 2 && seen.every((w) => w.zoom === 1), JSON.stringify(seen))
 t.equal('150 %: the app window is still at 150 %', await mainZoom(), 1.5)
 
+// ---------- the editor fits itself again when the size changes while it is open (no restart)
+const inside = (a, b) => a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.width <= b.x + b.width + 1 && a.y + a.height <= b.y + b.height + 1
+for (const z of ['100%', '150%', '90%']) {
+  await s.clickMenu(['View', 'Interface Size', z]); await wait(600)
+}
+await win.locator('.thumb').first().click(); await wait(300)
+const area = await win.locator('main.canvas .canvas-stage').boundingBox()
+t.ok('100 → 150 → 90 %: the slide lies fully inside its area', inside(await win.locator('main.canvas .stage').first().boundingBox(), area), JSON.stringify(area))
+await win.locator('main.canvas .comp.type-text').first().click(); await wait(400)
+t.ok('100 → 150 → 90 %: the mini toolbar of a selected object lies inside the slide area', await win.locator('.mini-toolbar').isVisible() && inside(await win.locator('.mini-toolbar').boundingBox(), await win.locator('main.canvas').boundingBox()))
+await win.keyboard.press('Escape')
+
+// ---------- the small texts raised to 11 px still fit their badges, with two-digit numbers (at 100 %)
+await s.clickMenu(['View', 'Interface Size', '100%']); await wait(600)
+await win.locator('.thumb').nth(2).click(); await wait(300)
+const stage = () => win.locator('main.canvas .stage').first()
+const at = async (x, y) => { const b = await stage().boundingBox(); return [b.x + (x / 1920) * b.width, b.y + (y / 1080) * b.height] }
+const drag = async (from, to) => { await win.mouse.move(...from); await win.mouse.down(); await win.mouse.move(...to, { steps: 4 }); await win.mouse.up(); await wait(150) }
+for (let i = 0; i < 11; i++) { await win.locator('.step-add').click(); await wait(80) }
+await win.locator('.step-chip[data-click="11"]').click(); await wait(150)
+for (let i = 0; i < 5; i++) { await s.menu('addRect'); await wait(100); await drag(await at(200 + i * 300, 700), await at(400 + i * 300, 900)); await win.keyboard.press('Escape'); await wait(100) }
+await win.getByRole('tab', { name: 'Objects' }).click(); await wait(300)
+await win.getByRole('button', { name: /Timeline/ }).click(); await wait(500)
+const fits = await win.evaluate(() => [...document.querySelectorAll('.object-step, .step-dots b, .tl-playhead b, .tl-when, .mode-back')].filter((e) => e.getClientRects().length).map((e) => {
+  // The playhead's flag hangs off its 1 px line, so it is measured against its own width, with a two-digit time in it.
+  if (e.closest('.tl-playhead')) { const text = e.textContent; e.textContent = '10.00 s'; const ok = e.scrollWidth <= e.clientWidth + 1; e.textContent = text; return { cls: 'tl-playhead b', text, ok } }
+  const r = e.getBoundingClientRect(); const p = e.parentElement.getBoundingClientRect()
+  return { cls: e.className, text: e.textContent, ok: e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1 && r.left >= p.left - 1 && r.right <= p.right + 1 && r.top >= p.top - 1 && r.bottom <= p.bottom + 1 }
+}))
+t.ok('two-digit click badge "11" in the Objects list', fits.some((f) => f.cls === 'object-step' && f.text === '11'), JSON.stringify(fits))
+t.ok('the "+" of a click with more than 4 animations, the playhead time and Back to Start are there', fits.some((f) => f.text === '+') && fits.some((f) => /s$/.test(f.text)) && fits.some((f) => /mode-back/.test(f.cls)), JSON.stringify(fits.map((f) => f.cls + ':' + f.text)))
+t.equal('none of the 11 px texts is cut or spills out of its badge', fits.filter((f) => !f.ok), [])
+await win.screenshot({ path: join(outDir, 'badges-11px.png') })
+console.log('  picture of the badges:', join(outDir, 'badges-11px.png'))
+
+await s.clickMenu(['View', 'Interface Size', '150%']); await wait(300)
+
 // ---------- remembered
 await s.close()
-s = await launchApp({}, { userData }); win = s.win
+s = await launchApp({}, { userData, home: true }); win = s.win
 t.equal('remembered after a restart: 150 % ticked', await sizeItems(), ['90%', '100%', '110%', '125%', '150% *'])
 t.ok('remembered after a restart: the window opens at 150 %', await (async () => { for (let i = 0; i < 40; i++) { if ((await mainZoom()) === 1.5) return true; await wait(50) } return false })())
 await s.clickMenu(['View', 'Interface Size', '100%'])
