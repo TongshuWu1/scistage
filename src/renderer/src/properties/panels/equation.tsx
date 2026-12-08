@@ -22,6 +22,7 @@ export const equationPanel: PanelDef = {
   render: (ctx) => {
     const eqs = ctx.items.filter((c) => c.type === 'latex')
     const one = eqs.length === 1 ? eqs[0]! : null
+    const problem = one ? latexProblem(one.props.latex) : null
     return (
       <>
         {one && (
@@ -29,9 +30,9 @@ export const equationPanel: PanelDef = {
             <CodeField label="LaTeX" value={one.props.latex} focusToken={ctx.focusToken} onChange={(v) => ctx.update([one], [{ path: 'props.latex', value: v }], `${one.id}:latex`)} />
           </div>
         )}
-        {one && latexProblem(one.props.latex) !== null && (
+        {problem !== null && (
           <p className="prop-latex-error" role="status">
-            {latexProblem(one.props.latex)}
+            {problem}
           </p>
         )}
         <DataRows
