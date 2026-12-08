@@ -65,7 +65,7 @@ for (const [name, act, done] of steps) {
 // The copy still plays it: its text is 60 px after click 1.
 await s.menu('present'); await win.waitForSelector('.presenter .stage')
 await win.keyboard.press('ArrowRight'); await win.keyboard.press('ArrowRight')
-await win.waitForFunction(() => document.querySelector('.presenter')?.dataset.slide === '1')
+await win.waitForFunction(() => document.querySelector('.presenter')?.dataset.slide === '2')
 await win.keyboard.press('ArrowRight')
 await win.waitForFunction(() => document.querySelector('.presenter')?.dataset.step === '1')
 const size = await win.evaluate(() => {
