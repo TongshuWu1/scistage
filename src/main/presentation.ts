@@ -35,7 +35,7 @@ import {
   type WriteResult
 } from '../core/library'
 import { resetAssets, useProjectAssets } from './assets'
-import { atomicWrite, copyPresentation, plainFailure, setupHomeLibrary } from './homeLibrary'
+import { atomicWrite, copyPresentation, damagedFailure, plainFailure, setupHomeLibrary } from './homeLibrary'
 import { writeNewFlushed } from './atomicWrite'
 import {
   addAuto,
@@ -772,7 +772,7 @@ export function setupPresentations(o: {
       const entry = p ? await versionNamed(p, file) : null
       if (!p || !entry) return { ok: false, error: 'This version is no longer there.' }
       const parsed = parseDeck(await fs.readFile(join(versionsDir(p), entry.file), 'utf8').catch(() => ''))
-      return parsed.ok ? { ok: true, deck: parsed.deck, entry } : { ok: false, error: `This version cannot be opened: ${parsed.error}` }
+      return parsed.ok ? { ok: true, deck: parsed.deck, entry } : { ok: false, error: damagedFailure('This version cannot be opened', parsed) }
     })
   )
 
@@ -791,7 +791,7 @@ export function setupPresentations(o: {
       try {
         const text = await fs.readFile(join(versionsDir(p), entry.file), 'utf8')
         const parsed = parseDeck(text)
-        if (!parsed.ok) return { ok: false, error: `This version cannot be opened: ${parsed.error}` }
+        if (!parsed.ok) return { ok: false, error: damagedFailure('This version cannot be opened', parsed) }
         const name = entry.kind === 'manual' ? `V${entry.n}` : 'an automatic version'
         p.openedText = null
         await keepAutoVersion(p, serializeDeck(mine.deck), `before restoring ${name}`)
@@ -846,7 +846,7 @@ export function setupPresentations(o: {
         const theirs = await fs.readFile(p.file, 'utf8').catch(() => null)
         if (choice === 'theirs') {
           const parsed = theirs === null ? null : parseDeck(theirs)
-          if (!parsed?.ok) return { ok: false, error: `Their version cannot be opened${parsed ? `: ${parsed.error}` : ''}. Keep yours instead.` }
+          if (!parsed?.ok) return { ok: false, error: `${parsed ? damagedFailure('Their version cannot be opened', parsed) : 'Their version cannot be opened. The file is no longer there.'} Keep yours instead.` }
           p.openedText = null
           p.keepMine = null
           await keepAutoVersion(p, serializeDeck(mine.deck), 'before loading a change made outside SciStage')

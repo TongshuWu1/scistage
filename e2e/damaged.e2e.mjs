@@ -276,6 +276,9 @@ t.ok('newer format: nothing was touched', !existsSync(N.damaged))
   await s.stubOpen([join(shared, 'one.scistage')]); await s.menu('open'); await until(() => dialog.isVisible())
   t.equal('shared folder: no version is offered', [await title(), await buttons(), (await paragraphs()).length], ['“one” could not be opened', ['Show in folder', 'Close'], 1])
   await dialog.getByRole('button', { name: 'Close' }).click()
+  // W9.7: Duplicate on Home, of a damaged file: a plain sentence.
+  const copied = await win.evaluate((p) => window.scistage.homeOp('duplicate', p), join(shared, 'one.scistage'))
+  t.equal('Home > Duplicate of a damaged file: a plain sentence', copied, { ok: false, error: 'This presentation cannot be copied. Its file is damaged.' })
 }
 
 t.equal('no errors on the page', s.errors, [])
