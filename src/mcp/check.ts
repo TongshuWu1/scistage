@@ -2,6 +2,7 @@ import { visualBounds } from '../core/geometry'
 import type { RichText } from '../core/richtext'
 import type { Component, Deck, Layout, Slide } from '../core/schema'
 import { findObject } from '../core/motion'
+import { moduleDef, useMismatches } from '../core/modules'
 import { motionClashes } from '../core/triggers'
 import { resolveColor, type Background, type Theme } from '../core/theme'
 import { MARGIN_PX, MIN_TEXT_PX, TOP_SHARE } from './tools'
@@ -13,7 +14,7 @@ export { limitsInGuide, MARGIN_PX, MIN_TEXT_PX, TOP_SHARE } from './tools'
  * Pure: whether text fits its box can only be measured in a real layout, so that list comes in from outside.
  */
 
-export type ProblemKind = 'overflow' | 'offCanvas' | 'overlap' | 'smallText' | 'contrast' | 'margin' | 'topHeavy' | 'motionClash'
+export type ProblemKind = 'overflow' | 'offCanvas' | 'overlap' | 'smallText' | 'contrast' | 'margin' | 'topHeavy' | 'motionClash' | 'useMismatch'
 export interface Problem {
   id: string
   kind: ProblemKind
@@ -185,11 +186,17 @@ export function checkSlide(deck: Deck, slide: Slide, overflowIds: readonly strin
     const list = props.length === 1 ? props[0]! : `${props.slice(0, -1).join(', ')} and ${props[props.length - 1]!}`
     out.push({ id: k.target, kind: 'motionClash', message: `On ${k.where}, two animations (${k.items[0]} and ${k.items[1]}) change the ${list} of ${c ? what(c) : k.target}; only the second plays, from where the ${k.where.startsWith('click') ? 'click' : 'trigger'} starts. To change it in several stretches, use one change clip with keys; otherwise keep one.` })
   }
+  // A module's animations that no longer match its settings (spec A4 2.3). Commands write them again; this only
+  // shows up in a file changed by something else.
+  for (const use of useMismatches(slide, deck)) {
+    const def = moduleDef(use.module, deck)
+    out.push({ id: use.id, kind: 'useMismatch', message: def ? `The animations of ${def.name} (${use.id}) differ from its settings. Changing any of its settings writes them again.` : `${use.id} uses a module "${use.module}" that this presentation does not have.` })
+  }
   return out
 }
 
 /** A CSS property the way a person says it. */
-const PLAIN_PROPERTY: Record<string, string> = { left: 'position', top: 'position', translate: 'position', width: 'size', height: 'size', scale: 'scale', rotate: 'rotation', opacity: 'opacity', fill: 'fill colour', color: 'text colour' }
+const PLAIN_PROPERTY: Record<string, string> = { left: 'position', top: 'position', translate: 'position', width: 'size', height: 'size', scale: 'scale', rotate: 'rotation', opacity: 'opacity', filter: 'opacity', fill: 'fill colour', color: 'text colour' }
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
