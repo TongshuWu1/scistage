@@ -105,7 +105,7 @@ export type RowDef =
   | (RowBase & { widget: 'color'; path: string; none?: { value: string; back: string }; first?: { label: string; value: string } })
   | (RowBase & { widget: 'segmented'; path: string; options: { value: string; icon: LucideIcon; title: string }[] })
   | (RowBase & { widget: 'select'; path: string; options: { value: string; label: string }[] })
-  | (RowBase & { widget: 'toggle'; path: string })
+  | (RowBase & { widget: 'toggle'; path: string; /** What ON does, shown after the switch in both states (W4). */ text: string })
   | (RowBase & { widget: 'text'; path: string; placeholder?: string })
 
 /**

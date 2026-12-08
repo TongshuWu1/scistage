@@ -263,13 +263,20 @@ export function SelectField({ value, options, onChange, label, disabled: off }: 
 }
 
 /** On or off. */
-export function SwitchField({ value, onChange, label, on = 'On', off = 'Off', disabled: no }: { value: boolean | null; onChange: (v: boolean) => void; label: string; on?: string; off?: string; disabled?: boolean }): React.JSX.Element {
+/**
+ * An on/off switch. `text` says what ON does and stays the same in both states (W4), so the words never contradict the
+ * switch; `example` is a muted sample after it (such as "2 / 3"). Without `text` the old on/off words show.
+ */
+export function SwitchField({ value, onChange, label, text, example, on = 'On', off = 'Off', disabled: no }: { value: boolean | null; onChange: (v: boolean) => void; label: string; text?: string; example?: string; on?: string; off?: string; disabled?: boolean }): React.JSX.Element {
   const disabled = useDisabled(no)
   return (
     <label className={'prop-switch' + (disabled ? ' disabled' : '')}>
       <input type="checkbox" role="switch" aria-label={label} checked={value === true} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span className="track" />
-      <span className={'prop-switch-text' + (value === null ? ' mixed' : '')}>{value === null ? 'Mixed' : value ? on : off}</span>
+      <span className={'prop-switch-text' + (value === null ? ' mixed' : '')}>
+        {value === null ? 'Mixed' : (text ?? (value ? on : off))}
+        {example !== undefined && value !== null && <span className="prop-switch-example"> {example}</span>}
+      </span>
     </label>
   )
 }

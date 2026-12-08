@@ -87,9 +87,9 @@ export const videoPanel: PanelDef = {
         <DataRows
           ctx={ctx}
           rows={[
-            { label: 'Autoplay', keywords: 'start playing when it appears', widget: 'toggle', path: 'props.autoplay' },
-            { label: 'Loop', keywords: 'repeat', widget: 'toggle', path: 'props.loop' },
-            { label: 'Mute', keywords: 'sound silent audio', widget: 'toggle', path: 'props.muted' }
+            { label: 'Autoplay', keywords: 'start playing when it appears', widget: 'toggle', path: 'props.autoplay', text: 'Start by itself' },
+            { label: 'Loop', keywords: 'repeat', widget: 'toggle', path: 'props.loop', text: 'Keep repeating' },
+            { label: 'Mute', keywords: 'sound silent audio', widget: 'toggle', path: 'props.muted', text: 'No sound' }
           ]}
         />
         {videos.length > 0 && (

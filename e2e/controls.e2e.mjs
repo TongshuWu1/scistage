@@ -66,11 +66,11 @@ t.equal('footer: with the slide number', await win.locator('main.canvas .slide-f
 t.equal('footer: the title slide of the example has none', await win.locator('.thumb').nth(0).locator('.slide-footer').count(), 0)
 await win.locator('.thumb').nth(2).click(); await wait(100)
 await tab('Slide')
-await flip('Footer on this slide')
+await flip('Show the footer on this slide')
 t.ok('footer: hidden on slide 3', await until(() => read().slides[2].showFooter === false))
 t.equal('footer: not drawn there', await win.locator('main.canvas .slide-footer').count(), 0)
 await win.locator('main.canvas').screenshot({ path: join(outputDir, 'controls-footer.png') })
-await flip('Footer on this slide')
+await flip('Show the footer on this slide')
 await until(() => read().slides[2].showFooter === true)
 
 // ---------- the Controls panel, on the Slide show tab

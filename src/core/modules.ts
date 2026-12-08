@@ -123,7 +123,7 @@ export function knobValueProblem(k: Knob, v: unknown): string | null {
     const values = (k.choices ?? []).map((c) => c.value)
     return typeof v === 'string' && values.includes(v) ? null : `${k.label} is one of ${values.map((x) => `"${x}"`).join(', ')}.`
   }
-  return typeof v === 'string' && v.trim() !== '' ? null : `${k.label} takes a colour.`
+  return typeof v === 'string' && v.trim() !== '' ? null : `${k.label} takes a color.`
 }
 
 /**
