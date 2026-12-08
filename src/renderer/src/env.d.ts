@@ -4,7 +4,7 @@ import type { CodeProblem } from '@core/deckRuntime'
 import type { PrintSteps } from '@core/print'
 import type { SaveVersionResult, VersionEntry, VersionList } from '@core/versions'
 import type { ImportEvent, ImportSummary } from '@core/htmlCapture'
-import type { CopyResult, HomeData, HomeOps, OpenResult, PresInfo, WriteResult } from '@core/library'
+import type { CopyResult, HomeData, HomeOps, OpenResult, OutsideResult, PresInfo, WriteResult } from '@core/library'
 import type { DesktopInfo, McpInfo, McpState } from '../../mcp/protocol'
 
 export type PresentRole = 'audience' | 'presenter'
@@ -86,7 +86,7 @@ declare global {
       recoverPresentation(path: string): Promise<OpenResult>
       showDamaged(path: string): Promise<void>
       writePresentation(deckJson: string): Promise<WriteResult>
-      resolveOutside(choice: 'theirs' | 'mine', deckJson: string): Promise<{ ok: true; deck: Deck | null } | { ok: false; error: string }>
+      resolveOutside(choice: 'theirs' | 'mine', deckJson: string): Promise<OutsideResult>
       renamePresentation(title: string): Promise<PresInfo | null>
       closePresentation(): Promise<void>
       saveCopy(deckJson: string, where: 'ask' | 'library'): Promise<CopyResult>

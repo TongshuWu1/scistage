@@ -6,10 +6,16 @@ import type { AutosaveCtx } from './useAutosave'
 /** Versions: save a numbered one, look at an old one, restore, save a copy, and the outside-change choice. */
 export function useVersions(c: AutosaveCtx) {
   const {
-    auto, commitText, flush, histRef, live, previewRef, scheduleRef, setAsk, setEnteredGroupId, setHist, setJustSaved, setLatest,
+    auto, commitText, flush, histRef, keepMineFailed, setFailNote, live, previewRef, scheduleRef, setAsk, setEnteredGroupId, setHist, setJustSaved, setLatest,
     setPreview, setSaveState, setSelectedIds, setSlideIndex, setStatus, setToast, setTool, setVersionDeck
   } = c
   // ---- versions ----
+
+  /** Something the person just asked for did not work: the status line says why, and a note in the danger tone too (W9.6). */
+  const failedAsk = (text: string): void => {
+    setStatus({ kind: 'error', text })
+    setFailNote(text)
+  }
 
   /** Ctrl+S: keep the presentation as it is now as the next numbered version. */
   const saveVersion = (): void => {
@@ -23,7 +29,7 @@ export function useVersions(c: AutosaveCtx) {
     void (a.writing ?? Promise.resolve(true))
       .then(() => window.scistage.saveVersion(serializeDeck(deckNow)))
       .then((r) => {
-        if (!r.ok) return setStatus({ kind: 'error', text: r.error })
+        if (!r.ok) return failedAsk(r.error)
         // Saving a version writes the working copy too.
         a.saved = deckNow
         a.draft = null
@@ -72,7 +78,7 @@ export function useVersions(c: AutosaveCtx) {
     const current = previewRef.current ? previewRef.current.back.present : live.current.deck
     void flush().then(() =>
       window.scistage.restoreVersion(v.file, serializeDeck(current)).then((r) => {
-        if (!r.ok) return setStatus({ kind: 'error', text: r.error })
+        if (!r.ok) return failedAsk(r.error)
         const a = auto.current
         a.saved = r.deck
         a.draft = null
@@ -93,7 +99,7 @@ export function useVersions(c: AutosaveCtx) {
   const saveVersionAsNew = (file: string): void =>
     void window.scistage.saveVersionAsNew(file).then((r) => {
       if (r.ok) setAsk({ kind: 'copied', path: r.path, name: r.name })
-      else if ('error' in r) setStatus({ kind: 'error', text: r.error })
+      else if ('error' in r) failedAsk(r.error)
     })
 
   /** File > Save a Copy…, and "Save a copy" on the read-only and not-saved messages. */
@@ -101,7 +107,7 @@ export function useVersions(c: AutosaveCtx) {
     commitText()
     void window.scistage.saveCopy(serializeDeck(live.current.deck), where).then((r) => {
       if (r.ok) setAsk({ kind: 'copied', path: r.path, name: r.name })
-      else if ('error' in r) setStatus({ kind: 'error', text: r.error })
+      else if ('error' in r) failedAsk(r.error)
     })
   }
 
@@ -111,7 +117,15 @@ export function useVersions(c: AutosaveCtx) {
     {
       const mine = live.current.deck
       void window.scistage.resolveOutside(choice, serializeDeck(mine)).then((r) => {
-        if (!r.ok) return setStatus({ kind: 'error', text: r.error })
+        if (!r.ok) {
+          // "Keep mine" that cannot be written now is a failed save from here on: chip, retries, banner. It needs no
+          // note of its own. Anything else that failed stays the person's to decide again, and is said twice.
+          if (r.retry) {
+            setStatus(null)
+            return keepMineFailed(r.error, r.detail ?? '')
+          }
+          return failedAsk(r.error)
+        }
         const a = auto.current
         a.blocked = false
         a.since = 0

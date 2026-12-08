@@ -105,7 +105,7 @@ function UndoNote({ text, onUndo }: { text: string; onUndo: () => void }): React
 export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
   const {
     actions, allLocked, finishTextEdit, applyCrop, backToCurrent, canGroup, canUngroup, changeItems, closeMenu, closeWheel, croppingId, deck,
-    deleteSelected, doRedo, doUndo, draw, editStep, editingId, editingSeed, entered, execute, ghostIds, groupSelected, hideGhosts, hist,
+    deleteSelected, doRedo, doUndo, draw, editStep, failNote, editingId, editingSeed, entered, execute, ghostIds, groupSelected, hideGhosts, hist,
     holdRing, hoverClick, hoverHand, index, insert, insertSlide, items, leaveTo, mediaActions, menu, miniOn, missing, missingBar,
     missingSet, pasteAny, peekIds, pickClick, pickTool, playClickNow, pres, preview, previewId, propsCtx, realSlide, relink, reorder,
     reportMissing, resolveOutside, restoreVersion, saveCopy, saveState, saveStuck, saveVersionAsNew, scope, scopePath, sectionAsk, selectAll, selected,
@@ -533,6 +533,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
       {saveStuck && saveState === 'failed' && !pres?.readOnly && (
         <Banner
           tone="warning"
+          alert
           actions={
             <>
               <Button onClick={() => saveCopy('ask')}>Save a copy…</Button>
@@ -592,6 +593,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
       {/* One message region, always on the page, so screen readers read what is added to it (UI audit K6). */}
       <Toasts>
         {toast && <Toast>{toast}</Toast>}
+        {failNote && <Toast tone="danger">{failNote}</Toast>}
         {undoNote && (
           <UndoNote
             text={undoNote.text}

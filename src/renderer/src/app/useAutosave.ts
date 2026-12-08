@@ -46,6 +46,38 @@ export function useAutosave(c: DocCtx) {
     return { deck: setScopeItems(l.deck, l.slideId, l.entered, replaceItems(l.savedItems, [withText(c, r)])), base: l.deck, draft: JSON.stringify(r) }
   }
 
+  /** The write did not happen: keep the work in memory, say so, and try again after 1, 2, 5, then every 10 seconds. */
+  const failed = (error: string, detail: string): void => {
+    const a = auto.current
+    // A save problem needs the person: a window in the tray comes back (spec M4, R8). Once, not at every retry.
+    if (!a.retrying) window.scistage.needPerson()
+    setSaveState('failed')
+    setSaveError(error)
+    setSaveDetail(detail)
+    // The first retry failed too: the chip alone is easy to miss, so a banner says it (W9.1).
+    if (a.retrying && !a.stuck) {
+      a.stuck = true
+      setSaveStuck(true)
+    }
+    a.retrying = true
+    if (a.timer) clearTimeout(a.timer)
+    a.timer = setTimeout(() => void flushRef.current(), retryDelayMs(a.attempt++))
+  }
+  const flushRef = useRef<() => Promise<boolean>>(() => Promise.resolve(true))
+
+  /**
+   * "Keep mine" could not be written (W9.6): the main process remembers the choice, and from here it is a failed save
+   * like any other, with the chip, the retries and the banner. It finishes by itself once the folder can be written.
+   */
+  const keepMineFailed = (error: string, detail: string): void => {
+    const a = auto.current
+    a.blocked = false
+    // Whatever was on disk before, ours is not: the next try writes.
+    a.saved = null
+    a.draft = null
+    failed(error, detail)
+  }
+
   /** Write now. Resolves true when everything is on disk. */
   const flush = useCallback(async (): Promise<boolean> => {
     const a = auto.current
@@ -62,7 +94,12 @@ export function useAutosave(c: DocCtx) {
       return true
     }
     const next = deckToWrite()
-    if (next.base === a.saved && next.draft === a.draft) return true
+    if (next.base === a.saved && next.draft === a.draft) {
+      // Nothing is owed after all (a write was planned for a deck that "Load their version" then replaced): the chip
+      // must not stay on "Saving…".
+      setSaveState((st) => (st === 'saving' ? 'saved' : st))
+      return true
+    }
     if (l.pres.readOnly || a.blocked) return false
     // A retry is not shown as "Saving…": while a streak of failures lasts, the chip stays "Not saved" and the banner
     // stays where it is, so nothing under it jumps at every try.
@@ -75,21 +112,6 @@ export function useAutosave(c: DocCtx) {
       a.stuck = false
       if (was) setSaveStuck(false)
       return was
-    }
-    /** The write did not happen: keep the work in memory, say so, and try again after 1, 2, 5, then every 10 seconds. */
-    const failed = (error: string, detail: string): void => {
-      // A save problem needs the person: a window in the tray comes back (spec M4, R8). Once, not at every retry.
-      if (!a.retrying) window.scistage.needPerson()
-      setSaveState('failed')
-      setSaveError(error)
-      setSaveDetail(detail)
-      // The first retry failed too: the chip alone is easy to miss, so a banner says it (W9.1).
-      if (a.retrying && !a.stuck) {
-        a.stuck = true
-        setSaveStuck(true)
-      }
-      a.retrying = true
-      a.timer = setTimeout(() => void flush(), retryDelayMs(a.attempt++))
     }
     a.writing = window.scistage.writePresentation(serializeDeck(next.deck)).then(
       (r) => {
@@ -131,6 +153,8 @@ export function useAutosave(c: DocCtx) {
     )
     return a.writing
   }, [])
+
+  flushRef.current = flush
 
   /** Something changed: write soon. */
   const schedule = (): void => {
@@ -185,7 +209,7 @@ export function useAutosave(c: DocCtx) {
     return () => setBeforeClose(null)
   }, [])
 
-  return { auto, deckToWrite, flush, schedule, scheduleRef, commitText, settle }
+  return { auto, deckToWrite, flush, schedule, scheduleRef, commitText, settle, keepMineFailed }
 }
 
 export type AutosaveCtx = DocCtx & ReturnType<typeof useAutosave>
