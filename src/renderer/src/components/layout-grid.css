@@ -1,6 +1,6 @@
 /* Slide layouts: small drawn previews in a 3 × 2 grid (New slide dropdown, Slide tab). */
 .layout-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
-.layout-grid button { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 4px; min-width: 0; height: auto; padding: 4px; border: 1px solid transparent; border-radius: var(--r-md); background: none; color: var(--text-muted); font: 500 11px/1.25 var(--font-ui); text-align: center; cursor: pointer; }
+.layout-grid button { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 4px; min-width: 0; height: auto; padding: 4px; border: 1px solid transparent; border-radius: var(--r-md); background: none; color: var(--text-muted); font: 500 12px/1.25 var(--font-ui); text-align: center; cursor: pointer; }
 .layout-grid button span { overflow-wrap: anywhere; }
 .layout-grid button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
 .layout-grid button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }

@@ -6,7 +6,7 @@ import type { Component } from '@core/schema'
 import { BUNDLED_FONTS, SYSTEM_FONTS } from '@core/theme'
 import type { PanelDef, PropsCtx } from '../types'
 import { DataRows } from '../rows'
-import { ActionsField, ColorField, Half, Hint, NumberField, Row, SegmentedField, SelectField, SwitchField } from '../widgets'
+import { ActionsField, ChoiceField, ColorField, Half, Hint, NumberField, Row, SegmentedField, SelectField } from '../widgets'
 
 type TextLike = Extract<Component, { type: 'text' | 'shape' }>
 const textsOf = (ctx: PropsCtx): TextLike[] => ctx.items.filter((c): c is TextLike => c.type === 'text' || c.type === 'shape')
@@ -142,13 +142,15 @@ export const paragraphPanel: PanelDef = {
         {written.length === 0 && <Hint>Line height, spacing and lists apply once the box has text.</Hint>}
         {boxes.length > 0 && !ctx.inGroup && (
           <>
-            <Row label="One by one" keywords="bullets paragraphs reveal build click by click animation appear">
-              <SwitchField
-                label="One by one"
-                value={boxes.every((c) => c.props.reveal === boxes[0]!.props.reveal) ? boxes[0]!.props.reveal === 'paragraphs' : null}
-                on="A click per paragraph"
-                off="All at once"
-                onChange={(v) => ctx.update(boxes, [{ path: 'props.reveal', value: v ? 'paragraphs' : 'all' }], 'reveal', v ? 'Show paragraphs one by one' : 'Show paragraphs all at once')}
+            <Row label="Appear" keywords="paragraphs appear one by one bullets paragraphs reveal build click by click animation appear all at once">
+              <ChoiceField
+                label="Paragraphs appear"
+                value={boxes.every((c) => c.props.reveal === boxes[0]!.props.reveal) ? boxes[0]!.props.reveal : null}
+                options={[
+                  { value: 'all', label: 'All at once' },
+                  { value: 'paragraphs', label: 'One by one', title: 'A click per paragraph' }
+                ]}
+                onChange={(v) => ctx.update(boxes, [{ path: 'props.reveal', value: v }], 'reveal', v === 'paragraphs' ? 'Show paragraphs one by one' : 'Show paragraphs all at once')}
               />
             </Row>
             {boxes.length === 1 && boxes[0]!.props.reveal === 'paragraphs' && (

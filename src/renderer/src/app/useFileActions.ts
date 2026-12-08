@@ -13,7 +13,7 @@ export function useFileActions(c: VersionsCtx) {
   const {
     auto, deck, execute, histRef, live, previewVersion, setAsk, setCroppingId, setDockDot, setDockTab, setEditingId, setEnteredGroupId,
     setHist, setHomeError, setJustSaved, setLatest, setMissing, setMissingBar, setOpening, setPres, setPreview, setPreviewId, setRenaming,
-    setSaveState, setSelectedId, setSlideIndex, setStarting, setStatus, setToast, setTool, setVersionDeck, setView, settle
+    setSaveState, setSaveStuck, setSelectedId, setSlideIndex, setStarting, setStatus, setToast, setTool, setVersionDeck, setView, settle
   } = c
   // ---- file actions --------------------------------------------------------
 
@@ -59,7 +59,7 @@ export function useFileActions(c: VersionsCtx) {
   const load = (r: Extract<OpenResult, { ok: true }>, isNew = false): void => {
     const a = auto.current
     if (a.timer) clearTimeout(a.timer)
-    Object.assign(a, { saved: r.deck, draft: null, timer: null, since: 0, attempt: 0, retrying: false, blocked: false, owner: a.owner + 1 })
+    Object.assign(a, { saved: r.deck, draft: null, timer: null, since: 0, attempt: 0, retrying: false, stuck: false, blocked: false, owner: a.owner + 1 })
     // The ref is set here too, not only at the next draw: a milestone opened from Home starts its preview right
     // after this, and "Back to current" must return to this presentation, never to the empty one Home left behind.
     const opened = initHistory(r.deck, a.owner)
@@ -68,6 +68,7 @@ export function useFileActions(c: VersionsCtx) {
     setPres(r.info)
     setView('editor')
     setSaveState('saved')
+    setSaveStuck(false)
     setHomeError(null)
     setRenaming(isNew ? r.deck.title : null)
     setLatest(r.latest)

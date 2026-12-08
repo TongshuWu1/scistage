@@ -169,7 +169,8 @@ export type OpenResult =
       edited: boolean
     }
   | Fail
-export type WriteResult = { ok: true } | { ok: false; reason: 'outside' | 'readonly' | 'error'; error: string }
+/** `error` is a sentence for the person; `detail` is what the system said word for word, for Details and the log. */
+export type WriteResult = { ok: true } | { ok: false; reason: 'outside' | 'readonly' | 'error'; error: string; detail?: string }
 export type CopyResult = { ok: true; path: string; name: string } | Fail
 
 /** One card on the Home screen. */

@@ -88,7 +88,7 @@ await win.locator('.about-sheet').screenshot({ path: join(outputDir, 'about-auto
 await win.locator('.about-licence', { hasText: 'OFL-1.1' }).first().click()
 t.match('a licence text opens', await win.locator('.about-text pre').innerText(), /SIL OPEN FONT LICENSE/i)
 await win.locator('.ui-dialog-actions button', { hasText: 'Back' }).click()
-await win.locator('.about-licence', { hasText: 'Show all licence texts' }).click()
+await win.locator('.about-licence', { hasText: 'Show all license texts' }).click()
 t.match('all library licence texts', await win.locator('.about-text pre').innerText(), /react[\s\S]*MIT/)
 t.ok('the keyboard is in the dialog once the text shows', await win.evaluate(() => !!document.activeElement?.closest('.about-sheet')))
 await win.keyboard.press('Escape')

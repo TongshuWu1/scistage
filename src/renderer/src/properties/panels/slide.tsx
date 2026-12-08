@@ -134,7 +134,7 @@ export const slideSectionPanel: PanelDef = {
           <TextField label="Section that starts here" placeholder="None" value={ctx.slide.section ?? ''} onChange={(v) => ctx.execute('slides.set', { slideId: id, section: v === '' ? null : v }, { key: `${id}:section`, label: v === '' ? 'Remove section' : 'Name section' })} />
         </Row>
         <Row label="Footer" keywords="footer slide number bottom">
-          <SwitchField label="Footer on this slide" value={ctx.slide.showFooter} on="Shown on this slide" off="Hidden on this slide" onChange={(v) => ctx.execute('slides.set', { slideId: id, showFooter: v }, { label: v ? 'Show footer on slide' : 'Hide footer on slide' })} />
+          <SwitchField label="Show the footer on this slide" text="Show on this slide" value={ctx.slide.showFooter} onChange={(v) => ctx.execute('slides.set', { slideId: id, showFooter: v }, { label: v ? 'Show footer on slide' : 'Hide footer on slide' })} />
         </Row>
       </>
     )
