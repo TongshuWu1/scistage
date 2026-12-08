@@ -1,8 +1,8 @@
 import { clipDef, type MotionLib } from './clips'
 import { boundsOf } from './geometry'
-import { appearsOn, drawnByPage, isVisibleAt, leavesOn, objectOpacity, targetsOf } from './motion'
+import { appearsOn, clickEnds, drawnByPage, isVisibleAt, leavesOn, objectOpacity, targetsOf } from './motion'
 import type { ClipUse, Component, Deck, ModuleDef, ModulePart, ModuleUse, Slide } from './schema'
-import { triggersOf } from './triggers'
+import { drivesOf, triggerEnds, triggersOf } from './triggers'
 
 // Animation modules (spec A4): a few animations that belong together, with slots for objects and knobs.
 // A use of a module on a slide is a record (slide.uses) plus ordinary items in one beat or trigger, each tagged
@@ -191,7 +191,29 @@ export function expandUse(def: AnyModule, use: ModuleUse, slide: Slide, lib: Mod
       out.push(item)
     })
   })
-  return out
+  return withoutHandClashes(out, def, use, slide, lib)
+}
+
+/**
+ * Design, Dec 8 (a re-expansion never causes a refusal): where an item made for `$others` or `$focused` would drive
+ * a property that a hand item in the same click or trigger already drives on that object, the hand item wins and the
+ * object is left out. Objects the person put in a slot are never left out: a hand item added there is refused (M1).
+ */
+function withoutHandClashes(items: ClipUse[], def: AnyModule, use: ModuleUse, slide: Slide, lib: ModuleLib): ClipUse[] {
+  const special = new Set(def.parts.map((p, i) => (p.slot === OTHERS || p.slot === FOCUSED ? i : -1)).filter((i) => i >= 0))
+  if (special.size === 0) return items
+  const click = clickOfUse(slide, use)
+  if (click === null) return items
+  const holder = 'beat' in use.at ? slide.beats[click - 1]?.items : triggersOf(slide).find((t) => 'trigger' in use.at && t.id === use.at.trigger)?.items
+  const hand = (holder ?? []).filter((i) => i.use === undefined)
+  if (hand.length === 0) return items
+  const ends = (i: ClipUse): { from: Component | null; to: Component | null } => ('beat' in use.at ? clickEnds(slide, click, i) : triggerEnds(slide, 0, i))
+  const handKeys = new Set(hand.flatMap((i) => [...drivesOf(i, ends(i), lib).keys()]))
+  return items.filter((i) => {
+    const part = Number(i.id.slice(use.id.length + 1).split('-')[0])
+    if (!special.has(part)) return true
+    return ![...drivesOf(i, ends(i), lib).keys()].some((k) => handKeys.has(k))
+  })
 }
 
 /** The items of a slide that carry this use's id, wherever they are. */

@@ -11,7 +11,8 @@ import { changeLanes, freeMotionId, insertBeat, objectAt, oneByOneFromClick, mot
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
-import { settleUses } from './modules'
+import { moduleDef, settleUses } from './modules'
+import { addedProblem, moduleItemRefusal } from './rules'
 import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, recordTriggerEdits, triggerEnds, triggerProblem, triggersOf, viewWithTrigger, withTrigger } from './triggers'
 
 /**
@@ -633,6 +634,9 @@ export const commands = {
       const mine = (t: Trigger): boolean => isClick(t) && t.on.click === p.objectId
       if (p.mode === null) return { deck: onSlide(deck, p.slideId, (s) => withTrigger(s, mine, null)), result: null }
       const old = clickTrigger(slide, p.objectId)
+      // Spec A4: a module that starts on a click owns how its trigger plays (deleting the trigger removes the use).
+      const owner = old ? (slide.uses ?? []).find((u) => 'trigger' in u.at && u.at.trigger === old.id) : undefined
+      if (old && owner && p.mode !== old.mode) fail(`This is part of ${moduleDef(owner.module, deck)?.name ?? 'a module'}: it decides how a click plays it. Change its settings, or unlink it.`)
       const first: Omit<ClipUse, 'id'>[] = p.mode === 'replay' ? [{ target: p.objectId, clip: 'pulse', at: 0 }] : [{ target: p.objectId, clip: 'change', at: 0, ms: 300 }]
       const items = p.items ? namedItems(slide, p.items, [], deck) : old ? old.items : namedItems(slide, first, [], deck)
       const t: ClickTrigger = { id: old?.id ?? freeTriggerId(slide, `${p.objectId}-clicked`, items.map((i) => i.id)), on: { click: p.objectId }, mode: p.mode, items }
@@ -996,11 +1000,19 @@ export function runCommand(deck: Deck, id: string, params: unknown): CommandOutc
     const issue = parsed.error.issues[0]
     return { ok: false, error: `${id}: ${issue ? `${issue.path.join('.') || 'parameters'}: ${issue.message}` : 'the parameters are not right'}` }
   }
+  // Spec A4 M10: an animation made by a module changes only through the module.
+  const named = parsed.data as { slideId?: unknown; itemId?: unknown; itemIds?: unknown }
+  if (/^(motion|triggers|clips)\./.test(id) && (named.itemId !== undefined || Array.isArray(named.itemIds))) {
+    const refused = moduleItemRefusal(deck, named.slideId, named.itemId !== undefined ? [named.itemId] : (named.itemIds as unknown[]))
+    if (refused) return { ok: false, error: refused }
+  }
   try {
     const out = def.run(deck, parsed.data)
     const next = settled(deck, out.deck)
     const problem = deckProblem(next)
     if (problem) return { ok: false, error: /^(motion|beats|triggers|clips|eases)\./.test(id) ? problem : `${id} would break the presentation (${problem}), so nothing was changed.` }
+    const added = addedProblem(deck, next)
+    if (added) return { ok: false, error: added }
     return { ok: true, deck: next, result: out.result, title: def.title }
   } catch (e) {
     if (e instanceof CommandError || isHtmlCommandError(e)) return { ok: false, error: e.message }
@@ -1028,6 +1040,8 @@ export function runCommandAt(deck: Deck, at: { slideId: string; click: number },
   const next: Deck = settled(deck, { ...out.deck, slides: out.deck.slides.map((s) => (s === edited ? recordEdits(slide, at.click, edited) : s)) })
   const problem = deckProblem(next)
   if (problem) return { ok: false, error: `${id} would break the presentation (${problem}), so nothing was changed.` }
+  const added = addedProblem(deck, next)
+  if (added) return { ok: false, error: added }
   return { ...out, deck: next }
 }
 
@@ -1048,6 +1062,8 @@ export function runCommandInTrigger(deck: Deck, at: { slideId: string; click: nu
   const next = settled(deck, { ...out.deck, slides: out.deck.slides.map((s) => (s === edited ? recordTriggerEdits(slide, at.click, t.id, edited) : s)) })
   const problem = deckProblem(next)
   if (problem) return { ok: false, error: `${id} would break the presentation (${problem}), so nothing was changed.` }
+  const added = addedProblem(deck, next)
+  if (added) return { ok: false, error: added }
   return { ...out, deck: next }
 }
 

@@ -156,14 +156,14 @@ t.equal('before moving on: the card is open', await visibility('detail'), 'visib
 await win.locator('.presenter .stage').click({ position: { x: 20, y: 20 } })
 await until(async () => (await stepOf())[1] === 1)
 t.equal('a click on the slide: the show moves on', await stepOf(), [1, 1])
-t.equal('moved on: the card closed at once', [(await animsOn('card')).length, await visibility('detail')], [0, 'hidden'])
-t.ok('moved on: the slide loop keeps going', (await animsOn('spinner')).some((a) => a.iterations === Infinity))
+t.equal('T3: moved on: the card closed at once', [(await animsOn('card')).length, await visibility('detail')], [0, 'hidden'])
+t.ok('T3: moved on: the slide loop keeps going', (await animsOn('spinner')).some((a) => a.iterations === Infinity))
 await shot('show-click-1')
 
 await win.keyboard.press('ArrowRight'); await until(async () => (await stepOf())[0] === 2)
 await comp('x').hover(); await win.waitForTimeout(100)
 await shot('hover-dark')
-t.equal('next slide: no loop is left running', (await win.evaluate(() => document.getAnimations().filter((a) => a.effect.getTiming().iterations === Infinity).length)), 0)
+t.equal('T3: next slide: no loop is left running', (await win.evaluate(() => document.getAnimations().filter((a) => a.effect.getTiming().iterations === Infinity).length)), 0)
 await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
 
 // ============================================================ the editor (spec A3 section 3)
