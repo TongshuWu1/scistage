@@ -352,8 +352,10 @@ function Player({ deck, show }: { deck: Deck; show: PageShow }): React.JSX.Eleme
     }
     const onMessage = (e: MessageEvent): void => {
       if (e.source !== window.parent) return
-      const d = e.data as { type?: unknown; slide?: unknown; step?: unknown }
+      const d = e.data as { type?: unknown; slide?: unknown; step?: unknown; id?: unknown }
       if (d?.type === 'goto') at(d.slide, d.step)
+      // A click trigger pressed in the presenter's Now (W13).
+      else if (d?.type === 'press' && typeof d.id === 'string') show.press(d.id)
     }
     const onGoto = (e: Event): void => {
       const d = (e as CustomEvent<{ slide?: unknown; step?: unknown } | null>).detail

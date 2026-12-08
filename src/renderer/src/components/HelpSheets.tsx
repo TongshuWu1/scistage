@@ -7,7 +7,7 @@ import './help-sheets.css'
 
 /** One key, drawn as a key cap. "Ctrl+Shift+]" becomes three caps. Gestures ("Double-click") are plain words. */
 function Keys({ text }: { text: string }): React.JSX.Element {
-  const parts = /^(Ctrl|Shift|Alt)\+|^[A-Z0-9.[\]]$|^F\d+$|^(Left|Right|Up|Down|Esc|Enter|Delete|Backspace|PageUp|PageDown|Home|End|Space|ContextMenu)$/.test(text) ? text.split(/\+(?=.)/) : null
+  const parts = /^(Ctrl|Shift|Alt)\+|^[A-Z0-9.[\]?]$|^F\d+$|^(Left|Right|Up|Down|Esc|Enter|Delete|Backspace|PageUp|PageDown|Home|End|Space|ContextMenu)$/.test(text) ? text.split(/\+(?=.)/) : null
   if (!parts) return <span className="keys-words">{text}</span>
   return (
     <span className="keys">

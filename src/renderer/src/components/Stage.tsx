@@ -322,6 +322,13 @@ export function Stage(props: {
   stillVideos?: boolean
   /** The audience's slide in a show (spec A3): objects with a click trigger can be clicked, and the slide's open trigger plays. */
   triggers?: boolean
+  /**
+   * With `triggers`, in a show's windows (spec A3, W13): the presses of click triggers on this click, in order,
+   * shared by every window. A press here goes to `onPress` and plays when it comes back in `presses`, so the
+   * presenter's Now and the audience agree. Mounted with presses already made, the stage shows where they ended.
+   */
+  presses?: readonly string[]
+  onPress?: (id: string) => void
   /** Mark objects with a click trigger with a small hand (the presenter view's current slide). */
   handBadges?: boolean
   /** Draw objects that only a click trigger brings in hidden, as the audience sees them (the presenter's next-slide preview). */
@@ -489,15 +496,16 @@ export function Stage(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opener?.id, slide.id, pageMode, pageDrawn])
   /** The presenter clicked (or pressed Enter on) an object with a click trigger. */
-  const pressTrigger = (id: string): void => {
+  const pressTrigger = (id: string, instant = false): void => {
     const t = clickTrigger(slide, id)
     const stageEl = stageRef.current
     if (!t || !stageEl || step === null) return
+    const atOnce = instant || reduced()
     const had = runs.current.get(id)
     if (t.mode === 'toggle' && had) {
       // Open → close, closing → open again: from wherever it is now, never queued.
       had.open = !had.open
-      if (reduced()) {
+      if (atOnce) {
         if (had.open) {
           had.run.finishNow()
           had.videos = startEntering(t.items, true)
@@ -524,10 +532,32 @@ export function Stage(props: {
     had?.run.cancel()
     had?.videos()
     const run = playTrigger(stageEl, slide, step, t.items, theme, deck)
-    if (reduced()) run.finishNow()
-    runs.current.set(id, { run, open: true, videos: startEntering(t.items, reduced()) })
+    if (atOnce) run.finishNow()
+    runs.current.set(id, { run, open: true, videos: startEntering(t.items, atOnce) })
     followRing()
   }
+  /** Shared presses (W13): how many of this click's presses this stage has played. A new click starts again at 0. */
+  const played = useRef<{ key: string; n: number } | null>(null)
+  const presses = props.presses
+  useLayoutEffect(() => {
+    if (!interactiveTriggers || !stageRef.current || (pageMode && !pageDrawn)) return
+    const list = presses ?? []
+    const first = played.current?.key !== playKey
+    if (!first && list.length < played.current!.n) {
+      // Cleared without a move (back from the end page): every trigger closes at once, as on a move.
+      for (const r of runs.current.values()) {
+        r.run.cancel()
+        r.videos()
+      }
+      runs.current.clear()
+    }
+    if (first || list.length < played.current!.n) played.current = { key: playKey, n: 0 }
+    const from = played.current!.n
+    // Presses made before this stage was drawn: straight to where they ended. Later ones play.
+    for (let i = from; i < list.length; i++) pressTrigger(list[i]!, first)
+    played.current!.n = list.length
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presses, playKey, pageMode, pageDrawn, interactiveTriggers])
   /** The trigger object under a click or key press, in SciStage's layer or in an imported slide's page. */
   const triggerOf = (e: React.SyntheticEvent): string | null => {
     for (const n of e.nativeEvent.composedPath()) {
@@ -1011,7 +1041,8 @@ export function Stage(props: {
                 if (!id) return
                 // A click on a trigger object plays it, and never moves the show on.
                 e.stopPropagation()
-                pressTrigger(id)
+                if (props.onPress) props.onPress(id)
+                else pressTrigger(id)
               }
             : undefined
         }
@@ -1027,7 +1058,8 @@ export function Stage(props: {
                 if (!id) return
                 e.preventDefault()
                 e.stopPropagation()
-                pressTrigger(id)
+                if (props.onPress) props.onPress(id)
+                else pressTrigger(id)
               }
             : undefined
         }

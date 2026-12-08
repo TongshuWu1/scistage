@@ -71,9 +71,16 @@ describe('slide show keys', () => {
     expect(key('Escape').intent).toEqual({ type: 'exit' })
   })
 
-  it('no longer uses N and P, which the exported player needs for notes', () => {
+  it('leaves N and P to the exported player, which needs N for notes', () => {
     expect(key('n')).toEqual({ intent: null, digits: '', handled: false })
     expect(key('p')).toEqual({ intent: null, digits: '', handled: false })
+  })
+
+  it("goes next and previous with N and P in the app's show (W13)", () => {
+    expect(presentKey({ key: 'n' }, '', true).intent).toEqual({ type: 'next' })
+    expect(presentKey({ key: 'P' }, '', true).intent).toEqual({ type: 'prev' })
+    expect(presentKey({ key: 'p', altKey: true }, '', true).intent).toEqual({ type: 'togglePresenter' })
+    expect(presentKey({ key: 'n', ctrlKey: true }, '', true).handled).toBe(false)
   })
 
   it('blanks with B, full stop and W', () => {
@@ -99,5 +106,40 @@ describe('slide show keys', () => {
     expect(key('p', '', { altKey: true }).intent).toEqual({ type: 'togglePresenter' })
     expect(key('w', '', { ctrlKey: true }).handled).toBe(false)
     expect(key('F5').handled).toBe(false)
+  })
+})
+
+describe('end page (W13)', () => {
+  const end = { endPage: true }
+  it('comes after the last click of the last slide, only where asked for', () => {
+    expect(applyIntent(deck, at(2, 0), { type: 'next' }, end)).toEqual({ ...at(2, 0), end: true })
+    expect(applyIntent(deck, at(2, 0), { type: 'next' })).toEqual(at(2, 0))
+    expect(applyIntent(deck, at(1, 0), { type: 'next' }, end)).toEqual(at(2, 0))
+  })
+  it('stays on Next and returns to the last slide on Back', () => {
+    const e: PresentState = { ...at(2, 0), end: true }
+    expect(applyIntent(deck, e, { type: 'next' }, end)).toBe(e)
+    expect(applyIntent(deck, e, { type: 'prev' }, end)).toEqual(at(2, 0))
+    expect(applyIntent(deck, e, { type: 'first' }, end)).toEqual(at(0, 0))
+  })
+  it('first brings back a blanked screen, as everywhere', () => {
+    expect(applyIntent(deck, { ...at(2, 0, 'black'), end: true }, { type: 'next' }, end)).toEqual({ ...at(2, 0), end: true })
+  })
+})
+
+describe('click trigger presses (W13)', () => {
+  it('are kept in order on this click and cleared by every move', () => {
+    let s = applyIntent(deck, at(0, 1), { type: 'press', id: 'card' })
+    s = applyIntent(deck, s, { type: 'press', id: 'card' })
+    expect(s.presses).toEqual(['card', 'card'])
+    expect(applyIntent(deck, s, { type: 'black', value: 'black' }).presses).toEqual(['card', 'card'])
+    for (const move of [{ type: 'next' }, { type: 'prev' }, { type: 'first' }, { type: 'last' }, { type: 'goto', slide: 0 }] as const) expect(applyIntent(deck, s, move).presses).toBeUndefined()
+  })
+  it('are ignored on the end page, and checked when they come from a window', () => {
+    expect(applyIntent(deck, { ...at(2, 0), end: true }, { type: 'press', id: 'x' }).presses).toBeUndefined()
+    expect(parseIntent({ type: 'press', id: 'card' })).toEqual({ type: 'press', id: 'card' })
+    expect(parseIntent({ type: 'press', id: '' })).toBeNull()
+    expect(parseIntent({ type: 'press', id: 3 })).toBeNull()
+    expect(parseIntent({ type: 'press', id: 'x'.repeat(201) })).toBeNull()
   })
 })
