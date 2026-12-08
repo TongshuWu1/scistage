@@ -1,6 +1,6 @@
 /* The clicks of the slide, in a row under it. Look: design/look-mockups/timeline-a1-a2.html. */
 /* Above the panel grip's grab area (properties.css), so the buttons at its right end keep their edge. */
-.step-strip { position: relative; z-index: 6; flex: none; display: flex; align-items: center; gap: 6px; height: 40px; margin: var(--sp-2) calc(-1 * var(--sp-6)) 0; padding: 0 14px; background: var(--bg-surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); min-width: 0; }
+.step-strip { position: relative; z-index: 6; flex: none; display: flex; align-items: center; gap: 6px; height: 40px; margin: var(--sp-2) calc(-1 * var(--canvas-pad, var(--sp-6))) 0; padding: 0 14px; background: var(--bg-surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); min-width: 0; }
 .step-chips { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .step-chips > span { flex: none; display: inline-flex; }
 .step-chip { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 34px; height: 26px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); font: 500 12px var(--font-ui); font-variant-numeric: tabular-nums; cursor: pointer; }

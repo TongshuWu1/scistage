@@ -24,9 +24,9 @@ const wait = (ms) => win.waitForTimeout(ms)
 const stage = () => win.locator('main.canvas .stage').first()
 /** A point on the slide given in slide pixels (1920 x 1080), as a place on the screen. */
 const at = async (x, y) => { const b = await stage().boundingBox(); return [b.x + (x / 1920) * b.width, b.y + (y / 1080) * b.height] }
-const railTabs = () => win.locator('.props [role=tablist] [role=tab]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? e.textContent.trim()))
+const railTabs = () => win.locator('.props-rail [role=tab]:not([disabled])').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? e.textContent.trim()))
 const railTab = () => win.locator('.props [role=tabpanel]').getAttribute('aria-label')
-const pickTab = (name) => win.locator('.props [role=tablist]').getByRole('tab', { name, exact: true }).click()
+const pickTab = async (name) => { const b = win.locator('.props-rail').getByRole('tab', { name, exact: true }); if ((await b.getAttribute('aria-selected')) !== 'true') await b.click() }
 const field = (label) => win.locator(`.props input[aria-label="${label}"]`)
 const rowsShown = () => win.locator('.props .prop-panel:not(.closed) .prop-row').evaluateAll((els) => els.map((e) => e.dataset.row))
 /** Type into a number field and press Enter. */
@@ -183,27 +183,27 @@ await win.locator('.prop-panel-title', { hasText: 'Notes' }).click()
 t.ok('fold: a click closes the panel', await until(() => win.locator('.prop-panel.closed', { hasText: 'Notes' }).count().then((n) => n === 1)))
 const grip = win.locator('.dock-grip')
 await grip.focus(); await win.keyboard.press('ArrowLeft'); await win.keyboard.press('ArrowLeft'); await wait(100)
-t.equal('dock: wider by the keyboard', await win.locator('.dock').evaluate((el) => el.getBoundingClientRect().width), 340)
+t.equal('dock: wider by the keyboard', await win.locator('.dock').evaluate((el) => el.getBoundingClientRect().width), 296)
 {
   const b = await grip.boundingBox()
   await win.mouse.move(b.x + 3, b.y + 200); await win.mouse.down(); await win.mouse.move(b.x - 400, b.y + 200, { steps: 5 }); await win.mouse.up()
-  t.equal('dock: never wider than 480', await win.locator('.dock').evaluate((el) => el.getBoundingClientRect().width), 480)
+  t.equal('dock: never wider than 436 (480 with the rail)', await win.locator('.dock').evaluate((el) => el.getBoundingClientRect().width), 436)
   const c = await grip.boundingBox()
   await win.mouse.move(c.x + 3, c.y + 200); await win.mouse.down(); await win.mouse.move(c.x + 600, c.y + 200, { steps: 5 }); await win.mouse.up()
-  t.equal('dock: never narrower than 280', await win.locator('.dock').evaluate((el) => el.getBoundingClientRect().width), 280)
+  t.equal('dock: never narrower than 236 (280 with the rail)', await win.locator('.dock').evaluate((el) => el.getBoundingClientRect().width), 236)
 }
 await grip.focus(); await win.keyboard.press('ArrowLeft'); await win.keyboard.press('ArrowLeft'); await wait(100)
 
 // ---------- one dock: Properties or Versions
 await win.locator('.topbar .chip-button').click()
 t.ok('version chip: the dock shows Versions in place of Properties', await until(async () => (await win.locator('.versions').isVisible()) && !(await win.locator('.props').isVisible())))
-t.equal('dock: the same width for both tabs', await win.locator('.dock').evaluate((el) => el.getBoundingClientRect().width), 320)
+t.equal('dock: the same width for both tabs', await win.locator('.dock').evaluate((el) => el.getBoundingClientRect().width), 276)
 await win.mouse.click(...(await at(1100, 750))); await wait(200)
 t.ok('selecting while Versions shows: the tab stays, Properties gets a dot', (await win.locator('.versions').isVisible()) && (await win.locator('.dock-dot').count()) === 1)
 await win.locator('.dock-head').getByRole('tab', { name: 'Properties' }).click()
 t.ok('Properties tab: back, without the dot', await until(async () => (await win.locator('.props').isVisible()) && (await win.locator('.dock-dot').count()) === 0))
 await win.locator('.dock button[aria-label="Close the panel"]').click()
-t.ok('close: the dock is gone', await until(() => win.locator('.dock').count().then((n) => n === 0)))
+t.ok('close: the panel folds to its rail (W6)', await until(async () => (await win.locator('.dock[hidden]').count()) === 1 && (await win.locator('.props-rail').isVisible())))
 await s.menu('toggleProperties')
 t.ok('View > Properties: it is back', await until(() => win.locator('.props').isVisible()))
 
@@ -233,7 +233,7 @@ s = await launchApp({}, { library, userData, home: true })
 win = s.win
 await win.locator('.home-card[data-name="Renamed talk"], .home-card[data-name="Example presentation"]').first().click()
 await win.waitForSelector('.thumb')
-t.ok('restart: the dock has its width', await until(() => win.locator('.dock').evaluate((el) => el.getBoundingClientRect().width === 320)))
+t.ok('restart: the dock has its width', await until(() => win.locator('.dock').evaluate((el) => el.getBoundingClientRect().width === 276)))
 t.ok('restart: the folded panel is still folded', (await win.locator('.prop-panel.closed', { hasText: 'Notes' }).count()) === 1 && (await win.locator('.prop-panel:not(.closed)', { hasText: 'Background' }).count()) === 1)
 t.equal('restart: no errors in the console', s.errors, [])
 await s.close()

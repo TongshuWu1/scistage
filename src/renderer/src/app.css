@@ -55,6 +55,12 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .toolbar .sep, .mini-sep { flex: none; width: 1px; height: 20px; margin: 0 var(--sp-2); background: var(--border); }
 .mini-sep { height: 18px; margin: 0 var(--sp-1); }
 .toolbar .spacer { flex: 1; }
+/* W6: the toolbar's tools fit or move into More; the bar never scrolls sideways or cuts a tool. */
+.tb-tools { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow: hidden; }
+.tb-tool { flex: none; display: flex; align-items: center; }
+.tb-tools > .sep { flex: none; }
+.tb-more { flex: none; margin-left: auto; display: flex; align-items: center; }
+.tb-more.unused { position: absolute; visibility: hidden; pointer-events: none; }
 .icon-btn { width: var(--h-control); padding: 0; border-radius: var(--r-sm); }
 .toggle.on, button.toggle-on { background: var(--bg-active); color: var(--on-accent-soft); }
 .split { display: flex; }
@@ -71,12 +77,12 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .color-btn .color-swatch { width: 16px; height: 4px; border-radius: 1px; }
 
 /* ---- Workspace: slides, slide, properties ---- */
-.workspace { flex: 1; display: grid; grid-template-columns: 204px minmax(0, 1fr) auto; min-height: 0; }
+.workspace { flex: 1; display: grid; grid-template-columns: 190px minmax(0, 1fr) auto auto; min-height: 0; overflow-x: clip; }
 .slides { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-2); display: flex; flex-direction: column; gap: 10px; }
 .thumb .stage-outer { pointer-events: none; }
 .thumb .step-badge { display: none; }
 .thumb a { pointer-events: none; }
-.canvas { position: relative; padding: 52px var(--sp-6) var(--sp-3); min-width: 0; min-height: 0; background: radial-gradient(ellipse at center, var(--canvas-center), var(--canvas-edge) 75%); display: flex; flex-direction: column; }
+.canvas { --canvas-pad: var(--sp-6); position: relative; padding: 52px var(--canvas-pad) var(--sp-3); min-width: 0; min-height: 0; background: radial-gradient(ellipse at center, var(--canvas-center), var(--canvas-edge) 75%); display: flex; flex-direction: column; }
 .canvas-stage { position: relative; flex: 1; min-height: 0; }
 /* The text format row floats in the room above the slide, only while text is being typed. */
 .canvas > .toolbar.format-row { position: absolute; z-index: 20; top: 6px; left: 50%; translate: -50% 0; width: max-content; max-width: calc(100% - 16px); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-pop); animation: ui-menu-in var(--t-fast); }
@@ -537,3 +543,8 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .flow-hint { left: calc(24px * var(--inv)); translate: 0 calc(-100% - 20px * var(--inv)); padding: calc(6px * var(--inv)) calc(10px * var(--inv)); border: calc(1px * var(--inv)) solid var(--border); border-radius: calc(6px * var(--inv)); background: color-mix(in srgb, var(--bg-app) 90%, transparent); color: var(--text-muted); font: 500 calc(12px * var(--inv)) var(--font-ui); white-space: nowrap; }
 .flow-hint.class-preview { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 40%, var(--border)); }
 .flow-hint kbd { padding: calc(1px * var(--inv)) calc(5px * var(--inv)); border: calc(1px * var(--inv)) solid var(--border); border-radius: calc(4px * var(--inv)); background: var(--bg-active); color: var(--text); font: 600 calc(11px * var(--inv)) var(--font-code); }
+
+/* Narrow windows (W6): a thinner frame around the slide so it keeps 600 px at 900x600 (the step strip and timeline follow it). */
+@media (max-width: 1000px) { .canvas { --canvas-pad: var(--sp-3); } }
+/* Low windows (W6): a little less room above and below, still enough for the text format row (6 + 40 px). */
+@media (max-height: 700px) { .canvas { padding-top: 48px; padding-bottom: var(--sp-2); } .notes-pane { margin-top: var(--sp-2); } }

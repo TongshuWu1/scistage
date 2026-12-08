@@ -42,6 +42,7 @@ input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid
 .props-search button:hover { background: var(--bg-hover); color: var(--text); }
 .props-tabname { flex: none; padding: 0 var(--sp-3) 6px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
 .props-locked { flex: none; margin: 0 var(--sp-3) var(--sp-2); font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.props-hint { flex: none; margin: 0 var(--sp-3) var(--sp-2); font-size: 12px; line-height: 1.45; color: var(--text-muted); }
 /* A thin scrollbar that shows when the pointer is over the panels. Its room is always kept, so rows never jump. */
 .props-panels { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; border-top: 1px solid var(--border); }
 .props-panels::-webkit-scrollbar { width: 6px; }
@@ -336,3 +337,28 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 /* "Show as: Open" of a click trigger (spec A3): the chosen side in the trigger's violet. */
 .show-as { flex: 1; min-width: 0; display: flex; }
 .show-as.is-open .prop-seg button[aria-checked=true] { background: var(--trigger-bg); color: var(--trigger-text); box-shadow: inset 0 0 0 1px var(--trigger-border); }
+
+/* ---- The Properties rail in its own column (W6): there while the panel is folded ---- */
+.rail-col { width: 60px; min-height: 0; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; border-left: 1px solid var(--border); background: var(--bg-surface); scrollbar-width: none; }
+.props-rail { flex: 1; display: flex; flex-direction: column; padding: 4px 0 6px; }
+.props-rail-group { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+/* "This slide" and "All slides" sit at the bottom and never move. */
+.props-rail-group:nth-child(2) { margin-top: auto; padding-top: 8px; }
+.props-rail-group + .props-rail-group { border-top: 1px solid var(--border); margin-left: 8px; margin-right: 8px; }
+.props-rail-title { padding: 6px 2px 3px; font: 500 11px/1.15 var(--font-ui); color: var(--text-muted); text-align: center; }
+.props-rail button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 52px; min-height: 40px; padding: 4px 0 3px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-muted); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
+.props-rail button:hover:not(:disabled):not([aria-selected=true]) { background: var(--bg-hover); color: var(--text); }
+.props-rail button[aria-selected=true] { background: var(--accent-soft); color: var(--on-accent-soft); }
+.props-rail button[aria-selected=true]::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; border-radius: 0 2px 2px 0; background: var(--accent-text); }
+.props-rail button:disabled { color: var(--text-disabled); cursor: default; }
+.props-rail-name { font: 500 11px/1.1 var(--font-ui); white-space: nowrap; }
+/* A short window: names go (the tooltip and the screen reader still name each tab), headings become lines. */
+@media (max-height: 640px) {
+  .props-rail button { min-height: 32px; padding: 0; }
+  .props-rail-name, .props-rail-title { display: none; }
+  .props-rail-group + .props-rail-group { padding-top: 4px; margin-top: 4px; }
+  .props-rail-group:nth-child(2) { margin-top: auto; }
+}
+/* The grip sits on the outer edge of rail and panel together, so it never covers the rail's buttons. */
+.dock .dock-grip { left: -67px; }
+.dock[hidden] { display: none; }

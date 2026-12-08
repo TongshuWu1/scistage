@@ -595,7 +595,9 @@ export function Dialog({ title, children, actions, onClose, wide, className }: {
   const ref = useRef<HTMLDivElement>(null)
   const keys = useModalFocus(ref)
   return createPortal(
-    <div className="ui-scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    // A press beside the box must not move the keyboard: a question it opens (such as "Discard your changes?")
+    // keeps the focus it chose, Keep editing (audit S4).
+    <div className="ui-scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()} onMouseDown={(e) => e.target === e.currentTarget && e.preventDefault()}>
       <div
         ref={ref}
         className={cx('ui-dialog', wide && 'wide', className)}

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { badgeOf } from '@core/motion'
 import { clipTitle } from '@core/timeline'
 import { StepStrip } from '../../components/StepStrip'
@@ -29,6 +30,8 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
     setOwnClip, setPlayingClick, setSelectedIds, setStatus, setTrig, showAll, showPage, showTrigger, shownOpen, slide, timelineOpen,
     toggleTimeline, trigView, triggerName
   } = c
+  /** The rail's column, where Properties draws its tabs (W6). */
+  const [railHost, setRailHost] = useState<HTMLDivElement | null>(null)
   /**
    * The mode that changes what an edit means, for the banner over the slide (cleanup C1.3). Every one of them
    * is left with "Back to normal" or Esc. The playhead's held moment has its own, on the held stage.
@@ -295,33 +298,62 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
         />
       </main>
 
-      {dockOpen && (
-        <Dock
-          tab={dockTab}
-          width={dockWidth}
-          onWidth={setDockWidth}
-          propertiesDot={dockDot}
-          onClose={() => setDockOpen(false)}
-          onTab={(t) => {
-            setDockTab(t)
-            if (t === 'properties') setDockDot(false)
+      {/* The Properties rail, in its own column (W6): there while the panel is folded. */}
+      <div
+        className="rail-col"
+        ref={setRailHost}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && dockOpen) {
+            e.stopPropagation()
+            setDockOpen(false)
+          }
+        }}
+      />
+      <Dock
+        tab={dockTab}
+        folded={!dockOpen}
+        width={dockWidth}
+        onWidth={setDockWidth}
+        propertiesDot={dockDot}
+        onClose={() => {
+          // Closed from the keyboard, the keyboard goes to the rail, where the panel can be opened again
+          // (a click leaves it alone, so no tooltip pops up on the rail).
+          const byKeys = document.activeElement?.matches(':focus-visible') ?? false
+          setDockOpen(false)
+          if (byKeys) requestAnimationFrame(() => railHost?.querySelector<HTMLElement>('button[role=tab]:not(:disabled)')?.focus())
+        }}
+        onTab={(t) => {
+          setDockTab(t)
+          if (t === 'properties') setDockDot(false)
+        }}
+      >
+        {dockTab === 'versions' && (
+          <VersionsPanel
+            tick={`${saveState}:${latest}:${preview?.entry.file ?? ''}`}
+            readOnly={!!pres?.readOnly}
+            previewing={preview?.entry.file ?? null}
+            onPreview={previewVersion}
+            onRestore={restoreVersion}
+            onSaveAsNew={saveVersionAsNew}
+            onBack={backToCurrent}
+          />
+        )}
+        <Properties
+          ctx={propsCtx}
+          show={showPage}
+          locked={preview ? { reason: `Viewing ${preview.entry.kind === 'manual' ? `V${preview.entry.n}` : 'an automatic version'}. Restore it to edit.` } : null}
+          rail={{
+            host: railHost,
+            open: dockOpen && dockTab === 'properties',
+            folded: !dockOpen || dockTab === 'versions',
+            onPress: () => {
+              setDockOpen(true)
+              setDockTab('properties')
+              setDockDot(false)
+            }
           }}
-        >
-          {dockTab === 'versions' ? (
-            <VersionsPanel
-              tick={`${saveState}:${latest}:${preview?.entry.file ?? ''}`}
-              readOnly={!!pres?.readOnly}
-              previewing={preview?.entry.file ?? null}
-              onPreview={previewVersion}
-              onRestore={restoreVersion}
-              onSaveAsNew={saveVersionAsNew}
-              onBack={backToCurrent}
-            />
-          ) : (
-            <Properties ctx={propsCtx} show={showPage} locked={preview ? { reason: `Viewing ${preview.entry.kind === 'manual' ? `V${preview.entry.n}` : 'an automatic version'}. Restore it to edit.` } : null} />
-          )}
-        </Dock>
-      )}
+        />
+      </Dock>
     </div>
   )
 }

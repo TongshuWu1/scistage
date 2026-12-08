@@ -1,10 +1,11 @@
 import { keyOf } from '@core/shortcuts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { matchesQuery } from '@core/library'
 import { Activity, ArrowUpRight, Circle, Diamond, Ellipsis, Group, Image, Layers, MousePointer2, Palette, Presentation, Search, Sigma, Slash, Square, Triangle, Type, Video, X, ChevronRight, GalleryVerticalEnd, Code, PenTool, Table, MonitorPlay, SwatchBook, type LucideIcon } from 'lucide-react'
 import { toPlain } from '@core/richtext'
 import type { Component } from '@core/schema'
-import { ContextMenu, Icon, IconButton, TabRail, type MenuItem } from '../ui'
+import { ContextMenu, Icon, IconButton, TabRail, Tooltip, type MenuItem } from '../ui'
 import { PropPanel } from './Panel'
 import { PANELS, isPageTab, panelApplies, tabToShow, tabsFor } from './registry'
 import { DataRows } from './rows'
@@ -140,7 +141,19 @@ export interface Locked {
  * The Properties side of the right dock: a rail of tabs, the selected object's name, a search
  * box, and the panels of the current tab. Which panels exist is decided by registry.ts.
  */
-export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: { ctx: PropsCtx; locked?: Locked | null; panels?: PanelDef[]; initialTab?: TabId; /** Asks for a tab from outside (the Design button, Trim in the mini toolbar); a new token asks again. */ show?: { tab: TabId; token: number } }): React.JSX.Element {
+export function Properties({ ctx, locked, panels = PANELS, initialTab, show, rail }: {
+  ctx: PropsCtx
+  locked?: Locked | null
+  panels?: PanelDef[]
+  initialTab?: TabId
+  /** Asks for a tab from outside (the Design button, Trim in the mini toolbar); a new token asks again. */
+  show?: { tab: TabId; token: number }
+  /**
+   * The rail in its own column, outside the panel (W6): drawn into `host`, there while the panel is folded
+   * (`folded`: only the rail is drawn). `onPress` says a tab was pressed: the panel opens on it (X folds it).
+   */
+  rail?: { host: HTMLElement | null; open: boolean; folded: boolean; onPress: (t: TabId) => void }
+}): React.JSX.Element {
   const [query, setQuery] = useState('')
   /** The tab the user chose for objects, and a look at Slide or Presentation while something is selected. */
   const [objectTab, setObjectTab] = useState<TabId | null>(initialTab && !isPageTab(initialTab) ? initialTab : null)
@@ -210,9 +223,23 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
     setMatches(rows + free)
   })
 
+  const railed =
+    rail?.host &&
+    createPortal(
+      <PropsRail
+        tabs={tabs}
+        value={rail.open ? tab : null}
+        onPress={(t) => {
+          rail.onPress(t)
+          pick(t)
+        }}
+      />,
+      rail.host
+    )
+  if (rail?.folded) return <>{railed}</>
   return (
     <div className="props">
-      <TabRail label="Properties tabs" value={tab} onChange={pick} tabs={tabs.map((t) => ({ id: t, label: TAB_LABELS[t], icon: <Icon of={TAB_ICONS[t]} size={18} /> }))} />
+      {railed || <TabRail label="Properties tabs" value={tab} onChange={pick} tabs={tabs.map((t) => ({ id: t, label: TAB_LABELS[t], icon: <Icon of={TAB_ICONS[t]} size={18} /> }))} />}
       <div className="props-main">
         <Header ctx={ctx} />
         <label className="props-search">
@@ -227,8 +254,9 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
         </label>
         <div className="props-tabname">{TAB_LABELS[tab]}</div>
         {locked && <p className="props-locked">{locked.reason}</p>}
+        {!has && tab === 'animation' && <p className="props-hint">Select an object to animate it.</p>}
         <PropsUi.Provider value={ui}>
-          <div ref={panelsRef} className={'props-panels' + (matches === 0 ? ' no-match' : '')} role="tabpanel" aria-label={TAB_LABELS[tab]}>
+          <div ref={panelsRef} id="props-panel" className={'props-panels' + (matches === 0 ? ' no-match' : '')} role="tabpanel" aria-label={TAB_LABELS[tab]}>
             {shown.map((p) => (
               <PropPanel key={p.id} id={p.id} title={typeof p.title === 'function' ? p.title(ctx) : p.title} defaultOpen={p.defaultOpen} siblings={shown.map((s) => s.id)} extra={p.extra?.(ctx)}>
                 {p.frozen?.(ctx) ? (
@@ -248,6 +276,43 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
           </div>
         </PropsUi.Provider>
       </div>
+    </div>
+  )
+}
+
+/** The rail's three blocks (W6): what is selected, this slide, all slides. The lower two sit at the bottom. */
+const RAIL_GROUPS: { title: string; tabs: TabId[] }[] = [
+  { title: 'Selected', tabs: ['object', 'style', 'text', 'media', 'equation'] },
+  { title: 'This slide', tabs: ['animation', 'slide'] },
+  { title: 'All slides', tabs: ['theme', 'show', 'deck'] }
+]
+/** Short names under the rail's icons; the tab keeps its full name for screen readers and tests. */
+const RAIL_NAMES: Partial<Record<TabId, string>> = { animation: 'Animate', show: 'Show', deck: 'Setup' }
+
+/**
+ * The Properties rail in its own column (W6), 60 px, icon and name per tab. A tab that does not apply to the
+ * selection stays in its place, off, so the rail never shifts. `value` null: the panel is folded or shows Versions.
+ */
+function PropsRail({ tabs, value, onPress }: { tabs: TabId[]; value: TabId | null; onPress: (t: TabId) => void }): React.JSX.Element {
+  return (
+    <div className="props-rail" role="tablist" aria-orientation="vertical" aria-label="Properties tabs">
+      {RAIL_GROUPS.map((g) => (
+        <div key={g.title} className="props-rail-group" role="group" aria-label={g.title}>
+          <div className="props-rail-title" aria-hidden="true">
+            {g.title}
+          </div>
+          {g.tabs.map((t) => (
+            <Tooltip key={t} text={TAB_LABELS[t]} side="left">
+              <button type="button" role="tab" aria-label={TAB_LABELS[t]} aria-selected={t === value} aria-controls={t === value ? 'props-panel' : undefined} disabled={!tabs.includes(t)} onClick={() => onPress(t)}>
+                <Icon of={TAB_ICONS[t]} size={18} />
+                <span className="props-rail-name" aria-hidden="true">
+                  {RAIL_NAMES[t] ?? TAB_LABELS[t]}
+                </span>
+              </button>
+            </Tooltip>
+          ))}
+        </div>
+      ))}
     </div>
   )
 }

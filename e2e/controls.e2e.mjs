@@ -80,8 +80,8 @@ const panel = win.locator('.prop-panel', { hasText: 'Controls while presenting' 
 await panel.scrollIntoViewIfNeeded()
 await panel.screenshot({ path: join(outputDir, 'controls-panel.png') })
 await win.screenshot({ path: join(outputDir, 'controls-app.png') })
-// The narrowest dock: every word in the panel still fits.
-await win.evaluate(() => localStorage.setItem('scistage.dock.width', '280'))
+// The narrowest panel (236 px beside the rail): every word in the panel still fits.
+await win.evaluate(() => localStorage.setItem('scistage.dock.panelWidth', '236'))
 await s.menu('presentCurrent'); await win.waitForSelector('.presenter .stage'); await win.keyboard.press('Escape'); await win.waitForSelector('.presenter', { state: 'detached' })
 await tab('Slide show'); await panel.scrollIntoViewIfNeeded()
 await panel.screenshot({ path: join(outputDir, 'controls-panel-280.png') })
