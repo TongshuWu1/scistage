@@ -328,7 +328,7 @@ export function Timeline(props: {
   const several = selected.length >= 2 && !disabled
   const timedPicked = items.filter((i) => selected.includes(i.id) && isTimed(i, deck)).length
   const menuItems: MenuItem[] = [
-    { label: 'Stagger…', disabled: !several, onClick: () => setStagger({ gap: '100', order: 'build' }) },
+    { label: 'Space starts apart…', disabled: !several, onClick: () => setStagger({ gap: '100', order: 'build' }) },
     { label: 'Align starts', disabled: !several, onClick: alignStarts },
     { label: 'Same length', disabled: disabled || timedPicked < 2, onClick: sameLength }
   ]
@@ -674,7 +674,7 @@ export function Timeline(props: {
           {/* Staggering a trigger's animations comes with its playhead. */}
           {!trig && (
             <Button className="tl-btn" disabled={!several} tooltip="Start the selected animations one after the other" aria-expanded={stagger !== null} onClick={() => setStagger(stagger ? null : { gap: '100', order: 'build' })}>
-              Stagger
+              Space starts apart
             </Button>
           )}
           <Button className="tl-btn" disabled={!several} tooltip="Start the selected animations at the same moment, the earliest of them" onClick={alignStarts}>
@@ -687,7 +687,7 @@ export function Timeline(props: {
             <form
               className="tl-stagger"
               role="group"
-              aria-label="Stagger"
+              aria-label="Space starts apart"
               onSubmit={(e) => {
                 e.preventDefault()
                 applyStagger()

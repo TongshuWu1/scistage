@@ -1,7 +1,7 @@
 import { Eye, EyeOff, GanttChart, Play, Plus } from 'lucide-react'
 import { clickCount } from '@core/motion'
 import type { Slide } from '@core/schema'
-import { Button, IconButton, Tooltip } from '../ui'
+import { Button, Tooltip } from '../ui'
 import './step-strip.css'
 
 /**
@@ -35,7 +35,7 @@ export function StepStrip(props: {
   const count = clickCount(slide)
   const chip = (n: number): React.JSX.Element => {
     const items = n === 0 ? 0 : (slide.beats[n - 1]?.items.length ?? 0)
-    const what = n === 0 ? 'The slide as it opens' : items === 0 ? `Click ${n}: nothing happens yet` : `Click ${n}: ${items} animation${items === 1 ? '' : 's'}`
+    const what = n === 0 ? 'Before the first click' : items === 0 ? `Click ${n}: nothing happens yet` : `Click ${n}: ${items} animation${items === 1 ? '' : 's'}`
     return (
       <Tooltip key={n} text={what}>
         <button
@@ -71,7 +71,7 @@ export function StepStrip(props: {
     <div className="step-strip" role="tablist" aria-label="Clicks of this slide">
       <div className="step-chips">
         {props.opens && (
-          <Tooltip text={props.opens.count === 0 ? 'When the slide opens: nothing yet. Pick this, then add objects to it.' : `When the slide opens: ${props.opens.count} animation${props.opens.count === 1 ? '' : 's'}, ${props.opens.loop === true ? 'loops' : props.opens.loop === false || props.opens.loop === 1 ? 'plays once' : `plays ${props.opens.loop} times`}`}>
+          <Tooltip text={props.opens.count === 0 ? 'Plays when the slide opens: nothing yet. Pick this, then add objects to it.' : `Plays when the slide opens: ${props.opens.count} animation${props.opens.count === 1 ? '' : 's'}. ${props.opens.loop === true ? 'Repeats while the slide is shown.' : props.opens.loop === false || props.opens.loop === 1 ? 'Plays once.' : `Repeats ${props.opens.loop} times.`}`}>
             <button
               type="button"
               role="tab"
@@ -82,16 +82,21 @@ export function StepStrip(props: {
               onClick={props.onPickOpens}
             >
               {props.opens.loop !== false && props.opens.loop !== 1 && <span aria-hidden="true">⟳</span>}
-              Opens
+              Plays on open
             </button>
           </Tooltip>
         )}
+        {props.opens && <span className="step-divider" aria-hidden="true" />}
+        <span className="step-label" aria-hidden="true">Clicks</span>
         {Array.from({ length: count + 1 }, (_, n) => chip(n))}
-        <IconButton label="Add a click" icon={<Plus size={14} />} size={28} className="step-add" disabled={disabled} onClick={props.onAdd} />
+        <Button icon={<Plus size={14} />} aria-label="Add a click" tooltip="Add a click at the end" className="step-add" disabled={disabled} onClick={props.onAdd}>
+          Add click
+        </Button>
+        {count === 0 && <span className="step-empty">Add a click to make things appear one at a time.</span>}
       </div>
       <span className="step-space" />
       {/* On (the default): what comes on a later click is drawn faintly, so that it can be placed. */}
-      <IconButton label="Show later clicks" icon={props.hideGhosts ? <EyeOff size={14} /> : <Eye size={14} />} selected={!props.hideGhosts} className="step-eye" disabled={step === 0} onClick={props.onToggleGhosts} />
+      <Button aria-label="Show later clicks" tooltip="Show what comes on later clicks, faintly" icon={props.hideGhosts ? <EyeOff size={14} /> : <Eye size={14} />} selected={!props.hideGhosts} className="icon-only step-eye" disabled={step === 0} onClick={props.onToggleGhosts} />
       <Button className="step-timeline" icon={<GanttChart size={13} />} selected={props.timeline} tooltip={props.timeline ? 'Close the timeline' : 'Show when each animation of the click starts and ends'} shortcut="T" onClick={props.onTimeline}>
         Timeline
       </Button>
@@ -101,7 +106,7 @@ export function StepStrip(props: {
         </Button>
       ) : (
         <Button className="step-play" icon={<Play size={13} />} tooltip={step === 0 ? 'Pick a click to play it' : 'Play this click on the slide'} disabled={step === 0} onClick={() => props.onPlay(step)}>
-          {step === 0 ? 'Play click' : `Play click ${step}`}
+          {step === 0 ? 'Play' : `Play click ${step}`}
         </Button>
       )}
     </div>
