@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { serializeDeck, type Component, type Deck, type Layout } from '@core/schema'
 import { mediaPlaces, slideTitle, type SlideLayout } from '@core/layouts'
-import { findObject, itemLength, lostAnimations } from '@core/motion'
+import { emptyClicksRemoved, findObject, itemLength, lostAnimations } from '@core/motion'
 import { dropLastStep, foldLastStep, redo, redoLabel, undo, undoLabel } from '@core/history'
 import { viewAfterStep } from '@core/undoView'
 import { boundsOf, setBounds, turn } from '@core/geometry'
@@ -522,7 +522,12 @@ export function useEditActions(c: FileCtx) {
     playTrigger: (id) => playTriggerNow(id),
     kind: kindOf,
     update: (targets, patch, key, label) => {
-      if (targets.length > 0) execute('objects.update', { ...scope, ids: targets.map((c) => c.id), patch }, label ? { key, label } : { key })
+      if (targets.length === 0) return
+      const r = execute('objects.update', { ...scope, ids: targets.map((c) => c.id), patch }, label ? { key, label } : { key })
+      // X1: back to "All at once", the empty clicks the list used are gone in the same step; say so.
+      const now = r.ok && patch.some((p) => p.path === 'props.reveal') ? r.deck.slides.find((s) => s.id === realSlide.id) : undefined
+      const n = now ? emptyClicksRemoved(realSlide, now) : 0
+      if (n > 0) setStatus({ kind: 'info', text: `Removed ${n === 1 ? '1 empty click' : `${n} empty clicks`} the list used.` })
     },
     replace: (changed, key) => changeItems(changed, key),
     execute,

@@ -7,6 +7,7 @@ import { Row } from '../properties/widgets'
 import { nameOf } from './actions'
 import { preview, type DropDraft } from './draft'
 import { KnobRows } from './KnobRows'
+import { isTextField } from '../app/shared'
 
 /** The object's box on screen, to put the card beside it. */
 const boxOf = (id: string | null): DOMRect | null => (id ? (document.querySelector(`.canvas-stage .comp[data-id="${CSS.escape(id)}"]`)?.getBoundingClientRect() ?? null) : null)
@@ -49,11 +50,12 @@ export function DropCard({ deck, slide, draft, selectedIds, onChange, onApply, o
   }, [selectedIds, slot, onChange])
 
   // While the card is open it owns the keyboard (audit Q1 on PR 102): Delete, Backspace, the arrows, Cut and
-  // Duplicate do nothing to the slide; in a field of the card they keep their own meaning. Esc stops picking
+  // Duplicate do nothing to the slide; in any text field they keep their own meaning. Esc stops picking
   // first, else Cancel. All caught before the slide's own keys.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      const inField = e.target instanceof HTMLElement && card.current?.contains(e.target) === true && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')
+      // Q4: any text field keeps its keys (the card's own, the speaker notes, the Properties search, text being edited).
+      const inField = e.target instanceof Element && (isTextField(e.target) || e.target.tagName === 'SELECT')
       const mod = e.ctrlKey || e.metaKey
       const slideKey = ['Delete', 'Backspace', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) || (mod && ['x', 'd', 'X', 'D'].includes(e.key))
       if (slideKey) {
