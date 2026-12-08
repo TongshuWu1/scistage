@@ -289,6 +289,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
           </Dialog>
         )}
         <NotesPane
+          doc={pres ? `${pres.folder}/${pres.name}` : ''}
           value={slide.notes}
           onChange={(notes) => execute('slides.set', { slideId: slide.id, notes }, { key: `${slide.id}:notes`, label: 'Edit notes' })}
         />

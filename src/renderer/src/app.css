@@ -118,7 +118,14 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 /* 24 px to grab (UI audit K5): mostly in the gap above the box, so the first line of notes stays clickable. */
 .notes-grip::before { content: ''; position: absolute; left: 0; right: 0; top: -12px; bottom: -6px; }
 .notes-grip:hover { background: var(--accent-soft); }
-.notes-pane textarea { flex: 1; min-height: 0; resize: none; border: 0; outline: none; padding: 6px 10px; font: 400 13px/1.45 var(--font-ui); color: var(--text); background: transparent; }
+/* W6: one line (label, the box, ▴) while folded; open, the box fills the pane under the grip. */
+.notes-body { flex: 1; min-height: 0; display: flex; align-items: stretch; }
+.notes-label { flex: none; padding: 6px 0 0 10px; font: 600 12px/18px var(--font-ui); color: var(--text); cursor: text; user-select: none; }
+.notes-pane textarea { flex: 1; min-width: 0; min-height: 0; resize: none; border: 0; outline: none; padding: 6px 10px; font: 400 13px/1.45 var(--font-ui); color: var(--text); background: transparent; }
+.notes-pane.folded { height: 30px; }
+.notes-pane.folded textarea { padding-top: 5px; padding-bottom: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: text; }
+.notes-toggle { position: relative; flex: none; align-self: flex-start; width: 24px; height: 24px; margin: 2px 3px 0 0; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); cursor: pointer; }
+.notes-toggle:hover { background: var(--bg-hover); color: var(--text); }
 .notes-pane textarea::placeholder, input::placeholder { color: var(--text-muted); }
 
 /* ---- Status bar, 26 px ---- */
