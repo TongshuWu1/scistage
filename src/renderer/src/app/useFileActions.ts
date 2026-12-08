@@ -13,7 +13,7 @@ export function useFileActions(c: VersionsCtx) {
   const {
     auto, deck, execute, histRef, live, previewVersion, setAsk, setCroppingId, setDockDot, setDockTab, setEditingId, setEnteredGroupId,
     setHist, setHomeError, setJustSaved, setLatest, setMissing, setMissingBar, setOpening, setPres, setPreview, setPreviewId, setRenaming,
-    setSaveState, setSaveStuck, setSelectedId, setSlideIndex, setStarting, setStatus, setToast, setTool, setVersionDeck, setView, settle
+    setSaveState, setSaveStuck, setSelectedId, setUnreadable, setSlideIndex, setStarting, setStatus, setToast, setTool, setVersionDeck, setView, settle
   } = c
   // ---- file actions --------------------------------------------------------
 
@@ -86,6 +86,7 @@ export function useFileActions(c: VersionsCtx) {
     setStatus(r.migrated ? { kind: 'info', text: `This older project now uses the file "${r.info.name}.scistage". The old project.json was kept as project.json.old.` } : null)
     // Pictures and videos that are not on disk any more: one bar says how many, and Relink… on each fixes it.
     setMissing([])
+    setUnreadable([])
     setMissingBar(true)
     const owner = a.owner
     void window.scistage.missingMedia(deckAssets(r.deck)).then((m) => {
