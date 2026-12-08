@@ -58,7 +58,7 @@ t.ok('off by default: no connection file', !existsSync(connection))
 const client = await newClient()
 const tools = (await client.listTools()).tools.map((x) => x.name)
 // Without an imported HTML deck open (here SciStage can't even be asked yet), get_styles is not offered (N2).
-t.equal('the bridge lists the tools', tools, ['get_guide', 'get_deck', 'get_slide', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'undo', 'create_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
+t.equal('the bridge lists the tools', tools, ['get_guide', 'get_deck', 'get_slide', 'find_text', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'undo', 'create_presentation', 'duplicate_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
 let r = await call(client, 'get_deck')
 t.ok('off: a call says SciStage is not reachable', r.isError && /not reachable/.test(textOf(r)), textOf(r))
 
@@ -421,6 +421,20 @@ await call(client, 'run_commands', { label: 'Remove the test clicks', commands: 
   t.ok('…sent again after that answer, it goes ahead on the person\'s step', !r.isError && (await until(() => beatsNow()[beats0]?.items?.length > 0)), textOf(r))
   r = await call(client, 'run_commands', { label: 'Remove the step', commands: [{ id: 'beats.remove', params: { slideId: firstSlide, click: beats0 + 1 } }] })
   t.ok('…and Claude\'s own next change needs no read', !r.isError && (await until(() => beatsNow().length === beats0)), textOf(r))
+  // find_text and text.replace: words changed everywhere, on the text as it is now, with no read first.
+  await win.locator(`.stage > .comp.editable[data-id="${boxB}"]`).dblclick()
+  await win.keyboard.press('Control+End')
+  await win.keyboard.type(' zq7 and zq77')
+  await win.keyboard.press('Escape')
+  t.ok('replace: the person types into box B', await until(() => textIn(boxB) === 'Claude changed B zq7 and zq77'), textIn(boxB))
+  r = await call(client, 'find_text', { query: 'zq7', wholeWord: true })
+  t.ok('find_text: one whole-word hit, with the slide, the box and the words around it', !r.isError && json(r).total === 1 && json(r).hits[0].objectId === boxB && json(r).hits[0].where === 'text' && json(r).hits[0].snippet === 'Claude changed B zq7 and zq77', textOf(r))
+  t.ok('find_text: without wholeWord, "zq77" counts too', json(await call(client, 'find_text', { query: 'zq7' })).total === 2)
+  r = await call(client, 'run_commands', { label: 'zq8', commands: [{ id: 'text.replace', params: { find: 'zq7', replace: 'zq8', wholeWord: true, expectCount: 2 } }] })
+  t.ok('text.replace: a different count than expected changes nothing and lists the matches', r.isError && /Expected 2 matches of "zq7", found 1/.test(textOf(r)) && textIn(boxB) === 'Claude changed B zq7 and zq77', textOf(r))
+  r = await call(client, 'run_commands', { label: 'zq8', commands: [{ id: 'text.replace', params: { find: 'zq7', replace: 'zq8', wholeWord: true, expectCount: 1 } }] })
+  t.ok('text.replace: goes ahead on the box the person just typed in (no read needed), keeping their words', !r.isError && (await until(() => textIn(boxB) === 'Claude changed B zq8 and zq77')), textOf(r))
+  t.equal('…and the answer shows the words before and after', json(r).results[0].changed.map((c) => [c.objectId, c.before, c.after]), [[boxB, 'Claude changed B zq7 and zq77', 'Claude changed B zq8 and zq77']])
   // A drag by hand is a "Move" in the history (and in Claude's undo refusal).
   await win.locator(`.stage > .comp.editable[data-id="${boxB}"]`).click()
   const bb = await win.locator(`.stage > .comp.editable[data-id="${boxB}"]`).boundingBox()
@@ -558,6 +572,40 @@ t.ok('list_commands has html.*, css.* and the flow-layout commands', ['html.setS
 }
 r = await call(later, 'get_styles', { selector: '.card' })
 t.ok('get_styles reads the deck stylesheet', !r.isError && /card/.test(textOf(r)))
+// ---------- duplicate_presentation: a copy, opened; the original stays as it was
+{
+  const firstId = json(await call(later, 'get_deck')).slides[0].id
+  r = await call(later, 'run_commands', { label: 'A box', commands: [{ id: 'objects.add', params: { slideId: firstId, objects: [{ type: 'text', layout: { x: 100, y: 900, w: 900, h: 100 }, props: { fontSize: 40, content: [{ type: 'p', list: null, level: 0, runs: [{ text: 'in the copy' }] }] } }] } }] })
+  const boxId = json(r).results[0].ids[0]
+  const before = json(await call(later, 'get_deck'))
+  r = await call(later, 'duplicate_presentation', { title: 'Q-learning: lightning' })
+  t.ok('duplicate: made and opened, and the answer says the open one is the copy', !r.isError && json(r).open === true && json(r).title === 'Q-learning: lightning' && json(r).original === before.title && /open now is the COPY/.test(json(r).note), textOf(r))
+  t.ok('duplicate: a new folder in the library (the name without the ":")', existsSync(join(library, 'Q-learning lightning', 'Q-learning lightning.scistage')))
+  const now = json(await call(later, 'get_deck'))
+  t.equal('duplicate: the open presentation is the copy, with the same slides', [now.title, now.slides.map((x) => x.title)], ['Q-learning: lightning', before.slides.map((x) => x.title)])
+  t.ok('duplicate: the person is told', await until(async () => (await win.locator('.ui-toast').allInnerTexts()).some((x) => x.includes('Claude made a copy and opened it: Q-learning: lightning'))))
+  await win.locator('.ai-chip').click()
+  await win.getByRole('menuitem', { name: /^AI activity/ }).click()
+  const first = win.locator('ol.ai-activity li').first()
+  t.equal('duplicate: an AI activity entry, with nothing to take back', [await first.locator('.ai-label').innerText(), await first.getByRole('button', { name: 'Undo this' }).isDisabled()], [`Made this copy of “${before.title}”`, true])
+  await win.getByRole('button', { name: 'Close', exact: true }).click()
+  // The copy counts as seen: Claude may delete its slides without reading them first.
+  const lastId = now.slides.at(-1).id
+  r = await call(later, 'run_commands', { label: 'Cut a slide', commands: [{ id: 'slides.delete', params: { slideId: lastId } }] })
+  t.ok('duplicate: a slide of the copy can be deleted unread', !r.isError && json(await call(later, 'get_deck')).slides.length === now.slides.length - 1, textOf(r))
+  // …but what the person changes in the copy afterwards is guarded as usual.
+  const copyFile = join(library, 'Q-learning lightning', 'Q-learning lightning.scistage')
+  const boxText = () => JSON.parse(readFileSync(copyFile, 'utf8')).slides[0].components.find((c) => c.id === boxId)?.props.content.map((p) => p.runs.map((x) => x.text).join('')).join('\n')
+  await win.locator(`.stage > .comp.editable[data-id="${boxId}"]`).dblclick()
+  await win.keyboard.press('Control+End')
+  await win.keyboard.type(', typed by hand')
+  await win.keyboard.press('Escape')
+  t.ok('duplicate: the person types in the copy', await until(() => boxText() === 'in the copy, typed by hand'), boxText())
+  r = await call(later, 'run_commands', { label: 'Rewrite', commands: [{ id: 'objects.update', params: { slideId: firstId, ids: [boxId], patch: [{ path: 'props.content', value: [{ type: 'p', list: null, level: 0, runs: [{ text: 'Claude' }] }] }] } }] })
+  t.ok('duplicate: Claude\'s rewrite of that box is refused, and the typed words stay', r.isError && textOf(r).includes(`${boxId} changed since you read it`) && boxText() === 'in the copy, typed by hand', textOf(r))
+  r = await call(later, 'run_commands', { label: 'Cut', commands: [{ id: 'deck.set', params: { title: 'Q-learning: lightning (5 slides)' } }] })
+  t.ok('duplicate: changes go to the copy', !r.isError && (await until(() => JSON.parse(readFileSync(join(library, 'Q-learning lightning', 'Q-learning lightning.scistage'), 'utf8')).title === 'Q-learning: lightning (5 slides)')), textOf(r))
+}
 await later.close()
 t.equal('no errors in the page', s.errors, [])
 await s.close()

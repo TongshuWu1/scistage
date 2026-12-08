@@ -1,0 +1,36 @@
+import { type Component } from '@core/schema'
+import { boundsOf, setBounds } from '@core/geometry'
+import { type Committed } from '../components/RichEditor'
+
+export type Status = { kind: 'info' | 'error'; text: string } | null
+
+export const isTextField = (el: Element | null): boolean =>
+  el instanceof HTMLTextAreaElement ||
+  (el instanceof HTMLInputElement && !['checkbox', 'color', 'button'].includes(el.type)) ||
+  (el instanceof HTMLElement && el.isContentEditable)
+
+/** What the breadcrumb calls a group: its name, or "Group 2" for the id group-2. */
+export const groupLabel = (g: Component): string => g.name ?? (/^group-(\d+)$/.test(g.id) ? `Group ${g.id.slice(6)}` : 'Group')
+
+/** A text box or shape with the text from its editor. */
+export function withText(c: Component, r: Committed): Component {
+  if (c.type !== 'text' && c.type !== 'shape') return c
+  const next = { ...c, props: { ...c.props, content: r.content, bold: r.bold, italic: r.italic } } as Component
+  // "Resize box to fit text": the box becomes as tall as its text.
+  return c.type === 'text' && c.props.autofit === 'grow' && r.height > 0 ? setBounds(next, { ...boundsOf(c), h: Math.max(20, Math.ceil(r.height + c.props.padding.t + c.props.padding.b)) }) : next
+}
+
+/** Set once the note "Text and style edits apply to every click" has been shown. */
+export const EVERY_CLICK_KEY = 'scistage.everyClickTold'
+export const MINI_KEY = 'scistage.miniToolbar'
+export const LEFT_TAB_KEY = 'scistage.leftTab'
+export const TIMELINE_KEY = 'scistage.timeline'
+/** How often the quick wheel was used on this computer. The right-click list stops pointing to it after three times. */
+export const WHEEL_KEY = 'scistage.wheel.uses'
+/** Holding the right button still on an object this long opens the quick wheel; the ring that shows the hold starts earlier. */
+export const WHEEL_HOLD_MS = 350
+export const WHEEL_HOLD_RING_MS = 150
+export const wheelUses = (): number => Number(localStorage.getItem(WHEEL_KEY)) || 0
+/** How often the quick wheel has opened: its first three times bring a one-line hint (spec V8). */
+export const WHEEL_OPENS_KEY = 'scistage.wheel.opens'
+export const WHEEL_HINT = 'Let go, then pick'

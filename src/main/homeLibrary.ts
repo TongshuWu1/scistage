@@ -57,7 +57,8 @@ export async function copyPresentation(deck: Deck, assetsFrom: string, outer: st
     await fs.copyFile(join(assetsFrom, basename(src)), join(dir, 'assets', basename(src))).catch(() => undefined)
   }
   const file = join(dir, name + DECK_EXT)
-  await atomicWrite(file, serializeDeck({ ...deck, title: name }))
+  // The deck's own title when the folder could take it as it is, apart from what a file name cannot hold (a ':').
+  await atomicWrite(file, serializeDeck({ ...deck, title: safeFileName(deck.title) === name ? deck.title.trim().slice(0, 80) || name : name }))
   return { file, name }
 }
 

@@ -111,6 +111,8 @@ export interface Presentations {
    * as if the user had picked it: the page first writes the last changes of what is open. Used by the AI connection.
    */
   createAndOpen(deck: Deck): Promise<{ ok: true; file: string; name: string } | { ok: false; error: string }>
+  /** duplicate_presentation: a copy of the open presentation (pictures and video it uses, no versions) in the library, then opened. */
+  duplicateAndOpen(deckJson: string, title: string): Promise<{ ok: true; file: string; name: string; title: string } | { ok: false; error: string }>
   /** Open this file when the page first asks what is open: the app was started with a file. */
   openAtStart(path: string): void
   recent(): RecentEntry[]
@@ -773,6 +775,21 @@ export function setupPresentations(o: {
           return { ok: true as const, file, name: basename(file, DECK_EXT) }
         } catch (err) {
           return { ok: false as const, error: `Could not make a new presentation in ${libraryDir()}: ${(err as Error).message}` }
+        }
+      }),
+    duplicateAndOpen: (deckJson, title) =>
+      serial(async () => {
+        const parsed = parseDeck(deckJson)
+        if (!parsed.ok) return { ok: false as const, error: parsed.error }
+        if (!current) return { ok: false as const, error: 'No presentation is open in SciStage.' }
+        try {
+          const copy = await copyPresentation({ ...parsed.deck, title }, join(current.dir, 'assets'), resolve(libraryDir()), safeFileName(title))
+          offered.add(copy.file)
+          o.getMain()?.webContents.send('pres:openRequest', copy.file)
+          const written = parseDeck(await fs.readFile(copy.file, 'utf8'))
+          return { ok: true as const, file: copy.file, name: copy.name, title: written.ok ? written.deck.title : copy.name }
+        } catch (err) {
+          return { ok: false as const, error: `Could not copy the presentation into ${libraryDir()}: ${(err as Error).message}` }
         }
       }),
     openAtStart: (path) => {

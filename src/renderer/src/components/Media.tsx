@@ -74,9 +74,11 @@ export type VideoMode = 'still' | 'preview' | 'present'
 
 /**
  * How long a video that comes in with an animation waits before it plays, in milliseconds:
- * until its entrance is over. Read once, when the video is first drawn.
+ * until its entrance is over. Read once, when the video is first drawn. VIDEO_HELD: it waits, paused, for a
+ * trigger to bring it in; the stage starts it then (startEntering in Stage.tsx).
  */
 export const VideoWaitContext = createContext(0)
+export const VIDEO_HELD = -1
 
 export function VideoView({ c, mode, onPreviewEnd }: { c: VideoComponent; mode: VideoMode; onPreviewEnd?: () => void }): React.JSX.Element {
   const assetUrl = useAssetUrl()
@@ -103,7 +105,8 @@ export function VideoView({ c, mode, onPreviewEnd }: { c: VideoComponent; mode: 
       v.currentTime = p.start
       const play = (): void => void v.play().catch(() => undefined)
       // The first time only: a video that flies or fades in starts when it has arrived.
-      if (shouldPlay && wait.current > 0) timer = setTimeout(play, wait.current)
+      if (wait.current === VIDEO_HELD) v.pause()
+      else if (shouldPlay && wait.current > 0) timer = setTimeout(play, wait.current)
       else if (shouldPlay) play()
       else v.pause()
       wait.current = 0
