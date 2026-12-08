@@ -39,7 +39,7 @@ t.ok('get_blocks is offered', (await client.listTools()).tools.some((x) => x.nam
 const guide = textOf(await call('get_guide'))
 t.ok('the guide has its modules section', guide.includes('## Animation modules'))
 const known = json(await call('list_commands')).map((c) => c.id)
-t.equal('list_commands has the module commands', known.filter((id) => id.startsWith('modules.')), ['modules.apply', 'modules.setKnobs', 'modules.setSlots', 'modules.remove', 'modules.unlink', 'modules.define', 'modules.updateDef', 'modules.deleteDef', 'modules.copyDef'])
+t.equal('list_commands has the module commands', known.filter((id) => id.startsWith('modules.')), ['modules.apply', 'modules.setKnobs', 'modules.setSlots', 'modules.remove', 'modules.move', 'modules.unlink', 'modules.define', 'modules.updateDef', 'modules.deleteDef', 'modules.copyDef'])
 const named = [...new Set([...guide.matchAll(/`(modules\.[A-Za-z]+)/g)].map((m) => m[1]))]
 t.equal('every module command the guide names exists', named.filter((n) => !known.includes(n)), [])
 
@@ -87,6 +87,15 @@ if (image) writeFileSync(join(outputDir, 'mcpmodules-focus.png'), Buffer.from(im
 await call('undo')
 await call('undo')
 t.ok('undo: the Unfocus goes with its animations', await until(() => saved()?.uses?.length === 2 && !JSON.stringify(saved()).includes('u-unfocus-1')))
+
+// A4b part 3: move the Focus to a new click; then delete its object, and the answer names the use that went with it.
+const focusUse = saved().uses.find((u) => u.module === 'focus')
+r = await call('run_commands', { label: 'Move Focus', commands: [{ id: 'modules.move', params: { slideId, use: focusUse.id, toClick: 'new' } }] })
+t.ok('modules.move works through the bridge', !r.isError, textOf(r))
+const moved = json(r).results[0].click
+t.ok('the Focus is saved on its new click', await until(() => { const x = saved(); return x.uses.find((u) => u.id === focusUse.id).at.beat === x.beats[moved - 1].id }))
+r = await call('run_commands', { label: 'Delete', commands: [{ id: 'objects.delete', params: { slideId, ids: [c] } }] })
+t.equal('deleting the object of a Focus: the answer names it', json(r).modulesRemoved, [{ slideId, use: focusUse.id, what: `Focus on click ${moved}` }])
 
 await client.close()
 t.equal('no errors in the page', s.errors, [])

@@ -4,6 +4,7 @@ import { stat } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { fileErrorCode, fileErrorSentence } from '../core/fileErrors'
 import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, extensionForMime, filePathsFromUriList, kindOf } from '../core/assets'
+import { isExternalLink } from '../core/links'
 import {
   assetFile,
   cleanupTempAssets,
@@ -21,6 +22,7 @@ import { setupPresenting } from './present'
 import { setupHtmlExport } from './exportHtml'
 import { setupPrintExport } from './exportPrint'
 import { setupAppearance } from './appearance'
+import { UI_SIZES } from '../core/appearance'
 import { deckArg } from '../core/library'
 import { setupPresentations } from './presentation'
 import { setupMcp } from './mcp'
@@ -249,7 +251,10 @@ function createWindow(): BrowserWindow {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       sandbox: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // View > Interface size. Only this window: the unseen windows (thumbnails, PDF and PNG export, print) and the
+      // slide show windows load the same page but keep 100 % (e2e/uisize checks that exports come out the same).
+      zoomFactor: appearance?.uiSize() ?? 1
     }
   })
   if (b.maximized) win.maximize()
@@ -267,7 +272,7 @@ function createWindow(): BrowserWindow {
   // Block navigation away from the app and open external links in the system browser.
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) void shell.openExternal(url)
+    if (isExternalLink(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
 
@@ -480,6 +485,18 @@ function buildMenu(): void {
             appearance?.setMiniToolbar(item.checked)
             act(item.checked ? 'miniToolbarOn' : 'miniToolbarOff')()
           }
+        },
+        {
+          label: 'Interface Size',
+          submenu: UI_SIZES.map((f) => ({
+            label: `${Math.round(f * 100)}%`,
+            type: 'radio' as const,
+            checked: (appearance?.uiSize() ?? 1) === f,
+            click: () => {
+              appearance?.setUiSize(f)
+              mainWindow?.webContents.setZoomFactor(f)
+            }
+          }))
         },
         { type: 'separator' },
         { role: 'togglefullscreen' },

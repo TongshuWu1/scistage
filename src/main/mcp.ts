@@ -60,7 +60,7 @@ type Snapshot =
   | { open: false }
   | { open: true; folder: string; deckJson: string; slideIndex: number; selectedIds: string[]; groupId: string | null; readOnly: boolean; viewing: string | null; presenting: boolean }
 
-type RunReply = { ok: true; deckJson: string; results: unknown[]; touched: string[] } | { ok: false; error: string; stale?: Stale[]; deckJson?: string }
+type RunReply = { ok: true; deckJson: string; results: unknown[]; touched: string[]; removedUses?: { slideId: string; useId: string; name: string; where: string }[] } | { ok: false; error: string; stale?: Stale[]; deckJson?: string }
 /** A refused change as Claude's answer: a stale-object refusal shows the objects as they are now (mcp/seen.ts). */
 function refusal(reply: Extract<RunReply, { ok: false }>): string {
   if (!reply.stale || !reply.deckJson) return reply.error
@@ -478,7 +478,9 @@ export function setupMcp(o: {
         if (!reply.ok) return fail(refusal(reply))
         const parsed = parseDeck(reply.deckJson)
         const checks = parsed.ok ? await problemsText(parsed.deck, reply.deckJson, reply.touched).catch((e: Error) => `(The check could not run: ${e.message})`) : ''
-        return { content: [text(JSON.stringify({ done: true, results: reply.results, slidesChanged: reply.touched })), ...(checks ? [text(checks)] : [])] }
+        // Animation modules that went with the change (spec A4 M3): named, so that Claude can tell the person.
+        const removed = reply.removedUses && reply.removedUses.length > 0 ? { modulesRemoved: reply.removedUses.map((u) => ({ slideId: u.slideId, use: u.useId, what: `${u.name} ${u.where}` })) } : {}
+        return { content: [text(JSON.stringify({ done: true, results: reply.results, slidesChanged: reply.touched, ...removed })), ...(checks ? [text(checks)] : [])] }
       }
       case 'undo': {
         const reply = await askPage<{ ok: true; undone: string; deckJson: string; touched: string[] } | { ok: false; error: string }>('undo', {})

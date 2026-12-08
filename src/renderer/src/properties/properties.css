@@ -32,7 +32,7 @@ button.props-name { cursor: text; }
 button.props-name:hover:not(:disabled) { background: var(--bg-sunken); border-color: var(--border-control); }
 .props-name.plain { cursor: default; }
 input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid var(--accent-text); outline-offset: 0; }
-.props-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-muted); }
+.props-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-muted); }
 .props-search { flex: none; display: flex; align-items: center; gap: 6px; height: var(--h-control); margin: 0 var(--sp-3) 10px; padding: 0 6px 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text-muted); }
 .props-search:hover { border-color: var(--border-control); }
 .props-search:focus-within { outline: 2px solid var(--accent-text); outline-offset: 1px; }
@@ -40,7 +40,7 @@ input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid
 .props-search input::placeholder { color: var(--text-muted); }
 .props-search button { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); cursor: pointer; }
 .props-search button:hover { background: var(--bg-hover); color: var(--text); }
-.props-tabname { flex: none; padding: 0 var(--sp-3) 6px; font-size: 11px; font-weight: 600; color: var(--text-muted); }
+.props-tabname { flex: none; padding: 0 var(--sp-3) 6px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
 .props-locked { flex: none; margin: 0 var(--sp-3) var(--sp-2); font-size: 12px; line-height: 1.45; color: var(--text-muted); }
 /* A thin scrollbar that shows when the pointer is over the panels. Its room is always kept, so rows never jump. */
 .props-panels { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; border-top: 1px solid var(--border); }
@@ -84,11 +84,16 @@ input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid
 
 /* ---- a row: one alignment line. Labels end at 68 px; every control starts at the same x ---- */
 .prop-row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--h-control); }
-.prop-label { flex: none; width: 68px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: 11px; font-weight: 500; color: var(--text-muted); }
+.prop-label { flex: none; width: 68px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: 12px; font-weight: 500; color: var(--text-muted); }
 .prop-controls { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
 .prop-half { flex: 1; min-width: 0; }
 .prop-hint { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-muted); }
 .prop-free { display: flex; flex-direction: column; gap: var(--sp-2); }
+.prop-hint-row { display: flex; align-items: center; gap: var(--sp-2); }
+.prop-hint-row > .prop-hint { flex: 1; min-width: 0; }
+.prop-hint-row > button { flex: none; }
+/* "When clicked" is longer than the label column: two lines rather than cut. */
+.prop-row[data-row="When clicked"] > .prop-label { white-space: normal; line-height: 1.2; }
 .prop-static { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); }
 .mixed, input.mixed::placeholder { font-style: italic; color: var(--text-muted); }
 
@@ -203,7 +208,7 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .prop-field .html-swatch.clear { background: linear-gradient(to top right, transparent calc(50% - 0.75px), var(--text-muted) calc(50% - 0.75px), var(--text-muted) calc(50% + 0.75px), transparent calc(50% + 0.75px)); }
 
 /* ---- Animation tab: the build order of a click (look: design/look-mockups/timeline-a1-a2.html) ---- */
-.ord-count { font: 400 11px var(--font-code); color: var(--text-muted); }
+.ord-count { font: 400 12px var(--font-ui); font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .ord-list { display: flex; flex-direction: column; gap: 4px; }
 .ord-item { display: flex; flex-direction: column; gap: 4px; }
 .ord { display: flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 2px 0 2px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-sunken); font-size: 12px; }
@@ -228,14 +233,19 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .ord-sep { display: none; }
 .ord.sel .ord-clip { color: inherit; opacity: .75; }
 .ord-name:hover .ord-obj { text-decoration: underline; }
-.ord-time { flex: none; font: 400 11px var(--font-code); color: var(--text-muted); }
+.ord-time { flex: none; font: 400 12px var(--font-ui); font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .ord.sel .ord-time, .ord.sel .ord-n, .ord.sel .ord-grip, .ord.sel .ord-name svg { color: inherit; opacity: .8; }
 .ord .ord-more { flex: none; width: 18px; display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
 .ord .ord-more:hover { background: var(--bg-hover); color: var(--text); }
 .ord-detail { display: flex; flex-direction: column; gap: var(--sp-2); margin: 2px 0 6px 8px; padding-left: 8px; border-left: 2px solid var(--border); }
 .ord-stack { display: flex; flex-direction: column; gap: 4px; }
 .ord-stack > .prop-label { width: auto; text-align: left; }
-.ord-actions { display: flex; gap: 6px; margin-top: 4px; }
+/* Timing: its label above, so that the chosen value ("After the one above") is never cut off. */
+.ord-detail .prop-row[data-row="Timing"] { flex-wrap: wrap; gap: 4px; }
+.ord-detail .prop-row[data-row="Timing"] > .prop-label { width: 100%; text-align: left; }
+.ord-detail .prop-row[data-row="Timing"] > .prop-controls { flex: 1 0 100%; }
+.ord-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.ord-actions > .prop-button { flex: 1 0 auto; padding: 0 12px; }
 
 /* The curve picker: small drawn curves, the picked one in the accent colour, and its name. */
 .prop-curves { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -259,7 +269,7 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .prop-curve-edit:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .curve-editor { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; padding: 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-sunken); }
 .curve-starts { display: flex; flex-wrap: wrap; gap: 4px; }
-.curve-start { height: 20px; padding: 0 7px; border: 1px solid var(--border); border-radius: var(--r-pill); background: transparent; color: var(--text-muted); font: 500 10.5px var(--font-ui); cursor: pointer; }
+.curve-start { height: 20px; padding: 0 7px; border: 1px solid var(--border); border-radius: var(--r-pill); background: transparent; color: var(--text-muted); font: 500 11px var(--font-ui); cursor: pointer; }
 .curve-start:hover { background: var(--bg-hover); color: var(--text); }
 .curve-start[aria-pressed=true] { border-color: var(--accent-text); background: var(--accent-soft); color: var(--on-accent-soft); }
 .curve-start:focus-visible, .curve-btn:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
@@ -291,7 +301,7 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .flow-own > * { flex: 1; min-width: 0; }
 /* A value this object sets itself: a 2 px accent edge on the left of its field. */
 .flow-own.own > .prop-field, .flow-own.own > .prop-seg, .flow-own.own > .flow-align { box-shadow: inset 2px 0 0 var(--accent-text); }
-.flow-note { font-size: 10.5px; font-weight: 500; color: var(--text-muted); white-space: nowrap; }
+.flow-note { font-size: 11px; font-weight: 500; color: var(--text-muted); white-space: nowrap; }
 .prop-seg.flow-direction button { gap: 4px; font: 500 11px var(--font-ui); }
 .prop-seg.flow-direction button[aria-checked=true] { flex: 1.8; }
 .flow-cols { flex: none; display: flex; gap: 2px; width: 64px; height: 20px; }
@@ -337,3 +347,4 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 /* "Show as: Open" of a click trigger (spec A3): the chosen side in the trigger's violet. */
 .show-as { flex: 1; min-width: 0; display: flex; }
 .show-as.is-open .prop-seg button[aria-checked=true] { background: var(--trigger-bg); color: var(--trigger-text); box-shadow: inset 0 0 0 1px var(--trigger-border); }
+.prop-latex-error { margin: 4px 0 0; color: var(--warning); font: 12px/1.45 var(--font-code); overflow-wrap: anywhere; }

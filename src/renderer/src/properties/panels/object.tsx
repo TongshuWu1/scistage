@@ -1,3 +1,4 @@
+import { layoutLimits } from '@core/limits'
 import { keyOf } from '@core/shortcuts'
 import { placedByHtml } from './flow'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, BringToFront, Group, Lock, LockOpen, RotateCcw, RotateCw, SendToBack, Ungroup } from 'lucide-react'
@@ -38,7 +39,7 @@ export const transformPanel: PanelDef = {
   // An object a flow layout places (or one placed freely in it) has Size and Placement instead.
   when: (ctx) => ctx.items.length > 0 && !ctx.items.every((c) => placedByHtml(ctx.slide, c)),
   rows: [
-    { label: 'Position', keywords: 'transform x y left top move', widget: 'vec2', paths: ['layout.x', 'layout.y'], inner: ['X', 'Y'] },
+    { label: 'Position', keywords: 'transform x y left top move', widget: 'vec2', paths: ['layout.x', 'layout.y'], inner: ['X', 'Y'], rules: (_t, canvas) => ({ min: layoutLimits(canvas).minPos, max: layoutLimits(canvas).maxPos }) },
     {
       label: 'Size',
       keywords: 'transform width height w h resize',
@@ -47,7 +48,7 @@ export const transformPanel: PanelDef = {
       inner: ['W', 'H'],
       lockAspect: true,
       // A line may be perfectly flat, so only boxes have a smallest size.
-      rules: (targets) => ({ min: targets.some((c) => c.type === 'line') ? 1 : 20 })
+      rules: (targets, canvas) => ({ min: targets.some((c) => c.type === 'line') ? 1 : 20, max: layoutLimits(canvas).maxSize })
     }
   ],
   // Lock guards against slips of the mouse: a locked object does not move, resize or turn until it is unlocked.

@@ -3,6 +3,7 @@ import { sectionsOf, type ControlStyle, type ControlsPatch } from '@core/control
 import { resolveColor } from '@core/theme'
 import { BUILT_IN_THEMES, BUNDLED_FONTS, COLOR_LABELS, FONT_FAMILIES, SYSTEM_FONTS, THEME_COLORS, backgroundCss, familyStack, sameTheme, type FontFamily, type Theme } from '@core/theme'
 import { useAssetUrl } from '../../components/Theme'
+import { RadioGroup } from '../../ui'
 import type { PanelDef, PropsCtx } from '../types'
 import { ChoiceField, ColorField, Hint, Row, RowButton, SelectField, SwitchField, TextField } from '../widgets'
 import { BackgroundRows } from './slide'
@@ -117,14 +118,14 @@ export const controlsPanel: PanelDef = {
     return (
       <>
         <div className="prop-free" data-row="Style">
-          <div className="ctl-styles" role="radiogroup" aria-label="Control style">
+          <RadioGroup className="ctl-styles" label="Control style">
             {STYLE_TILES.map((t) => (
               <button key={t.value} type="button" role="radio" className="ctl-tile" aria-checked={c.style === t.value} title={t.title} disabled={ctx.disabled} onClick={() => c.style !== t.value && set({ style: t.value }, `Controls: ${t.label}`)}>
                 <StylePic style={t.value} position={c.position} accent={accent} />
                 {t.label}
               </button>
             ))}
-          </div>
+          </RadioGroup>
           <RowButton icon={Code} on={custom} title="Write the controls yourself in HTML and CSS" onClick={ctx.act.editSkin}>
             {custom ? 'Custom: edit…' : 'Custom…'}
           </RowButton>

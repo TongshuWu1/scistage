@@ -302,13 +302,38 @@ export const ANIMATABLE = ['layout.x', 'layout.y', 'layout.w', 'layout.h', 'rota
  *   the rest (words, font, shape kind, crop, padding) is base.
  * - For an object of an imported HTML slide, colour and opacity are base too: the page draws those,
  *   and nothing would animate.
+ * - For a text box that grows with its text, height is base too (recordableFor). `after` is the edited object.
  */
-export function editTarget(slide: Slide, objectId: string, editStep: number, paths: string[]): { base: string[]; record: string[] } {
+export function editTarget(slide: Slide, objectId: string, editStep: number, paths: string[], after?: Component): { base: string[]; record: string[] } {
   const there = editStep > 0 && isVisibleAt(slide, objectId, editStep) && appearsOn(slide, objectId) < editStep
   if (!there) return { base: paths, record: [] }
-  const c = findObject(slide.components, objectId)
-  const can = c && drawnByPage(c) ? ANIMATABLE.filter((p) => !PAGE_OWNED.includes(p)) : ANIMATABLE
+  const can = recordableFor(findObject(slide.components, objectId), after)
   return { base: paths.filter((p) => !can.includes(p)), record: paths.filter((p) => can.includes(p)) }
+}
+
+/** A text box set to "Resize the box to fit": its height follows its words. */
+export const growsWithText = (c: Component): boolean => c.type === 'text' && c.props.autofit === 'grow'
+
+/**
+ * The properties an edit of object `c` (now `after`) may record on a click: animatablePaths (no page colours on an
+ * imported object, points only on a line), but never the height of a box that grows with its text: that height is the
+ * object's own on every click, so the box is tall enough wherever it shows. A drag of its top or bottom edge
+ * turns growing off first (Stage), and that height is recorded as usual.
+ */
+export function recordableFor(c: Component | null | undefined, after?: Component): readonly string[] {
+  const can = animatablePaths(c)
+  const now = after ?? c
+  return now && growsWithText(now) ? can.filter((p) => p !== 'layout.h') : can
+}
+
+/**
+ * The properties a change can animate on this object: ANIMATABLE, without colour and opacity on an object
+ * an imported page draws, and without "props.points" on anything but a line. The one list for recording edits on a click and for checking a change's "set".
+ */
+export function animatablePaths(c: Component | null | undefined): readonly string[] {
+  if (!c) return ANIMATABLE
+  // Only a line has end points.
+  return ANIMATABLE.filter((p) => (p !== 'props.points' || c.type === 'line') && !(drawnByPage(c) && PAGE_OWNED.includes(p)))
 }
 
 /**
@@ -907,15 +932,22 @@ export function settleMotion(before: Slide, after: Slide): Slide {
   const nestedNow = targetsOf(after)
   const keeps = (id: string): boolean => now.has(id) || (nestedBefore.has(id) && nestedNow.has(id))
   if (after.beats.every((b) => b.items.every((i) => keeps(i.target)))) return after
-  /** The item that becomes a new group's entrance, by its id, with the group it then belongs to. */
+  /**
+   * The items that become a new group's entrance and exit, by their ids, with the group they then belong to. When
+   * every object put into the group comes in, the group comes in with the first of them; when every one leaves, the
+   * group leaves with the last of them (W12). The others' entrances and exits go.
+   */
   const entrance = new Map<string, string>()
   for (const g of after.components) {
     if (g.type !== 'group' || was.has(g.id)) continue
     const members = g.children.filter((k) => was.has(k.id))
-    const enters = members.map((k) => itemsOf(after).find((f) => f.item.target === k.id && kindOf(f.item) === 'enter'))
-    if (members.length === 0 || enters.some((e) => e === undefined)) continue
-    const first = enters.reduce((a, b) => (b!.beat < a!.beat ? b : a))!
-    entrance.set(first.item.id, g.id)
+    if (members.length === 0) continue
+    for (const kind of ['enter', 'exit'] as const) {
+      const found = members.map((k) => itemsOf(after).find((f) => f.item.target === k.id && kindOf(f.item) === kind))
+      if (found.some((e) => e === undefined)) continue
+      const pick = found.reduce((a, b) => (kind === 'enter' ? (b!.beat < a!.beat ? b : a) : b!.beat > a!.beat ? b : a))!
+      entrance.set(pick.item.id, g.id)
+    }
   }
   /** The objects that came out of a group, by the group's id. */
   const freed = new Map<string, string[]>()
@@ -939,6 +971,83 @@ export function settleMotion(before: Slide, after: Slide): Slide {
     }
   })
   return out
+}
+
+/**
+ * How many click animations a group or ungroup took away (W12): those of objects that are no longer animated on their
+ * own, other than the ones the group took over (they keep their ids) and the entrances and exits of a group taken
+ * apart (each of its objects gets them). Animations made by modules are not counted: the module writes them again.
+ */
+export function lostAnimations(before: Slide, after: Slide): number {
+  const now = targetsOf(after)
+  const kept = new Set(after.beats.flatMap((b) => b.items.map((i) => i.id)))
+  const groups = new Set(before.components.filter((c) => c.type === 'group').map((c) => c.id))
+  return before.beats.flatMap((b) => b.items).filter((i) => i.use === undefined && !now.has(i.target) && !kept.has(i.id) && !(groups.has(i.target) && (kindOf(i) === 'enter' || kindOf(i) === 'exit'))).length
+}
+
+/** One animation on the clipboard: the click it was on (its id and place, counted from 0) and the item itself. */
+export interface MotionCopy {
+  beatId: string
+  index: number
+  item: ClipUse
+}
+
+/**
+ * W12 A2: the click animations of copied objects, put on their copies. `ids` maps each copied object's id to its
+ * copy's. On the same slide an animation joins the click it came from; a click that is gone (a Cut took it out) is
+ * made again, with its id, where it was. On another slide each click the animations came from becomes a new click
+ * after the last one, in their order. A change's place moves with the copy (dx, dy), so a moved copy does not fly
+ * to its original's place. Items made by a module are not copied. An item keeps its id when the slide has it free.
+ */
+export function copyMotion(slide: Slide, copies: readonly MotionCopy[], ids: ReadonlyMap<string, string>, sameSlide: boolean, dx = 0, dy = 0): Slide {
+  const wanted = copies.filter((c) => ids.has(c.item.target) && c.item.use === undefined)
+  if (wanted.length === 0) return slide
+  let out = slide
+  const beatOf = new Map<string, string>()
+  const order = [...new Map([...wanted].sort((a, b) => a.index - b.index).map((c) => [c.beatId, c.index])).entries()]
+  for (const [beatId, index] of order) {
+    if (sameSlide && out.beats.some((b) => b.id === beatId)) beatOf.set(beatId, beatId)
+    else if (sameSlide) {
+      out = insertBeat(out, index, freeMotionId(out, beatId))
+      beatOf.set(beatId, out.beats[Math.min(index, out.beats.length - 1)]!.id)
+    } else {
+      const id = newBeatId(out)
+      out = insertBeat(out, out.beats.length, id)
+      beatOf.set(beatId, id)
+    }
+  }
+  const shift = (set: Record<string, unknown>): Record<string, unknown> => {
+    const next = { ...set }
+    if (typeof next['layout.x'] === 'number') next['layout.x'] += dx
+    if (typeof next['layout.y'] === 'number') next['layout.y'] += dy
+    const pts = next['props.points']
+    if (Array.isArray(pts)) next['props.points'] = pts.map((p) => (Array.isArray(p) && typeof p[0] === 'number' && typeof p[1] === 'number' ? [p[0] + dx, p[1] + dy] : p))
+    return next
+  }
+  for (const c of wanted) {
+    const target = ids.get(c.item.target)!
+    const { use: _use, ...rest } = c.item
+    const item: ClipUse = { ...rest, id: freeMotionId(out, c.item.id), target, ...(rest.set ? { set: shift(rest.set) } : {}) }
+    const beatId = beatOf.get(c.beatId)!
+    out = withBeats(out, out.beats.map((b) => (b.id === beatId ? { ...b, items: [...b.items, item] } : b)))
+  }
+  return out
+}
+
+/**
+ * W12 A1: a click that had animations and has none left because their objects were deleted (Delete, Cut, or
+ * Claude's objects.delete), put into a group, or taken out of one is taken out, so the show has no dead key
+ * press. A click that was empty before (one the person added and has not filled yet) stays.
+ */
+export function dropEmptiedClicks(before: Slide, after: Slide): Slide {
+  if (before.components === after.components || after.beats.every((b) => b.items.length > 0)) return after
+  // Only where objects stopped being something a click can animate: deleted, put into a group, or a group taken apart.
+  const now = targetsOf(after)
+  if ([...targetsOf(before)].every((id) => now.has(id))) return after
+  // An empty click that was not there before goes too: the editor adds one when the click shown went (runCommandAt).
+  const keep = new Set(before.beats.filter((b) => b.items.length === 0).map((b) => b.id))
+  const beats = after.beats.filter((b) => b.items.length > 0 || keep.has(b.id))
+  return beats.length === after.beats.length ? after : withBeats(after, beats)
 }
 
 /**
@@ -968,7 +1077,7 @@ export function recordEdits(slide: Slide, s: number, edited: Slide): Slide {
     // (a Change resized it), so its edited children are brought back to the stored size.
     const inner = b.type === 'group' && shown.type === 'group' && e.type === 'group' && !sameValue(shown.children, e.children) && !sameValue(setBounds(shown, e.layout).children, e.children)
     const paths = changedPaths(shown, e).filter((p) => p !== 'children' || !inner)
-    const where = editTarget(slide, e.id, s, paths)
+    const where = editTarget(slide, e.id, s, paths, e)
     let next = b
     if (inner && b.type === 'group' && shown.type === 'group' && e.type === 'group') {
       const sx = shown.layout.w / b.layout.w
@@ -1018,5 +1127,8 @@ export function recordEdits(slide: Slide, s: number, edited: Slide): Slide {
     return next
   })
   out = { ...out, components }
-  return fresh.length > 0 ? setAppears(out, fresh, s) : out
+  // A copy that brought its own click animations (paste, duplicate: W12 A2) keeps them.
+  const animated = new Set(out.beats.flatMap((b) => b.items.map((i) => i.target)))
+  const appear = fresh.filter((id) => !animated.has(id))
+  return appear.length > 0 ? setAppears(out, appear, s) : out
 }

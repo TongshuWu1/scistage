@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { commit, dropLastStep, initHistory, redo, redoLabel, undo, undoLabel } from '@core/history'
+import { commit, dropLastStep, foldLastStep, initHistory, redo, redoLabel, undo, undoLabel } from '@core/history'
 import { fixture } from './fixture'
 
 const v = (n: number) => ({ ...fixture, title: `v${n}` })
@@ -84,6 +84,21 @@ describe('dropLastStep (cleanup C1.2)', () => {
   it("Claude's step is never taken away", () => {
     const h = commit(initHistory(v(1)), v(2), null, 0, 'Claude: add a trigger')
     expect(dropLastStep(h, v(1), same, (l) => !(l ?? '').startsWith('Claude: '))).toBe(h)
+  })
+})
+
+describe('foldLastStep (W10.2)', () => {
+  it('joins the latest step into the one before, keeping that one\'s name', () => {
+    let h = commit(commit(commit(initHistory(v(1)), v(2), null, 0, 'Move'), v(3), null, 0, 'Add text'), v(4), null, 0, 'Change objects')
+    h = foldLastStep(h)
+    expect([h.past.length, h.present.title, undoLabel(h)]).toEqual([2, 'v4', 'Add text'])
+    h = undo(h)
+    expect([h.present.title, undoLabel(h), redoLabel(h)]).toEqual(['v2', 'Move', 'Add text'])
+    expect(redo(h).present.title).toBe('v4')
+  })
+  it('with fewer than two steps nothing changes', () => {
+    const h = commit(initHistory(v(1)), v(2), null, 0, 'Add text')
+    expect(foldLastStep(h)).toBe(h)
   })
 })
 

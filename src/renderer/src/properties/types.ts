@@ -100,7 +100,7 @@ interface RowBase {
 
 export type RowDef =
   | (RowBase & { widget: 'number'; path: string; unit?: string; rules?: NumberRules; inner?: string })
-  | (RowBase & { widget: 'vec2'; paths: [string, string]; inner: [string, string]; rules?: (targets: Component[]) => NumberRules; lockAspect?: boolean; /** The pair "Reset to default" puts back, which may depend on the kind of object. */ resetTo?: (c: Component) => [number, number] })
+  | (RowBase & { widget: 'vec2'; paths: [string, string]; inner: [string, string]; rules?: (targets: Component[], canvas: { width: number; height: number }) => NumberRules; lockAspect?: boolean; /** The pair "Reset to default" puts back, which may depend on the kind of object. */ resetTo?: (c: Component) => [number, number] })
   | (RowBase & { widget: 'slider'; path: string })
   | (RowBase & { widget: 'color'; path: string; none?: { value: string; back: string }; first?: { label: string; value: string } })
   | (RowBase & { widget: 'segmented'; path: string; options: { value: string; icon: LucideIcon; title: string }[] })
