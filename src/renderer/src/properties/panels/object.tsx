@@ -17,7 +17,7 @@ function RotationRow({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
   const set = (value: number): void => ctx.update(targets, [{ path: 'rotation', value }], key)
   const by = (d: number): void => ctx.replace(targets.map((c) => ({ ...c, rotation: normalizeRotation(c.rotation + d) })), `${key}:quarter`)
   return (
-    <Row label="Rotation" keywords="rotate turn angle degrees tilt" menu={[{ label: 'Reset to default', disabled: ctx.disabled, onClick: () => set(0) }]}>
+    <Row label="Rotation" keywords="transform rotate turn angle degrees tilt" menu={[{ label: 'Reset to default', disabled: ctx.disabled, onClick: () => set(0) }]}>
       <NumberField label="Rotation" unit="°" value={shared.mixed ? null : (shared.value as number)} rules={{ step: 1, decimals: 1 }} onChange={set} />
       <ActionsField
         label="Quarter turns"
@@ -38,10 +38,10 @@ export const transformPanel: PanelDef = {
   // An object a flow layout places (or one placed freely in it) has Size and Placement instead.
   when: (ctx) => ctx.items.length > 0 && !ctx.items.every((c) => placedByHtml(ctx.slide, c)),
   rows: [
-    { label: 'Position', keywords: 'x y left top move', widget: 'vec2', paths: ['layout.x', 'layout.y'], inner: ['X', 'Y'] },
+    { label: 'Position', keywords: 'transform x y left top move', widget: 'vec2', paths: ['layout.x', 'layout.y'], inner: ['X', 'Y'] },
     {
       label: 'Size',
-      keywords: 'width height w h resize',
+      keywords: 'transform width height w h resize',
       widget: 'vec2',
       paths: ['layout.w', 'layout.h'],
       inner: ['W', 'H'],

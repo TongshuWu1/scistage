@@ -28,6 +28,7 @@ const sw = (label) => win.locator(`.props input[role=switch][aria-label="${label
 const words = (label) => sw(label).locator('xpath=..').locator('.prop-switch-text').innerText().then((x) => x.replace(/\s+/g, ' ').trim())
 /** The words after a switch, then flip it and read them again, then flip it back. */
 const bothStates = async (label) => {
+  wrapsSeen.push(...(await wrapped()))
   const a = await words(label)
   await sw(label).locator('xpath=..').click(); await wait(250)
   const b = await words(label)
@@ -35,6 +36,9 @@ const bothStates = async (label) => {
   await sw(label).locator('xpath=..').click(); await wait(250)
   return [a, b, on !== (await sw(label).isChecked())]
 }
+/** Switch texts on screen that wrap to a second line at the default panel width. */
+const wrapped = () => win.locator('.props .prop-switch-text').evaluateAll((els) => els.filter((e) => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map((x) => Math.round(x.bottom))).size > 1 }).map((e) => e.textContent))
+const wrapsSeen = []
 const centre = async (loc) => { const b = await loc.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2] }
 
 // ---------- Object tab: "Position and size", and Hide says what ON does in both states
@@ -90,9 +94,16 @@ t.equal('Style: the shape row is called "Shape", not "Kind"', [styleRows.include
 // ---------- a video: Autoplay, Loop and Mute say what ON does
 await s.stubOpen([fixture('clip.mp4')]); await s.menu('addVideo'); await win.waitForSelector('main.canvas .comp video'); await wait(1000)
 await tab('Media')
-t.equal('Autoplay: "Start when it appears" in both states', await bothStates('Autoplay'), ['Start when it appears', 'Start when it appears', true])
-t.equal('Loop: "Play again at the end" in both states', await bothStates('Loop'), ['Play again at the end', 'Play again at the end', true])
+t.equal('Autoplay: "Start by itself" in both states', await bothStates('Autoplay'), ['Start by itself', 'Start by itself', true])
+t.equal('Loop: "Keep repeating" in both states', await bothStates('Loop'), ['Keep repeating', 'Keep repeating', true])
 t.equal('Mute: "No sound" in both states', await bothStates('Mute'), ['No sound', 'No sound', true])
+t.equal('every switch text met in this test fits on one line (Object, Style, Slide, Presentation, Slide show, Media)', [...new Set(wrapsSeen)], [])
+
+// ---------- search: the old panel name still finds the rows
+await tab('Object')
+await win.locator('.props input[aria-label="Search properties"]').fill('transform'); await wait(300)
+t.equal('search "transform" finds Position, Size and Rotation', (await rowNames()).filter((r) => ['Position', 'Size', 'Rotation'].includes(r)), ['Position', 'Size', 'Rotation'])
+await win.locator('.props input[aria-label="Search properties"]').fill('')
 
 // ---------- audit F3: in a narrow window the mini toolbar never pokes over the Properties panel
 await win.setViewportSize({ width: 900, height: 600 }); await wait(500)
