@@ -348,12 +348,16 @@ export function toggleListAll(content: RichText, kind: 'bullet' | 'number'): Ric
   return content.map((p) => ({ ...p, list: all ? null : kind, level: all ? 0 : p.level }))
 }
 
-/** Box-wide text settings and the word-level mark each one replaces. */
-const BOX_MARKS: Record<string, MarkKey> = { fontSize: 'size', font: 'font', color: 'color', bold: 'bold', italic: 'italic' }
+/**
+ * Box-wide text settings and the word-level mark each one replaces. Colour is not here: the box colour is
+ * only the default, and a word with its own colour keeps it (design, by-hand trial, Dec 8). To make every
+ * word one colour, select all the text and colour it.
+ */
+const BOX_MARKS: Record<string, MarkKey> = { fontSize: 'size', font: 'font', bold: 'bold', italic: 'italic' }
 
 /**
- * The text after a box-wide setting changed (font, size, colour, bold, italic, alignment): word-level
- * settings of the same kind are removed, so that the whole box really takes the new value, as in PowerPoint.
+ * The text after a box-wide setting changed (font, size, bold, italic, alignment): word-level settings of
+ * the same kind are removed, so that the whole box really takes the new value. Word colours stay.
  */
 export function contentAfterBoxChange(content: RichText, changedProps: string[]): RichText {
   let next = content
