@@ -77,12 +77,6 @@ export function addedProblem(before: Deck, after: Deck): string | null {
     let pairIds: readonly string[] = []
     const label = (id: string): string => (pairIds.length === 2 && plainLabel(pairIds[0]!) === plainLabel(pairIds[1]!) ? `${plainLabel(id)} (${id})` : plainLabel(id))
     const module = (ids: readonly string[]): string | null => ids.map((id) => partOfModule(slide, items.get(id), after)).find((m) => m !== null) ?? null
-    // A change animates only what the editor records on a click (animatablePaths); any other path in "set" would jump or do nothing.
-    const wasItems = was ? itemsById(was) : new Map<string, ClipUse>()
-    for (const item of items.values()) {
-      const bad = badSetPath(slide, item, wasItems.get(item.id))
-      if (bad) return `${bad} ${module([item.id]) ?? ''}`.trim()
-    }
     // S3: an object comes in once, by a click step or by one trigger.
     const twice = new Set(was ? doubleEnters(was).map((d) => [...d.items].sort().join('|')) : [])
     for (const d of doubleEnters(slide)) {
@@ -114,11 +108,31 @@ export function addedProblem(before: Deck, after: Deck): string | null {
 }
 
 /**
- * The refusal for a path in an item's "set" that a change cannot animate on its object, or null. Only paths the
- * item did not have before with the same value are looked at, so an older item keeps playing, moving and going.
+ * What is wrong with the "set" of the changes a motion.… or triggers.… command adds or edits, or null: a change that
+ * sets nothing, or a path a change cannot animate on its object (animatablePaths: anything else would jump or do
+ * nothing). Only those commands carry a person's or Claude's new wish for a change; commands that copy what the deck
+ * already holds (Duplicate slide, paste) are not checked, and neither is a value an item already had, so an older
+ * item keeps playing, moving and going. Runs beside addedProblem, for those commands only.
  */
+export function newSetProblem(before: Deck, after: Deck): string | null {
+  const old = new Map(before.slides.map((s) => [s.id, s]))
+  for (const slide of after.slides) {
+    const was = old.get(slide.id)
+    if (was === slide) continue
+    const wasItems = was ? itemsById(was) : new Map<string, ClipUse>()
+    for (const item of itemsById(slide).values()) {
+      const bad = badSetPath(slide, item, wasItems.get(item.id))
+      if (bad) return `${bad} ${partOfModule(slide, item, after) ?? ''}`.trim()
+    }
+  }
+  return null
+}
+
 function badSetPath(slide: Slide, item: ClipUse, before: ClipUse | undefined): string | null {
-  if (!item.set) return null
+  if (!item.set || item.use !== undefined) return null
+  if (item.clip === 'change' && Object.keys(item.set).length === 0) {
+    return before?.set && Object.keys(before.set).length === 0 ? null : 'A change needs at least one value to set, such as { "layout.x": 900 }.'
+  }
   const c = findObject(slide.components, item.target)
   if (!c) return null
   const can = animatablePaths(c)

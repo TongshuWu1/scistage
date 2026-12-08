@@ -297,7 +297,8 @@ describe('where an edit goes while a click is selected', () => {
     expect(editTarget(slide, 'dot', 2, all)).toEqual({ base: all, record: [] })
   })
   it('an object that was already there: what can animate is recorded on the click, the rest belongs to the object', () => {
-    expect(editTarget(slide, 'box', 2, [...all, ...other])).toEqual({ base: other, record: all })
+    // Only a line has end points, so on a box "props.points" belongs to the object (it never changes there).
+    expect(editTarget(slide, 'box', 2, [...all, ...other])).toEqual({ base: ['props.points', ...other], record: all.filter((p) => p !== 'props.points') })
     expect(editTarget(slide, 'label', 1, ['layout.x', 'props.content'])).toEqual({ base: ['props.content'], record: ['layout.x'] })
   })
 

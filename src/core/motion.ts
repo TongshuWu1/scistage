@@ -312,10 +312,12 @@ export function editTarget(slide: Slide, objectId: string, editStep: number, pat
 
 /**
  * The properties a change can animate on this object: ANIMATABLE, without colour and opacity on an object
- * an imported page draws. The one list for recording edits on a click and for checking a change's "set".
+ * an imported page draws, and without "props.points" on anything but a line. The one list for recording edits on a click and for checking a change's "set".
  */
 export function animatablePaths(c: Component | null | undefined): readonly string[] {
-  return c && drawnByPage(c) ? ANIMATABLE.filter((p) => !PAGE_OWNED.includes(p)) : ANIMATABLE
+  if (!c) return ANIMATABLE
+  // Only a line has end points.
+  return ANIMATABLE.filter((p) => (p !== 'props.points' || c.type === 'line') && !(drawnByPage(c) && PAGE_OWNED.includes(p)))
 }
 
 /**

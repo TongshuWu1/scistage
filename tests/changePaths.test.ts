@@ -5,6 +5,7 @@ import { describeCommands, runCommand, runCommandAt } from '@core/commands'
 import { ANIMATABLE, editTarget, stateAt } from '@core/motion'
 import { parseDeck, SCHEMA_VERSION, type Component, type Deck } from '@core/schema'
 import guide from '../src/mcp/guide.md?raw'
+import { oldDataStillWorks } from './oldData'
 
 // A change animates only the paths the editor records on a click (animatablePaths in motion.ts). Any other path in
 // "set" used to be taken: "style.opacity" did nothing, "props.fontSize" jumped, "props.nonsense" was written into the
@@ -29,10 +30,12 @@ const error = (d: Deck, id: string, p: Record<string, unknown>): string => {
 }
 const change = (target: string, set: Record<string, unknown>) => ({ target, clip: 'change', set })
 const LEGAL = ANIMATABLE.map((p) => `"${p}"`).join(', ')
+/** What a change can animate on a shape: every path but a line's end points. */
+const ON_SHAPE = ANIMATABLE.filter((p) => p !== 'props.points').map((p) => `"${p}"`).join(', ')
 
 describe('a change sets only paths it can animate', () => {
   it('"style.opacity" (not a path of any object) is refused, naming the paths a change takes', () => {
-    expect(error(deckWith(), 'motion.add', { click: 1, item: change('card', { 'style.opacity': 0.3 }) })).toBe(`A change cannot animate "style.opacity" of "card": it animates only ${LEGAL}. To set "style.opacity" on every click, use objects.update.`)
+    expect(error(deckWith(), 'motion.add', { click: 1, item: change('card', { 'style.opacity': 0.3 }) })).toBe(`A change cannot animate "style.opacity" of "card": it animates only ${ON_SHAPE}. To set "style.opacity" on every click, use objects.update.`)
   })
   it('"props.fontSize" (a real property that would jump, not animate) is refused', () => {
     expect(error(deckWith(), 'motion.add', { click: 1, item: change('label', { 'props.fontSize': 60 }) })).toMatch(/^A change cannot animate "props\.fontSize" of "label": it animates only "layout\.x"/)
@@ -61,7 +64,7 @@ describe('a change sets only paths it can animate', () => {
     const slideId = deck.slides[1]!.id
     const add = (set: Record<string, unknown>) => runCommand(deck, 'motion.add', { slideId, click: 1, item: change('h2-2', set) })
     const color = add({ 'props.color': '#ff0000' })
-    expect(color.ok ? 'no error' : color.error).toMatch(/^A change cannot animate "props\.color" of "[^"]+": the imported page draws its colour and opacity\. A change on it can animate "layout\.x", "layout\.y", "layout\.w", "layout\.h", "rotation", "props\.points"\.$/)
+    expect(color.ok ? 'no error' : color.error).toMatch(/^A change cannot animate "props\.color" of "[^"]+": the imported page draws its colour and opacity\. A change on it can animate "layout\.x", "layout\.y", "layout\.w", "layout\.h", "rotation"\.$/)
     const opacity = add({ 'props.opacity': 0.2 })
     expect(opacity.ok).toBe(false)
     expect(add({ 'layout.x': 300 }).ok).toBe(true)
@@ -87,6 +90,43 @@ describe('a saved item with a path outside the list', () => {
     expect(moved.slides[0]!.beats[1]!.items.map((i) => i.id)).toEqual(['grow'])
     expect(ok(d, 'motion.remove', { itemId: 'grow' }).slides[0]!.beats[0]!.items).toEqual([])
     expect(error(d, 'objects.move', { ids: ['card'], dx: 10, dy: 0 })).toBe('no error')
+  })
+})
+
+describe('copies of what the deck already holds are never refused (audit B1)', () => {
+  const old = () => deckWith([{ id: 'grow', target: 'label', clip: 'change', at: 0, ms: 400, set: { 'props.fontSize': 60 } }, { id: 'none', target: 'card', clip: 'change', at: 0, set: {} }])
+  it('Duplicate slide (slides.duplicate, the command the slide menu runs too) copies the old items, which still play', () => {
+    const r = runCommand(old(), 'slides.duplicate', { slideId: 's' })
+    if (!r.ok) throw new Error(r.error)
+    const copy = r.deck.slides[1]!
+    expect(copy.beats[0]!.items.map((i) => i.set)).toEqual([{ 'props.fontSize': 60 }, {}])
+    const grown = stateAt(copy, 1).find((c) => c.type === 'text')!
+    expect(grown.type === 'text' && grown.props.fontSize).toBe(60)
+  })
+  it('editing the copy as usual works; a new wish for the same bad path, even with the same value, is still refused', () => {
+    const r = runCommand(old(), 'slides.duplicate', { slideId: 's' })
+    if (!r.ok) throw new Error(r.error)
+    const slideId = r.deck.slides[1]!.id
+    const label = r.deck.slides[1]!.components.find((c) => c.type === 'text')!.id
+    expect(runCommand(r.deck, 'objects.move', { slideId, ids: [label], dx: 10, dy: 0 }).ok).toBe(true)
+    expect(runCommand(r.deck, 'motion.update', { slideId, itemId: 'grow', patch: { ms: 900 } }).ok).toBe(true)
+    const again = runCommand(r.deck, 'motion.add', { slideId, click: 1, item: change(label, { 'props.fontSize': 60 }) })
+    expect(again.ok ? 'no error' : again.error).toMatch(/^A change cannot animate "props\.fontSize"/)
+  })
+  it('old out-of-rule data: Duplicate slide, Duplicate / paste, group and ungroup, select all + arrow, undo and redo still work', () => {
+    oldDataStillWorks(old(), 's')
+    expect(error(old(), 'motion.add', { click: 2, item: change('label', { 'props.fontSize': 60 }) })).toMatch(/^A change cannot animate "props\.fontSize"/)
+  })
+  it('a change that sets nothing is refused when added, and a saved one keeps working', () => {
+    expect(error(deckWith(), 'motion.add', { click: 1, item: change('card', {}) })).toBe('A change needs at least one value to set, such as { "layout.x": 900 }.')
+    expect(error(old(), 'motion.update', { itemId: 'none', patch: { ms: 500 } })).toBe('no error')
+    expect(error(old(), 'motion.move', { itemId: 'none', toClick: 2 })).toBe('no error')
+  })
+  it('"props.points" only on a line', () => {
+    expect(error(deckWith(), 'motion.add', { click: 1, item: change('card', { 'props.points': [[0, 0], [10, 10]] }) })).toMatch(/^A change cannot animate "props\.points" of "card"/)
+    const withLine = parseDeck(JSON.stringify({ schemaVersion: SCHEMA_VERSION, title: 'L', slides: [{ id: 's', components: [{ id: 'ln', type: 'line', props: { points: [[0, 0], [100, 0]] } }], beats: [{ id: 'k1', items: [] }] }] }))
+    if (!withLine.ok) throw new Error(withLine.error)
+    expect(error(withLine.deck, 'motion.add', { click: 1, item: change('ln', { 'props.points': [[0, 0], [100, 100]] }) })).toBe('no error')
   })
 })
 
