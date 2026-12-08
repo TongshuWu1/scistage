@@ -536,7 +536,7 @@ export function useEditActions(c: FileCtx) {
     setEditingId(null)
     setCroppingId(null)
     setTool(t)
-    setStatus({ kind: 'info', text: t.kind === 'shape' ? 'Drag on the slide to draw the shape. Hold Shift for a square or circle. Esc cancels.' : 'Drag on the slide to draw the line. Hold Shift for 45° steps. Esc cancels.' })
+    setStatus({ kind: 'info', text: t.kind === 'shape' ? 'Drag on the slide to draw the shape. Hold Shift for a square or circle. Esc cancels.' : 'Drag on the slide to draw the line. Hold Shift for 45° steps. Esc cancels.', lasting: true })
   }
   const draw = (d: Drawn): void => {
     setTool(null)

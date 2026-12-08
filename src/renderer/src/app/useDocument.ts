@@ -175,7 +175,7 @@ export function useDocument(c: AppState) {
     const viewing = previewRef.current
     const r: CommandOutcome<ResultOf<K>> = viewing ? { ok: false, error: `Viewing ${viewing.entry.kind === 'manual' ? `V${viewing.entry.n}` : 'an automatic version'}. Restore it to edit.` } : ((opts.stored ? runCommand(histRef.current.present, id, params) : editAt.current.triggerId ? runCommandInTrigger(histRef.current.present, { ...editAt.current, triggerId: editAt.current.triggerId }, id, params) : runCommandAt(histRef.current.present, editAt.current, id, params)) as CommandOutcome<ResultOf<K>>)
     if (!r.ok) {
-      setStatus({ kind: viewing ? 'info' : 'error', text: r.error })
+      setStatus({ kind: viewing ? 'info' : 'error', text: r.error, ...(viewing ? { lasting: true } : {}) })
       return r
     }
     // Kept in the ref at once, so that a second command in the same moment builds on this one.
@@ -218,7 +218,7 @@ export function useDocument(c: AppState) {
     void window.scistage.getVersion().then(setVersion)
     return window.scistage.onUpdateStatus((s) => {
       setUpdate(s)
-      if (s.state === 'checking') setStatus({ kind: 'info', text: 'Checking for updates…' })
+      if (s.state === 'checking') setStatus({ kind: 'info', text: 'Checking for updates…', lasting: true })
       else if (s.state === 'none') setStatus({ kind: 'info', text: 'SciStage is up to date.' })
     })
   }, [])

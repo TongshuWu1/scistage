@@ -102,7 +102,8 @@ await win.getByRole('menuitem', { name: 'Two columns', exact: true }).click()
 t.ok('thumbnail: changes that slide, not the open one', await until(() => read().slides[2].layout === 'two' && read().slides[1].layout === 'section'))
 {
   const sl = read().slides[2]
-  t.equal('sample slide: its title and text keep their words, the equation and the list are not touched', [parts(sl).filter((p) => p[0]).map((p) => [p[0], p[1] !== '']), sl.components.find((c) => c.type === 'latex').layout, sl.components.find((c) => c.id === 'text-6').layout], [[['title', true], ['body', true], ['body2', false]], { x: 120, y: 360, w: 1680, h: 220 }, { x: 120, y: 640, w: 1680, h: 260 }])
+  // Its body is a one-line box placed by hand across the slide: no empty right column is added over it (audit P1 on PR 104).
+  t.equal('sample slide: its title and text keep their words, no right column over the hand-placed text, the equation and the list are not touched', [parts(sl).filter((p) => p[0]).map((p) => [p[0], p[1] !== '']), sl.components.find((c) => c.type === 'latex').layout, sl.components.find((c) => c.id === 'text-6').layout], [[['title', true], ['body', true]], { x: 120, y: 360, w: 1680, h: 220 }, { x: 120, y: 640, w: 1680, h: 260 }])
 }
 
 // ---------- the plain New slide button and Ctrl+M still give Title and content

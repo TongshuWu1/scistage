@@ -67,6 +67,28 @@ t.match('F1: the status line says the limit in plain words', await status(), /^A
 t.ok('F1: …with no command words', !/deck\.set|footer\.text|Too big/i.test(await status()))
 t.equal('F1: …and the file keeps its footer', read().footer?.text ?? '', '')
 
+// ---------- One rule for the status line (design, Dec 8): a one-off line clears on the next change of selection
+// (or deck, or slide), or after 10 s; a line describing a lasting state stays.
+const FOOTER_LINE = /A footer holds at most 200 letters/
+await win.getByLabel('Footer text').fill('y'.repeat(201)); await wait(300)
+t.match('status: the refusal shows', await status(), FOOTER_LINE)
+await win.mouse.click(...(await at(500, 400))); await wait(300)
+t.ok('status: a new selection clears it', !FOOTER_LINE.test(await status()), await status())
+await win.keyboard.press('Escape'); await win.keyboard.press('Escape')
+await pickTab('Presentation')
+await win.getByLabel('Footer text').fill('z'.repeat(201)); await wait(300)
+t.match('status: shown again', await status(), FOOTER_LINE)
+await wait(10500)
+t.ok('status: after 10 s it is gone by itself', !FOOTER_LINE.test(await status()), await status())
+await win.getByLabel('Footer text').fill(''); await wait(200)
+await s.menu('addRect'); await wait(300)
+const TOOL_LINE = /Drag on the slide to draw the shape/
+t.match('status: a lasting line (the tool waiting for a drag) shows', await status(), TOOL_LINE)
+await wait(10500)
+t.match('status: …and is still there after 10 s', await status(), TOOL_LINE)
+await win.locator('main.canvas .stage-outer').focus(); await win.keyboard.press('Escape'); await wait(200)
+t.ok('status: Esc puts the tool away', !TOOL_LINE.test(await status()), await status())
+
 // ---------- C1: a crop's undo step is named "Crop"
 await select(500, 400)
 await pickTab('Media')

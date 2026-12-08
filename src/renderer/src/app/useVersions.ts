@@ -14,7 +14,7 @@ export function useVersions(c: AutosaveCtx) {
   /** Ctrl+S: keep the presentation as it is now as the next numbered version. */
   const saveVersion = (): void => {
     if (previewRef.current || !live.current.pres) return
-    if (live.current.pres.readOnly) return setStatus({ kind: 'error', text: 'This presentation is read-only here, so versions cannot be saved. Save a copy first.' })
+    if (live.current.pres.readOnly) return setStatus({ kind: 'error', text: 'This presentation is read-only here, so versions cannot be saved. Save a copy first.', lasting: true })
     commitText()
     const a = auto.current
     if (a.timer) clearTimeout(a.timer)
