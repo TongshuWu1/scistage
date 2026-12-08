@@ -339,7 +339,9 @@ export function CodeField({ value, onChange, onLeave, label, rows = 5, focusToke
       onChange={(e) => onChange(e.target.value)}
       onBlur={(e) => {
         back.current = null
-        onLeave?.(e.currentTarget.value)
+        // A blur also comes when the whole window loses focus (Alt+Tab to copy something): that is not leaving the
+        // field, which gets the focus back by itself. Only a real leave counts (audit on PR 111).
+        if (document.hasFocus()) onLeave?.(e.currentTarget.value)
       }}
       onKeyDown={(e) => {
         e.stopPropagation()

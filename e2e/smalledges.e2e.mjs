@@ -131,6 +131,19 @@ const latex0 = comps().find((c) => c.type === 'latex')?.props.latex
 const box = win.locator('.props textarea').first()
 await box.click(); await win.keyboard.press('Control+a'); await win.keyboard.press('Backspace'); await wait(300)
 t.ok('E1: an equation was added', n0 && !!eqId)
+// The window losing focus (Alt+Tab to copy a formula) is not leaving the field: the equation stays (audit on PR 111).
+// Under Xvfb there is no window manager, so a real switch to another window never makes document.hasFocus() false
+// (tried: a second BrowserWindow focused). The page is told what the browser says then instead: the window has no
+// focus, and the field gets the blur that a window switch sends.
+await win.evaluate(() => {
+  const real = Document.prototype.hasFocus
+  document.hasFocus = () => false
+  document.querySelector('.props textarea')?.blur()
+  setTimeout(() => { document.hasFocus = real }, 500)
+})
+await wait(700)
+t.ok('E1: when the window loses focus, the emptied equation stays', comps().some((c) => c.id === eqId), JSON.stringify(comps().map((c) => c.id)))
+await box.focus(); await wait(200)
 await win.keyboard.press('Tab'); await wait(400)
 t.ok('E1: leaving the emptied field removes the equation', await until(() => !comps().some((c) => c.id === eqId)), JSON.stringify(comps().map((c) => c.id)))
 await win.keyboard.press('Escape'); await win.keyboard.press('Escape')
