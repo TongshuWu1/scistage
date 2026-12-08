@@ -7,7 +7,7 @@ import { getPath, pathProblem, setPath } from './paths'
 import { allIds, ClipUse, Component, CustomClip, Deck, ModuleDef, normalizeRotation, SLIDE_LAYOUTS, type ClickTrigger, type ModuleUse, type OpenTrigger, type Slide, type Trigger } from './schema'
 import { bezierOf, clipDef, clipKind, type MotionLib, type TrackProp, type Value } from './clips'
 import { clipNameTaken, clipProblem, customClip, newClip, usesInWords, usesOfClip, usesOfEase, withKey, withoutKey } from './clipEdit'
-import { ANIMATABLE, appearsOn, changeLanes, copyMotion, dropEmptiedClicks, type MotionCopy, findObject, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
+import { ANIMATABLE, appearsOn, clickCount, changeLanes, copyMotion, dropEmptiedClicks, type MotionCopy, findObject, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
@@ -360,7 +360,7 @@ export const commands = {
       layout: z.enum(SLIDE_LAYOUTS).describe(
         LAYOUT_HELP +
           ' ' +
-          'Changes where the slide\'s title and text boxes go. Text boxes that came from a layout have a "role" (title, subtitle, body, body2): they move to their place in the new layout and keep their text and look. Missing ones are added empty. Boxes whose role the new layout lacks are removed only when empty. Objects without a role are never touched, and no text is ever deleted.'
+          'Changes where the slide\'s title and text boxes go. Text boxes that came from a layout have a "role" (title, subtitle, body, body2): they move to their place in the new layout and keep their text and look, if they still sit where a layout put them; a box moved or resized by hand keeps its place and size. Missing ones are added empty. Boxes whose role the new layout lacks are removed only when empty. Objects without a role are never touched, and no text is ever deleted.'
       )
     }),
     run(deck, p) {
@@ -730,12 +730,15 @@ export const commands = {
 
   'beats.insert': define({
     title: 'Add click',
-    params: z.object({ slideId, at: z.number().int().min(0).optional().describe('How many clicks come before the new one: 0 puts it first. Left out: after the last click.') }),
+    params: z.object({ slideId, at: z.number().int().min(0).optional().describe('How many clicks come before the new one: 0 puts it first. Left out: after the last click (counting the clicks of a text box whose paragraphs come one by one).') }),
     run(deck, p) {
-      const slide = slideOf(deck, p.slideId)
-      const at = p.at ?? slide.beats.length
-      if (at > slide.beats.length) fail(`Slide "${p.slideId}" has ${slide.beats.length} clicks, so a new one can be put at 0 to ${slide.beats.length}.`)
-      return { deck: onSlide(deck, p.slideId, (s) => insertBeat(s, at, newBeatId(s))), result: { click: at + 1 } }
+      let slide = slideOf(deck, p.slideId)
+      // The clicks the slide really has: a "one by one" list can make more than its stored clicks.
+      const count = clickCount(slide)
+      const at = p.at ?? count
+      if (at > count) fail(`Slide "${p.slideId}" has ${count} clicks, so a new one can be put at 0 to ${count}.`)
+      if (at > slide.beats.length) slide = withClicks(slide, at)
+      return { deck: onSlide(deck, p.slideId, () => insertBeat(slide, at, newBeatId(slide))), result: { click: at + 1 } }
     }
   }),
 

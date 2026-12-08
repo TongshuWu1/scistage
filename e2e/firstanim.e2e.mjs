@@ -30,6 +30,14 @@ const deck = {
         { id: 'box', name: 'Box', type: 'shape', layout: { x: 1300, y: 600, w: 300, h: 300 }, props: { fill: '#996633' } }
       ],
       beats: []
+    },
+    {
+      id: 's2',
+      components: [
+        { id: 'head', name: 'Heading', type: 'text', layout: { x: 120, y: 60, w: 1400, h: 120 }, props: { content: [p('Three points')] } },
+        { id: 'list', name: 'List', type: 'text', layout: { x: 200, y: 300, w: 900, h: 400 }, props: { reveal: 'paragraphs', content: [p('One'), p('Two'), p('Three')] } }
+      ],
+      beats: [{ id: 'k1', items: [{ id: 'list-in', target: 'list', clip: 'appear', at: 0 }] }]
     }
   ]
 }
@@ -37,7 +45,7 @@ const dir = join(library, 'First')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, 'First.scistage')
 writeFileSync(file, JSON.stringify(deck))
-const slide = () => JSON.parse(readFileSync(file, 'utf8')).slides[0]
+const slide = (i = 0) => JSON.parse(readFileSync(file, 'utf8')).slides[i]
 const saved = (fn) => until(async () => fn(slide()))
 
 const s = await launchApp({}, { library, home: true, args: [file] })
@@ -91,6 +99,22 @@ t.match('the status line names what stayed', await s.status(), /Box appears on c
 await win.locator('.object-row', { hasText: 'Box' }).click()
 await add()
 t.ok('Box already comes in on click 1: Add click makes an empty click 2', await saved((sl) => sl.beats.length === 2 && sl.beats[1].items.length === 0))
+
+// R1: a list whose three bullets come one by one takes clicks 1 to 3; the new click is 4, then 5.
+await win.getByRole('tab', { name: 'Slides' }).click()
+await win.locator('.thumb').nth(1).click()
+await at(100, 1000)
+t.equal('the strip shows the 3 clicks of the list', await win.locator('.step-chip[data-click]').count(), 4)
+await add()
+t.ok('nothing selected: Add click makes click 4, after the bullets', await until(async () => (await win.locator('.step-chip.selected').getAttribute('data-click')) === '4'))
+await win.locator('.step-chip[data-click="0"]').click()
+await at(400, 120)
+await win.getByRole('tab', { name: 'Animation', exact: true }).click()
+const opts2 = await win.getByRole('combobox', { name: 'Appears' }).locator('option').allInnerTexts()
+t.ok('Appears offers "On a new click (5)"', opts2.includes('On click 4') && opts2.includes('On a new click (5)'), JSON.stringify(opts2))
+await add()
+t.ok('the heading selected: it appears on click 5', await until(async () => { const sl = slide(1); return sl.beats.length === 5 && sl.beats[4].items.map((i) => i.target).join() === 'head' }))
+t.match('and the status line says click 5', await s.status(), /Heading appears on click 5\./)
 
 t.equal('no errors', s.errors, [])
 await s.close()

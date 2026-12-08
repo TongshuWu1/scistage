@@ -71,6 +71,10 @@ export function placeholdersOf(layout: SlideLayout, canvas: Canvas = FULL): Plac
   }))
 }
 
+/** Is box `b` at slot `a`, within 1 px (rounding, a nudge back)? A box whose height follows its text is compared without its height. */
+const atSlot = (a: Placeholder['box'], b: Placeholder['box'], grows: boolean): boolean =>
+  Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1 && Math.abs(a.w - b.w) <= 1 && (grows || Math.abs(a.h - b.h) <= 1)
+
 /** The look a layout gives one of its parts. */
 function styleOf(p: Placeholder): Pick<TextBox['props'], 'fontSize' | 'bold' | 'weight' | 'font' | 'color' | 'align' | 'valign'> {
   return {
@@ -115,14 +119,16 @@ export function layoutComponents(layout: SlideLayout, idFor: (prefix: string) =>
 }
 
 /**
- * Change a slide's layout. Text is never deleted:
- * - a text box that has a part of the new layout moves to that part's place and keeps its text. If its look is
- *   still one that a layout gives that part (size, bold, weight, font, colour, alignment all untouched), it takes the new
- *   layout's look for that part; once the person changed any of them, the box keeps its own look;
+ * Change a slide's layout (W17.1). Only the slide's layout parts move; text is never deleted:
+ * - a text box that has a part of the new layout moves to that part's place, but only if it still sits where some
+ *   layout put it (its box is that part's place in a layout). A box moved or resized by hand keeps its place. If its
+ *   look is still one that a layout gives that part (size, bold, weight, font, colour, alignment all untouched), it
+ *   takes the new layout's look for that part; once the person changed any of them, the box keeps its own look;
  * - parts the slide lacks are added as empty boxes;
  * - boxes whose part the new layout lacks are removed when empty, and stay where they are when they hold text;
  * - objects that have no part are not touched. Parts are never guessed from where a box is or how it looks.
- * When two boxes have the same part (after a copy), the first one is the part and the other is left alone.
+ * So A, then B, then A gives A's places back, and Blank moves nothing. When two boxes have the same part (after a
+ * copy), the first one is the part and the other is left alone.
  */
 export function applyLayout(slide: Slide, layout: SlideLayout, idFor: (prefix: string) => string, canvas: Canvas = FULL): Slide {
   const wanted = placeholdersOf(layout, canvas)
@@ -132,14 +138,20 @@ export function applyLayout(slide: Slide, layout: SlideLayout, idFor: (prefix: s
   // Every look a layout gives a part. A box counts as untouched when its look is one of them: not only the
   // look of the slide's last layout, because a box may have sat out a layout that had no place for it.
   // Titles made before titles were semibold had bold: true and no weight; that look counts as a layout's too.
-  const known = LAYOUTS.flatMap((l) => placeholdersOf(l.id, canvas)).flatMap((p) => (p.heading ? [styleOf(p), { ...styleOf(p), bold: true, weight: undefined }] : [styleOf(p)]).map((look) => ({ role: p.role, look })))
+  const slots = LAYOUTS.flatMap((l) => placeholdersOf(l.id, canvas))
+  const known = slots.flatMap((p) => (p.heading ? [styleOf(p), { ...styleOf(p), bold: true, weight: undefined }] : [styleOf(p)]).map((look) => ({ role: p.role, look })))
   const kept = slide.components.flatMap((c): Component[] => {
     if (c.type !== 'text' || !c.role) return [c]
     const place = wanted.find((p) => p.role === c.role)
     if (place) {
       if (owner.get(c.role) !== c.id) return [c]
       const untouched = known.some((p) => p.role === c.role && Object.entries(p.look).every(([k, v]) => c.props[k as keyof TextBox['props']] === v))
-      return [{ ...c, layout: { ...place.box }, props: untouched ? { ...c.props, ...styleOf(place) } : c.props }]
+      // Where some layout put this part: anywhere else, the person placed it, and it stays.
+      const grows = c.props.autofit === 'grow'
+      const placed = slots.some((p) => p.role === c.role && atSlot(p.box, c.layout, grows))
+      // A box whose height follows its text keeps its height: the text sets it again when it is next drawn or edited.
+      const box = !placed ? c.layout : grows ? { ...place.box, h: c.layout.h } : { ...place.box }
+      return [{ ...c, layout: box, props: untouched ? { ...c.props, ...styleOf(place) } : c.props }]
     }
     return isEmpty(c.props.content) ? [] : [c]
   })

@@ -486,6 +486,10 @@ export function HtmlEditLayer({ host, stage, scale, slide, editing, height }: { 
       if (editing.editingId && e.composedPath().some((n) => n instanceof Element && n.hasAttribute('data-ss-editing'))) return
       const p = pickAt(e, level, slide)
       if (p.kind === 'none') return
+      // preventDefault below also stops the mousedown that would move the focus: give the keys to the slide area,
+      // as a press on any other object does (arrows, Delete and Ctrl+D then act on it, not on the slide list).
+      const area = host.closest<HTMLElement>('.stage-outer')
+      if (area && document.activeElement !== area) area.focus({ preventScroll: true })
       if (p.kind === 'level') {
         // A click on the group's own background: one level up, with the group selected, as with groups.
         const up = findInTree(slide.components, level!)?.ancestors.at(-1)?.id ?? null

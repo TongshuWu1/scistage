@@ -19,11 +19,15 @@ export const MissingMediaContext = createContext<ReadonlySet<string>>(new Set())
 /** Told when a picture or video fails to load, so the editor can offer Relink… for it. */
 export const ReportMissingContext = createContext<((src: string) => void) | null>(null)
 
+/** Those of the missing files that are on disk all the same: their contents cannot be read (W9.5). */
+export const UnreadableMediaContext = createContext<ReadonlySet<string>>(new Set())
+
 function Missing({ what, src }: { what: string; src: string }): React.JSX.Element {
+  const unreadable = useContext(UnreadableMediaContext).has(src)
   return (
     <div className="media-missing">
       <span>
-        Missing {what}
+        {unreadable ? `This ${what === 'image' ? 'picture' : what} cannot be read` : `Missing ${what}`}
         <br />
         {fileLabel(src)}
       </span>

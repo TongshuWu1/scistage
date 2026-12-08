@@ -169,3 +169,58 @@ describe('layout commands', () => {
     expect(slideTitle(blankDeck().slides[0]!)).toBeNull()
   })
 })
+
+describe('W17.1: only boxes still where a layout put them move (audit L1)', () => {
+  const strip = (s: Slide) => ({ ...s, layout: null, components: s.components.map((c) => (c.type === 'text' && c.role && c.props.content.length === 0 ? { ...c, id: '(empty)' } : c)) })
+  const through = (s: Slide, layouts: (typeof SLIDE_LAYOUTS)[number][]): Slide => layouts.reduce((x, l) => applyLayout(x, l, idFor), s)
+
+  it('the sample\'s slide 2 through Two columns, Section header, Blank and back is as it was', () => {
+    const start = sampleDeck.slides[1]!
+    const end = through(start, ['two', 'section', 'blank', 'content'])
+    expect(end.layout).toBe('content')
+    // The sample's title predates semibold titles (bold, no weight): a layout gives it today's look, as it always did.
+    const semibold = (s: Slide): Slide => ({ ...s, components: s.components.map((c) => (c.id === 'text-4' && c.type === 'text' ? { ...c, props: { ...c.props, bold: false, weight: 600 } } : c)) })
+    expect(strip(end)).toEqual(strip(semibold(start)))
+    // On the way, the one-line body (sized by hand) and the objects without a part never moved.
+    for (const l of ['two', 'section', 'blank', 'titleOnly', 'title'] as const) {
+      const mid = applyLayout(start, l, idFor)
+      for (const c of start.components) if (!(c.type === 'text' && c.role === 'title')) expect([l, ((k) => (k && 'layout' in k ? k.layout : 'removed'))(mid.components.find((k) => k.id === c.id))]).toEqual([l, 'layout' in c ? c.layout : undefined])
+    }
+  })
+  it('a slide made from Title and content, with text in both boxes, goes through every layout and back to its exact places', () => {
+    const s = write(write(slideWith('content'), 'title', 'Results'), 'body', 'Three findings')
+    for (const l of SLIDE_LAYOUTS) {
+      const back = through(s, [l, 'content'])
+      expect([l, byRole(back, 'title')!.layout, byRole(back, 'body')!.layout]).toEqual([l, byRole(s, 'title')!.layout, byRole(s, 'body')!.layout])
+    }
+    expect(strip(through(s, [...SLIDE_LAYOUTS, 'content']))).toEqual(strip(s))
+  })
+  it('a body resized by hand survives every layout; within 1 px still counts as the layout\'s place', () => {
+    const s = write(write(slideWith('content'), 'title', 'Results'), 'body', 'Three findings')
+    const hand = { ...s, components: s.components.map((c) => (c.type === 'text' && c.role === 'body' ? { ...c, layout: { x: 120, y: 240, w: 900, h: 300 } } : c)) }
+    for (const l of SLIDE_LAYOUTS) expect([l, byRole(applyLayout(hand, l, idFor), 'body')!.layout]).toEqual([l, { x: 120, y: 240, w: 900, h: 300 }])
+    const nudged = { ...s, components: s.components.map((c) => (c.type === 'text' && c.role === 'body' ? { ...c, layout: { x: 121, y: 239, w: 1680, h: 700 } } : c)) }
+    expect(byRole(applyLayout(nudged, 'two', idFor), 'body')!.layout).toEqual({ x: 120, y: 240, w: 810, h: 700 })
+  })
+  it('a box whose height follows its text is placed by x, y and width, and keeps its height', () => {
+    const s = write(slideWith('content'), 'body', 'Findings')
+    const grow = { ...s, components: s.components.map((c) => (c.type === 'text' && c.role === 'body' ? { ...c, layout: { ...c.layout, h: 180 }, props: { ...c.props, autofit: 'grow' as const } } : c)) }
+    expect(byRole(applyLayout(grow, 'two', idFor), 'body')!.layout).toEqual({ x: 120, y: 240, w: 810, h: 180 })
+  })
+  it('by command: one step, the same rules', () => {
+    const r = runCommand(sampleDeck, 'slides.setLayout', { slideId: 'slide-2', layout: 'two' })
+    if (!r.ok) throw new Error(r.error)
+    const text5 = (d: Deck) => d.slides[1]!.components.find((c) => c.id === 'text-5')
+    expect(text5(r.deck)).toEqual(text5(sampleDeck))
+  })
+  it('every part box of the sample is on its slot, except the three placed by hand on purpose', () => {
+    const off: string[] = []
+    for (const s of sampleDeck.slides)
+      for (const c of texts(s)) {
+        if (!c.role) continue
+        const slot = placeholdersOf(s.layout!, sampleDeck.canvas).find((p) => p.role === c.role)
+        if (!slot || JSON.stringify(slot.box) !== JSON.stringify(c.layout)) off.push(c.id)
+      }
+    expect(off).toEqual(['text-2', 'text-5', 'text-8'])
+  })
+})

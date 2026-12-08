@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { appearsOn, badgeOf, leavesOn } from '@core/motion'
+import { appearsOn, badgeOf, clickCount, leavesOn } from '@core/motion'
 import { clipTitle } from '@core/timeline'
 import { StepStrip } from '../../components/StepStrip'
 import { Timeline } from '../../components/Timeline'
@@ -290,7 +290,8 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
           }
           onAdd={() => {
             // W18.5: with objects selected that are there from the start, the new click is where they appear.
-            const n = realSlide.beats.length + 1
+            // After the last click the slide really has (a "one by one" list makes clicks of its own).
+            const n = clickCount(realSlide) + 1
             const top = entered === null && !shownOpen && !trigView ? selectedIds.map((id) => realSlide.components.find((o) => o.id === id)).filter((o) => o !== undefined) : []
             const fresh = top.filter((o) => appearsOn(realSlide, o.id) === 0 && leavesOn(realSlide, o.id) === null)
             const free = fresh.filter((o) => !o.locked)
