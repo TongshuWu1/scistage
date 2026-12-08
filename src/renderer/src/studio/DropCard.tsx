@@ -48,9 +48,22 @@ export function DropCard({ deck, slide, draft, selectedIds, onChange, onApply, o
     onChange({ ...d, slots: { ...d.slots, [d.picking]: slot.many ? [...selectedIds] : [selectedIds[0]!] }, picking: slot.many ? d.picking : null, error: null })
   }, [selectedIds, slot, onChange])
 
-  // Esc: stops picking first, else Cancel. Caught before the slide's own Esc (which would clear the selection).
+  // While the card is open it owns the keyboard (audit Q1 on PR 102): Delete, Backspace, the arrows, Cut and
+  // Duplicate do nothing to the slide; in a field of the card they keep their own meaning. Esc stops picking
+  // first, else Cancel. All caught before the slide's own keys.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      const inField = e.target instanceof HTMLElement && card.current?.contains(e.target) === true && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')
+      const mod = e.ctrlKey || e.metaKey
+      const slideKey = ['Delete', 'Backspace', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) || (mod && ['x', 'd', 'X', 'D'].includes(e.key))
+      if (slideKey) {
+        if (inField) return
+        // The card's own buttons keep Left/Right (a choice of words) only inside the card.
+        if (card.current?.contains(e.target as Node) && e.key.startsWith('Arrow')) return
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()

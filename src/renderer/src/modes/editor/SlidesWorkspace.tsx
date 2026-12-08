@@ -35,10 +35,17 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
     setOwnClip, setPlayingClick, setSelectedIds, setStatus, setTrig, showAll, showPage, showTrigger, shownOpen, slide, slideDelete, timelineOpen,
     toggleTimeline, trigView, triggerName, drop, setDrop
   } = c
-  // The drop card belongs to its slide: going to another slide cancels it.
+  // The drop card belongs to its slide: going to another slide cancels it. So does its object going away
+  // (deleted from a menu, or by Claude), with a line that says why.
   useEffect(() => {
-    if (drop && drop.slideId !== realSlide.id) setDrop(null)
-  }, [drop, realSlide.id, setDrop])
+    if (!drop) return
+    if (drop.slideId !== realSlide.id) return setDrop(null)
+    const gone = [...new Set([...(drop.anchor ? [drop.anchor] : []), ...Object.values(drop.slots).flat()])].filter((id) => !realSlide.components.some((o) => o.id === id))
+    if (gone.length > 0) {
+      setDrop(null)
+      setStatus({ kind: 'info', text: `The card closed: ${gone.length === 1 ? 'its object was' : 'some of its objects were'} deleted.` })
+    }
+  }, [drop, realSlide, setDrop, setStatus])
   /** A card of the Animations tab dropped at a point of the slide: on the object there, if any (spec A4b). */
   const dropBlock = (data: string, at: { object: string | null; click: number | 'new' | null }): void => {
     try {

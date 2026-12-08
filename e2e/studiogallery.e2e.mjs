@@ -89,6 +89,23 @@ await win.keyboard.press('Escape')
 t.ok('Esc cancels: the card goes, nothing written', (await until(async () => !(await card$.isVisible()))) && (slide().uses ?? []).length === 0)
 t.ok('focus went back out of the card', await win.evaluate(() => !document.activeElement?.closest('.drop-card')))
 
+// The card owns the keyboard (audit Q1): Delete and arrows do nothing to the slide while it is open.
+await win.locator('.anim-card[data-block="focus"]').dragTo(win.locator('main.canvas .comp[data-id="boat"]'))
+await until(() => card$.isVisible())
+await at(1550, 800)
+const gameAt = slide().components.find((c) => c.id === 'game').layout.x
+await win.keyboard.press('Delete')
+await win.keyboard.press('ArrowRight')
+await win.waitForTimeout(400)
+t.ok('Delete and Right with the card open: nothing deleted or moved, the card stays', slide().components.some((c) => c.id === 'boat') && slide().components.some((c) => c.id === 'game') && slide().components.find((c) => c.id === 'game').layout.x === gameAt && (await card$.isVisible()))
+// Its object deleted another way (the Edit menu): the card closes and says why.
+await at(960, 400)
+await s.menu('delete')
+t.ok('its object deleted from the menu: the card closes', await until(async () => !(await card$.isVisible())))
+t.match('and the status line says why', await s.status(), /The card closed: its object was deleted\./)
+await win.keyboard.press('Control+z')
+t.ok('undo brings the object back', await saved((sl) => sl.components.some((c) => c.id === 'boat')))
+
 // Again, untick Card: game, Apply.
 await win.locator('.anim-card[data-block="focus"]').dragTo(win.locator('main.canvas .comp[data-id="boat"]'))
 await until(() => card$.isVisible())
