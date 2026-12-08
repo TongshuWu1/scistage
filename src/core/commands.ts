@@ -145,6 +145,10 @@ function triggerOf(slide: Slide, triggerId: string): Trigger {
 }
 
 /** New items with ids the slide does not use yet. */
+/** An animation as a command gives it: no id (one is made) and no `use`, which only a module's expansion writes (spec A4 M10). */
+const HandItem = ClipUse.omit({ id: true, use: true })
+const USE_BY_HAND = "An animation's use is set by the module that made it and cannot be changed by hand."
+
 function namedItems(slide: Slide, items: Omit<ClipUse, 'id'>[], taken: string[], lib: MotionLib): ClipUse[] {
   const out: ClipUse[] = []
   for (const item of items) {
@@ -464,7 +468,7 @@ export const commands = {
     params: z.object({
       slideId,
       click: z.union([click, z.literal('new')]).describe('The click the animation plays on (1 = the first), or "new" for a new click after the last one.'),
-      item: ClipUse.omit({ id: true }).describe(MOTION_HELP),
+      item: HandItem.describe(MOTION_HELP),
       index: z.number().int().min(0).optional().describe("The place in the click's list, counted from 0. Left out: at the end.")
     }),
     run(deck, p) {
@@ -496,6 +500,7 @@ export const commands = {
       const merged: Record<string, unknown> = { ...old }
       for (const [k, v] of Object.entries(p.patch)) {
         if (k === 'id' || k === 'target') fail(`An animation's ${k} cannot be changed. Remove it and add a new one.`)
+        if (k === 'use') fail(USE_BY_HAND)
         if (v === null || v === undefined) delete merged[k]
         else merged[k] = v
       }
@@ -601,7 +606,7 @@ export const commands = {
     params: z.object({
       slideId,
       loop: z.union([z.boolean(), z.number().int().min(1).max(1000)]).optional().describe('false = once (the default), true = forever, a number = that many times. A loop may hold only emphasis and change clips.'),
-      items: z.array(ClipUse.omit({ id: true })).optional().describe(`The animations, played when the slide opens. [] removes it. Left out: keep them. ${TRIGGER_ITEM_HELP}`)
+      items: z.array(HandItem).optional().describe(`The animations, played when the slide opens. [] removes it. Left out: keep them. ${TRIGGER_ITEM_HELP}`)
     }),
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
@@ -619,7 +624,7 @@ export const commands = {
       slideId,
       objectId: id.describe('The object that is clicked in the show (a top-level object, a group counting as one; in an imported HTML slide, an object at any depth).'),
       mode: z.enum(['toggle', 'replay']).nullable().describe('toggle = the first click plays the animations, the next plays them back ("opens and closes"); replay = every click plays them from the start; null removes it.'),
-      items: z.array(ClipUse.omit({ id: true })).optional().describe(`The animations. They may target any object of the slide, the clicked one too. Left out: keep them, or for a new one, the clicked object pulses (replay) or a short change on it (toggle). ${TRIGGER_ITEM_HELP}`)
+      items: z.array(HandItem).optional().describe(`The animations. They may target any object of the slide, the clicked one too. Left out: keep them, or for a new one, the clicked object pulses (replay) or a short change on it (toggle). ${TRIGGER_ITEM_HELP}`)
     }),
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
@@ -639,7 +644,7 @@ export const commands = {
     params: z.object({
       slideId,
       trigger: id.describe('The id of the trigger (from get_slide: triggers[].id).'),
-      item: ClipUse.omit({ id: true }).describe(TRIGGER_ITEM_HELP),
+      item: HandItem.describe(TRIGGER_ITEM_HELP),
       index: z.number().int().min(0).optional().describe("The place in the trigger's list, counted from 0. Left out: at the end.")
     }),
     run(deck, p) {
@@ -667,6 +672,7 @@ export const commands = {
       const merged: Record<string, unknown> = { ...old }
       for (const [k, v] of Object.entries(p.patch)) {
         if (k === 'id' || k === 'target') fail(`An animation's ${k} cannot be changed. Remove it and add a new one.`)
+        if (k === 'use') fail(USE_BY_HAND)
         if (v === null || v === undefined) delete merged[k]
         else merged[k] = v
       }

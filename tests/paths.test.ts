@@ -56,6 +56,8 @@ describe('property paths', () => {
     // No place to put it: a text colour has nothing inside it, a line has no props.fill parent problem but a group has no props at all.
     expect(setPath(rect, 'props.fill.deeper', 1)).toBeNull()
     expect(setPath(group, 'props.fill', '#000000')).toBeNull()
+    // Except its opacity (format 11): a group without props gets them.
+    expect(setPath(group, 'props.opacity', 0.5)).toMatchObject({ props: { arrange: 'free', opacity: 0.5 } })
     expect(setPath(rect, 'layout.x', 'left')).toBeNull()
     expect(setPath(rect, 'layout.x', Number.NaN)).toBeNull()
   })

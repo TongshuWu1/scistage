@@ -63,6 +63,8 @@ export function setPath(c: Component, path: string, value: unknown): Component |
     const box: Layout = { ...boundsOf(c), [parts[1] as LayoutKey]: value }
     return setBounds(c, box)
   }
+  // A group stored without props (free placement) gets them when its opacity is set (format 11).
+  if (path === 'props.opacity' && c.type === 'group' && !c.props) return setIn({ ...c, props: { arrange: 'free' } } as unknown as Record<string, unknown>, parts, value) as Component | null
   if (parts[0] === 'props' && !('props' in c)) return null
   // A line is turned by moving its ends.
   if (parts[0] === 'rotation' && c.type === 'line') return null
