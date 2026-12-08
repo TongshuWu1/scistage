@@ -26,6 +26,7 @@ export function usePresentKeys(active: boolean, send: Send, app = true): string 
     // :focus-visible as soon as a key is pressed on it, so that cannot tell.)
     let keys = false
     let byKeys = false
+    // Leaving the window counts as a click too: the focus that comes back on return is neither Tab nor a key.
     const onPointer = (): void => {
       keys = false
     }
@@ -56,7 +57,9 @@ export function usePresentKeys(active: boolean, send: Send, app = true): string 
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('pointerdown', onPointer, true)
     window.addEventListener('focusin', onFocus, true)
+    window.addEventListener('blur', onPointer)
     return () => {
+      window.removeEventListener('blur', onPointer)
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('pointerdown', onPointer, true)
       window.removeEventListener('focusin', onFocus, true)

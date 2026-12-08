@@ -150,6 +150,15 @@ await pv.keyboard.press('Tab')
 await bar('Reset timer').click()
 await pv.keyboard.press('Space')
 t.ok('C1: after a mouse click on a bar button, Space still moves the show on', await until(async () => JSON.stringify(await at()) === '[2,0]'))
+// Audit H2: Previous clicked with the mouse, a key pressed, the window left and come back to (focus returns to the
+// button): Space moves the show forward, it does not press Previous.
+await bar('◀ Previous').click(); await until(async () => JSON.stringify(await at()) === '[1,1]')
+await pv.keyboard.press('ArrowRight'); await until(async () => JSON.stringify(await at()) === '[2,0]')
+await pv.evaluate(() => { const b = document.activeElement; window.dispatchEvent(new Event('blur')); b.blur(); b.focus() })
+t.equal('H2: focus came back to the clicked Previous button', await pv.evaluate(() => document.activeElement?.textContent), '◀ Previous')
+await pv.keyboard.press('Space')
+t.ok('H2: after leaving the window and coming back, Space moves the show forward, not back', await until(async () => JSON.stringify(await at()) === '[3,0]'))
+await pv.keyboard.press('ArrowLeft'); await until(async () => JSON.stringify(await at()) === '[2,0]')
 
 // ---------- C8: N and P, and "?"
 await pv.keyboard.press('p')
@@ -169,6 +178,10 @@ t.equal('C8: keys do not move the show while the list is open', await at(), [2, 
 for (let i = 0; i < 3; i++) await pv.keyboard.press('Tab')
 await pv.keyboard.press('Shift+Tab')
 t.ok('C8: Tab stays on the list (modal)', await pv.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Slide show keys'))
+await pv.keyboard.press('Escape')
+t.ok('H1: ? Tab Esc closes the list and the show goes on', await until(async () => (await keys.count()) === 0) && (await win.locator('.presenter.audience').count()) === 1 && !pv.isClosed())
+t.equal('C8: after it closes, the focus is back where it was', await pv.evaluate(() => document.activeElement?.textContent ?? document.activeElement?.tagName), focusedBefore)
+await pv.keyboard.press('Shift+?'); await until(async () => (await keys.count()) === 1)
 await pv.keyboard.press('Escape')
 t.ok('C8: Esc closes the list, not the show', await until(async () => (await keys.count()) === 0) && (await win.locator('.presenter.audience').count()) === 1)
 t.equal('C8: after it closes, the focus is back where it was', await pv.evaluate(() => document.activeElement?.textContent ?? document.activeElement?.tagName), focusedBefore)
