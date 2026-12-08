@@ -9,7 +9,7 @@
 .step-chip:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .step-dots { display: inline-flex; align-items: center; gap: 2px; }
 .step-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .7; }
-.step-dots b { font-size: 9px; line-height: 1; font-weight: 700; opacity: .7; }
+.step-dots b { font-size: 11px; line-height: 1; font-weight: 700; opacity: .7; }
 .step-strip .step-add { flex: none; }
 .step-space { flex: 1; min-width: 0; }
 .step-strip .step-play { height: 26px; flex: none; }
@@ -49,6 +49,6 @@
 .mode-banner .mode-name, .mode-banner .mode-back { flex: none; }
 .stage > .mode-banner.over-handle { bottom: calc(100% + 36px * var(--inv)); }
 .mode-banner .mode-says { font-weight: 500; opacity: .85; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mode-banner .mode-back { height: 16px; padding: 0 6px; border: 0; border-radius: 3px; background: var(--on-accent); color: var(--accent-soft); font: 600 10.5px var(--font-ui); cursor: pointer; }
+.mode-banner .mode-back { height: 16px; padding: 0 6px; border: 0; border-radius: 3px; background: var(--on-accent); color: var(--accent-soft); font: 600 11px var(--font-ui); cursor: pointer; }
 .mode-banner .mode-back:focus-visible { outline: 2px solid var(--on-accent); outline-offset: 1px; }
 .canvas-stage.at-trigger .mode-banner .mode-back { background: var(--trigger-bg); color: var(--trigger-border); }
