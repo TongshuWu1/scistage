@@ -300,8 +300,9 @@ export function useMenus(c: EditCtx) {
 
       const handled = ((): boolean => {
         if (!sc) {
-          // Typing on a selected shape starts writing its text, as in PowerPoint.
-          if (!typing && onSelection && s.selected?.type === 'shape' && !ctrl && !e.altKey && e.key.length === 1) return s.startEdit(s.selected.id, e.key), true
+          // Typing on a selected shape or text box starts writing its text, as in PowerPoint (W18.1): the letter is the
+          // first letter of an empty box, or goes at the end of the words already there. Never lost.
+          if (!typing && onSelection && (s.selected?.type === 'shape' || s.selected?.type === 'text') && !ctrl && !e.altKey && e.key.length === 1) return s.startEdit(s.selected.id, e.key), true
           return false
         }
         // Ctrl+V is left to the browser, which then sends a paste event: only that event carries files copied in Explorer. See onPaste.

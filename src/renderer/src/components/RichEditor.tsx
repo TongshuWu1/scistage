@@ -11,6 +11,7 @@ import {
   everyRunHas,
   fromDoc,
   fromPastedDom,
+  emptyContent,
   isEmpty,
   listNumbers,
   setOnEveryRun,
@@ -411,7 +412,7 @@ export function RichEditor(props: {
       if (bold) out = clearMark(out, 'bold')
       if (italic) out = clearMark(out, 'italic')
       const rt = boxRef.current?.querySelector<HTMLElement>('.rt')
-      return { content: empty ? [] : out, bold, italic, height: rt ? rt.scrollHeight : 0 }
+      return { content: empty ? emptyContent(out) : out, bold, italic, height: rt ? rt.scrollHeight : 0 }
     }
     const commit = (): void => {
       if (done) return
