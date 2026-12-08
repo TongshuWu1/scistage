@@ -20,7 +20,7 @@ import {
   type RichText
 } from '@core/richtext'
 import { CLEAN_LIGHT, FontChoice, type Theme } from '@core/theme'
-import { takeEditPoint } from './editPoint'
+import { editPoint } from './editPoint'
 import { fitText, justifyOf, paddingCss, paragraphAttrs, rootStyle, runStyle, styleString, type TextBox } from './RichText'
 
 // ---- the editor's document: our paragraphs and runs, nothing else ----------------
@@ -408,7 +408,7 @@ export function RichEditor(props: { content: RichText; box: TextBox; theme: Them
     }
     // A double-click opened the box: the caret goes where the person clicked (by-hand trial).
     // Typing on a selected shape, or Enter, opens it at the end: those first characters are text too.
-    const clicked = p.seed ? null : takeEditPoint()
+    const clicked = p.seed ? null : editPoint()
     if (clicked) fit()
     const at = clicked ? editor.view.posAtCoords({ left: clicked.x, top: clicked.y }) : null
     if (at) editor.commands.focus(at.pos)
