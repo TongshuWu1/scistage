@@ -440,23 +440,23 @@ export function useEditActions(c: FileCtx) {
    * status bar says what was undone. Claude's undo and an undo inside an open text box do not come here.
    */
   // Many presses can arrive before React renders (a held Ctrl+Z sends one menu message per repeat; the closure here
-  // is the last render's). So the history, slide and group the next press starts from are kept in a ref: reset from
-  // each render, moved on by each press. The update itself only applies if nothing else changed the history since.
-  const rendered = { hist: c.hist, slideId: realSlide.id, entered }
-  const now = useRef({ rendered, latest: rendered })
-  const r0 = now.current.rendered
-  if (r0.hist !== rendered.hist || r0.slideId !== rendered.slideId || r0.entered !== rendered.entered) now.current = { rendered, latest: rendered }
+  // is the last render's). So each press starts from histRef, which every change keeps current at once (as commands
+  // do), and from the slide and group the previous press went to, kept in a ref that each render resets.
+  const rendered = { slideId: realSlide.id, entered }
+  const view = useRef({ rendered, latest: rendered })
+  if (view.current.rendered.slideId !== rendered.slideId || view.current.rendered.entered !== rendered.entered) view.current = { rendered, latest: rendered }
   const historyStep = (back: boolean): void => {
-    const from = now.current.latest
-    const before = from.hist
+    const from = view.current.latest
+    const before = c.histRef.current
     const next = back ? undo(before) : redo(before)
     if (next === before) return
     const label = back ? undoLabel(before) : redoLabel(before)
-    setHist((h) => (h === before ? next : h))
+    c.histRef.current = next
+    setHist(next)
     setEditingId(null)
     setCroppingId(null)
     const v = viewAfterStep(before.present, next.present, from.slideId, from.entered)
-    now.current.latest = { hist: next, slideId: v?.slideId ?? from.slideId, entered: v ? v.groupId : from.entered }
+    view.current.latest = v ? { slideId: v.slideId, entered: v.groupId } : from
     if (v) {
       const i = next.present.slides.findIndex((s) => s.id === v.slideId)
       if (v.jump) {
