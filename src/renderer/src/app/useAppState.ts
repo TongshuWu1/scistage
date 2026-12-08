@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type Component, type Deck } from '@core/schema'
 import { blankDeck } from '@core/sample'
 import { type PresInfo } from '@core/library'
+import { type MotionCopy } from '@core/motion'
 import { type Position } from '@core/steps'
 import { type ClipEdit, type Moment } from '../components/Timeline'
 import { initHistory, type History } from '@core/history'
@@ -15,6 +16,17 @@ import type { ImportPicked } from '../env'
 import { MINI_KEY, LEFT_TAB_KEY, TIMELINE_KEY, WHEEL_KEY, wheelUses, WHEEL_HINT } from './shared'
 import type { Status } from './shared'
 import type { LiveNow } from './useMenus'
+
+/**
+ * What Copy and Cut keep. `from` is the presentation (its folder) and slide the objects came from: a paste there
+ * puts their animations on the clicks they had; anywhere else the clicks are added after the last one.
+ */
+export interface AppClip {
+  objects: Component[]
+  from: { doc: string; slideId: string } | null
+  motion: MotionCopy[]
+  left: 'whenClicked' | 'some' | null
+}
 
 /** The window's state: what is open, panels, selection, dialogs, the show. Plain useState and refs, in their old order. */
 export function useAppState() {
@@ -150,8 +162,8 @@ export function useAppState() {
   const [hoverHand, setHoverHand] = useState<string | null>(null)
   /** A trigger playing on the editor's slide, as a preview. */
   const trigRun = useRef<{ run: TriggerRun; timer: ReturnType<typeof setTimeout> | null } | null>(null)
-  /** Objects copied inside the app, in slide coordinates. */
-  const clipboard = useRef<Component[]>([])
+  /** Objects copied inside the app, in slide coordinates, with their click animations (W12 A2). */
+  const clipboard = useRef<AppClip>({ objects: [], from: null, motion: [], left: null })
 
   /** What the long-lived listeners read: set further down (useMenus), each draw. Created here so that autosave and the file actions, which come first, can read it too. */
   const live = useRef<LiveNow>(null!)

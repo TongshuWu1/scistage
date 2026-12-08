@@ -348,3 +348,6 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .show-as { flex: 1; min-width: 0; display: flex; }
 .show-as.is-open .prop-seg button[aria-checked=true] { background: var(--trigger-bg); color: var(--trigger-text); box-shadow: inset 0 0 0 1px var(--trigger-border); }
 .prop-latex-error { margin: 4px 0 0; color: var(--warning); font: 12px/1.45 var(--font-code); overflow-wrap: anywhere; }
+/* W18.4: the equation hint's example, a piece of code to click. Not a full button: it sits in the sentence. */
+.prop-hint .prop-example { height: auto; padding: 0 4px; border: 1px solid var(--border); border-radius: 4px; background: transparent; color: var(--text); font: 12px var(--font-code); cursor: pointer; vertical-align: baseline; }
+.prop-hint .prop-example:hover:not(:disabled) { border-color: var(--accent-text); }

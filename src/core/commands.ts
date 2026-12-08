@@ -7,7 +7,7 @@ import { getPath, pathProblem, setPath } from './paths'
 import { allIds, ClipUse, Component, CustomClip, Deck, ModuleDef, normalizeRotation, SLIDE_LAYOUTS, type ClickTrigger, type ModuleUse, type OpenTrigger, type Slide, type Trigger } from './schema'
 import { bezierOf, clipDef, clipKind, type MotionLib, type TrackProp, type Value } from './clips'
 import { clipNameTaken, clipProblem, customClip, newClip, usesInWords, usesOfClip, usesOfEase, withKey, withoutKey } from './clipEdit'
-import { ANIMATABLE, appearsOn, changeLanes, findObject, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
+import { ANIMATABLE, appearsOn, changeLanes, copyMotion, dropEmptiedClicks, type MotionCopy, findObject, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
@@ -360,7 +360,7 @@ export const commands = {
       layout: z.enum(SLIDE_LAYOUTS).describe(
         LAYOUT_HELP +
           ' ' +
-          'Changes where the slide\'s title and text boxes go. Text boxes that came from a layout have a "role" (title, subtitle, body, body2): they move to their place in the new layout and keep their text and look. Missing ones are added empty. Boxes whose role the new layout lacks are removed only when empty. Objects without a role are never touched, and no text is ever deleted.'
+          'Changes where the slide\'s title and text boxes go. Text boxes that came from a layout have a "role" (title, subtitle, body, body2): they move to their place in the new layout and keep their text and look, if they still sit where a layout put them; a box moved or resized by hand keeps its place and size. Missing ones are added empty. Boxes whose role the new layout lacks are removed only when empty. Objects without a role are never touched, and no text is ever deleted.'
       )
     }),
     run(deck, p) {
@@ -432,22 +432,50 @@ export const commands = {
       groupId,
       objects: z.array(newObject).min(1),
       avoidOverlap: z.boolean().default(true).describe('Shift the new objects together, 40 px right and down at a time (at most 10 steps, staying on the slide), until none has its top-left corner on another object\'s corner or its centre within 20 px of another object\'s centre.'),
-      click: z.number().int().min(0).optional().describe('The new objects appear on this click (1 = the first click). Left out or 0: they are there when the slide opens. Not for objects inside a group.')
+      click: z.number().int().min(0).optional().describe('The new objects appear on this click (1 = the first click). Left out or 0: they are there when the slide opens. Not for objects inside a group.'),
+      motion: z
+        .object({
+          sameSlide: z.boolean(),
+          items: z.array(z.object({ beatId: id, index: z.number().int().min(0), item: ClipUse })).max(1000)
+        })
+        .optional()
+        .describe(
+          'Paste and duplicate inside SciStage: the click animations of the copied objects (each with the id and place of its click; item.target = the id the object had in "objects"). On the same slide they join their clicks; otherwise each click becomes a new one after the last. An animation the slide\'s rules refuse is left out (result.droppedMotion). With "click", only the copies that bring no click animations appear on it. Not with "groupId".'
+        )
     }),
     run(deck, p) {
       const { items } = scopeOf(deck, p.slideId, p.groupId)
+      if (p.motion && p.groupId !== undefined) fail('"motion" cannot be used together with "groupId": objects inside a group are animated through it.')
       const n = { next: 1 }
       let fresh = p.objects.map((o, i) => checked(withPlaceholderIds(withDefaults(o), n), `Object ${i + 1}`))
+      let d = 0
       if (p.avoidOverlap) {
-        const d = placementShift(items, fresh, deck.canvas)
+        d = placementShift(items, fresh, deck.canvas)
         if (d) fresh = fresh.map((c) => moveBy(c, d, d))
       }
       const make = idMaker(deck)
       fresh = fresh.map((c) => reId(c, make))
       const added = inScope(deck, p, [...items, ...fresh])
-      if (!p.click) return { deck: added, result: { ids: fresh.map((c) => c.id) } }
+      if (p.motion && p.motion.items.length > 0) {
+        const ids = new Map(p.objects.flatMap((o, i) => (typeof o['id'] === 'string' ? [[o['id'], fresh[i]!.id] as const] : [])))
+        const base = slideOf(added, p.slideId)
+        // Never refuse the paste: each animation the rules would refuse (M1, M2, S3) is left out instead.
+        const kept: MotionCopy[] = []
+        for (const copy of p.motion.items) {
+          const trial = onSlide(added, p.slideId, () => copyMotion(base, [...kept, copy], ids, p.motion!.sameSlide, d, d))
+          if (addedProblem(added, settled(added, trial)) === null) kept.push(copy)
+        }
+        const droppedMotion = p.motion.items.filter((c) => ids.has(c.item.target)).length - kept.length
+        let slide = copyMotion(base, kept, ids, p.motion.sameSlide, d, d)
+        // With "click": the copies that brought no click animations appear on it, as any new object does.
+        const animated = new Set(slide.beats.flatMap((b) => b.items.map((i) => i.target)))
+        const plain = fresh.map((c) => c.id).filter((id) => !animated.has(id))
+        if (p.click && plain.length > 0) slide = setAppears(slide, plain, p.click)
+        return { deck: onSlide(added, p.slideId, () => slide), result: { ids: fresh.map((c) => c.id), droppedMotion } }
+      }
+      if (!p.click) return { deck: added, result: { ids: fresh.map((c) => c.id), droppedMotion: 0 } }
       if (p.groupId !== undefined) fail('Objects inside a group appear with their group, so "click" cannot be used together with "groupId".')
-      return { deck: onSlide(added, p.slideId, (sl) => setAppears(sl, fresh.map((c) => c.id), p.click!)), result: { ids: fresh.map((c) => c.id) } }
+      return { deck: onSlide(added, p.slideId, (sl) => setAppears(sl, fresh.map((c) => c.id), p.click!)), result: { ids: fresh.map((c) => c.id), droppedMotion: 0 } }
     }
   }),
 
@@ -717,7 +745,10 @@ export const commands = {
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
       clickOf(slide, p.click)
-      return { deck: onSlide(deck, p.slideId, (s) => removeBeat(s, p.click - 1)), result: null }
+      const next = removeBeat(slide, p.click - 1)
+      // W12 A3: the objects that came in on it are there from the start now; the editor says so.
+      const fromStart = [...targetsOf(slide)].filter((id) => appearsOn(slide, id) === p.click && appearsOn(next, id) === 0)
+      return { deck: onSlide(deck, p.slideId, () => next), result: { fromStart } }
     }
   }),
 
@@ -1319,7 +1350,7 @@ function settled(before: Deck, after: Deck): Deck {
     const b = old.get(s.id)
     if (b === s && !allUses) return s
     // Then the uses of animation modules follow (settleUses): slots, `$others`, knobs.
-    const next = settleUses(b ? dropTriggerOrphans(oneByOneFromClick(b, settleMotion(b, s))) : s, after)
+    const next = b ? dropEmptiedClicks(b, settleUses(dropTriggerOrphans(oneByOneFromClick(b, settleMotion(b, s))), after)) : settleUses(s, after)
     if (next !== s) same = false
     return next
   })

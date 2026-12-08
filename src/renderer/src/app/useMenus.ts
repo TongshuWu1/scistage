@@ -44,7 +44,7 @@ export interface LiveNow {
   index: number
   startEdit: (id: string, seed?: string) => void
   changeItems: (changed: Component[], key?: string | null) => void
-  paste: (sources?: Component[]) => void
+  paste: () => void
   escape: () => void
   /** Autosave: write now (Claude's duplicate_presentation writes the original first). */
   flush: () => Promise<boolean>
@@ -55,7 +55,7 @@ export function useMenus(c: EditCtx) {
   const {
     alignSelected, changeItems, commitText, copySelected, deck, deleteSelected, distributeSelected, doRedo, doUndo, dockOpen, dockTab,
     drawerEnds, drawerItems, editStep, editingId, entered, execute, exportHtml, exportPrint, flush, goHome, goToSlide, groupSelected, held,
-    hist, histRef, importHtml, index, insert, insertFrom, insertSlide, items, live, newPresentation, nudge, open, openClip, paste, pasteAny,
+    hist, histRef, importHtml, index, insert, insertFrom, insertSlide, items, live, newPresentation, nudge, open, openClip, paste, duplicateSelected, pasteAny,
     pasteFromEvent, pickTool, pres, present, presenting, preview, realSlide, reorder, saveCopy, saveVersion, scopePath, selectAll, selected,
     selectedIds, selectedItems, setAiDialog, setCroppingId, setDockDot, setDockOpen, setDockTab, setEdit, setEnteredGroupId, setMenu,
     setMiniOn, setMoment, setOpenClip, setOwnClip, setSelectedId, setSelectedIds, setSheet, setStatus, setTimelineOpen, setTool, setTrig,
@@ -106,7 +106,7 @@ export function useMenus(c: EditCtx) {
     copy: textOr('copy', () => copySelected()),
     paste: textOr('paste', () => void pasteAny()),
     selectAll: textOr('selectAll', selectAll),
-    duplicate: () => paste(toSlide(selectedItems)),
+    duplicate: duplicateSelected,
     delete: textOr('delete', () => deleteSelected()),
     bringFront: () => reorder('front'),
     sendBack: () => reorder('back'),
@@ -296,8 +296,9 @@ export function useMenus(c: EditCtx) {
 
       const handled = ((): boolean => {
         if (!sc) {
-          // Typing on a selected shape starts writing its text, as in PowerPoint.
-          if (!typing && onSelection && s.selected?.type === 'shape' && !ctrl && !e.altKey && e.key.length === 1) return s.startEdit(s.selected.id, e.key), true
+          // Typing on a selected shape or text box starts writing its text, as in PowerPoint (W18.1): the letter is the
+          // first letter of an empty box, or goes at the end of the words already there. Never lost.
+          if (!typing && onSelection && (s.selected?.type === 'shape' || s.selected?.type === 'text') && !ctrl && !e.altKey && e.key.length === 1) return s.startEdit(s.selected.id, e.key), true
           return false
         }
         // Ctrl+V is left to the browser, which then sends a paste event: only that event carries files copied in Explorer. See onPaste.

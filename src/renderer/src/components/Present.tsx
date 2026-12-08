@@ -6,13 +6,14 @@ import { presentKey, type Intent, type PresentState } from '@core/present'
 import type { CodeProblem, RuntimeMessage } from '@core/deckRuntime'
 import type { PresentBroadcast } from '../env'
 import { clickables } from '@core/triggers'
+import { SHORTCUTS } from '@core/shortcuts'
 import { Stage } from './Stage'
 import { Controls, useMouseActivity, type PlayerButtons } from './Controls'
 
 type Send = (intent: Intent) => void
 
 /** Slide show keys, the same in every window. Returns the digits typed so far for "number, then Enter". */
-export function usePresentKeys(active: boolean, send: Send): string {
+export function usePresentKeys(active: boolean, send: Send, app = true): string {
   const [digits, setDigits] = useState('')
   const buffer = useRef('')
   const sendRef = useRef(send)
@@ -21,14 +22,31 @@ export function usePresentKeys(active: boolean, send: Send): string {
     if (!active) return
     buffer.current = ''
     setDigits('')
+    // Was the focused element reached with the keyboard (Tab), or by a click? (Chromium gives a clicked button
+    // :focus-visible as soon as a key is pressed on it, so that cannot tell.)
+    let keys = false
+    let byKeys = false
+    // Leaving the window counts as a click too: the focus that comes back on return is neither Tab nor a key.
+    const onPointer = (): void => {
+      keys = false
+    }
+    const onFocus = (): void => {
+      byKeys = keys
+    }
     const onKey = (e: KeyboardEvent): void => {
-      // Enter or Space on a focused control presses that control, as everywhere else.
+      keys = true
+      // Enter or Space on a focused control presses that control, as everywhere else: the show's own controls,
+      // and any button reached with the keyboard (the presenter view's bar). A button clicked with the mouse keeps
+      // the focus, but Space after that click still moves the show on.
       // composedPath also looks inside a custom skin's shadow root.
       const path = e.composedPath().filter((n): n is Element => n instanceof Element)
-      if ((e.key === 'Enter' || e.key === ' ') && !buffer.current && path.some((n) => n.localName === 'button' || n.hasAttribute('data-action')) && path.some((n) => n.hasAttribute('data-controls'))) return
+      // The presenter's key list has its own keys (Esc or ? closes it).
+      if (path.some((n) => n.hasAttribute('data-show-keys'))) return
+      const button = path.find((n) => n.localName === 'button' || n.hasAttribute('data-action'))
+      if ((e.key === 'Enter' || e.key === ' ') && !buffer.current && button && (path.some((n) => n.hasAttribute('data-controls')) || byKeys)) return
       // Enter or Space on an object with a click trigger plays it (spec A3), and does not move the show on.
       if ((e.key === 'Enter' || e.key === ' ') && !buffer.current && path.some((n) => n.hasAttribute('data-trigger') || n.hasAttribute('data-ss-trigger'))) return
-      const r = presentKey(e, buffer.current)
+      const r = presentKey(e, buffer.current, app)
       if (!r.handled) return
       e.preventDefault()
       e.stopPropagation()
@@ -37,8 +55,16 @@ export function usePresentKeys(active: boolean, send: Send): string {
       if (r.intent) sendRef.current(r.intent)
     }
     window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [active])
+    window.addEventListener('pointerdown', onPointer, true)
+    window.addEventListener('focusin', onFocus, true)
+    window.addEventListener('blur', onPointer)
+    return () => {
+      window.removeEventListener('blur', onPointer)
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('pointerdown', onPointer, true)
+      window.removeEventListener('focusin', onFocus, true)
+    }
+  }, [active, app])
   return digits
 }
 
@@ -118,6 +144,16 @@ function CodeFrame({ url, state, send, onReady, onError }: { url: string; state:
   useEffect(() => {
     if (ready) ref.current?.contentWindow?.postMessage({ type: 'ss:goto', slide: state.slide, step: state.step }, '*')
   }, [ready, state.slide, state.step])
+  // Presses made in the presenter's Now (W13) play on the deck's page; the page's own clicks it plays itself.
+  const sentPresses = useRef<{ at: string; n: number }>({ at: '', n: 0 })
+  useEffect(() => {
+    if (!ready) return
+    const at = `${state.slide}:${state.step}`
+    const list = state.presses ?? []
+    if (sentPresses.current.at !== at || list.length < sentPresses.current.n) sentPresses.current = { at, n: 0 }
+    for (let i = sentPresses.current.n; i < list.length; i++) ref.current?.contentWindow?.postMessage({ type: 'press', id: list[i] }, '*')
+    sentPresses.current.n = list.length
+  }, [ready, state.slide, state.step, state.presses])
   return <iframe ref={ref} className={'code-frame' + (ready ? ' ready' : '')} src={url} sandbox="allow-scripts" allow="autoplay; fullscreen" title="Slides" />
 }
 
@@ -162,7 +198,7 @@ export function AudienceView({ deck, state, send, digits, player, countTitle = '
         send({ type: 'prev' })
       }}
     >
-      {!codeReady && <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} fromStep={last.current.from} triggers />}
+      {!codeReady && <Stage deck={deck} slide={slide} number={state.slide + 1} step={state.step} fromStep={last.current.from} triggers presses={state.presses} onPress={(id) => send({ type: 'press', id })} />}
       {code && <CodeFrame key={code.url} url={code.url} state={state} send={send} onReady={() => setCodeReady(true)} onError={code.onError} />}
       {/* Things of the player's own, such as the notes panel: under the controls, above the slide. */}
       {children}
@@ -188,7 +224,18 @@ export function AudienceView({ deck, state, send, digits, player, countTitle = '
           Go to slide {digits} · Enter
         </div>
       )}
+      {state.end && <EndPage />}
       {state.black && <div className="blank-screen" data-blank={state.black} />}
+    </div>
+  )
+}
+
+/** Past the last click of the last slide (W13): black, as in PowerPoint. Back returns to the last slide. */
+function EndPage({ presenter = false, ratio }: { presenter?: boolean; ratio?: number }): React.JSX.Element {
+  return (
+    <div className={'show-end' + (presenter ? ' in-preview' : '')} data-theme="dark" role="status" style={ratio ? { ['--ratio' as string]: ratio } : undefined}>
+      <span>End of slide show</span>
+      {presenter && <span className="show-end-hint">Press Esc to leave</span>}
     </div>
   )
 }
@@ -257,13 +304,28 @@ export function PresenterView({ deck, state, send, digits, codeErrors = [], code
   const nextSlide = deck.slides[after.slide]!
   const steps = maxStep(slide)
   /** What the speaker can click on the audience's slide now (spec A3). */
-  const clickable = clickables(slide, state.step)
+  // A toggle pressed an odd number of times on this click is open now: pressing it closes it.
+  const pressed = (id: string): number => (state.presses ?? []).filter((x) => x === id).length
+  const clickable = clickables(slide, state.step).map((c) => (c.verb === 'opens' && pressed(c.id) % 2 === 1 ? { ...c, verb: 'closes' } : c))
+  // "?" lists the show's keys (W13).
+  const [keysOpen, setKeysOpen] = useState(false)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault()
+        setKeysOpen(true)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   return (
     <div className="presenter-view">
+      {keysOpen && <ShowKeys onClose={() => setKeysOpen(false)} />}
       <div className="pv-main">
         <div className="pv-current" title="Click for the next step" onClick={() => send({ type: 'next' })}>
           <div className="pv-label">
-            Now{steps > 0 ? ` · click ${state.step} of ${steps}` : ''}
+            Now{state.end ? ' · end of slide show' : steps > 0 ? ` · click ${state.step} of ${steps}` : ''}
             {state.black ? ` · the audience sees a ${state.black} screen` : ''}
           </div>
           <div className="pv-stage" ref={nowBox}>
@@ -274,8 +336,12 @@ export function PresenterView({ deck, state, send, digits, codeErrors = [], code
               step={state.step}
               stillVideos
               handBadges
+              triggers
+              presses={state.presses}
+              onPress={(id) => send({ type: 'press', id })}
               live={mirror.url ? <img className={'stage-live' + (mirror.paused ? ' paused' : '')} src={mirror.url} alt="" draggable={false} /> : undefined}
             />
+            {state.end && <EndPage presenter ratio={deck.canvas.width / deck.canvas.height} />}
             {mirror.paused && (
               <div className="pv-paused" role="status">
                 Preview paused: the audience&apos;s window isn&apos;t drawing
@@ -314,7 +380,7 @@ export function PresenterView({ deck, state, send, digits, codeErrors = [], code
         <button type="button" title="Next (Right arrow or Space)" onClick={() => send({ type: 'next' })}>
           Next ▶
         </button>
-        <button type="button" className={state.black === 'black' ? 'on' : ''} title="Black screen for the audience (B)" onClick={() => send({ type: 'black', value: 'black' })}>
+        <button type="button" className={state.black === 'black' ? 'on' : ''} aria-pressed={state.black === 'black'} title="Black screen for the audience (B)" onClick={() => send({ type: 'black', value: 'black' })}>
           Black screen
         </button>
         <button type="button" title="End the slide show (Esc)" onClick={() => send({ type: 'exit' })}>
@@ -328,6 +394,55 @@ export function PresenterView({ deck, state, send, digits, codeErrors = [], code
         )}
         {codeErrors.length > 0 && <CodeErrors errors={codeErrors} />}
         <span className="pv-clock">{clock(new Date(now))}</span>
+      </div>
+    </div>
+  )
+}
+
+/** The slide show's keys, over the presenter view: from the table the key handlers use. Esc, ? or a click closes it. */
+function ShowKeys({ onClose }: { onClose: () => void }): React.JSX.Element {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null
+    box.current?.focus()
+    return () => before?.focus?.()
+  }, [])
+  const rows = SHORTCUTS.filter((sc) => sc.group === 'Slide show')
+  return (
+    <div className="pv-keys-backdrop" onClick={onClose}>
+      <div
+        ref={box}
+        className="pv-keys"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Slide show keys"
+        tabIndex={-1}
+        data-show-keys=""
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' || e.key === '?') {
+            e.preventDefault()
+            e.stopPropagation()
+            onClose()
+          }
+          // Modal: nothing in it takes focus, so Tab stays on the list.
+          if (e.key === 'Tab') e.preventDefault()
+        }}
+      >
+        <div className="pv-keys-head">Slide show keys</div>
+        <dl>
+          {rows.map((sc) => (
+            <div key={sc.id} className="pv-keys-row">
+              <dt>{sc.label}</dt>
+              <dd>{sc.keys.join(', ')}</dd>
+            </div>
+          ))}
+          <div className="pv-keys-row">
+            <dt>Press a clickable object (hand) on Now</dt>
+            <dd>Click</dd>
+          </div>
+        </dl>
+        <div className="pv-keys-foot">Esc or ? closes this list</div>
       </div>
     </div>
   )
@@ -457,6 +572,11 @@ export function PresentWindow(): React.JSX.Element {
     })
     return off
   }, [])
+  // The two windows can be told apart in the taskbar and Alt+Tab (the page's own title would say only "SciStage").
+  const role = live?.role
+  useEffect(() => {
+    if (deck && role) document.title = `${deck.title} — ${role === 'audience' ? 'Slide show' : 'Presenter view'}`
+  }, [deck, role])
   if (!deck || !live) return <div className="presenter audience" />
   // An extra audience window exists only beside a presenter view (two screens): the notice is said there, never here.
   return live.role === 'audience' ? <AudienceView deck={deck} state={live.state} send={send} digits={digits} code={code} /> : <PresenterView deck={deck} state={live.state} send={send} digits={digits} codeErrors={live.codeErrors} codeNotice={hasCode(deck)} />

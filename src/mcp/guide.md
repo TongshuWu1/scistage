@@ -33,6 +33,7 @@ SciStage is a desktop editor for scientific slide presentations. You are editing
 ## Commands
 Call list_commands for the full list with parameters. The common ones:
 - `slides.add { afterSlideId?, layout }` → `{ slideId, index, placeholders }`. Layouts: "title" (title, subtitle), "content" (title, body), "two" (title, body, body2), "section", "titleOnly", "blank". `placeholders` names the empty boxes the layout added by their part, such as `{ "title": "text-12", "body": "text-13" }`, so the same batch can fill them with objects.update: `"ids": ["$1.placeholders.title"]`. Use "blank" when you place everything yourself.
+- `slides.setLayout { slideId, layout }` moves the boxes that have a part to the new layout's places, but only those still where a layout put them: a box moved or resized by hand keeps its place and size. Objects without a part never move, and no text is lost.
 - `objects.add { slideId, objects: [...] }` → `{ ids }`.
 - `objects.update { slideId, ids, patch: [{ path: "props.fontSize", value: 36 }] }`.
 - `objects.replace`, `objects.move`, `objects.delete`, `objects.align`, `objects.distribute`, `objects.group`, `slides.set { slideId, notes?, background? }`, `deck.setTheme`, `deck.set`.

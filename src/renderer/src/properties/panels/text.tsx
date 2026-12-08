@@ -1,5 +1,5 @@
 import { AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, Italic, List, ListOrdered, TextAlignCenter, TextAlignEnd, TextAlignStart } from 'lucide-react'
-import { contentAfterBoxChange, setParagraphs, sharedParagraph, toggleListAll, type RichText } from '@core/richtext'
+import { contentAfterBoxChange, setListAll, setParagraphs, sharedParagraph, type RichText } from '@core/richtext'
 import { appearsOn } from '@core/motion'
 import { sharedValue } from '@core/paths'
 import type { Component } from '@core/schema'
@@ -98,7 +98,8 @@ export const paragraphPanel: PanelDef = {
       const values = written.map((c) => sharedParagraph(c.props.content, key, fallback))
       return values.length === 0 ? fallback : values.every((v) => v !== null && v === values[0]) ? values[0]! : null
     }
-    const lists = written.map((c) => (c.props.content.every((p) => p.list === c.props.content[0]!.list) ? c.props.content[0]!.list : undefined))
+    // Empty boxes count too: an empty bulleted part is a list already (W18.2).
+    const lists = texts.map((c) => (c.props.content.length === 0 ? null : c.props.content.every((p) => p.list === c.props.content[0]!.list) ? c.props.content[0]!.list : undefined))
     const list = lists.length > 0 && lists.every((l) => l === lists[0]) ? lists[0] : undefined
     return (
       <>
@@ -130,16 +131,19 @@ export const paragraphPanel: PanelDef = {
           <Half />
         </Row>
         <Row label="List" keywords="bullets numbers numbered bulleted">
-          <ActionsField
+          {/* The whole box, also an empty one (W18.2). While the box is edited, the format bar sets the lines the caret is on. */}
+          <ChoiceField
             label="List"
-            actions={[
-              { icon: List, title: 'Bulleted list', on: list === 'bullet', disabled: written.length === 0, onClick: () => setContent(ctx, written, (c) => toggleListAll(c, 'bullet'), 'list') },
-              { icon: ListOrdered, title: 'Numbered list', on: list === 'number', disabled: written.length === 0, onClick: () => setContent(ctx, written, (c) => toggleListAll(c, 'number'), 'list') }
+            value={list === undefined ? null : list === null ? 'none' : list}
+            options={[
+              { value: 'none', label: 'None' },
+              { value: 'bullet', label: 'Bullets' },
+              { value: 'number', label: 'Numbers' }
             ]}
+            onChange={(v) => setContent(ctx, texts, (c) => setListAll(c, v === 'none' ? null : v), 'list')}
           />
-          <Half />
         </Row>
-        {written.length === 0 && <Hint>Line height, spacing and lists apply once the box has text.</Hint>}
+        {written.length === 0 && <Hint>Line height and spacing apply once the box has text.</Hint>}
         {boxes.length > 0 && !ctx.inGroup && (
           <>
             <Row label="Appear" keywords="paragraphs appear one by one bullets paragraphs reveal build click by click animation appear all at once">
