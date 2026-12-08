@@ -14,7 +14,7 @@ export function sharedDialogs(c: AppCtx) {
   const offer = damaged?.version && damaged.canWrite
   const damagedDialog = damaged && (
     <Dialog
-      title={`${damaged.name} could not be opened`}
+      title={`“${damaged.name}” could not be opened`}
       className="damaged-dialog"
       onClose={() => setDamaged(null)}
       actions={
@@ -36,7 +36,7 @@ export function sharedDialogs(c: AppCtx) {
       </p>
       {damaged.version && (
         <p>
-          SciStage kept earlier versions. The newest is from {dateAndTime(damaged.version.at)} ({damaged.version.kind === 'manual' ? `V${damaged.version.n}` : 'an automatic version'}).
+          SciStage kept earlier versions. The newest is from {dateAndTime(damaged.version.at)} ({damaged.version.kind === 'manual' ? `V${damaged.version.n}` : 'an automatic version'}). Changes made after that are not in it.
         </p>
       )}
       {damaged.version && !damaged.canWrite && (

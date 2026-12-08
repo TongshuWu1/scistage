@@ -26,7 +26,7 @@ const good = readFileSync(sampleFile, 'utf8')
 await s.close()
 rmSync(join(library, 'Example presentation'), { recursive: true })
 const titled = (title) => JSON.stringify({ ...JSON.parse(good), title }, null, 2)
-const when = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+const when = (iso) => { const at = new Date(iso); return at.toLocaleString('en-US', { month: 'short', day: 'numeric', ...(at.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }), hour: 'numeric', minute: '2-digit' }) }
 
 /** A presentation folder written by hand: its file, and version files with the times they were made. */
 function make(name, fileText, versions = {}) {
@@ -56,7 +56,7 @@ const E = make('Newest is damaged too', half, {
   'a-20261202T120000.json': { text: half, at: '2026-12-02T12:00:00Z' },
   'a-20261203T120000.json': { text: wrongType, at: '2026-12-03T12:00:00Z' }
 })
-const F = make('Old format version', half, { 'v0001.json': { text: oldFormat, at: '2026-10-05T16:30:00Z' } })
+const F = make('Old format version', half, { 'v0001.json': { text: oldFormat, at: '2025-10-05T16:30:00Z' } })
 const G = make('Copy fails', half, { 'v0001.json': { text: titled('Would be brought back'), at: '2026-11-23T08:00:00Z' } })
 const H = make('Read only folder', half, { 'v0001.json': { text: titled('Cannot come back here'), at: '2026-11-24T08:00:00Z' } })
 const N = make('From the future', JSON.stringify({ ...JSON.parse(good), schemaVersion: 9999 }), { 'v0001.json': { text: titled('Older'), at: '2026-11-25T08:00:00Z' } })
@@ -81,10 +81,10 @@ t.equal('the library lists the ten presentations and no folder', [allCards.prese
 // ---------- half a file: the dialog, not the red bar
 await open(A)
 t.ok('half: a dialog opens', await until(() => dialog.isVisible()))
-t.equal('half: its title names the presentation', await title(), 'Half a file could not be opened')
+t.equal('half: its title names the presentation', await title(), '“Half a file” could not be opened')
 t.equal('half: what it says', await paragraphs(), [
   'Its file is damaged, so SciStage cannot read it. The file was not changed.',
-  `SciStage kept earlier versions. The newest is from ${when('2026-12-01T10:15:00Z')} (an automatic version).`
+  `SciStage kept earlier versions. The newest is from ${when('2026-12-01T10:15:00Z')} (an automatic version). Changes made after that are not in it.`
 ])
 t.equal('half: the buttons, the main one last', await buttons(), ['Show in folder', 'Close', 'Open that version'])
 t.ok('half: the main button is the primary one and has the focus', await dialog.getByRole('button', { name: 'Open that version' }).evaluate((b) => b.classList.contains('primary') && document.activeElement === b))
@@ -144,8 +144,8 @@ await goHome()
 
 // ---------- an empty file
 await open(B); await until(() => dialog.isVisible())
-t.equal('empty: title', await title(), 'Empty file could not be opened')
-t.equal('empty: what it says', await paragraphs(), ['Its file is damaged, so SciStage cannot read it. The file was not changed.', `SciStage kept earlier versions. The newest is from ${when('2026-11-21T08:00:00Z')} (V1).`])
+t.equal('empty: title', await title(), '“Empty file” could not be opened')
+t.equal('empty: what it says', await paragraphs(), ['Its file is damaged, so SciStage cannot read it. The file was not changed.', `SciStage kept earlier versions. The newest is from ${when('2026-11-21T08:00:00Z')} (V1). Changes made after that are not in it.`])
 await dialog.getByRole('button', { name: 'Open that version' }).click()
 t.ok('empty: V1 opens', await until(async () => (await win.locator('.deck-title').innerText()) === 'Kept', 8000))
 t.ok('empty: the empty file was kept too', readdirSync(B.damaged).length === 1 && readFileSync(join(B.damaged, readdirSync(B.damaged)[0])).length === 0)
@@ -153,7 +153,7 @@ await goHome()
 
 // ---------- a wrong type deep in a slide: the other sentence
 await open(C); await until(() => dialog.isVisible())
-t.equal('wrong type: what it says', await paragraphs(), ['Its file is not in a form this version of SciStage can read. The file was not changed.', `SciStage kept earlier versions. The newest is from ${when('2026-11-22T08:00:00Z')} (V2).`])
+t.equal('wrong type: what it says', await paragraphs(), ['Its file is not in a form this version of SciStage can read. The file was not changed.', `SciStage kept earlier versions. The newest is from ${when('2026-11-22T08:00:00Z')} (V2). Changes made after that are not in it.`])
 await dialog.locator('.save-details summary').click()
 t.match('wrong type: the technical line names the place', await dialog.locator('.save-details code').innerText(), /slides\.0\.components\.0/)
 t.ok('wrong type: nothing of that in what is read first', !/slides\.0|JSON/.test((await paragraphs()).join(' ')))
@@ -177,7 +177,7 @@ await dialog.getByRole('button', { name: 'Close' }).click()
 
 // ---------- the newest version is damaged too: the next one that opens is offered
 await open(E); await until(() => dialog.isVisible())
-t.equal('newest damaged too: the older good one is offered', (await paragraphs())[1], `SciStage kept earlier versions. The newest is from ${when('2026-11-10T12:00:00Z')} (V1).`)
+t.equal('newest damaged too: the older good one is offered', (await paragraphs())[1], `SciStage kept earlier versions. The newest is from ${when('2026-11-10T12:00:00Z')} (V1). Changes made after that are not in it.`)
 await dialog.getByRole('button', { name: 'Open that version' }).click()
 t.ok('newest damaged too: it opens', await until(async () => (await win.locator('.deck-title').innerText()) === 'The older good one', 8000))
 t.equal('newest damaged too: the damaged versions are still there', readdirSync(E.versions).filter((n) => /^a-/.test(n) && n.endsWith('.json')).sort(), ['a-20261202T120000.json', 'a-20261203T120000.json'])
@@ -185,8 +185,9 @@ await goHome()
 
 // ---------- a version in an older format counts as one that opens
 await open(F); await until(() => dialog.isVisible())
-t.equal('old format version: it is offered', (await paragraphs())[1], `SciStage kept earlier versions. The newest is from ${when('2026-10-05T16:30:00Z')} (V1).`)
+t.equal('old format version: it is offered', (await paragraphs())[1], `SciStage kept earlier versions. The newest is from ${when('2025-10-05T16:30:00Z')} (V1). Changes made after that are not in it.`)
 await dialog.getByRole('button', { name: 'Open that version' }).click()
+t.match('old format version: a date of another year carries the year', (await paragraphs())[1], /is from Oct 5, 2025, /)
 t.ok('old format version: it opens', await until(async () => (await win.locator('.deck-title').innerText()) === 'From an old format', 8000))
 t.ok('old format version: its text is on the slide', await until(async () => (await win.locator('main.canvas').innerText()).includes('AN OLD FORMAT VERSION')))
 await goHome()
@@ -226,7 +227,7 @@ await goHome()
       await open(H); await until(() => dialog.isVisible())
       t.equal('read-only: what it says', await paragraphs(), [
         'Its file is damaged, so SciStage cannot read it. The file was not changed.',
-        `SciStage kept earlier versions. The newest is from ${when('2026-11-24T08:00:00Z')} (V1).`,
+        `SciStage kept earlier versions. The newest is from ${when('2026-11-24T08:00:00Z')} (V1). Changes made after that are not in it.`,
         'This folder cannot be written to, so SciStage cannot bring that version back here. Copy the presentation’s folder to a place you can write to, and open it there.'
       ])
       t.equal('read-only: no "Open that version"', await buttons(), ['Show in folder', 'Close'])
@@ -253,7 +254,7 @@ t.ok('newer format: nothing was touched', !existsSync(N.damaged))
   writeFileSync(join(shared, 'two.scistage'), titled('Two'))
   writeFileSync(join(shared, '.scistage', 'versions', 'v0001.json'), titled('Whose is this?'))
   await s.stubOpen([join(shared, 'one.scistage')]); await s.menu('open'); await until(() => dialog.isVisible())
-  t.equal('shared folder: no version is offered', [await title(), await buttons(), (await paragraphs()).length], ['one could not be opened', ['Show in folder', 'Close'], 1])
+  t.equal('shared folder: no version is offered', [await title(), await buttons(), (await paragraphs()).length], ['“one” could not be opened', ['Show in folder', 'Close'], 1])
   await dialog.getByRole('button', { name: 'Close' }).click()
 }
 

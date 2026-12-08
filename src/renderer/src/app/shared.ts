@@ -4,8 +4,11 @@ import { type Committed } from '../components/RichEditor'
 
 export type Status = { kind: 'info' | 'error'; text: string } | null
 
-/** A day and a time for a sentence: "Dec 8, 5:14 PM". */
-export const dateAndTime = (iso: string): string => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+/** A day and a time for a sentence: "Dec 8, 5:14 PM", with the year when it is not this year ("Dec 1, 2025, 10:15 AM"). */
+export const dateAndTime = (iso: string, now: Date = new Date()): string => {
+  const at = new Date(iso)
+  return at.toLocaleString('en-US', { month: 'short', day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }), hour: 'numeric', minute: '2-digit' })
+}
 
 export const isTextField = (el: Element | null): boolean =>
   el instanceof HTMLTextAreaElement ||
