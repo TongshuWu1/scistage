@@ -1,5 +1,5 @@
 import { clipDef, clipKind, type ClipKind, type MotionLib } from './clips'
-import { ANIMATABLE, appearsOn, changedPaths, drawnByPage, findObject, freeMotionId, isVisibleAt, leavesOn, objectAt, PAGE_OWNED, parentOf, targetsOf, viewAt } from './motion'
+import { ANIMATABLE, appearsOn, changedPaths, drawnByPage, findObject, freeMotionId, isVisibleAt, keyframesFor, leavesOn, objectAt, PAGE_OWNED, parentOf, targetsOf, viewAt } from './motion'
 import { getPath, setPath } from './paths'
 import type { ClickTrigger, ClipUse, Component, OpenTrigger, Slide, Trigger } from './schema'
 
@@ -254,4 +254,46 @@ export function recordTriggerEdits(slide: Slide, s: number, triggerId: string, e
     if (!view.has(c.id) && !kept.has(c.id)) out.splice(Math.min(i, out.length), 0, c)
   })
   return { ...slide, components: out, triggers: triggersOf(slide).map((x) => (x.id === t.id ? { ...t, items } : x)) }
+}
+
+/** Two animations that drive the same properties of one object in one click or one trigger (spec A4 rule M1). */
+export interface MotionClash {
+  /** Where: "click 2", "when the slide opens" or "when <id> is clicked". */
+  where: string
+  target: string
+  /** The CSS properties both drive, such as "opacity" or "left". */
+  properties: string[]
+  /** The two animations' ids, in their list's order. */
+  items: [string, string]
+}
+
+/**
+ * Two animations that drive one property of one object in one click or one trigger (spec A4 rule M1, cleanup C3.2),
+ * at the same time or one after the other. Playback can't do either: every item runs from where the click starts
+ * to where it ends, and the later one covers the earlier (e2e/sameprop pins that). This only reports it, for
+ * check_slide; nothing is refused. Several stretches on one property are one change clip with keys.
+ */
+export function motionClashes(slide: Slide, lib: MotionLib): MotionClash[] {
+  const out: MotionClash[] = []
+  const look = (where: string, items: ClipUse[], ends: (item: ClipUse) => { from: Component | null; to: Component | null }): void => {
+    // What each item drives: "target part inside css" keys, and the CSS name of each.
+    const drives = items.map((item) => {
+      const def = clipDef(item.clip, lib)
+      const keys = new Map<string, string>()
+      if (!def) return keys
+      const { from, to } = ends(item)
+      for (const a of keyframesFor(item, def, from, to, lib)) if (a.duration > 0) keys.set(`${item.target} ${a.part} ${(a.inside ?? []).join('/')} ${a.css}`, a.css)
+      return keys
+    })
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        if (items[i]!.target !== items[j]!.target) continue
+        const shared = [...drives[i]!].filter(([key]) => drives[j]!.has(key)).map(([, css]) => css)
+        if (shared.length > 0) out.push({ where, target: items[i]!.target, properties: [...new Set(shared)], items: [items[i]!.id, items[j]!.id] })
+      }
+    }
+  }
+  slide.beats.forEach((b, i) => look(`click ${i + 1}`, b.items, (item) => ({ from: objectAt(slide, item.target, i), to: objectAt(slide, item.target, i + 1) })))
+  for (const t of triggersOf(slide)) look(isOpen(t) ? 'when the slide opens' : `when ${t.on.click} is clicked`, t.items, (item) => triggerEnds(slide, 0, item))
+  return out
 }
