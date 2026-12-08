@@ -37,6 +37,9 @@
 .about-tag { min-width: 56px; text-align: right; color: var(--text-muted); font-size: 12px; }
 .about-note { margin: 0 0 var(--sp-2); color: var(--text-muted); }
 .about-licence { padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+/* 24 px to click (UI audit K5): short names like MIT get a larger click area, drawn the same. */
+.about-licence { position: relative; }
+.about-licence::before { content: ''; position: absolute; inset: -4px -3px; }
 .about-licence:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 2px; }
 .about-text { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .about-text pre { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-sunken); color: var(--text); font: 400 12px/1.5 var(--font-code); white-space: pre-wrap; }

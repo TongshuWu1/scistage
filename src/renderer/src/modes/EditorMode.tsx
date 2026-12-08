@@ -43,8 +43,8 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     reportMissing, resolveOutside, restoreVersion, saveCopy, saveState, saveVersionAsNew, scope, scopePath, sectionAsk, selectAll, selected,
     selectedIds, selectedItems, setCroppingId, setDockDot, setDockOpen, setDockTab, setEditingId, setEditingSeed, setEnteredGroupId,
     setFlag, setHoverHand, setLayout, setMenu, setMissingBar, setPreviewId, setSectionAsk, setSelectedId, setSelectedIds, setShowPage,
-    setSkinOpen, setStageBusy, setUpdate, showMissing, showTrigger, shownOpen, skinOpen, slide, slideDelete, slideDuplicate, slideMove,
-    stageBusy, startEdit, status, toast, toggleHidden, toggleLock, tool, trigView, triggerGhostIds, ungroupSelected, update, version, wheel,
+    setSkinOpen, setStageBusy, setUndoNote, setUpdate, showMissing, showTrigger, shownOpen, skinOpen, slide, slideDelete, slideDuplicate, slideMove,
+    stageBusy, startEdit, status, toast, toggleHidden, undoNote, toggleLock, tool, trigView, triggerGhostIds, ungroupSelected, update, version, wheel,
     wheelUsed
   } = c
   // ---- editor --------------------------------------------------------------
@@ -79,7 +79,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     { label: 'Copy', icon: mi(Copy), shortcut: keyOf('copy'), disabled: !hasObject, onClick: actions.copy },
     { label: 'Paste', icon: mi(ClipboardPaste), shortcut: keyOf('paste'), onClick: () => void pasteAny() },
     { label: 'Duplicate', icon: mi(CopyPlus), shortcut: keyOf('duplicate'), disabled: !hasObject, onClick: actions.duplicate },
-    { label: allLocked ? 'Delete (locked)' : 'Delete', icon: mi(Trash2), shortcut: keyOf('delete'), danger: true, disabled: !hasObject || allLocked, onClick: deleteSelected }
+    { label: allLocked ? 'Delete (locked)' : 'Delete', icon: mi(Trash2), shortcut: keyOf('delete'), danger: true, disabled: !hasObject || allLocked, onClick: () => deleteSelected() }
   ]
   /** The rows under it: what is special about this object first, so it is nearest the pointer. */
   /** Turn each selected object around its own centre. One undo step. */
@@ -166,7 +166,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     { label: 'Duplicate', icon: CopyPlus, run: actions.duplicate },
     { label: 'Bring forward', icon: ArrowUp, run: () => reorder('forward') },
     groupSlot,
-    { label: 'Delete', icon: Trash2, danger: true, disabled: allLocked, why: 'Locked', run: deleteSelected },
+    { label: 'Delete', icon: Trash2, danger: true, disabled: allLocked, why: 'Locked', run: () => deleteSelected() },
     { label: 'Send backward', icon: ArrowDown, run: () => reorder('backward') },
     { label: 'Color', icon: Palette, colors: true, disabled: colorable.length === 0, why: 'This object has no color to change' },
     { label: 'Animate', icon: Sparkles, disabled: true, why: 'Coming with animations' }
@@ -462,11 +462,25 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
         <span>v{version}</span>
       </footer>
 
-      {toast && (
-        <Toasts>
-          <Toast>{toast}</Toast>
-        </Toasts>
-      )}
+      {/* One message region, always on the page, so screen readers read what is added to it (UI audit K6). */}
+      <Toasts>
+        {toast && <Toast>{toast}</Toast>}
+        {undoNote && (
+          <Toast>
+            {undoNote.text}{' '}
+            <Button
+              variant="outline"
+              className="toast-action"
+              onClick={() => {
+                if (hist.present === undoNote.deck) doUndo()
+                setUndoNote(null)
+              }}
+            >
+              Undo
+            </Button>
+          </Toast>
+        )}
+      </Toasts>
       {dialogs}
       {sheets}
       {aiDialogs}

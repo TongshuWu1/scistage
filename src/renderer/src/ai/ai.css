@@ -25,12 +25,13 @@
 .ai-what, .ai-hint, .ai-note { margin: 0; color: var(--text-muted); line-height: 1.5; }
 .ai-error { margin: 0; color: var(--danger); }
 .ai-way { align-self: stretch; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-sunken); }
-.ai-way.off { opacity: 0.55; }
+/* Off (AI access is off): no fading, which made the text too faint to read (UI audit K4); the title goes grey and the
+   controls that need the switch are disabled. */
+.ai-way.off h3, .ai-desktop.off h3, .ai-row.off .ai-row-head b { color: var(--text-muted); }
 .ai-way h3 { margin: 0; color: var(--text); font: 600 13px var(--font-ui); }
 .ai-way p { margin: 0; color: var(--text-muted); }
 /* Spec M3: the Claude Desktop card (look-mockups/claude-desktop-connect-m3.html) and the folded rows under it. */
 .ai-desktop { align-self: stretch; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-sunken); }
-.ai-desktop.off { opacity: 0.55; }
 .ai-desktop header { display: flex; align-items: center; gap: var(--sp-3); width: 100%; }
 .ai-desktop h3 { margin: 0; flex: 1; color: var(--text); font: 600 14px var(--font-ui); }
 .ai-desktop-icon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--r-sm); background: var(--bg-active); color: var(--text-muted); }
@@ -69,7 +70,6 @@
 .ai-chip-file small { font-size: 12px; }
 .ai-file-badge { padding: 3px 4px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--bg-app); color: var(--text); font: 600 11px var(--font-ui); letter-spacing: 0.02em; }
 .ai-row { align-self: stretch; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-sunken); }
-.ai-row.off { opacity: 0.55; }
 .ai-row-head { display: flex; align-items: center; gap: var(--sp-3); width: 100%; height: 44px; padding: 0 var(--sp-4); border: 0; background: none; color: var(--text-muted); font: 13px var(--font-ui); text-align: left; cursor: pointer; }
 .ai-row-head b { color: var(--text); font-weight: 600; }
 .ai-row-head span { flex: 1; }
