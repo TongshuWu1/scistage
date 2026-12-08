@@ -205,6 +205,23 @@ await s.close()
   t.match('presenter: the notes still list what can be clicked (spec A3)', await pv.locator('.pv-clickable').innerText(), /Clickable:/)
   t.equal("presenter Now: the slide's own objects are not drawn over the picture", await pv.locator('.pv-current .stage.live .comp').evaluateAll((els) => els.filter((e) => getComputedStyle(e).visibility === 'visible').length), 0)
   t.equal("presenter Now: the deck's page drawn by the Stage is hidden under the picture", await pv.locator('.pv-current .stage.live > :not(.stage-live):not(.comp)').evaluateAll((els) => els.filter((e) => getComputedStyle(e).opacity !== '0').length), 0)
+  // W13: a press on a hand-badged object in Now plays on the audience's page (the deck's code runs there), once.
+  const audFrame = () => p.win.frames().find((f) => f.url().startsWith('player://'))
+  const titleOpened = () => audFrame().evaluate(() => document.querySelector('[data-ss-id="title-1"]').classList.contains('opened'))
+  t.equal('presenter Now (code deck): the title starts closed', await titleOpened(), false)
+  const showAt = () => p.win.locator('.presenter').evaluate((e) => [Number(e.dataset.slide), Number(e.dataset.step)])
+  const atBefore = await showAt()
+  await pv.locator('.pv-current [data-ss-id="kicker-1"]').click()
+  t.ok("presenter Now (code deck): a press on the kicker opens the title on the audience's page", await until(titleOpened, 3000))
+  t.equal('presenter Now (code deck): …and the show did not move', await showAt(), atBefore)
+  await pv.waitForTimeout(400)
+  t.equal('presenter Now (code deck): …and stays open (played once, not twice)', await titleOpened(), true)
+  // A press on the audience's page itself is played there once (it is not sent back and played again).
+  await audFrame().locator('[data-ss-id="kicker-1"]').click()
+  t.ok("audience page (code deck): its own press closes the title", await until(async () => !(await titleOpened()), 3000))
+  await p.win.waitForTimeout(400)
+  t.equal('audience page (code deck): …once (still closed after a while)', await titleOpened(), false)
+
   // The presenter window has the focus now: move the show from there, as a speaker would.
   // Slide 1 has a click step: press until the show is on slide 2.
   for (let i = 0; i < 4 && !/2 \/ 2/.test(await pv.locator('.presenter-view').innerText()); i++) {
