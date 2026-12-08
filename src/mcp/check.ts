@@ -1,6 +1,8 @@
 import { visualBounds } from '../core/geometry'
 import type { RichText } from '../core/richtext'
 import type { Component, Deck, Layout, Slide } from '../core/schema'
+import { findObject } from '../core/motion'
+import { motionClashes } from '../core/triggers'
 import { resolveColor, type Background, type Theme } from '../core/theme'
 import { MARGIN_PX, MIN_TEXT_PX, TOP_SHARE } from './tools'
 
@@ -11,7 +13,7 @@ export { limitsInGuide, MARGIN_PX, MIN_TEXT_PX, TOP_SHARE } from './tools'
  * Pure: whether text fits its box can only be measured in a real layout, so that list comes in from outside.
  */
 
-export type ProblemKind = 'overflow' | 'offCanvas' | 'overlap' | 'smallText' | 'contrast' | 'margin' | 'topHeavy'
+export type ProblemKind = 'overflow' | 'offCanvas' | 'overlap' | 'smallText' | 'contrast' | 'margin' | 'topHeavy' | 'motionClash'
 export interface Problem {
   id: string
   kind: ProblemKind
@@ -175,8 +177,19 @@ export function checkSlide(deck: Deck, slide: Slide, overflowIds: readonly strin
     if (bottom <= height * TOP_SHARE)
       out.push({ id: content[0]!.id, kind: 'topHeavy', advice: true, message: `Everything on the slide sits in its top ${Math.round(TOP_SHARE * 100)}% and the rest is empty: spread the content out (larger text, spaceAfter between bullets, or a picture below).` })
   }
+  // Two animations on one property of an object in one click or trigger (spec A4 rule M1, cleanup C3.2): today the
+  // second covers the first and runs from where the click starts.
+  for (const k of motionClashes(slide, deck)) {
+    const c = findObject(slide.components, k.target)
+    const props = [...new Set(k.properties.map((p) => PLAIN_PROPERTY[p] ?? p))]
+    const list = props.length === 1 ? props[0]! : `${props.slice(0, -1).join(', ')} and ${props[props.length - 1]!}`
+    out.push({ id: k.target, kind: 'motionClash', message: `On ${k.where}, two animations (${k.items[0]} and ${k.items[1]}) change the ${list} of ${c ? what(c) : k.target}; only the second plays, from where the ${k.where.startsWith('click') ? 'click' : 'trigger'} starts. To change it in several stretches, use one change clip with keys; otherwise keep one.` })
+  }
   return out
 }
+
+/** A CSS property the way a person says it. */
+const PLAIN_PROPERTY: Record<string, string> = { left: 'position', top: 'position', translate: 'position', width: 'size', height: 'size', scale: 'scale', rotate: 'rotation', opacity: 'opacity', fill: 'fill colour', color: 'text colour' }
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 

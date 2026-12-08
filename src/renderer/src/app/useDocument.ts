@@ -17,7 +17,7 @@ import type { AppState } from './useAppState'
 /** The presentation as it is edited: the slide and click shown, triggers, ghosts, the AI connection, and execute(), the one way the deck changes. */
 export function useDocument(c: AppState) {
   const {
-    croppingId, edit, editingId, enteredGroupId, hist, moment, playingClick, pres, presenting, preview, previewRef, selectedIds,
+    croppingId, edit, editingId, enteredGroupId, hist, live, moment, playingClick, pres, presenting, preview, previewRef, selectedIds,
     setEnteredGroupId, setHist, setMoment, setPlayingClick, setSelectedIds, setSlideIndex, setStatus, setToast, setTrig, setUpdate,
     setVersion, slideIndex, stageBusy, timelineOpen, trig, trigRun, view
   } = c
@@ -150,6 +150,8 @@ export function useDocument(c: AppState) {
     busy: stageBusy || editingId !== null || croppingId !== null,
     presenting: presenting !== null,
     notify: (text) => setToast(text),
+    // Autosave's flush is set up after this hook (useAutosave), so it is reached through the live ref, like paste and changeItems.
+    flush: () => live.current.flush(),
     goTo: (i, ids) => {
       setSlideIndex(i)
       setEnteredGroupId(null)

@@ -46,14 +46,16 @@ export interface LiveNow {
   changeItems: (changed: Component[], key?: string | null) => void
   paste: (sources?: Component[]) => void
   escape: () => void
+  /** Autosave: write now (Claude's duplicate_presentation writes the original first). */
+  flush: () => Promise<boolean>
 }
 
 /** Menus and keyboard: the action table the main process menu calls, timeline clip edits, Esc, and the live ref the listeners read. */
 export function useMenus(c: EditCtx) {
   const {
     alignSelected, changeItems, commitText, copySelected, deck, deleteSelected, distributeSelected, doRedo, doUndo, dockOpen, dockTab,
-    drawerEnds, drawerItems, editStep, editingId, entered, execute, exportHtml, exportPrint, goHome, goToSlide, groupSelected, held, hist,
-    histRef, importHtml, index, insert, insertFrom, insertSlide, items, live, newPresentation, nudge, open, openClip, paste, pasteAny,
+    drawerEnds, drawerItems, editStep, editingId, entered, execute, exportHtml, exportPrint, flush, goHome, goToSlide, groupSelected, held,
+    hist, histRef, importHtml, index, insert, insertFrom, insertSlide, items, live, newPresentation, nudge, open, openClip, paste, pasteAny,
     pasteFromEvent, pickTool, pres, present, presenting, preview, realSlide, reorder, saveCopy, saveVersion, scopePath, selectAll, selected,
     selectedIds, selectedItems, setAiDialog, setCroppingId, setDockDot, setDockOpen, setDockTab, setEdit, setEnteredGroupId, setMenu,
     setMiniOn, setMoment, setOpenClip, setOwnClip, setSelectedId, setSelectedIds, setSheet, setStatus, setTimelineOpen, setTool, setTrig,
@@ -260,7 +262,7 @@ export function useMenus(c: EditCtx) {
     else if (editStep > 0) setEdit({ slideId: realSlide.id, click: 0 })
     else if (trigView?.kind === 'open') setTrig(null)
   }
-  const liveNow = { savedItems: scopeItems(realSlide, entered), openShortcuts: () => setSheet('shortcuts'), pasteFromEvent, toggleLock, owner: hist.owner, view, pres, editingId, entered, slideId: slide.id, presenting, showRole: show?.role ?? null, timelineOpen, editStep, toggleTimeline, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape }
+  const liveNow = { savedItems: scopeItems(realSlide, entered), openShortcuts: () => setSheet('shortcuts'), pasteFromEvent, toggleLock, owner: hist.owner, view, pres, editingId, entered, slideId: slide.id, presenting, showRole: show?.role ?? null, timelineOpen, editStep, toggleTimeline, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape, flush }
   live.current = liveNow
 
   useEffect(

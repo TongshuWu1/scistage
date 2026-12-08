@@ -104,8 +104,10 @@ describe('never overwrite what Claude has not seen', () => {
     const seen: Seen = new Map()
     const d0 = start()
     const notes = (text: string): BatchCommand => ({ id: 'slides.set', params: { slideId: 's1', notes: text } })
-    // Not read, and not empty: refused.
-    expect(staleChanges(seen, d0, run(d0, [notes('new')]))).toEqual([{ slideId: 's1', ids: [], unseen: [], notes: true, motion: false }])
+    // Not read, and not empty: refused, and the answer says it was not read.
+    const unread = staleChanges(seen, d0, run(d0, [notes('new')]))
+    expect(unread).toEqual([{ slideId: 's1', ids: [], unseen: [], notes: true, motion: false, unread: ['notes'] }])
+    expect(staleText(d0, unread)).toContain('the speaker notes not read yet')
     // Empty notes on a slide never read may be written.
     expect(staleChanges(seen, d0, run(d0, [{ id: 'slides.set', params: { slideId: 's2', notes: 'fine' } }]))).toEqual([])
     noteSeen(seen, d0, ['s1'])
@@ -133,7 +135,9 @@ describe('never overwrite what Claude has not seen', () => {
     // A slide never read: steps may be added while it has none, not once it has some.
     const fresh: Seen = new Map()
     expect(staleChanges(fresh, d0, run(d0, [{ id: 'motion.appearOn', params: { slideId: 's2', ids: ['c'], click: 1 } }]))).toEqual([])
-    expect(staleChanges(fresh, d1, run(d1, [{ id: 'slides.delete', params: { slideId: 's1' } }]))[0]!.motion).toBe(true)
+    const gone = staleChanges(fresh, d1, run(d1, [{ id: 'slides.delete', params: { slideId: 's1' } }]))
+    expect([gone[0]!.motion, gone[0]!.unread]).toEqual([true, ['notes', 'motion']])
+    expect(staleText(d1, gone)).toContain('the click steps and triggers not read yet')
     // Claude's own steps need no read in between.
     const own: Seen = new Map()
     noteSeen(own, d0, ['s1'])
