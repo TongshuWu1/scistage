@@ -26,7 +26,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
     pickOpens, playClickNow, playTriggerNow, playingNow, pres, preview, previewVersion, propsCtx, realSlide, recordAt, recordChange,
     restoreVersion, saveState, saveVersionAsNew, selectedIds, selectedItems, setCroppingId, setDockDot, setDockOpen, setDockTab,
     setDockWidth, setDropping, setEnteredGroupId, setFlag, setFolded, setHideGhosts, setHoverClick, setMenu, setMoment, setOpenClip,
-    setOwnClip, setPlayingClick, setSelectedIds, setStatus, setTrig, showAll, showPage, showTrigger, shownOpen, slide, timelineOpen,
+    setOwnClip, setPlayingClick, setSelectedIds, setStatus, setTrig, showAll, showPage, showTrigger, shownOpen, slide, slideDelete, timelineOpen,
     toggleTimeline, trigView, triggerName
   } = c
   /**
@@ -42,6 +42,41 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
         : editStep > 0
         ? { kind: 'click', name: `Click ${editStep}`, says: 'changes you make here happen on this click', backLabel: 'Back to Start', backTip: 'Back to Start, where edits change the slide itself', back: () => pickClick(0) }
         : undefined
+  /**
+   * Keys on a slide thumbnail (W5): Up/Down/Home/End go to that slide like a click, and focus follows; Enter moves
+   * focus to the slide; Delete and Backspace delete the slide (B3), with the note that offers Undo. They stop here,
+   * so the window does not also nudge or delete objects.
+   */
+  const slideListKey = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    const thumb = (e.target as HTMLElement).closest<HTMLElement>('.thumb')
+    if (!thumb || e.ctrlKey || e.altKey || e.metaKey) return
+    const list = e.currentTarget
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      e.stopPropagation()
+      document.querySelector<HTMLElement>('main.canvas .stage-outer')?.focus()
+      return
+    }
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault()
+      e.stopPropagation()
+      // The last slide stays, as from the right-click list.
+      slideDelete(index)
+      requestAnimationFrame(() => list.querySelector<HTMLElement>('.thumb.active')?.focus())
+      return
+    }
+    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return
+    e.preventDefault()
+    e.stopPropagation()
+    // Only the thumbnails shown: a folded section is passed over.
+    const shown = [...list.querySelectorAll<HTMLElement>('.thumb')].map((t) => Number(t.dataset['index']))
+    const at = Math.max(0, shown.indexOf(Number(thumb.dataset['index'])))
+    const to = e.key === 'Home' ? shown[0] : e.key === 'End' ? shown[shown.length - 1] : shown[Math.min(shown.length - 1, Math.max(0, at + (e.key === 'ArrowDown' ? 1 : -1)))]
+    if (to === undefined) return
+    if (to !== index) goToSlide(to)
+    requestAnimationFrame(() => list.querySelector<HTMLElement>(`.thumb[data-index="${to}"]`)?.focus())
+  }
+
   return (
     <div className="workspace">
       <aside className="left-panel">
@@ -70,11 +105,11 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
             onRename={(id, name, groupId) => execute('objects.update', { slideId: slide.id, ...(groupId ? { groupId } : {}), ids: [id], patch: [{ path: 'name', value: name === '' ? undefined : name }] }, { label: 'Rename' })}
             onFlag={(flag, id, on, groupId) => setFlag(flag, [id], on, groupId)}
             onReorder={(id, toIndex, groupId) => execute('objects.reorder', { slideId: slide.id, ...(groupId ? { groupId } : {}), ids: [id], toIndex })}
-            onDelete={deleteSelected}
+            onDelete={() => deleteSelected()}
             onLeave={() => (document.activeElement as HTMLElement | null)?.blur()}
           />
         ) : (
-        <div className="slides" role="listbox" aria-label="Slides">
+        <div className="slides" role="listbox" aria-label="Slides" onKeyDown={slideListKey}>
         {deck.slides.map((s, i) => {
           const sec = sectionAt(deck, i)
           const isFolded = sec !== null && folded.has(deck.slides[sec.start]!.id)
@@ -103,6 +138,9 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
             number={i + 1}
             selected={i === index}
             className={'thumb' + (i === index ? ' active' : '')}
+            data-index={i}
+            // One Tab stop for the whole list (W5): the current slide's thumbnail; arrows move from there.
+            tabIndex={i === index ? 0 : -1}
             onClick={() => goToSlide(i)}
             onContextMenu={(e) => {
               e.preventDefault()

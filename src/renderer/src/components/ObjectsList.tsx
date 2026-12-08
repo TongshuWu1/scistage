@@ -46,7 +46,7 @@ interface RowInfo {
 }
 
 /** The first words of a text box or of the text in a shape, for telling rows apart. */
-const wordsOf = (c: Component): string => (c.type === 'text' || c.type === 'shape' ? toPlain(c.props.content).replace(/\s+/g, ' ').trim().slice(0, 60) : c.type === 'latex' ? c.props.latex.replace(/\s+/g, ' ').trim().slice(0, 60) : '')
+export const wordsOf = (c: Component): string => (c.type === 'text' || c.type === 'shape' ? toPlain(c.props.content).replace(/\s+/g, ' ').trim().slice(0, 60) : c.type === 'latex' ? c.props.latex.replace(/\s+/g, ' ').trim().slice(0, 60) : '')
 
 export function ObjectsList(props: ObjectsListProps): React.JSX.Element {
   const { items, selectedIds, enteredGroupId, disabled = false, kindOf } = props

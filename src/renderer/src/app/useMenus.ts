@@ -101,13 +101,13 @@ export function useMenus(c: EditCtx) {
     cut: textOr('cut', () => {
       // Locked objects stay, so they are not on the clipboard either.
       copySelected(selectedItems.filter((c) => !c.locked))
-      deleteSelected()
+      deleteSelected({ quiet: true })
     }),
     copy: textOr('copy', () => copySelected()),
     paste: textOr('paste', () => void pasteAny()),
     selectAll: textOr('selectAll', selectAll),
     duplicate: () => paste(toSlide(selectedItems)),
-    delete: textOr('delete', deleteSelected),
+    delete: textOr('delete', () => deleteSelected()),
     bringFront: () => reorder('front'),
     sendBack: () => reorder('back'),
     bringForward: () => reorder('forward'),

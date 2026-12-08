@@ -13,6 +13,8 @@ import { SkinDialog } from '../components/SkinDialog'
 import { type StageEditing } from '../components/Stage'
 import { clickTrigger } from '@core/triggers'
 import { MiniToolbar } from '../components/MiniToolbar'
+import { wordsOf } from '../components/ObjectsList'
+import { kindOf } from '../properties/Properties'
 import { QuickWheel, type WheelColor, type WheelSlot } from '../components/QuickWheel'
 import { commitActiveEditor, RichEditor } from '../components/RichEditor'
 import { HtmlTextEditor } from '../html/HtmlTextEditor'
@@ -33,6 +35,9 @@ import { sharedDialogs } from '../app/dialogs'
 import { TopBar, type Workspace } from './editor/TopBar'
 import { SlidesWorkspace } from './editor/SlidesWorkspace'
 
+/** What the status bar says while the slide has keyboard focus (W5). */
+const STAGE_KEYS = 'Tab: next object. Enter: edit. Esc: deselect.'
+
 /** The editor of one presentation: top bar, toolbar, banners, the workspace, the status bar and what floats over them. */
 export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
   const {
@@ -43,8 +48,8 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     reportMissing, resolveOutside, restoreVersion, saveCopy, saveState, saveVersionAsNew, scope, scopePath, sectionAsk, selectAll, selected,
     selectedIds, selectedItems, setCroppingId, setDockDot, setDockOpen, setDockTab, setEditingId, setEditingSeed, setEnteredGroupId,
     setFlag, setHoverHand, setLayout, setMenu, setMissingBar, setPreviewId, setSectionAsk, setSelectedId, setSelectedIds, setShowPage,
-    setSkinOpen, setStageBusy, setUpdate, showMissing, showTrigger, shownOpen, skinOpen, slide, slideDelete, slideDuplicate, slideMove,
-    stageBusy, startEdit, status, toast, toggleHidden, toggleLock, tool, trigView, triggerGhostIds, ungroupSelected, update, version, wheel,
+    setSkinOpen, setStageBusy, setUndoNote, setUpdate, showMissing, showTrigger, shownOpen, skinOpen, slide, slideDelete, slideDuplicate, slideMove,
+    setStatus, stageBusy, startEdit, status, toast, toggleHidden, undoNote, toggleLock, tool, trigView, triggerGhostIds, ungroupSelected, update, version, wheel,
     wheelUsed
   } = c
   // ---- editor --------------------------------------------------------------
@@ -79,7 +84,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     { label: 'Copy', icon: mi(Copy), shortcut: keyOf('copy'), disabled: !hasObject, onClick: actions.copy },
     { label: 'Paste', icon: mi(ClipboardPaste), shortcut: keyOf('paste'), onClick: () => void pasteAny() },
     { label: 'Duplicate', icon: mi(CopyPlus), shortcut: keyOf('duplicate'), disabled: !hasObject, onClick: actions.duplicate },
-    { label: allLocked ? 'Delete (locked)' : 'Delete', icon: mi(Trash2), shortcut: keyOf('delete'), danger: true, disabled: !hasObject || allLocked, onClick: deleteSelected }
+    { label: allLocked ? 'Delete (locked)' : 'Delete', icon: mi(Trash2), shortcut: keyOf('delete'), danger: true, disabled: !hasObject || allLocked, onClick: () => deleteSelected() }
   ]
   /** The rows under it: what is special about this object first, so it is nearest the pointer. */
   /** Turn each selected object around its own centre. One undo step. */
@@ -166,7 +171,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     { label: 'Duplicate', icon: CopyPlus, run: actions.duplicate },
     { label: 'Bring forward', icon: ArrowUp, run: () => reorder('forward') },
     groupSlot,
-    { label: 'Delete', icon: Trash2, danger: true, disabled: allLocked, why: 'Locked', run: deleteSelected },
+    { label: 'Delete', icon: Trash2, danger: true, disabled: allLocked, why: 'Locked', run: () => deleteSelected() },
     { label: 'Send backward', icon: ArrowDown, run: () => reorder('backward') },
     { label: 'Color', icon: Palette, colors: true, disabled: colorable.length === 0, why: 'This object has no color to change' },
     { label: 'Animate', icon: Sparkles, disabled: true, why: 'Coming with animations' }
@@ -284,7 +289,20 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     previewId,
     onPreviewEnd: () => setPreviewId(null),
     onRelink: preview ? undefined : (src) => void relink(src),
-    onCommand: (id, params, opts) => execute(id, params as never, opts ?? {}).ok
+    onCommand: (id, params, opts) => execute(id, params as never, opts ?? {}).ok,
+    // W5: how a screen reader names the stage and each object. Words are never hidden behind role=img.
+    slideLabel: `Slide ${index + 1}`,
+    nameOf: (c) => {
+      const kind = kindOf(c).label
+      const words = wordsOf(c)
+      const named = c.name ?? (words ? `${kind}: ${words}` : kind)
+      if (c.type === 'image') return { role: 'img', label: c.name ?? (c.props.alt.trim() || 'Picture') }
+      if (c.type === 'latex') return { role: 'img', label: `Equation ${c.props.latex}` }
+      if (c.type === 'video') return { role: 'group', label: c.name ?? 'Video' }
+      if (c.type === 'line' || c.type === 'vector' || (c.type === 'shape' && !words)) return { role: 'img', label: named }
+      return { role: 'group', label: named }
+    },
+    onKeyFocus: (on) => setStatus((s) => (on ? { kind: 'info', text: STAGE_KEYS } : s?.text === STAGE_KEYS ? null : s))
   }
 
   const { dialogs, sheets, aiDialogs, importDialog } = sharedDialogs(c)
@@ -462,9 +480,24 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
         <span>v{version}</span>
       </footer>
 
-      {toast && (
+      {(toast || undoNote) && (
         <Toasts>
-          <Toast>{toast}</Toast>
+          {toast && <Toast>{toast}</Toast>}
+          {undoNote && (
+            <Toast>
+              {undoNote.text}{' '}
+              <Button
+                variant="outline"
+                className="toast-action"
+                onClick={() => {
+                  if (hist.present === undoNote.deck) doUndo()
+                  setUndoNote(null)
+                }}
+              >
+                Undo
+              </Button>
+            </Toast>
+          )}
         </Toasts>
       )}
       {dialogs}

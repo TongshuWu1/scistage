@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from 'react'
 import { serializeDeck, type Component, type Layout } from '@core/schema'
-import { type SlideLayout } from '@core/layouts'
+import { slideTitle, type SlideLayout } from '@core/layouts'
 import { findObject, itemLength } from '@core/motion'
 import { redo, undo } from '@core/history'
 import { boundsOf, setBounds, turn } from '@core/geometry'
@@ -34,7 +34,7 @@ export function useEditActions(c: FileCtx) {
     changeItems, clipboard, commitText, croppingId, deck, dockTab, editStep, editingId, entered, execute, focusToken, index, items, live,
     missing, preview, previewId, realSlide, scope, selected, selectedIds, selectedItems, setCroppingId, setDockDot, setEdit, setEditingId,
     setEditingSeed, setEnteredGroupId, setFocusToken, setHist, setMissing, setPlayingClick, setPreviewId, setSelectedId, setSelectedIds,
-    setShow, setSkinOpen, setSlideIndex, setStatus, setToast, setTool, setTrig, show, slide, toScope, toSlide, trigRun, trigView
+    setShow, setSkinOpen, setSlideIndex, setStatus, setToast, setTool, setUndoNote, setTrig, show, slide, toScope, toSlide, trigRun, trigView
   } = c
   // ---- editing actions -----------------------------------------------------
 
@@ -261,10 +261,36 @@ export function useEditActions(c: FileCtx) {
 
   /** Everything selected is locked: the Delete buttons are greyed. The Delete key still answers with a message. */
   const allLocked = selectedItems.length > 0 && selectedItems.every((c) => c.locked)
-  const deleteSelected = (): void => {
+  // The "Deleted X. Undo" note goes after about 6 s, and at once when the deck changes in any other way
+  // (Ctrl+Z, a new edit): its Undo would then undo something else.
+  useEffect(() => {
+    if (!c.undoNote) return
+    if (c.undoNote.deck !== deck) return setUndoNote(null)
+    const t = setTimeout(() => setUndoNote(null), 6000)
+    return () => clearTimeout(t)
+  }, [c.undoNote, deck, setUndoNote])
+  /** An object as the Objects list names it: its own name, else its kind and first words. */
+  const nameOf = (c: Component): string => {
+    const kind = kindOf(c).label
+    const label = rowLabel(c, c.id, () => kind)
+    if (c.name || label === kind) return label
+    return `${kind} “${label.length > 28 ? label.slice(0, 27) + '…' : label}”`
+  }
+  /** Delete the selection. Every delete says what went and offers Undo (W1); Cut says nothing, since Paste brings it back. */
+  const deleteSelected = (opts: { quiet?: boolean } = {}): void => {
     if (selectedItems.length === 0) return
-    const free = unlocked()
-    if (free.length > 0 && execute('objects.delete', { ...scope, ids: free.map((c) => c.id) }).ok) setSelectedIds(selectedIds.filter((id) => !free.some((c) => c.id === id)))
+    // Cut, or everything locked: the usual short message about locked objects.
+    if (opts.quiet || selectedItems.every((c) => c.locked)) {
+      if (unlocked().length === 0) return
+    }
+    const free = selectedItems.filter((c) => !c.locked)
+    const kept = selectedItems.length - free.length
+    const r = execute('objects.delete', { ...scope, ids: free.map((c) => c.id) })
+    if (!r.ok) return
+    setSelectedIds(selectedIds.filter((id) => !free.some((c) => c.id === id)))
+    // One note says both what went and what stayed (the two used to race for the same place).
+    const keptText = kept === 0 ? '' : kept === 1 ? ' 1 locked object was kept.' : ` ${kept} locked objects were kept.`
+    if (!opts.quiet) setUndoNote({ text: `Deleted ${free.length === 1 ? nameOf(free[0]!) : `${free.length} objects`}.${keptText}`, deck: r.deck })
   }
   const copySelected = (list: Component[] = selectedItems): void => {
     if (list.length === 0) return
@@ -396,7 +422,7 @@ export function useEditActions(c: FileCtx) {
       group: groupSelected,
       ungroup: ungroupSelected,
       duplicate: () => paste(toSlide(selectedItems)),
-      remove: deleteSelected,
+      remove: () => deleteSelected(),
       openNotes: () => document.querySelector<HTMLTextAreaElement>('.notes-pane textarea')?.focus(),
       // present is declared further down; this runs only on a click, long after.
       presentHere: () => present(index),
@@ -453,7 +479,10 @@ export function useEditActions(c: FileCtx) {
     const s = deck.slides[i]
     if (!s || deck.slides.length <= 1) return
     const r = execute('slides.delete', { slideId: s.id })
-    if (r.ok) goToSlide(r.result.index)
+    if (!r.ok) return
+    goToSlide(r.result.index)
+    const title = slideTitle(s)
+    setUndoNote({ text: `Deleted slide ${i + 1}${title ? ` “${title.length > 28 ? title.slice(0, 27) + '…' : title}”` : ''}.`, deck: r.deck })
   }
   const slideMove = (i: number, to: number): void => {
     const s = deck.slides[i]
