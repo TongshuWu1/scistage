@@ -135,6 +135,11 @@ describe('click trigger presses (W13)', () => {
     expect(applyIntent(deck, s, { type: 'black', value: 'black' }).presses).toEqual(['card', 'card'])
     for (const move of [{ type: 'next' }, { type: 'prev' }, { type: 'first' }, { type: 'last' }, { type: 'goto', slide: 0 }] as const) expect(applyIntent(deck, s, move).presses).toBeUndefined()
   })
+  it('are never cut, so a window that opens late replays them all', () => {
+    let s = at(0, 1)
+    for (let i = 0; i < 601; i++) s = applyIntent(deck, s, { type: 'press', id: 'card' })
+    expect(s.presses).toHaveLength(601)
+  })
   it('are ignored on the end page, and checked when they come from a window', () => {
     expect(applyIntent(deck, { ...at(2, 0), end: true }, { type: 'press', id: 'x' }).presses).toBeUndefined()
     expect(parseIntent({ type: 'press', id: 'card' })).toEqual({ type: 'press', id: 'card' })

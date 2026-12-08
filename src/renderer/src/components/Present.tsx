@@ -301,7 +301,9 @@ export function PresenterView({ deck, state, send, digits, codeErrors = [], code
   const nextSlide = deck.slides[after.slide]!
   const steps = maxStep(slide)
   /** What the speaker can click on the audience's slide now (spec A3). */
-  const clickable = clickables(slide, state.step)
+  // A toggle pressed an odd number of times on this click is open now: pressing it closes it.
+  const pressed = (id: string): number => (state.presses ?? []).filter((x) => x === id).length
+  const clickable = clickables(slide, state.step).map((c) => (c.verb === 'opens' && pressed(c.id) % 2 === 1 ? { ...c, verb: 'closes' } : c))
   // "?" lists the show's keys (W13).
   const [keysOpen, setKeysOpen] = useState(false)
   useEffect(() => {
@@ -420,6 +422,8 @@ function ShowKeys({ onClose }: { onClose: () => void }): React.JSX.Element {
             e.stopPropagation()
             onClose()
           }
+          // Modal: nothing in it takes focus, so Tab stays on the list.
+          if (e.key === 'Tab') e.preventDefault()
         }}
       >
         <div className="pv-keys-head">Slide show keys</div>

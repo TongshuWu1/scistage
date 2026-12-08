@@ -43,7 +43,8 @@ export function applyIntent(deck: Deck, state: PresentState, intent: Intent, opt
     }
     case 'press':
       if (state.end || !intent.id) return state
-      return { ...state, presses: [...(state.presses ?? []), intent.id].slice(-500) }
+      // Never cut: a window that opens later replays the whole list, so a dropped press would flip a toggle there.
+      return { ...state, presses: [...(state.presses ?? []), intent.id] }
     case 'first':
       return { slide: 0, step: 0, black: null }
     case 'last':

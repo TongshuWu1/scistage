@@ -108,6 +108,7 @@ await win.keyboard.press('Alt+P')
 pv = null
 for (let i = 0; i < 100 && !pv; i++) { pv = app.windows().find((w) => w.url().includes('mode=presenter') && !w.isClosed()); if (!pv) await new Promise((r) => setTimeout(r, 100)) }
 await pv.waitForSelector('.pv-current .stage > .comp[data-id="card"]')
+t.match('C2: with the card open, the notes say a press closes it', await pv.locator('.pv-clickable').innerText(), /Q-table card \(closes\)/)
 t.ok('C2: presenter closed and opened again: both still agree the card is open', await until(async () => JSON.stringify(await cardState(pv)) === '[true,true]'))
 await pv.setViewportSize({ width: 1280, height: 720 })
 await pv.screenshot({ path: join(outputDir, 'w13-now-card-open.png') })
@@ -155,6 +156,7 @@ await pv.keyboard.press('p')
 t.ok('C8: P goes back', await until(async () => JSON.stringify(await at()) === '[1,1]'))
 await pv.keyboard.press('n')
 t.ok('C8: N goes forward', await until(async () => JSON.stringify(await at()) === '[2,0]'))
+const focusedBefore = await pv.evaluate(() => document.activeElement?.textContent ?? document.activeElement?.tagName)
 await pv.keyboard.press('Shift+?')
 const keys = pv.getByRole('dialog', { name: 'Slide show keys' })
 t.ok('C8: ? in the presenter view lists the keys', await until(async () => (await keys.count()) === 1))
@@ -164,8 +166,12 @@ t.ok('C8: the list has the keyboard', await pv.evaluate(() => document.activeEle
 await pv.screenshot({ path: join(outputDir, 'w13-keys.png') })
 await pv.keyboard.press('ArrowRight'); await pv.waitForTimeout(150)
 t.equal('C8: keys do not move the show while the list is open', await at(), [2, 0])
+for (let i = 0; i < 3; i++) await pv.keyboard.press('Tab')
+await pv.keyboard.press('Shift+Tab')
+t.ok('C8: Tab stays on the list (modal)', await pv.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Slide show keys'))
 await pv.keyboard.press('Escape')
 t.ok('C8: Esc closes the list, not the show', await until(async () => (await keys.count()) === 0) && (await win.locator('.presenter.audience').count()) === 1)
+t.equal('C8: after it closes, the focus is back where it was', await pv.evaluate(() => document.activeElement?.textContent ?? document.activeElement?.tagName), focusedBefore)
 
 // ---------- C5: links
 t.equal('C5: on the links slide', await at(), [2, 0])
