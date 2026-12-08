@@ -89,6 +89,11 @@ input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid
 .prop-half { flex: 1; min-width: 0; }
 .prop-hint { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-muted); }
 .prop-free { display: flex; flex-direction: column; gap: var(--sp-2); }
+.prop-hint-row { display: flex; align-items: center; gap: var(--sp-2); }
+.prop-hint-row > .prop-hint { flex: 1; min-width: 0; }
+.prop-hint-row > button { flex: none; }
+/* "When clicked" is longer than the label column: two lines rather than cut. */
+.prop-row[data-row="When clicked"] > .prop-label { white-space: normal; line-height: 1.2; }
 .prop-static { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); }
 .mixed, input.mixed::placeholder { font-style: italic; color: var(--text-muted); }
 
@@ -203,7 +208,7 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .prop-field .html-swatch.clear { background: linear-gradient(to top right, transparent calc(50% - 0.75px), var(--text-muted) calc(50% - 0.75px), var(--text-muted) calc(50% + 0.75px), transparent calc(50% + 0.75px)); }
 
 /* ---- Animation tab: the build order of a click (look: design/look-mockups/timeline-a1-a2.html) ---- */
-.ord-count { font: 400 11px var(--font-code); color: var(--text-muted); }
+.ord-count { font: 400 12px var(--font-ui); font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .ord-list { display: flex; flex-direction: column; gap: 4px; }
 .ord-item { display: flex; flex-direction: column; gap: 4px; }
 .ord { display: flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 2px 0 2px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-sunken); font-size: 12px; }
@@ -228,14 +233,19 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .ord-sep { display: none; }
 .ord.sel .ord-clip { color: inherit; opacity: .75; }
 .ord-name:hover .ord-obj { text-decoration: underline; }
-.ord-time { flex: none; font: 400 11px var(--font-code); color: var(--text-muted); }
+.ord-time { flex: none; font: 400 12px var(--font-ui); font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .ord.sel .ord-time, .ord.sel .ord-n, .ord.sel .ord-grip, .ord.sel .ord-name svg { color: inherit; opacity: .8; }
 .ord .ord-more { flex: none; width: 18px; display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
 .ord .ord-more:hover { background: var(--bg-hover); color: var(--text); }
 .ord-detail { display: flex; flex-direction: column; gap: var(--sp-2); margin: 2px 0 6px 8px; padding-left: 8px; border-left: 2px solid var(--border); }
 .ord-stack { display: flex; flex-direction: column; gap: 4px; }
 .ord-stack > .prop-label { width: auto; text-align: left; }
-.ord-actions { display: flex; gap: 6px; margin-top: 4px; }
+/* Timing: its label above, so that the chosen value ("After the one above") is never cut off. */
+.ord-detail .prop-row[data-row="Timing"] { flex-wrap: wrap; gap: 4px; }
+.ord-detail .prop-row[data-row="Timing"] > .prop-label { width: 100%; text-align: left; }
+.ord-detail .prop-row[data-row="Timing"] > .prop-controls { flex: 1 0 100%; }
+.ord-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.ord-actions > .prop-button { flex: 1 0 auto; padding: 0 12px; }
 
 /* The curve picker: small drawn curves, the picked one in the accent colour, and its name. */
 .prop-curves { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
