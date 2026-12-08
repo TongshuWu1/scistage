@@ -168,6 +168,8 @@ const api = {
   getVersion: () => ipcRenderer.invoke('app:version'),
   checkForUpdates: () => ipcRenderer.send('update:check'),
   downloadUpdate: () => ipcRenderer.send('update:download'),
+  getAutoUpdate: () => ipcRenderer.invoke('update:getAuto'),
+  setAutoUpdate: (on: boolean) => ipcRenderer.invoke('update:setAuto', on),
   installUpdate: () => ipcRenderer.send('update:install'),
   onUpdateStatus: (cb: (status: unknown) => void) => {
     const fn = (_e: unknown, s: unknown): void => cb(s)

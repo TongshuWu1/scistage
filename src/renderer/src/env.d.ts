@@ -160,6 +160,9 @@ declare global {
       getVersion(): Promise<string>
       checkForUpdates(): void
       downloadUpdate(): void
+      /** "Download updates automatically": download in the background, install when SciStage quits. */
+      getAutoUpdate(): Promise<boolean>
+      setAutoUpdate(on: boolean): Promise<boolean>
       installUpdate(): void
       onUpdateStatus(cb: (status: UpdateStatus) => void): () => void
       onMenuAction(cb: (action: MenuAction) => void): () => void
