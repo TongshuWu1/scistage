@@ -1,3 +1,4 @@
+import { MAX_BORDER } from '@core/limits'
 import { DEFAULT_SHAPE_FILL, SHADOW_BLACK } from '@core/theme'
 import { SHADOW_PRESETS, SHAPES, shadowPresetOf, type Component, type Shadow, type ShadowPreset } from '@core/schema'
 import { CapArrow, CapDot, CapPlain, LineDash, LineDot, LineSolid } from '../icons'
@@ -36,7 +37,7 @@ export const fillPanel: PanelDef = {
 
 const strokeRows: RowDef[] = [
   { label: 'Color', keywords: 'outline line stroke border', widget: 'color', path: 'props.stroke.color' },
-  { label: 'Width', keywords: 'outline line stroke thickness', widget: 'number', path: 'props.stroke.width', rules: { min: 0, step: 1, decimals: 1 } },
+  { label: 'Width', keywords: 'outline line stroke thickness', widget: 'number', path: 'props.stroke.width', rules: { min: 0, max: MAX_BORDER, step: 1, decimals: 1 } },
   { label: 'Dash', keywords: 'outline line style solid dashed dotted', widget: 'segmented', path: 'props.stroke.dash', options: DASHES, reset: 'solid' }
 ]
 

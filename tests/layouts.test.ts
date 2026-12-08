@@ -228,3 +228,22 @@ describe('W17.1: only boxes still where a layout put them move (audit L1)', () =
     expect(off).toEqual(['text-2', 'text-5', 'text-8'])
   })
 })
+
+describe('audit P1 on PR 104: no empty part is added over a part placed by hand', () => {
+  const handBody = (layout: { x: number; y: number; w: number; h: number }): Slide => {
+    const s = slideWith('content')
+    return { ...s, components: s.components.map((c) => (c.type === 'text' && c.role === 'body' ? { ...c, layout, props: { ...c.props, content: fromPlain('mine') } } : c)) }
+  }
+  it('a wide body placed by hand, then Two columns: no right box over it', () => {
+    const after = applyLayout(handBody({ x: 100, y: 300, w: 1700, h: 500 }), 'two', idFor)
+    expect(byRole(after, 'body2')).toBeUndefined()
+    expect(byRole(after, 'body')!.layout).toEqual({ x: 100, y: 300, w: 1700, h: 500 })
+  })
+  it('a body placed by hand on the left only: the right box is added', () => {
+    const after = applyLayout(handBody({ x: 100, y: 300, w: 700, h: 500 }), 'two', idFor)
+    expect(byRole(after, 'body2')).toBeDefined()
+  })
+  it('a body still on its slot: Two columns adds the right box as before', () => {
+    expect(byRole(applyLayout(slideWith('content'), 'two', idFor), 'body2')).toBeDefined()
+  })
+})

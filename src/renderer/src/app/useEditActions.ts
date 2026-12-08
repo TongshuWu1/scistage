@@ -27,7 +27,7 @@ import { editedElement } from '../html/computed'
 import { nudgeBaseOf } from '../html/HtmlEditing'
 import { nudgeStyle } from '@core/html'
 import { flowParentOf } from '../properties/panels/flow'
-import { clearMark } from '@core/richtext'
+import { clearMark, isEmpty } from '@core/richtext'
 import type { FileCtx } from './useFileActions'
 import { showFullscreen, withText } from './shared'
 import { usesOf } from '@core/modules'
@@ -72,7 +72,8 @@ export function useEditActions(c: FileCtx) {
     const fresh = f?.id === id && c.histRef.current.present === f.deck
     const comp = items.find((x) => x.id === id)
     if (!comp) return
-    if (fresh && r.content.length === 0) {
+    // Empty also when its one paragraph is an empty bullet (Bullets pressed, nothing typed).
+    if (fresh && isEmpty(r.content)) {
       const h = c.histRef.current
       const back = dropLastStep(h, h.past.at(-1)!, (a, b) => a === b)
       if (back !== h) {
@@ -96,8 +97,18 @@ export function useEditActions(c: FileCtx) {
     const s = starterObject(type)
     // A box made with the Text tool follows its text (W10.1); Claude's and the layouts' boxes keep their own setting.
     const made = s.type === 'text' ? { ...s, props: { ...s.props, autofit: 'grow' as const } } : s
-    const r = execute('objects.add', { slideId: slide.id, objects: [made] }, { label: type === 'text' ? 'Add text' : 'Add equation' })
+    // An equation takes the slide's empty body part, as a picture does (W18 S3): its own size, centred in the part's
+    // box, and the part goes in the same undo step. Only at the slide's top level; Claude's commands are unchanged.
+    const place = type === 'latex' && !entered ? mediaPlaces(slide, [{ width: made.layout.w, height: made.layout.h }], deck.canvas)[0] : undefined
+    const takes = place?.takes ?? null
+    const label = type === 'text' ? 'Add text' : 'Add equation'
+    const r = execute('objects.add', { slideId: slide.id, objects: [takes && place ? { ...made, layout: place.box } : made], ...(takes ? { avoidOverlap: false } : {}) }, { label })
     if (!r.ok) return
+    if (takes && execute('objects.delete', { slideId: slide.id, ids: [takes] }, { label }).ok) {
+      const folded = foldLastStep(c.histRef.current)
+      c.histRef.current = folded
+      setHist(folded)
+    }
     if (type === 'text') freshText.current = { id: r.result.ids[0]!, deck: c.histRef.current.present }
     setEnteredGroupId(null)
     setSelectedId(r.result.ids[0]!)
@@ -205,7 +216,7 @@ export function useEditActions(c: FileCtx) {
     if (selected?.type !== 'image') return
     const f = uncroppedFrame(selected.layout, selected.props.crop)
     const layout = { x: Math.round(f.x), y: Math.round(f.y), w: Math.round(f.w), h: Math.round(f.h) }
-    changeItems([{ ...selected, layout, props: { ...selected.props, crop: { l: 0, t: 0, r: 0, b: 0 } } }])
+    execute('objects.replace', { ...scope, objects: [{ ...selected, layout, props: { ...selected.props, crop: { l: 0, t: 0, r: 0, b: 0 } } }] }, { label: 'Reset crop' })
   }
 
   /** Back to the picture's own shape and insert size, around the same centre. */
@@ -240,7 +251,8 @@ export function useEditActions(c: FileCtx) {
       layout.y = Math.round((c.layout.y + c.layout.h / 2 + sy - layout.h / 2) * 100) / 100
     }
     const same = layout.x === c.layout.x && layout.y === c.layout.y && layout.w === c.layout.w && layout.h === c.layout.h
-    if (!same) changeItems([{ ...c, layout, props: { ...c.props, crop } }])
+    // Named for what the hand did (audit C1).
+    if (!same) execute('objects.replace', { ...scope, objects: [{ ...c, layout, props: { ...c.props, crop } }] }, { label: 'Crop' })
   }
 
   /** "Use current frame as poster": save the frame the selected video shows now as a picture in the project. */
@@ -490,6 +502,19 @@ export function useEditActions(c: FileCtx) {
       setEnteredGroupId(null)
       setSelectedIds(ids)
     },
+    dropEmptied: (id) => {
+      const h = c.histRef.current
+      const c0 = items.find((x) => x.id === id)
+      if (c0?.type !== 'latex' || c0.props.latex.trim() !== '') return
+      const emptied = h.lastKey === `${id}:latex`
+      if (!execute('objects.delete', { ...scope, ids: [id] }).ok) return
+      if (emptied) {
+        const folded = foldLastStep(c.histRef.current)
+        c.histRef.current = folded
+        setHist(folded)
+      }
+      setSelectedIds([])
+    },
     // Declared further down; this runs only on a click, long after.
     playClick: (n) => playClickNow(n),
     trigger: trigView,
@@ -529,7 +554,7 @@ export function useEditActions(c: FileCtx) {
     setEditingId(null)
     setCroppingId(null)
     setTool(t)
-    setStatus({ kind: 'info', text: t.kind === 'shape' ? 'Drag on the slide to draw the shape. Hold Shift for a square or circle. Esc cancels.' : 'Drag on the slide to draw the line. Hold Shift for 45° steps. Esc cancels.' })
+    setStatus({ kind: 'info', text: t.kind === 'shape' ? 'Drag on the slide to draw the shape. Hold Shift for a square or circle. Esc cancels.' : 'Drag on the slide to draw the line. Hold Shift for 45° steps. Esc cancels.', lasting: true })
   }
   const draw = (d: Drawn): void => {
     setTool(null)

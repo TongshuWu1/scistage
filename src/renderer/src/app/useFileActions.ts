@@ -22,7 +22,7 @@ export function useFileActions(c: VersionsCtx) {
     commitActiveEditor()
     // The next tick, so that text just committed above is part of what is exported.
     setTimeout(() => {
-      setStatus({ kind: 'info', text: 'Exporting…' })
+      setStatus({ kind: 'info', text: 'Exporting…', lasting: true })
       const deck = live.current.deck
       // An imported HTML deck is exported as the deck's own page (spec I 9): its slides drawn as markup here, by the editor's own components.
       // If that ever fails, the export falls back to the earlier player rather than failing.
@@ -46,7 +46,7 @@ export function useFileActions(c: VersionsCtx) {
   const exportPrint = (kind: 'pdf' | 'png'): void => {
     commitActiveEditor()
     setTimeout(() => {
-      setStatus({ kind: 'info', text: 'Exporting…' })
+      setStatus({ kind: 'info', text: 'Exporting…', lasting: true })
       const json = serializeDeck(live.current.deck)
       const fail = (r: { ok: false; error: string } | { ok: false; canceled: true }): void => setStatus('error' in r ? { kind: 'error', text: r.error } : null)
       if (kind === 'pdf')

@@ -15,7 +15,7 @@ import type { VersionEntry } from '@core/versions'
 import type { ImportPicked } from '../env'
 import { STUDIO_IN_EDITOR } from '../features'
 import type { DropDraft } from '../studio/draft'
-import { MINI_KEY, LEFT_TAB_KEY, TIMELINE_KEY, WHEEL_KEY, wheelUses, WHEEL_HINT } from './shared'
+import { MINI_KEY, LEFT_TAB_KEY, TIMELINE_KEY, WHEEL_KEY, wheelUses, WHEEL_HINT, STATUS_MS } from './shared'
 import type { Status } from './shared'
 import type { LiveNow } from './useMenus'
 
@@ -185,6 +185,25 @@ export function useAppState() {
   const [show, setShow] = useState<PresentBroadcast | null>(null)
   const presenting: Position | null = show?.state ?? null
   const [status, setStatus] = useState<Status>(null)
+  // A one-off status line clears on the next change to the deck, of slide or of selection, or after STATUS_MS
+  // (design, Dec 8: audit PR 100 N1, PR 103 V2). What it saw when it was shown is kept here; the line is set in the
+  // same render as the change it reports, so it compares from the render that showed it.
+  const statusSeen = useRef<{ line: Status; deck: Deck; slide: number; sel: string } | null>(null)
+  const selKey = selectedIds.join(',')
+  useEffect(() => {
+    if (!status || status.lasting) return void (statusSeen.current = null)
+    statusSeen.current = { line: status, deck: hist.present, slide: slideIndex, sel: selKey }
+    const timer = setTimeout(() => setStatus((st) => (st === status ? null : st)), STATUS_MS)
+    return () => clearTimeout(timer)
+    // Only a new line starts this; the others are read as they are then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status])
+  useEffect(() => {
+    const seen = statusSeen.current
+    if (!seen || (seen.deck === hist.present && seen.slide === slideIndex && seen.sel === selKey)) return
+    statusSeen.current = null
+    setStatus((st) => (st === seen.line ? null : st))
+  }, [hist.present, slideIndex, selKey])
   const [version, setVersion] = useState('')
   const [update, setUpdate] = useState<UpdateStatus>({ state: 'idle' })
   // The menu stores only what was clicked. Its items are built during render, so they

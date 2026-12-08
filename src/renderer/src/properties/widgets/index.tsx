@@ -312,7 +312,7 @@ export function TextField({ value, onChange, label, placeholder, lead, disabled:
 /** The last focus request a code field acted on (see CodeField). */
 let usedFocusToken = 0
 
-export function CodeField({ value, onChange, label, rows = 5, focusToken = 0, disabled: off }: { value: string; onChange: (v: string) => void; label: string; rows?: number; focusToken?: number; disabled?: boolean }): React.JSX.Element {
+export function CodeField({ value, onChange, onLeave, label, rows = 5, focusToken = 0, disabled: off }: { value: string; onChange: (v: string) => void; /** The field lost the keyboard. */ onLeave?: (value: string) => void; label: string; rows?: number; focusToken?: number; disabled?: boolean }): React.JSX.Element {
   const disabled = useDisabled(off)
   const ref = useRef<HTMLTextAreaElement>(null)
   /** The slide, when it sent the focus here (Enter or F2 on an equation): Esc goes back to it (W11, K2). */
@@ -337,7 +337,12 @@ export function CodeField({ value, onChange, label, rows = 5, focusToken = 0, di
       disabled={disabled}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      onBlur={() => (back.current = null)}
+      onBlur={(e) => {
+        back.current = null
+        // A blur also comes when the whole window loses focus (Alt+Tab to copy something): that is not leaving the
+        // field, which gets the focus back by itself. Only a real leave counts (audit on PR 111).
+        if (document.hasFocus()) onLeave?.(e.currentTarget.value)
+      }}
       onKeyDown={(e) => {
         e.stopPropagation()
         const to = back.current

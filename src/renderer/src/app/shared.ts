@@ -2,7 +2,15 @@ import { type Component } from '@core/schema'
 import { boundsOf, setBounds } from '@core/geometry'
 import { type Committed } from '../components/RichEditor'
 
-export type Status = { kind: 'info' | 'error'; text: string } | null
+/**
+ * A line in the status bar. One that reports a one-off result clears on the next change to the deck, of slide or
+ * of selection, or after STATUS_MS, whichever is first (useAppState). `lasting` marks a line that describes a state
+ * that lasts (a keyboard hint, a tool waiting for a drag, an export running, a version being viewed, read-only):
+ * it stays until its own code changes it.
+ */
+export type Status = { kind: 'info' | 'error'; text: string; lasting?: boolean } | null
+/** How long a one-off status line stays at most. */
+export const STATUS_MS = 10000
 
 export const isTextField = (el: Element | null): boolean =>
   el instanceof HTMLTextAreaElement ||
