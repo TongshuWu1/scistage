@@ -43,6 +43,14 @@ let s = await launchApp({ SCISTAGE_EXPORT_LIMIT_MB: '0.01' }, { userData, librar
 let { win } = s
 const wait = (ms) => win.waitForTimeout(ms)
 const dangerNotes = () => win.locator('.ui-toasts .ui-toast.danger').allInnerTexts()
+const exportNotes = () => win.locator('.ui-toasts .ui-toast:not(.danger) > span').allInnerTexts().then((a) => a.map((x) => x.replace(/\s+/g, ' ').trim()).filter((x) => /^Exported /.test(x)))
+/** "Show in folder" is pressed; what the app asked the system to show is returned. */
+const showInFolder = async () => {
+  await s.app.evaluate(({ shell }) => { globalThis.__shown = []; shell.showItemInFolder = (p) => void globalThis.__shown.push(p) })
+  await win.locator('.ui-toasts .ui-toast', { hasText: 'Exported ' }).getByRole('button', { name: 'Show in folder' }).click()
+  await win.waitForTimeout(200)
+  return s.app.evaluate(() => globalThis.__shown)
+}
 /** Message boxes answer by their title; what was asked is kept. */
 const answers = (byTitle) => s.app.evaluate(({ dialog }, m) => { globalThis.__asked = []; dialog.showMessageBox = async (_w, o) => { globalThis.__asked.push({ title: o.title, message: o.message, buttons: o.buttons }); return { response: m[o.title] ?? 0 } } }, byTitle)
 /** Start an export and wait until the status line no longer says "Exporting…" (at most 20 s). */
@@ -87,6 +95,7 @@ try {
     const r = await run('exportHtml')
     t.match('afterwards an export to a good place works', r.status, /^Exported one file/)
     t.ok('and its file is there', existsSync(good))
+    t.equal('and the failure note is gone, the export note is there', [await dangerNotes(), await exportNotes()], [[], ['Exported good.html. Show in folder']])
   }
 
   // ---------- 2. Folder export: an empty folder is used as it is; a folder with files gets a new folder inside
@@ -95,6 +104,8 @@ try {
   let r = await run('exportHtml')
   t.ok('empty folder: status names the folder itself', r.status.startsWith('Exported a folder') && r.status.includes(`${join(empty, 'index.html')}.`), r.status)
   t.equal('empty folder: written straight into it', readdirSync(empty).sort(), ['assets', 'fonts', 'index.html'])
+  const base = (p) => p.split('/').pop()
+  t.equal('empty folder: the note names the folder, and Show in folder shows its page', [await exportNotes(), await showInFolder()], [[`Exported ${base(empty)}. Show in folder`], [join(empty, 'index.html')]])
 
   const mine = mkdtempSync(join(out, 'mine-'))
   writeFileSync(join(mine, 'index.html'), 'my own page'); mkdirSync(join(mine, 'assets')); writeFileSync(join(mine, 'assets', 'keep.txt'), 'keep')
@@ -104,6 +115,7 @@ try {
   t.ok('folder with files: status names the folder actually written', r.status.includes(`${join(sub, 'index.html')}.`), r.status)
   t.equal('folder with files: the person\'s files are as they were', [readFileSync(join(mine, 'index.html'), 'utf8'), readdirSync(join(mine, 'assets')), readdirSync(mine).sort()], ['my own page', ['keep.txt'], ['Example presentation', 'assets', 'index.html']])
   t.equal('folder with files: the export is in a folder named after the presentation', existsSync(sub) ? readdirSync(sub).sort() : [], ['assets', 'fonts', 'index.html'])
+  t.equal('folder with files: the note names the folder actually written, and Show in folder shows it', [await exportNotes(), await showInFolder()], [['Exported Example presentation. Show in folder'], [join(sub, 'index.html')]])
   t.equal('folder with files: only the size question was asked', (await s.asked()).map((a) => a.title), ['Large presentation'])
 
   // Again into the same place: asks; Cancel writes nothing, Replace writes over its own files and leaves others.
@@ -130,11 +142,16 @@ try {
   await answers({}); await s.stubSave(pdf)
   r = await run('exportPdf')
   t.ok('PDF with a missing picture: finished, and says what was left out', r.status.startsWith('Exported a PDF with ') && r.status.endsWith(LOST) && existsSync(pdf), r.status)
+  t.equal('PDF: the note names the file, and Show in folder shows it', [await exportNotes(), await showInFolder()], [['Exported missing.pdf. Show in folder'], [pdf]])
   t.equal('PDF with a missing picture: shown as an error line', await win.locator('.status > :nth-child(2)').getAttribute('class'), 'error')
   const pngDir = mkdtempSync(join(out, 'png-'))
   await answers({}); await s.stubOpen([pngDir])
   r = await run('exportPng')
   t.ok('pictures with a missing picture: finished, and says what was left out', /^Exported \d+ pictures to /.test(r.status) && r.status.endsWith(LOST) && readdirSync(pngDir).length > 0, r.status)
+  t.equal('pictures: the note names the folder, and Show in folder shows the first picture', [await exportNotes(), await showInFolder()], [[`Exported ${base(pngDir)}. Show in folder`], [join(pngDir, readdirSync(pngDir).sort()[0])]])
+  t.equal('a path that was not exported is never shown', await win.evaluate(async () => { await window.scistage.showExported('/etc'); return true }).then(() => s.app.evaluate(() => globalThis.__shown.length)), 1)
+  await win.waitForTimeout(8300)
+  t.equal('the note goes away after 8 s', await exportNotes(), [])
   const htmlLost = join(out, 'missing.html')
   await answers({ 'Large presentation': 1 }); await s.stubSave(htmlLost)
   r = await run('exportHtml')
@@ -179,7 +196,7 @@ try {
       const page = existsSync(target) ? readFileSync(target, 'utf8') : ''
       t.match(`${kind}, notes ${on ? 'on' : 'off'}: exported`, await s.status(), /^Exported one file/)
       t.equal(`${kind}, notes ${on ? 'on' : 'off'}: the notes text is ${on ? '' : 'not '}in the file`, page.includes(NOTE), on)
-      t.equal(`${kind}, notes ${on ? 'on' : 'off'}: the note about speaker notes`, (await win.locator('.ui-toasts .ui-toast:not(.danger)').allInnerTexts()).filter((x) => /Speaker notes/.test(x)), on ? ['Speaker notes are included. Anyone with the file can read them.'] : [])
+      t.equal(`${kind}, notes ${on ? 'on' : 'off'}: one note, naming the file${on ? ' and saying the notes are inside' : ''}`, (await win.locator('.ui-toasts .ui-toast:not(.danger) > span').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()), [`Exported notes-${n}.html.${on ? ' Speaker notes are included. Anyone with the file can read them.' : ''} Show in folder`])
       t.equal(`${kind}, notes ${on ? 'on' : 'off'}: the presentation keeps its notes`, JSON.parse(readFileSync(file, 'utf8')).slides[0].notes, NOTE)
     }
   }

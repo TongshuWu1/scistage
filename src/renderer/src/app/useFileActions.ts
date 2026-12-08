@@ -13,7 +13,7 @@ import type { VersionsCtx } from './useVersions'
 export function useFileActions(c: VersionsCtx) {
   const {
     auto, deck, execute, histRef, live, previewVersion, setAsk, setCroppingId, setDockDot, setDockTab, setEditingId, setEnteredGroupId,
-    setDamaged, setFailNote, setHist, setHomeError, setJustSaved, setLatest, setMissing, setMissingBar, setOpening, setPres, setPreview, setPreviewId, setRenaming,
+    setDamaged, setExportNote, setFailNote, setHist, setHomeError, setJustSaved, setLatest, setMissing, setMissingBar, setOpening, setPres, setPreview, setPreviewId, setRenaming,
     setSaveState, setSaveStuck, setSelectedId, setUnreadable, setSlideIndex, setStarting, setStatus, setToast, setTool, setVersionDeck, setView, settle
   } = c
   // ---- file actions --------------------------------------------------------
@@ -37,11 +37,19 @@ export function useFileActions(c: VersionsCtx) {
         if (r.ok) {
           const size = r.bytes >= 1024 * 1024 ? `${(r.bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(r.bytes / 1024))} KB`
           setStatus({ kind: r.missing.length > 0 ? 'error' : 'info', text: `Exported ${r.kind === 'folder' ? 'a folder' : 'one file'} (${size}): ${r.path}.${leftOut(r.missing)}` })
-          // Once per export (W14.3): the notes travel with the page, and whoever gets the file can read them.
-          if (r.notes) setToast('Speaker notes are included. Anyone with the file can read them.')
+          // In the same note (W14.3): the notes travel with the page, and whoever gets the file can read them.
+          exportedNote(r.kind === 'folder' ? folderOf(r.path) : r.path, r.path, r.notes ? ' Speaker notes are included. Anyone with the file can read them.' : '')
         } else exportFailed(r)
       })
     }, 0)
+  }
+
+  /** The folder a file is in, whichever way the system writes paths. */
+  const folderOf = (path: string): string => path.replace(/[\\/][^\\/]*$/, '')
+  /** "Exported NAME." with Show in folder (W18.8). `named`: the file or folder to name; `path`: what the result calls it. */
+  const exportedNote = (named: string, path: string, more = ''): void => {
+    setFailNote(null)
+    setExportNote({ text: `Exported ${named.split(/[\\/]/).pop() ?? named}.${more}`, path })
   }
 
   /** The sentence every export adds when pictures or videos are not on disk (W14.4). */
@@ -51,6 +59,7 @@ export function useFileActions(c: VersionsCtx) {
   const exportFailed = (r: { ok: false; error: string } | { ok: false; canceled: true }): void => {
     if (!('error' in r)) return setStatus(null)
     setStatus({ kind: 'error', text: r.error })
+    setExportNote(null)
     setFailNote(r.error)
   }
 
@@ -60,9 +69,12 @@ export function useFileActions(c: VersionsCtx) {
     setTimeout(() => {
       setStatus({ kind: 'info', text: 'Exporting…', lasting: true })
       const json = serializeDeck(live.current.deck)
-      const done = (text: string, missing: string[]): void => setStatus({ kind: missing.length > 0 ? 'error' : 'info', text: `${text}${leftOut(missing)}` })
-      if (kind === 'pdf') void window.scistage.exportPdf(json).then((r) => (r.ok ? done(`Exported a PDF with ${r.pages} page${r.pages === 1 ? '' : 's'}: ${r.path}.`, r.missing) : exportFailed(r)))
-      else void window.scistage.exportPng(json).then((r) => (r.ok ? done(`Exported ${r.files} picture${r.files === 1 ? '' : 's'} to ${r.path}.`, r.missing) : exportFailed(r)))
+      const done = (text: string, missing: string[], path: string): void => {
+        setStatus({ kind: missing.length > 0 ? 'error' : 'info', text: `${text}${leftOut(missing)}` })
+        exportedNote(path, path)
+      }
+      if (kind === 'pdf') void window.scistage.exportPdf(json).then((r) => (r.ok ? done(`Exported a PDF with ${r.pages} page${r.pages === 1 ? '' : 's'}: ${r.path}.`, r.missing, r.path) : exportFailed(r)))
+      else void window.scistage.exportPng(json).then((r) => (r.ok ? done(`Exported ${r.files} picture${r.files === 1 ? '' : 's'} to ${r.path}.`, r.missing, r.path) : exportFailed(r)))
     }, 0)
   }
 
@@ -81,6 +93,7 @@ export function useFileActions(c: VersionsCtx) {
     setSaveState('saved')
     setSaveStuck(false)
     setFailNote(null)
+    setExportNote(null)
     setHomeError(null)
     setRenaming(isNew ? r.deck.title : null)
     setLatest(r.latest)

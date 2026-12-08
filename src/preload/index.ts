@@ -24,6 +24,8 @@ const api = {
   /** A presentation whose file is damaged (W9.4): open its newest readable version in its place, or show the file. */
   recoverPresentation: (path: string) => ipcRenderer.invoke('pres:recover', path),
   showDamaged: (path: string) => ipcRenderer.invoke('pres:showDamaged', path),
+  /** Show what an export just wrote in its folder (W18.8). Only paths exported in this run are shown. */
+  showExported: (path: string) => ipcRenderer.invoke('export:show', path),
   writePresentation: (deckJson: string) => ipcRenderer.invoke('pres:write', deckJson),
   resolveOutside: (choice: 'theirs' | 'mine', deckJson: string) => ipcRenderer.invoke('pres:resolveOutside', choice, deckJson),
   renamePresentation: (title: string) => ipcRenderer.invoke('pres:rename', title),

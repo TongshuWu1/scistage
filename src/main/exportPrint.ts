@@ -1,6 +1,6 @@
 import { BrowserWindow, dialog, ipcMain, nativeImage, session, type Session, type WebContents } from 'electron'
 import { assetResponse } from './assets'
-import { exportFailure, findAssets } from './exportHtml'
+import { exportFailure, findAssets, noteExported } from './exportHtml'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { parseDeck, type Deck } from '../core/schema'
@@ -222,6 +222,7 @@ export function setupPrintExport(): PrintExport {
         return win.webContents.printToPDF({ pageSize: pageInches(deck), margins: { top: 0, bottom: 0, left: 0, right: 0 }, printBackground: true, preferCSSPageSize: true })
       })
       await writeWhole(target, data)
+      noteExported(target)
       return { ok: true, path: target, pages, bytes: data.length, missing: (await findAssets(deck)).missing }
     } catch (err) {
       return { ok: false, error: exportFailure('Could not export the PDF', err) }
@@ -266,6 +267,8 @@ export function setupPrintExport(): PrintExport {
           await writeWhole(join(dir, names[i]!), image.toPNG())
         }
       })
+      // The folder opens with the first picture marked.
+      noteExported(dir, names[0] ? join(dir, names[0]) : dir)
       return { ok: true, path: dir, files: pages.length, missing: (await findAssets(deck)).missing }
     } catch (err) {
       return { ok: false, error: exportFailure('Could not export the pictures', err) }

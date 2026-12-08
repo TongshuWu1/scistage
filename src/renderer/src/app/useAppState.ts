@@ -53,6 +53,13 @@ export function useAppState() {
     const t = setTimeout(() => setFailNote(null), 10000)
     return () => clearTimeout(t)
   }, [failNote])
+  /** An export just finished (W18.8): a note names what was written and offers to show it, for 8 seconds. */
+  const [exportNote, setExportNote] = useState<{ text: string; path: string } | null>(null)
+  useEffect(() => {
+    if (!exportNote) return
+    const t = setTimeout(() => setExportNote(null), 8000)
+    return () => clearTimeout(t)
+  }, [exportNote])
   /** What the system said about the failed save, word for word: shown under Details. */
   const [saveDetail, setSaveDetail] = useState('')
   /** Saving has failed twice in a row: the banner over the slide says so until a save succeeds (W9.1). */
@@ -252,7 +259,7 @@ export function useAppState() {
   /** What the long-lived listeners read: set further down (useMenus), each draw. Created here so that autosave and the file actions, which come first, can read it too. */
   const live = useRef<LiveNow>(null!)
   return {
-    view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, failNote, setFailNote, saveDetail, setSaveDetail, saveStuck, setSaveStuck, opening, setOpening, homeError, damaged, setDamaged,
+    view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, failNote, setFailNote, exportNote, setExportNote, saveDetail, setSaveDetail, saveStuck, setSaveStuck, opening, setOpening, homeError, damaged, setDamaged,
     setHomeError, renaming, setRenaming, toast, setToast, undoNote, setUndoNote, leftTab, setLeftTab, pickLeftTab, drop, setDrop, starting, setStarting, latest, setLatest,
     versionDeck, setVersionDeck, dockOpen, setDockOpen, dockTab, setDockTab, dockWidth, setDockWidth, dockDot, setDockDot, versionsOpen,
     toggleVersions, justSaved, setJustSaved, preview, setPreview, previewRef, ask, setAsk, slideIndex, setSlideIndex, missing, setMissing, unreadable, unreadableSet, setUnreadable,

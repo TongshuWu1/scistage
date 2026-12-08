@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import log from 'electron-log/main'
 import { createWriteStream, promises as fs } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -247,8 +247,19 @@ export function exportFailure(what: string, err: unknown): string {
   return fileErrorCode(err) ? `${what}. ${d.error}` : `${what}: ${d.detail}`
 }
 
+/**
+ * What was exported in this run of the app, by the path the result names, and the file to show for it. "Show in
+ * folder" on the note after an export (W18.8) opens only these: the page cannot ask for any other place.
+ */
+const exported = new Map<string, string>()
+export const noteExported = (path: string, item = path): void => void exported.set(path, item)
+
 /** File > Export > Single HTML File… */
 export function setupHtmlExport(): void {
+  ipcMain.handle('export:show', (_e, path: unknown): void => {
+    const item = typeof path === 'string' ? exported.get(path) : undefined
+    if (item) shell.showItemInFolder(item)
+  })
   ipcMain.handle('export:html', async (e, deckJson: unknown, slidesRaw?: unknown): Promise<ExportResult> => {
     const win = BrowserWindow.fromWebContents(e.sender)
     if (!win || typeof deckJson !== 'string') return { ok: false, error: 'Bad export request.' }
@@ -306,12 +317,14 @@ export function setupHtmlExport(): void {
           await fs.mkdir(dir, { recursive: true })
         }
         const bytes = slides ? await writeDocFolder(dir, deck, found, slides) : await writeFolder(dir, deck, found)
+        noteExported(join(dir, 'index.html'))
         return { ok: true, path: join(dir, 'index.html'), kind: 'folder', bytes, missing, notes }
       }
       const r = await dialog.showSaveDialog(win, { title: 'Export as a single HTML file', defaultPath: `${safeFileName(deck.title)}.html`, filters: [{ name: 'Web page', extensions: ['html'] }] })
       if (r.canceled || !r.filePath) return { ok: false, canceled: true }
       const target = /\.html?$/i.test(r.filePath) ? r.filePath : `${r.filePath}.html`
       const bytes = slides ? await writeDocSingleFile(target, deck, found, slides) : await writeSingleFile(target, deck, found)
+      noteExported(target)
       return { ok: true, path: target, kind: 'file', bytes, missing, notes }
     } catch (err) {
       return { ok: false, error: exportFailure('Could not export', err) }
