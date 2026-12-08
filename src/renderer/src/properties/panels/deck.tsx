@@ -169,10 +169,10 @@ export const controlsPanel: PanelDef = {
         {fewSections && c.progress === 'sections' && <Hint>Progress by section needs at least 2 sections, so it counts slides for now. Add sections in the slide list.</Hint>}
         <Row label="Count" keywords="controls slide count number">
           {/* The real numbers of this deck, so the preview reads like the slide show will. */}
-          <SwitchField label="Show the slide count" text="Show the slide count" example={`${ctx.slideIndex + 1} / ${ctx.deck.slides.length}`} value={c.count} disabled={none || custom} onChange={(count) => set({ count }, count ? 'Show slide count' : 'Hide slide count')} />
+          <SwitchField label="Show the slide count" text="Show" example={`${ctx.slideIndex + 1} / ${ctx.deck.slides.length}`} value={c.count} disabled={none || custom} onChange={(count) => set({ count }, count ? 'Show slide count' : 'Hide slide count')} />
         </Row>
         <Row label="Section" keywords="controls section name">
-          <SwitchField label="Show the section name" text="Show the section name" value={c.sectionName} disabled={none || custom} onChange={(sectionName) => set({ sectionName }, sectionName ? 'Show section name' : 'Hide section name')} />
+          <SwitchField label="Show the section name" text="Show the name" value={c.sectionName} disabled={none || custom} onChange={(sectionName) => set({ sectionName }, sectionName ? 'Show section name' : 'Hide section name')} />
         </Row>
         <Row label="Color" keywords="controls accent color">
           <ColorField label="Controls color" value={c.color} disabled={none} onChange={(color) => set({ color }, 'Change controls color', 'deck:controls-color')} />

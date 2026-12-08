@@ -73,8 +73,9 @@ t.equal('Numbers: "Show on each slide" in both states', await bothStates('Show s
 await tab('Slide show')
 await win.locator('.ctl-styles').getByRole('radio', { name: 'Bar', exact: true }).click(); await wait(200)
 const count = await bothStates('Show the slide count')
-t.equal('Count: "Show the slide count" in both states, with the muted example "2 / 3"', count, ['Show the slide count 2 / 3', 'Show the slide count 2 / 3', true])
-t.equal('Section: "Show the section name" in both states', await bothStates('Show the section name'), ['Show the section name', 'Show the section name', true])
+t.equal('Count: "Show" in both states, with the muted example "2 / 3"', count, ['Show 2 / 3', 'Show 2 / 3', true])
+t.equal('Section: "Show the name" in both states', await bothStates('Show the section name'), ['Show the name', 'Show the name', true])
+t.equal('Slide show tab: every switch text fits on one line', await win.locator('.props .prop-switch-text').evaluateAll((els) => els.filter((e) => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map((x) => Math.round(x.bottom))).size > 1 }).map((e) => e.textContent)), [])
 t.equal('Notes: "Show the button" in both states', await bothStates('Show the notes button'), ['Show the button', 'Show the button', true])
 t.equal('Full screen: "Show the button" in both states', await bothStates('Show the full screen button'), ['Show the button', 'Show the button', true])
 
