@@ -83,13 +83,14 @@ export const SHORTCUTS: readonly Shortcut[] = [
   s('prevSlideArrow', 'Previous slide (nothing selected)', 'Slides', ['Up'], 'noSelection'),
   s('timeline', 'Open or close the timeline of the click (nothing selected)', 'Slides', ['T'], 'noSelection'),
   // Slide show
-  s('show.next', 'Next step or slide', 'Slide show', ['Right', 'Down', 'PageDown', 'Space', 'Enter'], 'slideshow'),
-  s('show.prev', 'Previous step or slide', 'Slide show', ['Left', 'Up', 'PageUp', 'Backspace'], 'slideshow'),
+  s('show.next', 'Next step or slide', 'Slide show', ['Right', 'Down', 'PageDown', 'Space', 'Enter', 'N'], 'slideshow'),
+  s('show.prev', 'Previous step or slide', 'Slide show', ['Left', 'Up', 'PageUp', 'Backspace', 'P'], 'slideshow'),
   s('show.first', 'First slide', 'Slide show', ['Home'], 'slideshow'),
   s('show.last', 'Last slide', 'Slide show', ['End'], 'slideshow'),
   s('show.goto', 'Go to slide number: type the number, then Enter', 'Slide show', ['1 … 9, Enter'], 'mouse'),
   s('show.black', 'Black screen (again to go back)', 'Slide show', ['B', '.'], 'slideshow'),
   s('show.white', 'White screen (again to go back)', 'Slide show', ['W'], 'slideshow'),
+  s('show.keys', 'List these keys (presenter view)', 'Slide show', ['?'], 'mouse'),
   s('show.presenter', 'Swap presenter view and slides', 'Slide show', ['Alt+P'], 'slideshow'),
   s('show.exit', 'End the slide show', 'Slide show', ['Esc'], 'slideshow'),
   // Mouse

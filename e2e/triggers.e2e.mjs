@@ -124,8 +124,9 @@ t.ok('card closed: and so is its outline', await until(() => comp('card').evalua
 // ---------- toggle pressed again while closing opens it again from there
 await comp('card').click(); await win.waitForTimeout(80)
 await comp('card').click(); await win.waitForTimeout(40)
-await comp('card').click(); await win.waitForTimeout(20)
-t.ok('card pressed during closing: it plays forward again', (await animsOn('card')).every((a) => a.rate === 1))
+await comp('card').click()
+// The press arrives through the show's shared state (W13): a moment later, still while closing.
+t.ok('card pressed during closing: it plays forward again', await until(async () => { const a = await animsOn('card'); return a.length > 0 && a.every((x) => x.rate === 1) }, 1000))
 await finish(); await win.waitForTimeout(50)
 t.equal('card pressed during closing: it ends open', await visibility('detail'), 'visible')
 
@@ -151,7 +152,8 @@ t.ok('Enter on the card: it closes (it was open)', (await animsOn('card')).every
 await finish(); await win.waitForTimeout(50)
 
 // ---------- the clicker moves on, and every click trigger closes at once
-await comp('card').click(); await finish()
+// A press goes through the show's shared state (W13), so it starts a moment after the click.
+await comp('card').click(); await until(async () => (await animsOn('card')).length > 0); await finish()
 t.equal('before moving on: the card is open', await visibility('detail'), 'visible')
 await win.locator('.presenter .stage').click({ position: { x: 20, y: 20 } })
 await until(async () => (await stepOf())[1] === 1)

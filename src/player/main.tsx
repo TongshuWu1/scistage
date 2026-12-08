@@ -55,7 +55,7 @@ function slideFromHash(deck: Deck): number | null {
 
 function Player({ deck }: { deck: Deck }): React.JSX.Element {
   const [state, dispatch] = useReducer(
-    (s: PresentState, intent: Intent) => applyIntent(deck, s, intent),
+    (s: PresentState, intent: Intent) => applyIntent(deck, s, intent, { endPage: true }),
     null,
     (): PresentState => ({ slide: slideFromHash(deck) ?? 0, step: 0, black: null })
   )
@@ -78,7 +78,7 @@ function Player({ deck }: { deck: Deck }): React.JSX.Element {
     }
     dispatch(intent)
   }
-  const digits = usePresentKeys(true, send)
+  const digits = usePresentKeys(true, send, false)
 
   // F = full screen, N = speaker notes.
   useEffect(() => {
