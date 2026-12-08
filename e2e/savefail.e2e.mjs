@@ -108,7 +108,6 @@ t.match('the chip opens the same box', await body(), /could not write/)
   const walk = []
   for (let i = 0; i < 4; i++) { walk.push(await at()); await win.keyboard.press('Tab') }
   t.equal('keyboard: Tab walks OK, Details, Save a copy…, and round again', walk, ['OK', 'Details', 'Save a copy…', 'OK'])
-  await win.keyboard.press('Tab')
   t.equal('keyboard: on Details', await at(), 'Details')
   t.ok('keyboard: closed to begin with', !(await win.locator('.save-details code').isVisible()))
   await win.keyboard.press('Enter')
