@@ -130,6 +130,8 @@ await win.getByRole('button', { name: 'OK' }).click()
   t.equal('retries: the banner was there every time', seen.noBanner, 0)
   t.equal('retries: the chip said Not saved every time', [...seen.chips], ['Not saved'])
   t.equal('retries: the top edge of the slide area never moved', [...seen.tops], [first.top])
+  // The line screen readers hear (UI audit K6) says the problem once and holds it through the retries.
+  t.equal('retries: screen readers were told Not saved', await win.locator('[data-save-live]').innerText(), 'Not saved')
 }
 
 // ---------- the log: one line for the streak, however many retries
@@ -142,6 +144,7 @@ t.equal('log: nothing about an end yet', count(during, /works again/g), 1)
 cpSync(moved, dir, { recursive: true })
 t.ok('recovered: the chip says Saved', await until(async () => (await chip()) === 'Saved', 15000))
 t.equal('recovered: the banner is gone', await banner(), '')
+t.equal('recovered: screen readers are told Saved', await win.locator('[data-save-live]').innerText(), 'Saved')
 t.equal('recovered: the status line', await s.status(), 'Saved again')
 t.equal('recovered: both equations are in the file', latex(), latex0 + 2)
 const after = logText()

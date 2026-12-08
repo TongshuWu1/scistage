@@ -33,6 +33,8 @@ export function useAppState() {
   const [homeError, setHomeError] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  /** "Deleted X. Undo" after a delete (W1). `deck` is the deck the delete made: Undo only undoes that delete. */
+  const [undoNote, setUndoNote] = useState<{ text: string; deck: Deck } | null>(null)
   /** The left panel shows the slides or the objects of the current slide. The choice is remembered. */
   const [leftTab, setLeftTab] = useState<'slides' | 'objects'>(() => (localStorage.getItem(LEFT_TAB_KEY) === 'objects' ? 'objects' : 'slides'))
   const pickLeftTab = (t: 'slides' | 'objects'): void => {
@@ -155,7 +157,7 @@ export function useAppState() {
   const live = useRef<LiveNow>(null!)
   return {
     view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, saveDetail, setSaveDetail, saveStuck, setSaveStuck, opening, setOpening, homeError,
-    setHomeError, renaming, setRenaming, toast, setToast, leftTab, setLeftTab, pickLeftTab, starting, setStarting, latest, setLatest,
+    setHomeError, renaming, setRenaming, toast, setToast, undoNote, setUndoNote, leftTab, setLeftTab, pickLeftTab, starting, setStarting, latest, setLatest,
     versionDeck, setVersionDeck, dockOpen, setDockOpen, dockTab, setDockTab, dockWidth, setDockWidth, dockDot, setDockDot, versionsOpen,
     toggleVersions, justSaved, setJustSaved, preview, setPreview, previewRef, ask, setAsk, slideIndex, setSlideIndex, missing, setMissing,
     missingSet, reportMissing, missingBar, setMissingBar, sheet, setSheet, importing, setImporting, importHtml, selectedIds, setSelectedIds,

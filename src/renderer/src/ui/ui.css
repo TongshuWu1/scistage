@@ -187,3 +187,4 @@
 @media (prefers-reduced-motion: reduce) {
   *:not(.stage, .stage *), *:not(.stage, .stage *)::before, *:not(.stage, .stage *)::after { animation-duration: 0s !important; transition-duration: 0s !important; }
 }
+.ui-toast .toast-action { margin-left: auto; height: 24px; }
