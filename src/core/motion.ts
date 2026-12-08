@@ -317,6 +317,21 @@ export function editTarget(slide: Slide, objectId: string, editStep: number, pat
  */
 export const drawnByPage = (c: Component): boolean => c.html !== undefined && c.type !== 'shape' && c.type !== 'line'
 
+/**
+ * How see-through the whole object is (format 11). Shapes and images keep their own opacity, drawn on their
+ * look (.shape, .media); every other object has an optional one, 1 when left out, drawn on its box as
+ * `filter: opacity()` (opacityFilter). Its look's opacity and the box's opacity stay free for fades.
+ */
+export function objectOpacity(c: Component): number {
+  if (c.type === 'shape' || c.type === 'image') return c.props.opacity
+  const p = (c as { props?: { opacity?: number } }).props
+  return p?.opacity ?? 1
+}
+/** Is the object's opacity drawn on its whole box (everything but shapes and images)? */
+export const opacityOnBox = (c: Component): boolean => c.type !== 'shape' && c.type !== 'image'
+/** The CSS filter value for an opacity on the box. */
+export const opacityFilter = (o: number): string => `opacity(${o})`
+
 /** What the page's CSS gives such an object, so a change of it on a click would not play: it is never recorded on a click. */
 export const PAGE_OWNED = ['props.opacity', 'props.fill', 'props.stroke.color', 'props.color']
 
@@ -486,8 +501,10 @@ export function keyframesFor(item: ClipUse, def: ClipDef, from: Component | null
       }
     }
     inside(a, b, [])
-    const op = (c: Component): number => (c.type === 'shape' || c.type === 'image' ? c.props.opacity : 1)
-    two('look', 'opacity', op(a), op(b))
+    // Shapes and images draw their opacity on their look; every other object on its whole box, as a filter
+    // so that it multiplies with a fade's opacity instead of fighting it (see objectOpacity).
+    if (opacityOnBox(b)) two('box', 'filter', opacityFilter(objectOpacity(a)), opacityFilter(objectOpacity(b)))
+    else two('look', 'opacity', objectOpacity(a), objectOpacity(b))
     for (const prop of ['fill', 'color', 'stroke'] as const) {
       const x = valueOf(a, prop)
       const y = valueOf(b, prop)

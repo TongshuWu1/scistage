@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState }
 import katex from 'katex'
 import { allIds, normalizeRotation, SHAPES, type ClipUse, type Component, type Deck, type Layout, type Slide } from '@core/schema'
 import { clipKind } from '@core/clips'
-import { badgeOf, clickCount, isVisibleAt, itemLength, leavesOn, objectAt, stateAt, viewAt } from '@core/motion'
+import { badgeOf, clickCount, isVisibleAt, itemLength, leavesOn, objectAt, objectOpacity, opacityFilter, opacityOnBox, stateAt, viewAt } from '@core/motion'
 import { playClick, playTrigger, type Playing, type TriggerRun } from '../motion/play'
 import { clickables, clickTrigger, enteringByTrigger, openTrigger } from '@core/triggers'
 import { MotionPaths } from './MotionPaths'
@@ -205,6 +205,8 @@ interface Drag {
 
 /** The CSS for an object's turn. A property of its own, so it does not fight with translate or scale. */
 const turned = (c: Component): React.CSSProperties => (rotationOf(c) === 0 ? {} : { rotate: `${rotationOf(c)}deg` })
+/** An object's own opacity, for every object but shapes and images (which draw theirs on their look): see objectOpacity. */
+const dimmed = (c: Component): React.CSSProperties => (opacityOnBox(c) && objectOpacity(c) < 1 ? { filter: opacityFilter(objectOpacity(c)) } : {})
 
 /** A place and size on the slide, or a change of one. */
 export interface Box { x: number; y: number; w: number; h: number }
@@ -799,7 +801,7 @@ export function Stage(props: {
         key={c.id}
         data-id={c.id}
         className={`comp editable type-${c.type}` + (hand ? ' has-trigger' : '') + (c.locked ? ' locked' : '') + (ghost ? ' ghost' + (editing.triggerGhostIds?.includes(orig.id) ? ' trigger-ghost' : '') : '') + (!scope && editing.markIds?.includes(orig.id) ? ' marked' : '') + (drag?.mode === 'move' && drag.moved && drag.cur.some((d) => d.id === c.id) ? ' dragging' : '')}
-        style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c) }}
+        style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c), ...dimmed(c) }}
         onPointerDown={(e) => !isEditingText && begin(e, orig, 'move')}
         onPointerMove={move}
         onPointerUp={end}
@@ -873,7 +875,7 @@ export function Stage(props: {
         key={c.id}
         data-id={c.id}
         className={`comp type-${c.type}${extra}`}
-        style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c), ...(clickable ? { ['--trigger-radius' as string]: ringRadius(c) } : {}) }}
+        style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c), ...dimmed(c), ...(clickable ? { ['--trigger-radius' as string]: ringRadius(c) } : {}) }}
         {...(clickable ? { 'data-trigger': c.id, tabIndex: 0, role: 'button', 'aria-label': `${c.name ?? c.type}: click to ${clickTrigger(slide, c.id)?.mode === 'toggle' ? 'open or close' : 'play'}` } : {})}
       >
         {trigger && props.handBadges && <HandBadge />}
@@ -893,7 +895,7 @@ export function Stage(props: {
     const g = path[depth]!
     if (c.id !== g.id) return still(c, ' outside-group', base)
     return (
-      <div key={c.id} className="comp entered-group" data-group={g.id} style={{ left: g.layout.x, top: g.layout.y, width: g.layout.w, height: g.layout.h, ...turned(g) }}>
+      <div key={c.id} className="comp entered-group" data-group={g.id} style={{ left: g.layout.x, top: g.layout.y, width: g.layout.w, height: g.layout.h, ...turned(g), ...dimmed(g) }}>
         {g.children.map((k) => inScope(k, depth + 1, base + g.rotation))}
       </div>
     )
@@ -1373,7 +1375,7 @@ function Body({ c, turn, showPlaceholder, videoMode, onPreviewEnd }: { c: Compon
           {c.children.map((k) => {
             const l = boundsOf(k)
             return (
-              <div key={k.id} data-id={k.id} className={`comp type-${k.type}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(k) }}>
+              <div key={k.id} data-id={k.id} className={`comp type-${k.type}`} style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(k), ...dimmed(k) }}>
                 <Node c={k} turn={turn + rotationOf(k)} showPlaceholder={false} videoMode={videoMode === 'preview' ? 'still' : videoMode} />
               </div>
             )

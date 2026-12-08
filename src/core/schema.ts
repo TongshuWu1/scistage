@@ -49,6 +49,12 @@ const rotation = z.number().transform(normalizeRotation).default(0)
 const locked = z.boolean().default(false)
 /** Not drawn while editing, so what lies under it can be reached. It still shows in the slide show and in every export. */
 const hidden = z.boolean().default(false)
+/**
+ * How see-through the whole object is, 0 to 1 (format 11, spec A4: Focus dims objects through it). Left out = 1.
+ * Shapes and images had their own opacity before and keep it (with a default of 1). Imported HTML-layer objects
+ * never animate it: their page draws them (PAGE_OWNED in motion.ts).
+ */
+const opacity = z.number().min(0).max(1).optional()
 /** The element this object was in an HTML deck (spec I, format 5). Left out on SciStage's own objects, which draw as always. */
 const html = HtmlIdentity.optional()
 /** A shadow behind the object, or null for none. The offset is in slide directions, also when the object is turned. */
@@ -113,7 +119,8 @@ export const TextComponent = z.object({
       padding: paddingOf(0, 0, 0, 0),
       shadow,
       /** paragraphs = the paragraphs show one by one, a click each, starting on the click the box appears. */
-      reveal: z.enum(['all', 'paragraphs']).default('all')
+      reveal: z.enum(['all', 'paragraphs']).default('all'),
+      opacity
     })
   )
 })
@@ -130,7 +137,8 @@ export const LatexComponent = z.object({
   props: z.object({
     latex: z.string(),
     fontSize: z.number().positive().default(48),
-    color: z.string().default('#1f2328')
+    color: z.string().default('#1f2328'),
+    opacity
   })
 })
 
@@ -183,7 +191,8 @@ export const VideoComponent = z.object({
     controls: z.enum(['hover', 'always', 'none']).default('hover'),
     fit: fit.default('contain'),
     radius: z.number().min(0).default(0),
-    shadow
+    shadow,
+    opacity
   })
 })
 
@@ -247,7 +256,8 @@ export const LineComponent = z.object({
     stroke: strokeOf(4),
     startCap: cap.default('none'),
     endCap: cap.default('none'),
-    shadow
+    shadow,
+    opacity
   })
 })
 
@@ -265,7 +275,7 @@ export const GroupComponent = z.object({
   hidden,
   html,
   /** How the children are placed. Left out = free, by their x/y (as always). */
-  props: z.object({ arrange: Arrange.default('free') }).optional(),
+  props: z.object({ arrange: Arrange.default('free'), opacity }).optional(),
   get children() {
     return z.array(Component).min(1)
   }
