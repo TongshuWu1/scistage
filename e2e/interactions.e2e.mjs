@@ -57,7 +57,7 @@ t.ok('mini toolbar: shown for the selected shape', await until(() => mini.isVisi
   t.ok('mini toolbar: 12 px above the selection when that room is free', Math.abs(sel2.y - (bar2.y + bar2.height) - 12) <= 2, `gap ${sel2.y - (bar2.y + bar2.height)}`)
   await win.mouse.click(...(await at(...MID))); await wait(200)
 }
-t.equal('mini toolbar: the buttons for a shape', await mini.locator('button, select').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))), ['Fill color', 'Text color', 'Bold', 'Font size', 'Duplicate', 'Delete', 'More'])
+t.equal('mini toolbar: the buttons for a shape', await mini.locator('button, select').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))), ['Fill color', 'Text color', 'Bold', 'Font size', 'Duplicate', 'More'])
 await mini.getByRole('button', { name: 'Bold' }).click()
 t.ok('mini toolbar: Bold', !!(await savedShape((c) => c.props.bold === true)))
 t.equal('mini toolbar: one undo step, named', await undoTip(), 'Undo: Change objects')

@@ -39,6 +39,20 @@ export function autoUpdateSetting(text: string | null): boolean {
   }
 }
 
+/** View > Interface size (UI audit W3): how large the app's own interface is drawn. The slide show and exports are not affected. */
+export const UI_SIZES = [0.9, 1, 1.1, 1.25, 1.5] as const
+
+/** The interface size from the settings file: one of UI_SIZES, else 100 %. */
+export function uiSizeSetting(text: string | null): number {
+  try {
+    const raw: unknown = text ? JSON.parse(text) : null
+    const v = raw && typeof raw === 'object' ? (raw as Record<string, unknown>)['uiSize'] : null
+    return typeof v === 'number' && (UI_SIZES as readonly number[]).includes(v) ? v : 1
+  } catch {
+    return 1
+  }
+}
+
 /** Folders the person allowed Claude to take pictures and video from, always (spec M2). */
 export function aiFoldersSetting(text: string | null): string[] {
   try {

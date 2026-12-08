@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { LAYOUTS, type SlideLayout } from '@core/layouts'
 import './layout-grid.css'
+import { useReturnFocus } from '../ui'
 
 /** A small drawing of a layout: a bar for a title, lines for text. Drawn from the layout's own boxes. */
 export function LayoutPreview({ layout }: { layout: SlideLayout }): React.JSX.Element {
@@ -66,6 +67,7 @@ export function LayoutGrid(props: { value?: SlideLayout | null; label: string; d
 /** The grid in a small window under a button. Closes on a pick, a press elsewhere, Escape, or when the app loses focus. */
 export function LayoutPopover(props: { x: number; y: number; title: string; onPick: (layout: SlideLayout) => void; onClose: () => void }): React.JSX.Element {
   const { onClose } = props
+  useReturnFocus()
   useEffect(() => {
     const press = (e: PointerEvent): void => {
       if (!(e.target instanceof Element && e.target.closest('.layout-popover'))) onClose()

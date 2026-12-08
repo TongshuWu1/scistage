@@ -50,9 +50,25 @@ if (accentFound.length > 0) {
   process.exit(1)
 }
 
+// UI audit W3: no interface text under 11 px. The theme cards' tiny "Body text" is a picture of a slide, so it may.
+const SMALL_OK = ['.tp-body']
+const small = []
+for (const file of files) {
+  if (!file.endsWith('.css') || file.endsWith(join('theme', 'deck.css'))) continue
+  const rel = relative(dir, file).replaceAll('\\', '/')
+  readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+    if (/^\s*(\/\/|\*|\/\*)/.test(line) || SMALL_OK.some((sel) => line.includes(sel))) return
+    for (const m of line.matchAll(/font(?:-size)?\s*:[^;{}]*?(?:calc\()?(\d+(?:\.\d+)?)px/g)) if (Number(m[1]) < 11) small.push(`${rel}:${i + 1}  ${m[1]}px  ${line.trim().slice(0, 100)}`)
+  })
+}
+if (small.length > 0) {
+  console.error(`Interface text under 11 px (${small.length}); the floor is 11 px (UI audit W3):\n` + small.join('\n'))
+  process.exit(1)
+}
+
 if (found.length > 0) {
   console.error(`Colour values outside theme/tokens.css and theme/deck.css (${found.length}):\n` + found.join('\n'))
   console.error('\nUse a token (var(--…)) instead, or add one to tokens.css.')
   process.exit(1)
 }
-console.log(`No colour values outside the token files (${hexChecked} files checked); var(--accent) only as a fill.`)
+console.log(`No colour values outside the token files (${hexChecked} files checked); var(--accent) only as a fill; no interface text under 11 px.`)
