@@ -29,6 +29,16 @@ export function aiAccessSetting(text: string | null): boolean {
   }
 }
 
+/** "Download updates automatically" (About SciStage): on unless the person turned it off. */
+export function autoUpdateSetting(text: string | null): boolean {
+  try {
+    const raw: unknown = text ? JSON.parse(text) : null
+    return !(raw && typeof raw === 'object' && (raw as Record<string, unknown>)['autoUpdate'] === false)
+  } catch {
+    return true
+  }
+}
+
 /** Folders the person allowed Claude to take pictures and video from, always (spec M2). */
 export function aiFoldersSetting(text: string | null): string[] {
   try {

@@ -74,6 +74,17 @@ t.ok('About shows the version', await until(async () => /Version \d+\.\d+\.\d+/.
 t.equal('About: Close has the keyboard, not the dialog', await win.evaluate(() => document.activeElement?.textContent), 'Close')
 t.ok('About lists the libraries', await until(async () => (await win.locator('.about-libraries li').count()) > 20))
 await win.screenshot({ path: join(outputDir, 'hardening-about.png') })
+// "Download updates automatically": on by default, saved in settings.json when turned off and on again.
+const autoSwitch = win.locator('.about-updates input[role="switch"]')
+const settingsAuto = () => { try { return JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')).autoUpdate } catch { return undefined } }
+t.ok('About: "Download updates automatically" is on by default', await until(async () => (await win.locator('.about-updates').innerText()).includes('Download updates automatically') && (await autoSwitch.isChecked())))
+t.match('About: it says when they install', await win.locator('.about-updates .about-hint').innerText(), /^SciStage installs them when you quit\.$/)
+await win.locator('.about-updates .ui-toggle').click()
+t.ok('turning it off is saved', await until(() => settingsAuto() === false))
+t.equal('main reads it off', await win.evaluate(() => window.scistage.getAutoUpdate()), false)
+await win.locator('.about-updates .ui-toggle').click()
+t.ok('turning it on again is saved', await until(() => settingsAuto() === true))
+await win.locator('.about-sheet').screenshot({ path: join(outputDir, 'about-auto-update.png') })
 await win.locator('.about-licence', { hasText: 'OFL-1.1' }).first().click()
 t.match('a licence text opens', await win.locator('.about-text pre').innerText(), /SIL OPEN FONT LICENSE/i)
 await win.locator('.ui-dialog-actions button', { hasText: 'Back' }).click()
