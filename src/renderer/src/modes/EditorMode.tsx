@@ -8,7 +8,7 @@ import { COLOR_LABELS, THEME_COLORS, themeRef } from '@core/theme'
 import { setPath } from '@core/paths'
 import { distinctColors } from '@core/color'
 import { ThemeContext } from '../components/Theme'
-import { MissingMediaContext, ReportMissingContext } from '../components/Media'
+import { MissingMediaContext, ReportMissingContext, UnreadableMediaContext } from '../components/Media'
 import { NameDialog } from '../components/NameDialog'
 import { SkinDialog } from '../components/SkinDialog'
 import { type StageEditing } from '../components/Stage'
@@ -45,7 +45,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     selectedIds, selectedItems, setAsk, setCroppingId, setDockDot, setDockOpen, setDockTab, setEditingId, setEditingSeed, setEnteredGroupId,
     setFlag, setHoverHand, setLayout, setMenu, setMissingBar, setPreviewId, setSectionAsk, setSelectedId, setSelectedIds, setShowPage,
     setSkinOpen, setStageBusy, setUndoNote, setUpdate, showMissing, showTrigger, shownOpen, skinOpen, slide, slideDelete, slideDuplicate, slideMove,
-    stageBusy, startEdit, status, toast, toggleHidden, undoNote, toggleLock, tool, trigView, triggerGhostIds, ungroupSelected, unreadable, update, version, wheel,
+    stageBusy, startEdit, status, toast, toggleHidden, undoNote, toggleLock, tool, trigView, triggerGhostIds, ungroupSelected, unreadable, unreadableSet, update, version, wheel,
     wheelUsed
   } = c
   // ---- editor --------------------------------------------------------------
@@ -294,6 +294,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
   return (
     <ThemeContext.Provider value={deck.theme}>
     <MissingMediaContext.Provider value={missingSet}>
+    <UnreadableMediaContext.Provider value={unreadableSet}>
     <ReportMissingContext.Provider value={reportMissing}>
     <div className="app">
       <TopBar c={c} workspace={workspace} />
@@ -568,6 +569,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
       )}
     </div>
     </ReportMissingContext.Provider>
+    </UnreadableMediaContext.Provider>
     </MissingMediaContext.Provider>
     </ThemeContext.Provider>
   )

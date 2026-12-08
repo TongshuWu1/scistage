@@ -171,6 +171,6 @@ export function mediaBarText(missing: readonly string[], unreadable: readonly st
   const goneText = gone === 1 ? '1 media file is missing' : `${gone} media files are missing`
   const badText = `${bad.length} ${noun}${bad.length === 1 ? '' : 's'} cannot be read`
   if (bad.length === 0) return `${goneText}. Use Relink… on each one to find it again.`
-  if (gone === 0) return `${badText}. Use Relink… on each one to choose another file.`
+  if (gone === 0) return `${badText}. Use Relink… ${bad.length === 1 ? '' : 'on each one '}to choose another file.`
   return `${goneText} and ${badText}. Use Relink… on each one.`
 }

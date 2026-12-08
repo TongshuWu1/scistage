@@ -78,6 +78,7 @@ export function useAppState() {
   /** A picture or video failed to load while editing: it gets Relink… too (the bar is only for what was missing on open). */
   /** Those of `missing` that are on disk all the same: their contents cannot be read (W9.5). */
   const [unreadable, setUnreadable] = useState<string[]>([])
+  const unreadableSet = useMemo(() => new Set(unreadable), [unreadable])
   const reportMissing = useCallback((src: string) => {
     setMissing((m) => (m.includes(src) ? m : [...m, src]))
     // It did not load. If the file is there, it is not missing: it cannot be read, and the bar says that.
@@ -167,7 +168,7 @@ export function useAppState() {
     view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, saveDetail, setSaveDetail, saveStuck, setSaveStuck, opening, setOpening, homeError,
     setHomeError, renaming, setRenaming, toast, setToast, undoNote, setUndoNote, leftTab, setLeftTab, pickLeftTab, starting, setStarting, latest, setLatest,
     versionDeck, setVersionDeck, dockOpen, setDockOpen, dockTab, setDockTab, dockWidth, setDockWidth, dockDot, setDockDot, versionsOpen,
-    toggleVersions, justSaved, setJustSaved, preview, setPreview, previewRef, ask, setAsk, slideIndex, setSlideIndex, missing, setMissing, unreadable, setUnreadable,
+    toggleVersions, justSaved, setJustSaved, preview, setPreview, previewRef, ask, setAsk, slideIndex, setSlideIndex, missing, setMissing, unreadable, unreadableSet, setUnreadable,
     missingSet, reportMissing, missingBar, setMissingBar, sheet, setSheet, importing, setImporting, importHtml, selectedIds, setSelectedIds,
     enteredGroupId, setEnteredGroupId, tool, setTool, editingId, setEditingId, editingSeed, setEditingSeed, setSelectedId, focusToken,
     setFocusToken, showPage, setShowPage, stageBusy, setStageBusy, wheel, setWheel, closeWheel, holdRing, setHoldRing, wheelUsed, miniOn,

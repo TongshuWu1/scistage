@@ -150,9 +150,9 @@ describe('the bar about media that cannot be shown (W9.5)', () => {
     expect(mediaBarText(['assets/a.png', 'assets/b.mp4'], [])).toBe('2 media files are missing. Use Relink… on each one to find it again.')
   })
   it('a file that is there but is not a picture cannot be read, it is not missing', () => {
-    expect(mediaBarText(['assets/a.png'], ['assets/a.png'])).toBe('1 picture cannot be read. Use Relink… on each one to choose another file.')
+    expect(mediaBarText(['assets/a.png'], ['assets/a.png'])).toBe('1 picture cannot be read. Use Relink… to choose another file.')
     expect(mediaBarText(['assets/a.png', 'assets/b.svg'], ['assets/b.svg', 'assets/a.png'])).toBe('2 pictures cannot be read. Use Relink… on each one to choose another file.')
-    expect(mediaBarText(['assets/v.mp4'], ['assets/v.mp4'])).toBe('1 video cannot be read. Use Relink… on each one to choose another file.')
+    expect(mediaBarText(['assets/v.mp4'], ['assets/v.mp4'])).toBe('1 video cannot be read. Use Relink… to choose another file.')
     expect(mediaBarText(['assets/v.mp4', 'assets/a.png'], ['assets/v.mp4', 'assets/a.png'])).toBe('2 media files cannot be read. Use Relink… on each one to choose another file.')
   })
   it('both kinds of trouble at once', () => {
