@@ -155,9 +155,11 @@ export function RichTextView(props: { content: RichText; box: TextBox; shrink?: 
     <div className="rt-box" ref={ref} style={{ justifyContent: JUSTIFY[box.valign], padding: paddingCss(box) }}>
       <div className={'rt' + (showPlaceholder ? ' rt-placeholder' : '')} style={cssToReact(styleString(rootStyle(box, theme)))}>
         {showPlaceholder ? (
-          <p>{placeholder}</p>
+          // An empty bulleted part shows its hint with the bullet (W18.2).
+          <p data-list={content[0]?.list ?? undefined} data-n={content[0]?.list === 'number' ? 1 : undefined}>{placeholder}</p>
         ) : (
-          content.map((p, i) => {
+          // An empty box draws nothing, not even an empty bullet (a bulleted part with no words, in the show).
+          (isEmpty(content) ? [] : content).map((p, i) => {
             const { style, ...attrs } = paragraphAttrs(p)
             return (
               <p key={i} {...attrs} data-n={numbers[i] ?? undefined} style={cssToReact(style ?? '')}>

@@ -10,7 +10,7 @@ import { forAgent, stylesForAgent } from '../core/htmlOut'
 import { blocksOf, moduleDef } from '../core/modules'
 import { toPlain } from '../core/richtext'
 import { blankDeck } from '../core/sample'
-import { fitInsideSlide } from '../core/assets'
+import { mediaPlaces } from '../core/layouts'
 import { parseDeck, type Component, type Deck, type Slide } from '../core/schema'
 import { slideTitle } from './slideTitle'
 import { BUILT_IN_THEMES } from '../core/theme'
@@ -335,13 +335,22 @@ export function setupMcp(o: {
     const got = await importMedia(args, kind)
     if (typeof got === 'string') return fail(got)
     let layout = box
+    let takes: string | null = null
     if (!layout) {
+      // Placed as the person's Insert places it (W18.3): in the slide's empty body part, which goes, else under the title.
       const size = await askPage<{ width: number; height: number }>('measure', { kind: got.asset.kind, src: got.asset.src })
-      layout = fitInsideSlide(size ?? { width: 1280, height: 720 }, r.deck.canvas)
+      const place = mediaPlaces(r.deck.slides[i]!, [size ?? { width: 1280, height: 720 }], r.deck.canvas)[0]!
+      layout = place.box
+      takes = place.takes
     }
+    const slideId = r.deck.slides[i]!.id
     const object = { type: got.asset.kind, name: got.name, layout, props: { src: got.asset.src } }
     const label = `add ${got.asset.kind === 'image' ? 'picture' : 'video'} ${got.name}`
-    return runAndReport(label, [{ id: 'objects.add', params: { slideId: r.deck.slides[i]!.id, objects: [object] } }], (res) => ({ done: true, id: (res[0] as { ids: string[] }).ids[0], src: got.asset.src, layout }), got.note)
+    const commands = [
+      { id: 'objects.add', params: { slideId, objects: [object], ...(takes ? { avoidOverlap: false } : {}) } },
+      ...(takes ? [{ id: 'objects.delete', params: { slideId, ids: [takes] } }] : [])
+    ]
+    return runAndReport(label, commands, (res) => ({ done: true, id: (res[0] as { ids: string[] }).ids[0], src: got.asset.src, layout, ...(takes ? { replacedEmptyPart: takes } : {}) }), got.note)
   }
 
   async function replaceMedia(args: Record<string, unknown>): Promise<Omit<ToolAnswer, 'id'>> {

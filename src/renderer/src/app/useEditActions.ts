@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { serializeDeck, type Component, type Deck, type Layout } from '@core/schema'
-import { slideTitle, type SlideLayout } from '@core/layouts'
+import { mediaPlaces, slideTitle, type SlideLayout } from '@core/layouts'
 import { findObject, itemLength, lostAnimations } from '@core/motion'
 import { dropLastStep, foldLastStep, redo, redoLabel, undo, undoLabel } from '@core/history'
 import { viewAfterStep } from '@core/undoView'
@@ -115,18 +115,28 @@ export function useEditActions(c: FileCtx) {
     // The deck may have changed while the files were being read.
     const d = live.current.deck
     if (!d.slides.some((s) => s.id === slideId)) return
+    const slideNow = d.slides.find((s) => s.id === slideId)!
+    // W18.3: each file takes the next empty body part (fitted inside its box, which then goes), else under the title.
+    const places = mediaPlaces(slideNow, sizes, d.canvas)
     // Several files of the same shape would land exactly on each other, so each steps a little further.
     const boxes: Layout[] = []
-    for (const size of sizes) {
-      const box = fitInsideSlide(size, d.canvas)
-      while (boxes.some((b) => b.x === box.x && b.y === box.y)) {
+    for (const { box, takes } of places) {
+      while (!takes && boxes.some((b) => b.x === box.x && b.y === box.y)) {
         box.x += 40
         box.y += 40
       }
       boxes.push(box)
     }
-    const r = execute('objects.add', { slideId, objects: assets.map((a, i) => ({ type: a.kind, layout: boxes[i]!, props: { src: a.src } })) }, { label: assets.length === 1 ? `Add ${assets[0]!.kind === 'image' ? 'picture' : 'video'}` : 'Add media' })
+    const taken = places.flatMap((p) => (p.takes ? [p.takes] : []))
+    const label = assets.length === 1 ? `Add ${assets[0]!.kind === 'image' ? 'picture' : 'video'}` : 'Add media'
+    const r = execute('objects.add', { slideId, objects: assets.map((a, i) => ({ type: a.kind, layout: boxes[i]!, props: { src: a.src } })), ...(taken.length > 0 ? { avoidOverlap: false } : {}) }, { label })
     if (!r.ok) return
+    // The empty parts the media took go in the same undo step.
+    if (taken.length > 0 && execute('objects.delete', { slideId, ids: taken }, { label }).ok) {
+      const folded = foldLastStep(c.histRef.current)
+      c.histRef.current = folded
+      setHist(folded)
+    }
     setEnteredGroupId(null)
     setSelectedId(r.result.ids.at(-1) ?? null)
   }

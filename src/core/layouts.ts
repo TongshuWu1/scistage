@@ -103,7 +103,8 @@ function placeholderBox(id: string, p: Placeholder): TextBox {
     props: {
       padding: { t: 0, r: 0, b: 0, l: 0 },
       shadow: null,
-      content: [],
+      // A body part starts as a bulleted list (W18.2): what most first slides hold. Empty, so it still shows its hint.
+      content: p.role === 'body' || p.role === 'body2' ? [{ type: 'p', list: 'bullet', level: 0, runs: [] }] : [],
       // Placeholders shrink their text rather than let it run out of the box.
       autofit: 'shrink',
       reveal: 'all',
@@ -165,4 +166,40 @@ export function slideTitle(slide: Slide): string | null {
   if (!t || t.type !== 'text') return null
   const words = t.props.content.map((p) => p.runs.map((r) => ('math' in r ? r.math : r.text)).join('')).join(' ').trim()
   return words === '' ? null : words
+}
+
+type Box = { x: number; y: number; w: number; h: number }
+
+/** A picture or video of this natural size, as large as fits in `area` without growing past its own size, centred there. */
+function fitIn(natural: { width: number; height: number }, area: Box): Box {
+  const nw = natural.width > 0 ? natural.width : 16
+  const nh = natural.height > 0 ? natural.height : 9
+  const scale = Math.min(area.w / nw, area.h / nh, 1)
+  const w = Math.max(20, Math.round(nw * scale))
+  const h = Math.max(20, Math.round(nh * scale))
+  return { x: Math.round(area.x + (area.w - w) / 2), y: Math.round(area.y + (area.h - h) / 2), w, h }
+}
+
+/**
+ * Where inserted pictures and videos go on a slide (W18.3), shared by Insert and by Claude's add_image/add_video
+ * without a box. Each file in turn takes the next EMPTY body part of the slide (body, then body2): it is fitted
+ * inside that box with its own shape, centred, and the empty part goes (`takes` names it). The rest are at most
+ * 80 % of the slide's width and 60 % of its height, centred in the room under the title (or on the slide, without
+ * one). Only parts lying directly on the slide count, not ones inside groups, hidden or locked.
+ */
+export function mediaPlaces(slide: Slide, sizes: { width: number; height: number }[], canvas: Canvas): { box: Box; takes: string | null }[] {
+  const empty = (['body', 'body2'] as const).flatMap((role) => {
+    const c = slide.components.find((x) => x.type === 'text' && x.role === role)
+    return c?.type === 'text' && !c.hidden && !c.locked && isEmpty(c.props.content) ? [c] : []
+  })
+  const title = slide.components.find((x) => x.type === 'text' && x.role === 'title' && !x.hidden)
+  const top = title && 'layout' in title ? Math.min(canvas.height * 0.5, title.layout.y + title.layout.h) : 0
+  const maxW = canvas.width * 0.8
+  const maxH = canvas.height * 0.6
+  const room = canvas.height - top
+  const below: Box = { x: (canvas.width - maxW) / 2, y: top + Math.max(0, (room - maxH) / 2), w: maxW, h: Math.min(maxH, room) }
+  return sizes.map((size, i) => {
+    const part = empty[i]
+    return part ? { box: fitIn(size, part.layout), takes: part.id } : { box: fitIn(size, below), takes: null }
+  })
 }
