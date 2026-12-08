@@ -12,6 +12,9 @@ import { NameDialog } from '../components/NameDialog'
 import { SkinDialog } from '../components/SkinDialog'
 import { type StageEditing } from '../components/Stage'
 import { clickTrigger } from '@core/triggers'
+import { findObject, objectOpacity } from '@core/motion'
+import { STUDIO_IN_EDITOR } from '../features'
+import { dimmedAt } from '../studio/draft'
 import { MiniToolbar } from '../components/MiniToolbar'
 import { QuickWheel, type WheelColor, type WheelSlot } from '../components/QuickWheel'
 import { commitActiveEditor, RichEditor } from '../components/RichEditor'
@@ -279,6 +282,8 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     statePill: { ids: [...selectedIds.filter((id) => clickTrigger(realSlide, id)), ...(shownOpen ? [shownOpen.on.click] : [])], openId: shownOpen?.on.click ?? null, onShow: showTrigger },
     triggerGhostIds,
     peekIds,
+    // Spec A4b: what a Focus dims on the click being edited is marked (never in the show, exports or thumbnails).
+    dimmedIds: STUDIO_IN_EDITOR && editStep > 0 && !shownOpen && !trigView ? [...dimmedAt(realSlide, editStep, (id) => { const o = findObject(realSlide.components, id); return o ? objectOpacity(o) : 1 })] : undefined,
     // The ways objects take on the click being edited; bending one is one undo step. Not while a trigger is shown instead of the click.
     paths: editStep > 0 && preview === null && !shownOpen && !trigView ? { click: editStep, onPath: (itemId, path, label) => void execute('motion.update', { slideId: realSlide.id, itemId, patch: { path } }, { label }) } : undefined,
     previewId,

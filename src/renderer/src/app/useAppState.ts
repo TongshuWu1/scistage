@@ -12,9 +12,14 @@ import type { TabId, TriggerView } from '../properties/types'
 import { type TriggerRun } from '../motion/play'
 import type { VersionEntry } from '@core/versions'
 import type { ImportPicked } from '../env'
+import { STUDIO_IN_EDITOR } from '../features'
+import type { DropDraft } from '../studio/draft'
 import { MINI_KEY, LEFT_TAB_KEY, TIMELINE_KEY, WHEEL_KEY, wheelUses, WHEEL_HINT } from './shared'
 import type { Status } from './shared'
 import type { LiveNow } from './useMenus'
+
+/** The tabs of the left panel. Animations (the gallery of spec A4b) only with the Studio switch on. */
+export type LeftTab = 'slides' | 'objects' | 'animations'
 
 /** The window's state: what is open, panels, selection, dialogs, the show. Plain useState and refs, in their old order. */
 export function useAppState() {
@@ -32,8 +37,13 @@ export function useAppState() {
   /** "Deleted X. Undo" after a delete (W1). `deck` is the deck the delete made: Undo only undoes that delete. */
   const [undoNote, setUndoNote] = useState<{ text: string; deck: Deck } | null>(null)
   /** The left panel shows the slides or the objects of the current slide. The choice is remembered. */
-  const [leftTab, setLeftTab] = useState<'slides' | 'objects'>(() => (localStorage.getItem(LEFT_TAB_KEY) === 'objects' ? 'objects' : 'slides'))
-  const pickLeftTab = (t: 'slides' | 'objects'): void => {
+  const [leftTab, setLeftTab] = useState<LeftTab>(() => {
+    const kept = localStorage.getItem(LEFT_TAB_KEY)
+    return kept === 'objects' || (kept === 'animations' && STUDIO_IN_EDITOR) ? kept : 'slides'
+  })
+  /** A module being put on the slide (spec A4b drop card): a draft until Apply, nothing written before. */
+  const [drop, setDrop] = useState<DropDraft | null>(null)
+  const pickLeftTab = (t: LeftTab): void => {
     setLeftTab(t)
     try {
       localStorage.setItem(LEFT_TAB_KEY, t)
@@ -153,7 +163,7 @@ export function useAppState() {
   const live = useRef<LiveNow>(null!)
   return {
     view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, opening, setOpening, homeError,
-    setHomeError, renaming, setRenaming, toast, setToast, undoNote, setUndoNote, leftTab, setLeftTab, pickLeftTab, starting, setStarting, latest, setLatest,
+    setHomeError, renaming, setRenaming, toast, setToast, undoNote, setUndoNote, leftTab, setLeftTab, pickLeftTab, drop, setDrop, starting, setStarting, latest, setLatest,
     versionDeck, setVersionDeck, dockOpen, setDockOpen, dockTab, setDockTab, dockWidth, setDockWidth, dockDot, setDockDot, versionsOpen,
     toggleVersions, justSaved, setJustSaved, preview, setPreview, previewRef, ask, setAsk, slideIndex, setSlideIndex, missing, setMissing,
     missingSet, reportMissing, missingBar, setMissingBar, sheet, setSheet, importing, setImporting, importHtml, selectedIds, setSelectedIds,

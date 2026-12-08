@@ -1,4 +1,5 @@
 import type { PanelDef, PropsCtx, TabId } from './types'
+import { moduleUsePanel } from './panels/modules'
 import { buildOrderPanel, clickTriggerPanel, objectMotionPanel, openTriggerPanel } from './panels/animation'
 import { controlsPanel, customizeThemePanel, deckColorsPanel, exportButtonsPanel, presentationPanel, themePanel } from './panels/deck'
 import { equationPanel } from './panels/equation'
@@ -44,6 +45,7 @@ export const PANELS: PanelDef[] = [
   videoPanel,
   equationPanel,
   objectMotionPanel,
+  moduleUsePanel,
   clickTriggerPanel,
   buildOrderPanel,
   openTriggerPanel,

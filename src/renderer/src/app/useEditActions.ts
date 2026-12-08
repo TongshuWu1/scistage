@@ -27,6 +27,8 @@ import { nudgeStyle } from '@core/html'
 import { flowParentOf } from '../properties/panels/flow'
 import { clearMark } from '@core/richtext'
 import type { FileCtx } from './useFileActions'
+import { usesOf } from '@core/modules'
+import { editDraft } from '../studio/draft'
 
 /** Editing actions: slides, pictures and video, arrange, the Properties context, drawing, undo, the show, and clicks and triggers played as previews. */
 export function useEditActions(c: FileCtx) {
@@ -34,7 +36,7 @@ export function useEditActions(c: FileCtx) {
     changeItems, clipboard, commitText, croppingId, deck, dockTab, editStep, editingId, entered, execute, focusToken, index, items, live,
     missing, preview, previewId, realSlide, scope, selected, selectedIds, selectedItems, setCroppingId, setDockDot, setEdit, setEditingId,
     setEditingSeed, setEnteredGroupId, setFocusToken, setHist, setMissing, setPlayingClick, setPreviewId, setSelectedId, setSelectedIds,
-    setShow, setSkinOpen, setSlideIndex, setStatus, setToast, setTool, setUndoNote, setTrig, show, slide, toScope, toSlide, trigRun, trigView
+    setDrop, setShow, setSkinOpen, setSlideIndex, setStatus, setToast, setTool, setUndoNote, setTrig, show, slide, toScope, toSlide, trigRun, trigView
   } = c
   // ---- editing actions -----------------------------------------------------
 
@@ -424,7 +426,12 @@ export function useEditActions(c: FileCtx) {
     },
     media: mediaActions,
     pickImage: pickBackgroundImage,
-    focusToken
+    focusToken,
+    // Spec A4b "Change objects…": the drop card again, as a draft of the use, until its Apply.
+    editUse: (useId) => {
+      const u = usesOf(realSlide).find((x) => x.id === useId)
+      if (u) setDrop(editDraft(realSlide, u, selectedIds[0] ?? null))
+    }
   }
 
   /** Insert > Shape or Line: the next drag on the slide draws it. */

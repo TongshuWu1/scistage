@@ -86,6 +86,8 @@ export interface StageEditing {
   statePill?: StatePillProps
   /** Ghosts that only the trigger shown closed brings in: drawn dashed as well as faint (C2.1). */
   triggerGhostIds?: string[]
+  /** Objects a Focus has dimmed on the click being edited: a "Dimmed" mark on them (spec A4b, editor only). */
+  dimmedIds?: string[]
   /** Imported objects whose hidden parts (shown when clicked) are drawn as dashed ghosts while closed (C2.1). */
   peekIds?: string[]
 }
@@ -846,6 +848,11 @@ export function Stage(props: {
             onPointerLeave={() => editing.onHandHover?.(null)}
           >
             <HandIcon />
+          </span>
+        )}
+        {!scope && editing.dimmedIds?.includes(orig.id) && (
+          <span className="dimmed-mark" title="Dimmed by a Focus on this click">
+            Dimmed
           </span>
         )}
         {badge && (
