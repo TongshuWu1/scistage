@@ -63,3 +63,21 @@ export function aiFoldersSetting(text: string | null): string[] {
     return []
   }
 }
+
+/** The smallest page the editor is laid out for, in page (CSS) pixels: W6's smallest case. */
+export const MIN_PAGE = { width: 720, height: 480 } as const
+/** The smallest window size of old, kept at the normal interface sizes. */
+export const MIN_CONTENT = { width: 900, height: 600 } as const
+
+/**
+ * The main window's smallest content size (device-independent pixels) at an interface size `factor`: never
+ * less than 900 x 600, and never less than a 720 x 480 page at that size (150 %: 1080 x 720), but never larger
+ * than the screen's work area `work` (content size there, frame already taken off).
+ */
+export function minContentSize(factor: number, work: { width: number; height: number }): { width: number; height: number } {
+  const f = Number.isFinite(factor) && factor > 0 ? factor : 1
+  return {
+    width: Math.max(1, Math.min(Math.floor(work.width), Math.max(MIN_CONTENT.width, Math.ceil(MIN_PAGE.width * f)))),
+    height: Math.max(1, Math.min(Math.floor(work.height), Math.max(MIN_CONTENT.height, Math.ceil(MIN_PAGE.height * f))))
+  }
+}

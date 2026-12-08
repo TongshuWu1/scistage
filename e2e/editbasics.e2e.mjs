@@ -114,7 +114,7 @@ t.equal('…and the message goes once it is fixed', await win.locator('.props .p
 
 // ---------- W10.5: number fields stop at the upper limit
 await win.mouse.click(...(await at(a.layout.x + 20, a.layout.y + 20))); await wait(200)
-await win.locator('.props [role=tablist]').getByRole('tab', { name: 'Object', exact: true }).click(); await wait(200)
+await win.locator('.props-rail').getByRole('tab', { name: 'Object', exact: true }).click(); await wait(200)
 const wField = win.locator('.props [aria-label="Size W"]').first()
 await wField.click(); await win.keyboard.press('Control+a'); await win.keyboard.type('999999'); await win.keyboard.press('Enter'); await wait(400)
 t.ok('a width of 999999 is cut to 5 times the slide\'s longer side (9600)', await until(() => comps().some((c) => c.type === 'shape' && c.layout.w === 9600)), JSON.stringify(comps().filter((c) => c.type === 'shape').map((c) => c.layout.w)))

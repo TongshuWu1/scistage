@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { type Component } from '@core/schema'
 import { mediaBarText } from '@core/assets'
 import { LAYOUTS } from '@core/layouts'
@@ -29,6 +29,7 @@ import { boxInBlock, flowTargetUnder } from '../html/flowDrag'
 import { flowParentOf, isPlaced } from '../properties/panels/flow'
 import { ContextMenu, type MenuItem, type QuickItem } from '../ui'
 import { UpdateBanner } from '../components/UpdateBanner'
+import { ToolbarOverflow, type Tool } from './editor/ToolbarOverflow'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowRightLeft, ArrowUp, ArrowUpRight, BoxSelect, BringToFront, ChevronRight, Circle, ClipboardPaste, Copy, CopyPlus, Crop, Diamond, Group, Image, Eye, EyeOff, Layers, Lock, LockOpen, Maximize, Palette, Play, Replace, RotateCcw, RotateCw, Scissors, SendToBack, Shapes, Sigma, Sparkles, Slash, Square, SquareRoundCorner, Trash2, Triangle, Type, Ungroup, Video, type LucideIcon } from 'lucide-react'
 import { versionName } from '../components/Versions'
 import { keyOf } from '@core/shortcuts'
@@ -40,6 +41,8 @@ import { sharedDialogs } from '../app/dialogs'
 import { TopBar, type Workspace } from './editor/TopBar'
 import { SlidesWorkspace } from './editor/SlidesWorkspace'
 
+/** Which toolbar tools move into More first when the window is narrow (W6): from the right. */
+const TOOL_MOVE_ORDER = ['arrange', 'design', 'arrow', 'line', 'shape', 'video', 'image', 'equation', 'text', 'open'] as const
 /** What the status bar says while the slide has keyboard focus (W5). */
 const STAGE_KEYS = 'Tab: next object. Enter: edit. Esc: deselect.'
 
@@ -254,6 +257,115 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     { label: 'Ungroup', icon: mi(Ungroup), shortcut: keyOf('ungroup'), disabled: !canUngroup, onClick: ungroupSelected }
   ]
 
+  /** The Design button: the theme, in the Properties panel. */
+  const openDesign = (): void => {
+    commitActiveEditor()
+    setEditingId(null)
+    setCroppingId(null)
+    setEnteredGroupId(null)
+    setSelectedId(null)
+    setDockOpen(true)
+    setDockTab('properties')
+    setDockDot(false)
+    setShowPage((p) => ({ tab: 'theme', token: p.token + 1 }))
+  }
+  /** The toolbar (W6): tools that do not fit move, from the right, into More. New slide, Undo and Redo stay. */
+  const tools: Tool[] = [
+    { key: 'open', group: 'file', node: <IconButton size={32} label="Open" shortcut={keyOf('open')} icon={<IconOpen />} onClick={actions.open} /> },
+    {
+      key: 'newSlide',
+      group: 'slide',
+      stays: true,
+      node: (
+        <div className="split">
+          <Button size={32} icon={<IconSlide />} tooltip="New slide" shortcut={keyOf('addSlide')} onClick={() => insertSlide()}>
+            New slide
+          </Button>
+          <Button
+            size={32}
+            className="split-arrow"
+            tooltip="Choose a slide layout"
+            aria-label="Choose a slide layout"
+            icon={<IconChevron />}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              // The tooltip wraps each button, so the pair's own box is found by its class.
+              const r = (e.currentTarget.closest('.split') ?? e.currentTarget).getBoundingClientRect()
+              setMenu({ x: r.left, y: r.bottom + 2, kind: 'layouts' })
+            }}
+          />
+        </div>
+      )
+    },
+    { key: 'text', group: 'add', node: <Button size={32} icon={<IconText />} tooltip="Add a text box" onClick={() => insert('text')}>Text</Button> },
+    { key: 'equation', group: 'add', node: <Button size={32} icon={<IconEquation />} tooltip="Add a LaTeX equation" onClick={() => insert('latex')}>Equation</Button> },
+    { key: 'image', group: 'add', node: <Button size={32} icon={<IconImage />} tooltip="Add an image from your computer" onClick={actions.addImage}>Image</Button> },
+    { key: 'video', group: 'add', node: <Button size={32} icon={<IconVideo />} tooltip="Add a video (mp4 or webm)" onClick={actions.addVideo}>Video</Button> },
+    {
+      key: 'shape',
+      group: 'add',
+      node: (
+        <Button
+          size={32}
+          icon={<IconShape />}
+          selected={tool?.kind === 'shape' ? true : undefined}
+          tooltip="Draw a shape"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            setMenu({ x: r.left, y: r.bottom + 2, kind: 'shapes' })
+          }}
+        >
+          Shape
+          <IconChevron />
+        </Button>
+      )
+    },
+    { key: 'line', group: 'add', node: <IconButton size={32} label="Draw a line" icon={<IconLine />} selected={tool?.kind === 'line' && !tool.arrow} onClick={actions.addLine} /> },
+    { key: 'arrow', group: 'add', node: <IconButton size={32} label="Draw an arrow" icon={<IconArrow />} selected={tool?.kind === 'line' && tool.arrow} onClick={actions.addArrow} /> },
+    { key: 'undo', group: 'history', stays: true, node: <IconButton size={32} label={undoLabel(hist) ? `Undo: ${undoLabel(hist)}` : 'Undo'} shortcut={keyOf('undo')} icon={<IconUndo />} disabled={hist.past.length === 0} onClick={doUndo} /> },
+    { key: 'redo', group: 'history', stays: true, node: <IconButton size={32} label={redoLabel(hist) ? `Redo: ${redoLabel(hist)}` : 'Redo'} shortcut={keyOf('redo')} icon={<IconRedo />} disabled={hist.future.length === 0} onClick={doRedo} /> },
+    { key: 'design', group: 'look', node: <Button size={32} icon={<Icon of={Palette} />} tooltip="The theme: colors and fonts, in the panel on the right" onClick={openDesign}>Design</Button> },
+    {
+      key: 'arrange',
+      group: 'look',
+      node: (
+        <Button
+          size={32}
+          icon={<IconArrange />}
+          tooltip="Align, distribute and group"
+          disabled={selectedItems.length === 0}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            setMenu({ x: r.left, y: r.bottom + 2, kind: 'arrange' })
+          }}
+        >
+          Arrange
+          <IconChevron />
+        </Button>
+      )
+    }
+  ]
+  const [movedTools, setMovedTools] = useState<string[]>([])
+  /** The More menu: the tools that did not fit, in the toolbar's order, with the same names. */
+  const moreItems: MenuItem[] = (
+    [
+      ['open', { label: 'Open', icon: <IconOpen />, shortcut: keyOf('open'), onClick: actions.open }],
+      ['text', { label: 'Text', icon: <IconText />, onClick: () => insert('text') }],
+      ['equation', { label: 'Equation', icon: <IconEquation />, onClick: () => insert('latex') }],
+      ['image', { label: 'Image', icon: <IconImage />, onClick: actions.addImage }],
+      ['video', { label: 'Video', icon: <IconVideo />, onClick: actions.addVideo }],
+      ['shape', { label: 'Shape', icon: <IconShape />, submenu: shapesMenu }],
+      ['line', { label: 'Draw a line', icon: <IconLine />, onClick: actions.addLine }],
+      ['arrow', { label: 'Draw an arrow', icon: <IconArrow />, onClick: actions.addArrow }],
+      ['design', { label: 'Design', icon: <Icon of={Palette} />, onClick: openDesign }],
+      ['arrange', { label: 'Arrange', icon: <IconArrange />, disabled: selectedItems.length === 0, submenu: selectedItems.length === 0 ? undefined : arrangeMenu }]
+    ] as [string, MenuItem][]
+  )
+    .filter(([k]) => movedTools.includes(k))
+    .map(([, item]) => item)
+
   const setSection = (i: number, name: string | null): void => {
     const s = deck.slides[i]
     if (!s) return
@@ -384,91 +496,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
       <TopBar c={c} workspace={workspace} />
 
       <header className="toolbar">
-        <IconButton size={32} label="Open" shortcut={keyOf('open')} icon={<IconOpen />} onClick={actions.open} />
-        <span className="sep" />
-        <div className="split">
-          <Button size={32} icon={<IconSlide />} tooltip="New slide" shortcut={keyOf('addSlide')} onClick={() => insertSlide()}>
-            New slide
-          </Button>
-          <Button
-            size={32}
-            className="split-arrow"
-            tooltip="Choose a slide layout"
-            aria-label="Choose a slide layout"
-            icon={<IconChevron />}
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              // The tooltip wraps each button, so the pair's own box is found by its class.
-              const r = (e.currentTarget.closest('.split') ?? e.currentTarget).getBoundingClientRect()
-              setMenu({ x: r.left, y: r.bottom + 2, kind: 'layouts' })
-            }}
-          />
-        </div>
-        <span className="sep" />
-        <Button size={32} icon={<IconText />} tooltip="Add a text box" onClick={() => insert('text')}>
-          Text
-        </Button>
-        <Button size={32} icon={<IconEquation />} tooltip="Add a LaTeX equation" onClick={() => insert('latex')}>
-          Equation
-        </Button>
-        <Button size={32} icon={<IconImage />} tooltip="Add an image from your computer" onClick={actions.addImage}>
-          Image
-        </Button>
-        <Button size={32} icon={<IconVideo />} tooltip="Add a video (mp4 or webm)" onClick={actions.addVideo}>
-          Video
-        </Button>
-        <Button
-          size={32}
-          icon={<IconShape />}
-          selected={tool?.kind === 'shape' ? true : undefined}
-          tooltip="Draw a shape"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect()
-            setMenu({ x: r.left, y: r.bottom + 2, kind: 'shapes' })
-          }}
-        >
-          Shape
-          <IconChevron />
-        </Button>
-        <IconButton size={32} label="Draw a line" icon={<IconLine />} selected={tool?.kind === 'line' && !tool.arrow} onClick={actions.addLine} />
-        <IconButton size={32} label="Draw an arrow" icon={<IconArrow />} selected={tool?.kind === 'line' && tool.arrow} onClick={actions.addArrow} />
-        <span className="sep" />
-        <IconButton size={32} label={undoLabel(hist) ? `Undo: ${undoLabel(hist)}` : 'Undo'} shortcut={keyOf('undo')} icon={<IconUndo />} disabled={hist.past.length === 0} onClick={doUndo} />
-        <IconButton size={32} label={redoLabel(hist) ? `Redo: ${redoLabel(hist)}` : 'Redo'} shortcut={keyOf('redo')} icon={<IconRedo />} disabled={hist.future.length === 0} onClick={doRedo} />
-        <span className="sep" />
-        <Button
-          size={32}
-          icon={<Icon of={Palette} />}
-          tooltip="The theme: colors and fonts, in the panel on the right"
-          onClick={() => {
-            commitActiveEditor()
-            setEditingId(null)
-            setCroppingId(null)
-            setEnteredGroupId(null)
-            setSelectedId(null)
-            setDockOpen(true)
-            setDockTab('properties')
-            setDockDot(false)
-            setShowPage((p) => ({ tab: 'theme', token: p.token + 1 }))
-          }}
-        >
-          Design
-        </Button>
-        <Button
-          size={32}
-          icon={<IconArrange />}
-          tooltip="Align, distribute and group"
-          disabled={selectedItems.length === 0}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect()
-            setMenu({ x: r.left, y: r.bottom + 2, kind: 'arrange' })
-          }}
-        >
-          Arrange
-          <IconChevron />
-        </Button>
+        <ToolbarOverflow tools={tools} order={TOOL_MOVE_ORDER} onMoved={setMovedTools} onMore={(x, y) => setMenu({ x, y, kind: 'more' })} />
       </header>
 
       <UpdateBanner status={update} onDismiss={() => setUpdate({ state: 'idle' })} />
@@ -634,6 +662,8 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
               ? slideMenu(menu.slide)
               : menu.kind === 'click'
                 ? clickMenu(menu.click)
+              : menu.kind === 'more'
+                ? moreItems
               : menu.kind === 'arrange'
                   ? arrangeMenu
                   : menu.kind === 'shapes'

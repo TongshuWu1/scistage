@@ -34,6 +34,10 @@ export interface AppClip {
 }
 
 /** The window's state: what is open, panels, selection, dialogs, the show. Plain useState and refs, in their old order. */
+/** Under this page width the editor starts with the right panel folded to its rail. */
+export const DOCK_FOLD_BELOW = 1100
+const DOCK_OPEN_KEY = 'scistage.dock.open'
+
 export function useAppState() {
   // The window shows either the Home screen or one presentation. Until one is opened, `hist` holds an empty deck that is never shown.
   const [view, setView] = useState<'home' | 'editor'>('home')
@@ -74,7 +78,16 @@ export function useAppState() {
   /** The deck object that equals the newest version, or null when the working copy is known to differ. */
   const [versionDeck, setVersionDeck] = useState<Deck | null>(null)
   // The right dock shows Properties or Versions, never both.
-  const [dockOpen, setDockOpen] = useState(true)
+  // Folded or open is remembered; a narrow window (page px, so it follows the interface size) starts folded (W6).
+  const [dockOpen, setDockOpenState] = useState(() => window.innerWidth >= DOCK_FOLD_BELOW && localStorage.getItem(DOCK_OPEN_KEY) !== '0')
+  const setDockOpen = (open: boolean): void => {
+    setDockOpenState(open)
+    try {
+      localStorage.setItem(DOCK_OPEN_KEY, open ? '1' : '0')
+    } catch {
+      // The choice is then only kept until the app closes.
+    }
+  }
   const [dockTab, setDockTab] = useState<DockTab>('properties')
   const [dockWidth, setDockWidth] = useState(storedDockWidth)
   /** The selection changed while Versions was showing: a dot on the Properties tab says so. */
@@ -152,7 +165,7 @@ export function useAppState() {
   const [update, setUpdate] = useState<UpdateStatus>({ state: 'idle' })
   // The menu stores only what was clicked. Its items are built during render, so they
   // always act on the current selection and deck, never on a stale snapshot.
-  const [menu, setMenu] = useState<{ x: number; y: number; kind: 'object' | 'canvas' | 'layouts' | 'arrange' | 'shapes' } | { x: number; y: number; kind: 'slide'; slide: number } | { x: number; y: number; kind: 'click'; click: number } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; kind: 'object' | 'canvas' | 'layouts' | 'arrange' | 'shapes' | 'more' } | { x: number; y: number; kind: 'slide'; slide: number } | { x: number; y: number; kind: 'click'; click: number } | null>(null)
   /** Sections folded in the slide list, by the id of their first slide. Not saved: only this window's view. */
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
   /** The "Start a section here" / "Rename section" dialog. */

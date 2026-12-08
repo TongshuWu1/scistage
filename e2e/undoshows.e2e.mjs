@@ -86,7 +86,7 @@ t.equal('…and the editor is still on that slide, now at place 1 (not on whatev
 
 // ---------- a deck-wide change does not jump
 await thumb(2).click(); await wait(300)
-await win.locator('.props [role=tablist]').getByRole('tab', { name: 'Presentation', exact: true }).click()
+await win.locator('.props-rail').getByRole('tab', { name: 'Presentation', exact: true }).click()
 await win.getByLabel('Footer text').fill('Robotics'); await wait(300)
 await until(() => read().footer.text === 'Robotics')
 await win.locator('main.canvas').click({ position: { x: 5, y: 5 } }); await wait(100)
