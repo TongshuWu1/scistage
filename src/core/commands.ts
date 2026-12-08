@@ -1300,7 +1300,7 @@ export function runCommand(deck: Deck, id: string, params: unknown): CommandOutc
     const added = addedProblem(deck, next)
     if (added) return { ok: false, error: added }
     const tooFar = layoutLimitProblem(deck, next)
-    if (tooFar) return { ok: false, error: `${id}: ${tooFar} Nothing was changed.` }
+    if (tooFar) return { ok: false, error: tooFar }
     return { ok: true, deck: next, result: out.result, title: def.title }
   } catch (e) {
     if (e instanceof CommandError || isHtmlCommandError(e)) return { ok: false, error: e.message }

@@ -1,5 +1,5 @@
 import { clipDef, clipKind, type ClipKind, type MotionLib } from './clips'
-import { ANIMATABLE, appearsOn, changedPaths, clickEnds, drawnByPage, findObject, freeMotionId, isVisibleAt, keyframesFor, leavesOn, objectAt, PAGE_OWNED, parentOf, targetsOf, viewAt } from './motion'
+import { appearsOn, changedPaths, clickEnds, findObject, freeMotionId, isVisibleAt, keyframesFor, recordableFor, leavesOn, objectAt, parentOf, targetsOf, viewAt } from './motion'
 import { getPath, setPath } from './paths'
 import type { ClickTrigger, ClipUse, Component, OpenTrigger, Slide, Trigger } from './schema'
 
@@ -232,7 +232,7 @@ export function recordTriggerEdits(slide: Slide, s: number, triggerId: string, e
     }
     const paths = changedPaths(v, e)
     const there = !entering.has(e.id) && isVisibleAt(slide, e.id, s)
-    const can = !there ? [] : drawnByPage(b) ? ANIMATABLE.filter((p) => !PAGE_OWNED.includes(p)) : ANIMATABLE
+    const can = !there ? [] : recordableFor(b, e)
     const record = paths.filter((p) => can.includes(p))
     let next = b
     for (const p of paths) {

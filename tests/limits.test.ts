@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { runCommand } from '@core/commands'
 import { layoutLimits } from '@core/limits'
 import { sampleDeck } from '@core/sample'
+import { oldDataStillWorks } from './oldData'
 
 const deck = sampleDeck
 const slideId = deck.slides[1]!.id
@@ -44,6 +45,26 @@ describe('W10.5: size and position limits for commands', () => {
       expect(runCommand(big, 'objects.add', { slideId, objects: [{ type: 'shape', layout: { x: 0, y: 0, w: 20000, h: 100 }, props: {} }] }).ok).toBe(false)
       const text = big.slides[1]!.components.find((c) => c.id === 'text-5')!
       expect(runCommand(big, 'objects.add', { slideId, objects: [{ ...text, layout: { ...('layout' in text ? text.layout : { w: 100, h: 100 }), x: 50000, y: 0 } }] }).ok).toBe(false)
+    })
+  })
+  describe('G2 (audit on PR 97): a slide holding an object past the limits stays editable by hand', () => {
+    const far = { ...deck, slides: deck.slides.map((s, i) => (i === 1 ? { ...s, components: s.components.map((c) => (c.id === 'eq-1' && 'layout' in c ? { ...c, layout: { ...c.layout, x: 30000, w: 12000 } } : c)) } : s)) }
+    it('the shared old-data test: Duplicate slide, copies, group and ungroup, select all + arrow, undo and redo', () => {
+      oldDataStillWorks(far, slideId)
+    })
+    it('arrows both ways, and a group with it moved and resized', () => {
+      const ids = far.slides[1]!.components.map((c) => c.id)
+      for (const dx of [-10, 10, -1]) expect(runCommand(far, 'objects.move', { slideId, ids, dx, dy: 0 }).ok).toBe(true)
+      const g = runCommand(far, 'objects.group', { slideId, ids })
+      if (!g.ok) throw new Error(g.error)
+      const gid = g.deck.slides[1]!.components.find((c) => c.type === 'group')!.id
+      expect(runCommand(g.deck, 'objects.move', { slideId, ids: [gid], dx: 0, dy: 10 }).ok).toBe(true)
+    })
+    it('a fresh request is still refused, in a plain sentence with no command name or id', () => {
+      const r = runCommand(far, 'objects.update', { slideId, ids: ['text-5'], patch: [{ path: 'layout.x', value: 30000 }] })
+      expect(r.ok ? 'no error' : r.error).toBe('An object would be at x 30000, y ' + String(Math.round((far.slides[1]!.components.find((c) => c.id === 'text-5') as { layout: { y: number } }).layout.y)) + '; positions go from -9600 to 11520 (within 5 slide widths of the slide). Nothing was changed.')
+      const two = runCommand(far, 'objects.add', { slideId, objects: [{ type: 'shape', name: 'Wide', layout: { x: 0, y: 0, w: 20000, h: 100 }, props: {} }] })
+      expect(two.ok ? 'no error' : two.error).toMatch(/^"Wide" would be 20000 px; the largest width or height is 9600 px/)
     })
   })
 })
