@@ -4,6 +4,7 @@ import { stat } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { fileErrorCode, fileErrorSentence } from '../core/fileErrors'
 import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, extensionForMime, filePathsFromUriList, kindOf } from '../core/assets'
+import { isExternalLink } from '../core/links'
 import {
   assetFile,
   cleanupTempAssets,
@@ -270,7 +271,7 @@ function createWindow(): BrowserWindow {
   // Block navigation away from the app and open external links in the system browser.
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) void shell.openExternal(url)
+    if (isExternalLink(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
 

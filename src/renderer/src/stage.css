@@ -89,6 +89,10 @@
 .stage .comp.trigger-waiting { visibility: hidden; }
 /* The same ring over an imported slide's object: an element of its own, so the deck's element is never styled. */
 .stage .trigger-ring { position: absolute; pointer-events: none; z-index: 1; margin: calc(-4px * var(--inv, 1)); padding: calc(4px * var(--inv, 1)); box-sizing: content-box; border-radius: var(--ring-radius, 0); outline: calc(2px * var(--inv, 1)) solid var(--ss-trigger-ring); box-shadow: 0 0 calc(14px * var(--inv, 1)) calc(6px * var(--inv, 1)) var(--ss-trigger-glow); }
+/* Past the last click of the last slide (W13): a black page over the slide, under the show's controls (their Back still works) and a blank screen. */
+.show-end { position: fixed; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: var(--show-black); color: var(--text-muted); font-size: 18px; cursor: default; }
+.show-end.in-preview { position: absolute; z-index: 2; inset: auto; left: 50%; top: 50%; translate: -50% -50%; width: min(100cqw, 100cqh * var(--ratio, 1.7778)); aspect-ratio: var(--ratio, 1.7778); font-size: 14px; }
+.show-end-hint { font-size: 13px; }
 /* W5: the slide takes keyboard focus. Only a keyboard focus shows a ring, just inside the slide's edge, since the slide
    can fill the area edge to edge and a ring outside would be cut off (--inv undoes the zoom). */
 .stage-outer:focus { outline: none; }
