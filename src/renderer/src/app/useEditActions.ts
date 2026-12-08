@@ -549,6 +549,8 @@ export function useEditActions(c: FileCtx) {
     const from = view.current.latest
     const before = c.histRef.current
     const next = back ? undo(before) : redo(before)
+    // Right after Restore there is nothing to undo; say so, and where the state before it went (audit I5).
+    if (back && before.past.length === 0 && before.present === c.auto.current.restored) return void setStatus({ kind: 'info', text: 'Restore is not an undo step. The state before it is kept in Versions.' })
     if (next === before) return
     const label = back ? undoLabel(before) : redoLabel(before)
     c.histRef.current = next
@@ -694,7 +696,7 @@ export function useEditActions(c: FileCtx) {
     setPlayingClick({ slideId: realSlide.id, click, token: Date.now() })
   }
   return {
-    finishTextEdit, goToSlide, insert, placeMedia, insertFrom, relink, showMissing, pickBackgroundImage, replaceMedia, resetCrop, resetSize, applyCrop,
+    finishTextEdit, objectName: nameOf, goToSlide, insert, placeMedia, insertFrom, relink, showMissing, pickBackgroundImage, replaceMedia, resetCrop, resetSize, applyCrop,
     setPoster, mediaActions, setLayout, insertSlide, unlocked, setFlag, toggleLock, toggleHidden, hiddenHere, showAll, allLocked,
     deleteSelected, copySelected, paste, duplicateSelected, pasteAny, pasteFromEvent, reorder, nudge, toggleText, alignSelected, distributeSelected, canGroup,
     canUngroup, groupSelected, ungroupSelected, selectAll, selectionKey, propsCtx, pickTool, draw, startEdit, doUndo, doRedo,

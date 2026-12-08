@@ -524,9 +524,9 @@ export function ContextMenu({ x, y, items, quick, footer, onClose }: { x: number
 
 // ---------------------------------------------------------------- Dialog, toast, banner
 
-/** The controls Tab can reach inside `box`, in page order (disabled, hidden and tabindex=-1 ones left out). */
+/** The controls Tab can reach inside `box`, in page order (disabled, hidden and tabindex=-1 ones left out). A summary opens its details ("Details" in the Not saved box). */
 function tabStops(box: HTMLElement): HTMLElement[] {
-  return [...box.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]')].filter(
+  return [...box.querySelectorAll<HTMLElement>('button, input, select, textarea, summary, a[href], [tabindex]')].filter(
     (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && !el.closest('[inert], [hidden]') && el.getClientRects().length > 0
   )
 }

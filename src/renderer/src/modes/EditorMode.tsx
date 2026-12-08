@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { type Component } from '@core/schema'
+import { mediaBarText } from '@core/assets'
 import { LAYOUTS } from '@core/layouts'
 import { LayoutPopover } from '../components/LayoutGrid'
 import { redoLabel, undoLabel } from '@core/history'
@@ -8,7 +9,7 @@ import { COLOR_LABELS, THEME_COLORS, themeRef } from '@core/theme'
 import { setPath } from '@core/paths'
 import { distinctColors } from '@core/color'
 import { ThemeContext } from '../components/Theme'
-import { MissingMediaContext, ReportMissingContext } from '../components/Media'
+import { MissingMediaContext, ReportMissingContext, UnreadableMediaContext } from '../components/Media'
 import { NameDialog } from '../components/NameDialog'
 import { SkinDialog } from '../components/SkinDialog'
 import { type StageEditing } from '../components/Stage'
@@ -108,7 +109,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     selectedIds, selectedItems, setAsk, setCroppingId, setDockDot, setDockOpen, setDockTab, setEditingId, setEditingSeed, setEnteredGroupId,
     setFlag, setHoverHand, setLayout, setMenu, setMissingBar, setPreviewId, setSectionAsk, setSelectedId, setSelectedIds, setShowPage,
     setSkinOpen, setStageBusy, setUndoNote, setUpdate, showMissing, showTrigger, shownOpen, skinOpen, slide, slideDelete, slideDuplicate, slideMove,
-    setStatus, stageBusy, startEdit, status, toast, toggleHidden, undoNote, toggleLock, tool, trigView, triggerGhostIds, ungroupSelected, update, version, wheel,
+    setStatus, stageBusy, startEdit, status, toast, toggleHidden, undoNote, toggleLock, tool, trigView, triggerGhostIds, ungroupSelected, unreadable, unreadableSet, update, version, wheel,
     wheelUsed
   } = c
   // ---- editor --------------------------------------------------------------
@@ -368,24 +369,29 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     execute('slides.set', { slideId: s.id, section: name }, { label: name === null ? 'Remove section' : s.section === undefined ? 'Start section' : 'Rename section' })
   }
 
-  const slideMenu = (i: number): MenuItem[] => [
-    { label: 'New slide', shortcut: keyOf('addSlide'), onClick: () => insertSlide() },
-    { label: 'Duplicate slide', shortcut: keyOf('duplicateSlide'), onClick: () => slideDuplicate(i) },
+  /** The slide's right-click list. A version being looked at cannot be changed: every item is greyed (audit I4). */
+  const slideMenu = (i: number): MenuItem[] => {
+    const ro = preview !== null
+    return [
+    { label: 'New slide', shortcut: keyOf('addSlide'), disabled: ro, onClick: () => insertSlide() },
+    { label: 'Duplicate slide', shortcut: keyOf('duplicateSlide'), disabled: ro, onClick: () => slideDuplicate(i) },
     {
       label: 'Layout',
       separatorBefore: true,
+      disabled: ro,
       submenu: LAYOUTS.map((l) => ({ label: l.name, disabled: deck.slides[i]?.layout === l.id, onClick: () => setLayout(i, l.id) }))
     },
     ...(deck.slides[i]?.section === undefined
-      ? [{ label: 'Start a section here…', separatorBefore: true, onClick: () => setSectionAsk({ slide: i, initial: '', rename: false }) }]
+      ? [{ label: 'Start a section here…', separatorBefore: true, disabled: ro, onClick: () => setSectionAsk({ slide: i, initial: '', rename: false }) }]
       : [
-          { label: 'Rename section…', separatorBefore: true, onClick: () => setSectionAsk({ slide: i, initial: deck.slides[i]?.section ?? '', rename: true }) },
-          { label: 'Remove section', onClick: () => setSection(i, null) }
+          { label: 'Rename section…', separatorBefore: true, disabled: ro, onClick: () => setSectionAsk({ slide: i, initial: deck.slides[i]?.section ?? '', rename: true }) },
+          { label: 'Remove section', disabled: ro, onClick: () => setSection(i, null) }
         ]),
-    { label: 'Move up', separatorBefore: true, disabled: i === 0, onClick: () => slideMove(i, i - 1) },
-    { label: 'Move down', disabled: i === deck.slides.length - 1, onClick: () => slideMove(i, i + 1) },
-    { label: 'Delete slide', danger: true, separatorBefore: true, disabled: deck.slides.length <= 1, onClick: () => slideDelete(i) }
+    { label: 'Move up', separatorBefore: true, disabled: ro || i === 0, onClick: () => slideMove(i, i - 1) },
+    { label: 'Move down', disabled: ro || i === deck.slides.length - 1, onClick: () => slideMove(i, i + 1) },
+    { label: 'Delete slide', danger: true, separatorBefore: true, disabled: ro || deck.slides.length <= 1, onClick: () => slideDelete(i) }
   ]
+  }
 
 
   /** W12 A3: when the objects that came in on the click are there from the start now, the status bar says so. */
@@ -479,6 +485,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
   return (
     <ThemeContext.Provider value={deck.theme}>
     <MissingMediaContext.Provider value={missingSet}>
+    <UnreadableMediaContext.Provider value={unreadableSet}>
     <ReportMissingContext.Provider value={reportMissing}>
     <div className="app">
       <TopBar c={c} workspace={workspace} />
@@ -539,7 +546,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
 
       {missing.length > 0 && missingBar && !preview && (
         <Banner tone="warning" actions={<><Button onClick={showMissing}>Show</Button><Button onClick={() => setMissingBar(false)}>Dismiss</Button></>}>
-          {missing.length === 1 ? '1 media file is missing.' : `${missing.length} media files are missing.`} Use Relink… on each one to find it again.
+          {mediaBarText(missing, unreadable)}
         </Banner>
       )}
 
@@ -665,6 +672,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
       )}
     </div>
     </ReportMissingContext.Provider>
+    </UnreadableMediaContext.Provider>
     </MissingMediaContext.Provider>
     </ThemeContext.Provider>
   )

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { badgeOf } from '@core/motion'
+import { appearsOn, badgeOf, leavesOn } from '@core/motion'
 import { clipTitle } from '@core/timeline'
 import { StepStrip } from '../../components/StepStrip'
 import { Timeline } from '../../components/Timeline'
@@ -22,7 +22,7 @@ import type { AppCtx } from '../../app/useApp'
 export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditing }): React.JSX.Element {
   const {
     backToCurrent, changeItems, clipEdits, closedInDrawer, closedTrigger, commitText, deck, deleteSelected, dockDot, dockOpen, dockTab,
-    dockWidth, drawerEnds, drawerItems, drawerTrigger, drawerView, dropping, editClip, editStep, editingId, entered, execute, folded,
+    dockWidth, drawerEnds, drawerItems, drawerTrigger, drawerView, dropping, editClip, editStep, editingId, entered, execute, folded, objectName,
     goToSlide, held, heldRev, hiddenHere, hideGhosts, index, insertFrom, latest, leftTab, openItem, ownClip, pickClick, pickLeftTab,
     pickOpens, playClickNow, playTriggerNow, playingNow, pres, preview, previewVersion, propsCtx, realSlide, recordAt, recordChange,
     restoreVersion, saveState, saveVersionAsNew, selectedIds, selectedItems, setCroppingId, setDockDot, setDockOpen, setDockTab,
@@ -238,8 +238,22 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
                 : undefined
           }
           onAdd={() => {
-            const r = execute('beats.insert', { slideId: realSlide.id })
-            if (r.ok) pickClick(r.result.click)
+            // W18.5: with objects selected that are there from the start, the new click is where they appear.
+            const n = realSlide.beats.length + 1
+            const top = entered === null && !shownOpen && !trigView ? selectedIds.map((id) => realSlide.components.find((o) => o.id === id)).filter((o) => o !== undefined) : []
+            const fresh = top.filter((o) => appearsOn(realSlide, o.id) === 0 && leavesOn(realSlide, o.id) === null)
+            const free = fresh.filter((o) => !o.locked)
+            if (free.length === 0) {
+              const r = execute('beats.insert', { slideId: realSlide.id })
+              if (r.ok) pickClick(r.result.click)
+              return
+            }
+            const r = execute('motion.appearOn', { slideId: realSlide.id, ids: free.map((o) => o.id), click: n }, { label: 'Add click' })
+            if (!r.ok) return
+            pickClick(n)
+            const names = free.length === 1 ? objectName(free[0]!) : `${free.length} objects`
+            const locked = fresh.length - free.length
+            setStatus({ kind: 'info', text: `${names} ${free.length === 1 ? 'appears' : 'appear'} on click ${n}.${locked === 0 ? '' : locked === 1 ? ' 1 locked object stays from the start.' : ` ${locked} locked objects stay from the start.`}` })
           }}
           onPlay={playClickNow}
           onToggleGhosts={() => setHideGhosts((v) => !v)}
