@@ -7,9 +7,13 @@ import type { Deck } from './schema'
  * lives in present.ts and never depends on any of this.
  */
 
+/** Said to a person or to Claude when a footer is too long (audit F1): a plain sentence, no command words. */
+const FOOTER_TOO_LONG = 'A footer holds at most 200 letters. Nothing was changed.'
+
 /** Text at the bottom left of every slide and the slide number at the bottom right. Part of the slide: it prints. */
+
 export const Footer = z.object({
-  text: z.string().max(200).default(''),
+  text: z.string().max(200, FOOTER_TOO_LONG).default(''),
   number: z.boolean().default(true),
   /** A CSS colour or a theme reference such as "theme:muted". */
   color: z.string().default('theme:muted')
@@ -47,7 +51,7 @@ export const Controls = z.object({
 export type Controls = z.infer<typeof Controls>
 export const DEFAULT_CONTROLS: Controls = Controls.parse({})
 export const DEFAULT_FOOTER: Footer = Footer.parse({})
-export const FooterPatch = z.object({ text: z.string().max(200).optional(), number: z.boolean().optional(), color: z.string().min(1).optional() })
+export const FooterPatch = z.object({ text: z.string().max(200, FOOTER_TOO_LONG).optional(), number: z.boolean().optional(), color: z.string().min(1).optional() })
 
 /** What the controls panel and commands accept: any part of the controls, merged into what is there. */
 export const ControlsPatch = z.object({

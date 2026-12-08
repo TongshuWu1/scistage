@@ -68,3 +68,48 @@ describe('W10.5: size and position limits for commands', () => {
     })
   })
 })
+
+describe('W17.2: small edges said in plain words (audit F1, F2, M2)', () => {
+  const withComp = (c: Record<string, unknown>) => {
+    const d = runCommand(deck, 'objects.add', { slideId, avoidOverlap: false, objects: [c] })
+    if (!d.ok) throw new Error(d.error)
+    // objects.add gives the new object its own id; name it after the one asked for, so the tests can find it.
+    const before = new Set(deck.slides[1]!.components.map((x) => x.id))
+    return { ...d.deck, slides: d.deck.slides.map((s, i) => (i === 1 ? { ...s, components: s.components.map((x) => (before.has(x.id) ? x : { ...x, id: c.id as string })) } : s)) }
+  }
+  const shape = (width: number) => ({ id: 'thick', type: 'shape', layout: { x: 100, y: 100, w: 100, h: 100 }, props: { stroke: { width } } })
+  const video = (start: number, end: number | null) => ({ id: 'clip', type: 'video', layout: { x: 100, y: 100, w: 160, h: 90 }, props: { src: 'assets/aaaaaaaa-run.mp4', start, end } })
+  it('F1: a footer over 200 letters is refused in one plain sentence', () => {
+    const r = runCommand(deck, 'deck.set', { footer: { text: 'x'.repeat(201) } })
+    expect(r.ok ? 'no error' : r.error).toBe('A footer holds at most 200 letters. Nothing was changed.')
+    expect(runCommand(deck, 'deck.set', { footer: { text: 'x'.repeat(200) } }).ok).toBe(true)
+  })
+  it('F2: a border wider than 200 px is refused, 200 is fine', () => {
+    const r = runCommand(deck, 'objects.add', { slideId, objects: [shape(201)] })
+    expect(r.ok ? 'no error' : r.error).toBe('A border can be at most 200 px wide (asked for 201). Nothing was changed.')
+    expect(runCommand(deck, 'objects.add', { slideId, objects: [shape(200)] }).ok).toBe(true)
+    const d = withComp(shape(10))
+    expect(runCommand(d, 'objects.update', { slideId, ids: ['thick'], patch: [{ path: 'props.stroke.width', value: 5000 }] }).ok).toBe(false)
+  })
+  it('M2: a video stop at or before its start is refused; no stop is fine', () => {
+    const d = withComp(video(2, null))
+    const r = runCommand(d, 'objects.update', { slideId, ids: ['clip'], patch: [{ path: 'props.end', value: 1 }] })
+    expect(r.ok ? 'no error' : r.error).toBe("A video's stop time must come after its start time (start 2 s, stop 1 s). Nothing was changed.")
+    expect(runCommand(d, 'objects.update', { slideId, ids: ['clip'], patch: [{ path: 'props.end', value: 3 }] }).ok).toBe(true)
+  })
+  describe('old files that already hold such values stay editable', () => {
+    it('a 500 px border: the shared old-data test', () => {
+      const parsed = withComp(shape(10))
+      const was = { ...parsed, slides: parsed.slides.map((s, i) => (i === 1 ? { ...s, components: s.components.map((c) => (c.id === 'thick' ? { ...c, props: { ...(c as { props: object }).props, stroke: { ...(c as { props: { stroke: object } }).props.stroke, width: 500 } } } as typeof c : c)) } : s)) }
+      oldDataStillWorks(was, slideId)
+      expect(runCommand(was, 'objects.update', { slideId, ids: ['thick'], patch: [{ path: 'layout.x', value: 300 }] })).toMatchObject({ ok: true })
+      expect(runCommand(was, 'objects.update', { slideId, ids: ['text-5'], patch: [{ path: 'layout.x', value: 300 }] }).ok).toBe(true)
+    })
+    it('a video with its stop before its start: the shared old-data test', () => {
+      const parsed = withComp(video(2, 5))
+      const was = { ...parsed, slides: parsed.slides.map((s, i) => (i === 1 ? { ...s, components: s.components.map((c) => (c.id === 'clip' && c.type === 'video' ? { ...c, props: { ...c.props, end: 1 } } : c)) } : s)) }
+      oldDataStillWorks(was, slideId)
+      expect(runCommand(was, 'objects.update', { slideId, ids: ['clip'], patch: [{ path: 'layout.x', value: 300 }] })).toMatchObject({ ok: true })
+    })
+  })
+})

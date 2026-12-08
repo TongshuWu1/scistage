@@ -221,7 +221,7 @@ export const themePanel: PanelDef = {
       <div className="prop-free" data-row="Theme">
         <div className="theme-gallery">
           {BUILT_IN_THEMES.map((t) => (
-            <button key={t.name} type="button" className={'theme-card' + (current === t ? ' on' : '')} aria-pressed={current === t} title={`Use the ${t.name} theme`} disabled={ctx.disabled} onClick={() => ctx.execute('deck.setTheme', { theme: t }, { label: `Use the ${t.name} theme` })}>
+            <button key={t.name} type="button" className={'theme-card' + (current === t ? ' on' : '')} aria-pressed={current === t} title={`Use the ${t.name} theme`} disabled={ctx.disabled} onClick={() => current !== t && ctx.execute('deck.setTheme', { theme: t }, { label: `Use the ${t.name} theme` })}>
               <ThemePreview theme={t} />
               {t.name}
             </button>

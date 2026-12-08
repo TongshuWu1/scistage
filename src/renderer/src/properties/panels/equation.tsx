@@ -27,7 +27,7 @@ export const equationPanel: PanelDef = {
       <>
         {one && (
           <div className="prop-free" data-row="LaTeX">
-            <CodeField label="LaTeX" value={one.props.latex} focusToken={ctx.focusToken} onChange={(v) => ctx.update([one], [{ path: 'props.latex', value: v }], `${one.id}:latex`)} />
+            <CodeField label="LaTeX" value={one.props.latex} focusToken={ctx.focusToken} onChange={(v) => ctx.update([one], [{ path: 'props.latex', value: v }], `${one.id}:latex`)} onLeave={(v) => v.trim() === '' && ctx.dropEmptied?.(one.id)} />
           </div>
         )}
         {problem !== null && (

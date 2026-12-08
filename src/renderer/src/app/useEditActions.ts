@@ -192,7 +192,7 @@ export function useEditActions(c: FileCtx) {
     if (selected?.type !== 'image') return
     const f = uncroppedFrame(selected.layout, selected.props.crop)
     const layout = { x: Math.round(f.x), y: Math.round(f.y), w: Math.round(f.w), h: Math.round(f.h) }
-    changeItems([{ ...selected, layout, props: { ...selected.props, crop: { l: 0, t: 0, r: 0, b: 0 } } }])
+    execute('objects.replace', { ...scope, objects: [{ ...selected, layout, props: { ...selected.props, crop: { l: 0, t: 0, r: 0, b: 0 } } }] }, { label: 'Reset crop' })
   }
 
   /** Back to the picture's own shape and insert size, around the same centre. */
@@ -227,7 +227,8 @@ export function useEditActions(c: FileCtx) {
       layout.y = Math.round((c.layout.y + c.layout.h / 2 + sy - layout.h / 2) * 100) / 100
     }
     const same = layout.x === c.layout.x && layout.y === c.layout.y && layout.w === c.layout.w && layout.h === c.layout.h
-    if (!same) changeItems([{ ...c, layout, props: { ...c.props, crop } }])
+    // Named for what the hand did (audit C1).
+    if (!same) execute('objects.replace', { ...scope, objects: [{ ...c, layout, props: { ...c.props, crop } }] }, { label: 'Crop' })
   }
 
   /** "Use current frame as poster": save the frame the selected video shows now as a picture in the project. */
@@ -444,6 +445,19 @@ export function useEditActions(c: FileCtx) {
       setCroppingId(null)
       setEnteredGroupId(null)
       setSelectedIds(ids)
+    },
+    dropEmptied: (id) => {
+      const h = c.histRef.current
+      const c0 = items.find((x) => x.id === id)
+      if (c0?.type !== 'latex' || c0.props.latex.trim() !== '') return
+      const emptied = h.lastKey === `${id}:latex`
+      if (!execute('objects.delete', { ...scope, ids: [id] }).ok) return
+      if (emptied) {
+        const folded = foldLastStep(c.histRef.current)
+        c.histRef.current = folded
+        setHist(folded)
+      }
+      setSelectedIds([])
     },
     // Declared further down; this runs only on a click, long after.
     playClick: (n) => playClickNow(n),

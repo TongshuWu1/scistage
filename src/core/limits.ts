@@ -82,3 +82,48 @@ export function layoutLimitProblem(before: Deck, after: Deck): string | null {
   }
   return null
 }
+
+/** The widest border (stroke) an object can have, in slide pixels (audit F2). */
+export const MAX_BORDER = 200
+
+/** What is wrong with one object's own values, as a sentence, and the value that is wrong (to spot copies). */
+function valueProblem(c: Component): { text: string; value: string } | null {
+  const p = (c as { props?: { stroke?: { width?: number }; start?: number; end?: number | null } }).props
+  const w = p?.stroke?.width
+  if (typeof w === 'number' && w > MAX_BORDER) return { text: `A border can be at most ${MAX_BORDER} px wide (asked for ${Math.round(w)}). Nothing was changed.`, value: `border ${w}` }
+  if (c.type === 'video' && c.props.end !== null && c.props.end <= c.props.start) {
+    return { text: `A video's stop time must come after its start time (start ${c.props.start} s, stop ${c.props.end} s). Nothing was changed.`, value: `trim ${c.props.src} ${c.props.start} ${c.props.end}` }
+  }
+  return null
+}
+
+/**
+ * The first border wider than MAX_BORDER or video stop at or before its start (audit F2, M2) that a command newly
+ * asks for, in words. As with layoutLimitProblem, only a new wish is refused: an object that already had such a
+ * value keeps working, and a copy of one may keep it. A stop past the end of the file cannot be seen here (the
+ * file's length is not in the deck); the Stop field keeps to it.
+ */
+export function valueLimitProblem(before: Deck, after: Deck): string | null {
+  const prior = new Map(before.slides.map((s) => [s.id, s]))
+  let known: Set<string> | null = null
+  const existing = (value: string): boolean => {
+    if (!known) {
+      known = new Set()
+      for (const s of before.slides) for (const { c } of leaves(s.components).values()) { const v = valueProblem(c); if (v) known.add(v.value) }
+    }
+    return known.has(value)
+  }
+  for (const s of after.slides) {
+    const was = prior.get(s.id)
+    if (was === s || (was && was.components === s.components)) continue
+    const old = was ? leaves(was.components) : null
+    for (const { c } of leaves(s.components).values()) {
+      const bad = valueProblem(c)
+      if (!bad) continue
+      const o = old?.get(c.id)?.c
+      if (o ? valueProblem(o) !== null : existing(bad.value)) continue
+      return bad.text
+    }
+  }
+  return null
+}

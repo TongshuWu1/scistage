@@ -1,4 +1,5 @@
 import { Crop, ImageOff, ImagePlus, Maximize, Play, Replace, RotateCcw, Square } from 'lucide-react'
+import type { Component } from '@core/schema'
 import type { PanelDef, RowDef } from '../types'
 import { DataRows } from '../rows'
 import { Hint, NumberField, Row, RowButton } from '../widgets'
@@ -14,6 +15,22 @@ const FIT: RowDef = {
     { value: 'stretch', label: 'Stretch to the box' }
   ]
 }
+
+type Video = Extract<Component, { type: 'video' }>
+/** The shortest length of the selected clips, as the editor's own video elements know it (undefined until known). */
+function clipLength(videos: Video[]): number | undefined {
+  const lengths = videos.map((v) => document.querySelector<HTMLVideoElement>(`main.canvas .comp[data-id="${CSS.escape(v.id)}"] video`)?.duration)
+  return lengths.every((d) => d !== undefined && Number.isFinite(d)) ? Math.floor(Math.min(...(lengths as number[])) * 10) / 10 : undefined
+}
+/** The latest start: just before the stop, or before the end of the clip. */
+function startMax(videos: Video[]): number | undefined {
+  const stops = videos.map((v) => v.props.end).filter((e): e is number => e !== null)
+  const len = clipLength(videos)
+  const top = Math.min(...stops, ...(len !== undefined ? [len] : []))
+  return Number.isFinite(top) ? Math.max(0, Math.round((top - 0.1) * 10) / 10) : undefined
+}
+/** The earliest stop: just after the start. */
+const endMin = (videos: Video[]): number => Math.round((Math.max(...videos.map((v) => v.props.start)) + 0.1) * 10) / 10
 
 export const imagePanel: PanelDef = {
   id: 'media.image',
@@ -94,13 +111,14 @@ export const videoPanel: PanelDef = {
         />
         {videos.length > 0 && (
           <Row label="Trim" keywords="start stop at seconds cut">
-            <NumberField label="Start at (seconds)" inner="▸" unit="s" rules={{ min: 0, step: 0.1 }} value={same(videos.map((v) => v.props.start))} onChange={(v) => ctx.update(videos, [{ path: 'props.start', value: v }], `${ids(videos)}:start`)} />
+            {/* A start before the stop and inside the clip; a stop after the start and inside the clip (audit M2). */}
+            <NumberField label="Start at (seconds)" inner="▸" unit="s" rules={{ min: 0, max: startMax(videos), step: 0.1 }} value={same(videos.map((v) => v.props.start))} onChange={(v) => ctx.update(videos, [{ path: 'props.start', value: v }], `${ids(videos)}:start`)} />
             <NumberField
               label="Stop at (seconds)"
               inner="■"
               unit="s"
               placeholder="end"
-              rules={{ min: 0, step: 0.1 }}
+              rules={{ min: endMin(videos), max: clipLength(videos), step: 0.1 }}
               value={videos.every((v) => v.props.end === null) ? undefined : same(videos.map((v) => v.props.end))}
               onChange={(v) => ctx.update(videos, [{ path: 'props.end', value: v }], `${ids(videos)}:end`)}
               onEmpty={() => ctx.update(videos, [{ path: 'props.end', value: null }], `${ids(videos)}:end`)}
