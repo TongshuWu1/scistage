@@ -1,0 +1,571 @@
+import { useCallback, useEffect } from 'react'
+import { serializeDeck, type Component, type Layout } from '@core/schema'
+import { type SlideLayout } from '@core/layouts'
+import { findObject, itemLength } from '@core/motion'
+import { redo, undo } from '@core/history'
+import { boundsOf, setBounds, turn } from '@core/geometry'
+import type { AlignMode } from '@core/arrange'
+import { Component as ComponentSchema } from '@core/schema'
+import { cropFromBox, fitInsideSlide, uncroppedFrame } from '@core/assets'
+import { themeRef } from '@core/theme'
+import { slidesUsing, starterObject } from '@core/edit'
+import type { ImportedAsset } from '../env'
+import type { Intent } from '@core/present'
+import { useCodeFrame, usePresentKeys } from '../components/Present'
+import { type Drawn, type Tool } from '../components/Stage'
+import { rowLabel } from '../properties/panels/animation'
+import { kindOf } from '../properties/Properties'
+import type { MediaActions, PropsCtx } from '../properties/types'
+import { isOpen, triggersOf } from '@core/triggers'
+import { clipKind } from '@core/clips'
+import { playTrigger } from '../motion/play'
+import { captureVideoFrame, measureMedia } from '../mediaTools'
+import { commitActiveEditor } from '../components/RichEditor'
+import { editedElement } from '../html/computed'
+import { nudgeBaseOf } from '../html/HtmlEditing'
+import { nudgeStyle } from '@core/html'
+import { flowParentOf } from '../properties/panels/flow'
+import { clearMark } from '@core/richtext'
+import type { FileCtx } from './useFileActions'
+
+/** Editing actions: slides, pictures and video, arrange, the Properties context, drawing, undo, the show, and clicks and triggers played as previews. */
+export function useEditActions(c: FileCtx) {
+  const {
+    changeItems, clipboard, commitText, croppingId, deck, dockTab, editStep, editingId, entered, execute, focusToken, index, items, live,
+    missing, preview, previewId, realSlide, scope, selected, selectedIds, selectedItems, setCroppingId, setDockDot, setEdit, setEditingId,
+    setEditingSeed, setEnteredGroupId, setFocusToken, setHist, setMissing, setPlayingClick, setPreviewId, setSelectedId, setSelectedIds,
+    setShow, setSkinOpen, setSlideIndex, setStatus, setToast, setTool, setTrig, show, slide, toScope, toSlide, trigRun, trigView
+  } = c
+  // ---- editing actions -----------------------------------------------------
+
+  const goToSlide = (i: number): void => {
+    // Only clamp at zero here: the deck may have just gained a slide in the same event.
+    // The upper bound is applied where the index is read.
+    setSlideIndex(Math.max(0, i))
+    // Every slide opens at Start.
+    setEdit({ slideId: '', click: 0 })
+    setSelectedId(null)
+    setEnteredGroupId(null)
+    setTool(null)
+    setEditingId(null)
+    setCroppingId(null)
+    setPreviewId(null)
+  }
+
+  const insert = (type: 'text' | 'latex'): void => {
+    const r = execute('objects.add', { slideId: slide.id, objects: [starterObject(type)] }, { label: type === 'text' ? 'Add text' : 'Add equation' })
+    if (!r.ok) return
+    setEnteredGroupId(null)
+    setSelectedId(r.result.ids[0]!)
+    setEditingSeed('')
+    if (type === 'text') setEditingId(r.result.ids[0]!)
+    else setFocusToken((t) => t + 1)
+  }
+
+  // ---- pictures and video ----
+
+  type AssetResult = Awaited<ReturnType<typeof window.scistage.pickMedia>>
+
+  /** Put imported files on the current slide: natural shape, at most 80% of the slide, centred. One undo step. */
+  const placeMedia = async (assets: ImportedAsset[]): Promise<void> => {
+    const slideId = slide.id
+    const sizes = await Promise.all(assets.map((a) => measureMedia(a.kind, a.src)))
+    // The deck may have changed while the files were being read.
+    const d = live.current.deck
+    if (!d.slides.some((s) => s.id === slideId)) return
+    // Several files of the same shape would land exactly on each other, so each steps a little further.
+    const boxes: Layout[] = []
+    for (const size of sizes) {
+      const box = fitInsideSlide(size, d.canvas)
+      while (boxes.some((b) => b.x === box.x && b.y === box.y)) {
+        box.x += 40
+        box.y += 40
+      }
+      boxes.push(box)
+    }
+    const r = execute('objects.add', { slideId, objects: assets.map((a, i) => ({ type: a.kind, layout: boxes[i]!, props: { src: a.src } })) }, { label: assets.length === 1 ? `Add ${assets[0]!.kind === 'image' ? 'picture' : 'video'}` : 'Add media' })
+    if (!r.ok) return
+    setEnteredGroupId(null)
+    setSelectedId(r.result.ids.at(-1) ?? null)
+  }
+
+  /** Returns true if something was inserted. Errors go to the status bar; a cancelled dialog is silent. */
+  const insertFrom = async (result: Promise<AssetResult>): Promise<boolean> => {
+    const r = await result
+    if (r.ok) {
+      await placeMedia(r.assets)
+      return true
+    }
+    if ('error' in r) setStatus({ kind: 'error', text: r.error })
+    return false
+  }
+
+  /** Relink… on a missing picture or video: pick the file again, and every use of the old one points at it. One undo step. */
+  const relink = async (src: string): Promise<void> => {
+    const r = await window.scistage.relinkMedia(src)
+    if (!r.ok) {
+      if ('error' in r) setStatus({ kind: 'error', text: r.error })
+      return
+    }
+    const done = execute('assets.relink', { from: src, to: r.assets[0]!.src }, { label: 'Relink' })
+    if (!done.ok) return
+    setMissing((m) => m.filter((x) => x !== src))
+    setStatus({ kind: 'info', text: done.result.count === 1 ? 'Relinked.' : `Relinked in ${done.result.count} places.` })
+  }
+  /** The bar's Show: the next slide that uses a missing file, with those objects selected. */
+  const showMissing = (): void => {
+    const on = slidesUsing(deck, missing)
+    if (on.length === 0) return setMissing([])
+    const to = on.find((i) => i > index) ?? on[0]!
+    const uses = (c: Component): boolean => (c.type === 'image' || c.type === 'video') && (missing.includes(c.props.src) || (c.type === 'video' && c.props.poster !== undefined && missing.includes(c.props.poster)))
+    goToSlide(to)
+    setSelectedIds(deck.slides[to]!.components.filter(uses).map((c) => c.id))
+  }
+
+  /** Choose a picture for a background. It is copied into the project like any other picture. */
+  const pickBackgroundImage = async (): Promise<string | null> => {
+    const r = await window.scistage.pickMedia('image', false)
+    if (r.ok) return r.assets[0]?.src ?? null
+    if ('error' in r) setStatus({ kind: 'error', text: r.error })
+    return null
+  }
+
+  const replaceMedia = async (): Promise<void> => {
+    if (selected?.type !== 'image' && selected?.type !== 'video') return
+    const target = selected
+    const r = await window.scistage.pickMedia(target.type, false)
+    if (!r.ok) {
+      if ('error' in r) setStatus({ kind: 'error', text: r.error })
+      return
+    }
+    const src = r.assets[0]!.src
+    // Same box on the slide; a crop made for the old picture no longer applies.
+    const next: Component =
+      target.type === 'image'
+        ? { ...target, props: { ...target.props, src, crop: { l: 0, t: 0, r: 0, b: 0 } } }
+        : { ...target, props: { ...target.props, src, poster: undefined } }
+    live.current.changeItems([next])
+  }
+
+  const resetCrop = (): void => {
+    if (selected?.type !== 'image') return
+    const f = uncroppedFrame(selected.layout, selected.props.crop)
+    const layout = { x: Math.round(f.x), y: Math.round(f.y), w: Math.round(f.w), h: Math.round(f.h) }
+    changeItems([{ ...selected, layout, props: { ...selected.props, crop: { l: 0, t: 0, r: 0, b: 0 } } }])
+  }
+
+  /** Back to the picture's own shape and insert size, around the same centre. */
+  const resetSize = async (): Promise<void> => {
+    if (selected?.type !== 'image') return
+    const target = selected
+    const natural = await measureMedia('image', target.props.src)
+    const { l, t, r, b } = target.props.crop
+    const fitted = fitInsideSlide({ width: natural.width * (1 - l - r), height: natural.height * (1 - t - b) }, deck.canvas)
+    const box = boundsOf(target)
+    const layout = {
+      x: Math.round(box.x + box.w / 2 - fitted.w / 2),
+      y: Math.round(box.y + box.h / 2 - fitted.h / 2),
+      w: fitted.w,
+      h: fitted.h
+    }
+    live.current.changeItems([setBounds(target, layout)])
+  }
+
+  const applyCrop = (id: string, box: { x: number; y: number; w: number; h: number }, frame: { x: number; y: number; w: number; h: number }): void => {
+    setCroppingId(null)
+    const c = items.find((x) => x.id === id)
+    if (c?.type !== 'image') return
+    const crop = cropFromBox(frame, box)
+    if (crop.l + crop.r >= 1 || crop.t + crop.b >= 1) return
+    const layout = { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: Math.round(box.h) }
+    if (c.rotation !== 0) {
+      // A turned picture turns around the centre of its box. The kept part has another centre, so the box
+      // is placed such that this part stays where it is on the slide.
+      const [sx, sy] = turn(box.x + box.w / 2 - (c.layout.x + c.layout.w / 2), box.y + box.h / 2 - (c.layout.y + c.layout.h / 2), c.rotation)
+      layout.x = Math.round((c.layout.x + c.layout.w / 2 + sx - layout.w / 2) * 100) / 100
+      layout.y = Math.round((c.layout.y + c.layout.h / 2 + sy - layout.h / 2) * 100) / 100
+    }
+    const same = layout.x === c.layout.x && layout.y === c.layout.y && layout.w === c.layout.w && layout.h === c.layout.h
+    if (!same) changeItems([{ ...c, layout, props: { ...c.props, crop } }])
+  }
+
+  /** "Use current frame as poster": save the frame the selected video shows now as a picture in the project. */
+  const setPoster = async (): Promise<void> => {
+    if (selected?.type !== 'video') return
+    const target = selected
+    const shown = document.querySelector<HTMLVideoElement>(`main.canvas [data-id="${CSS.escape(target.id)}"] video`)
+    try {
+      const png = await captureVideoFrame(target.props.src, shown?.currentTime ?? target.props.start)
+      const r = await window.scistage.savePoster(png)
+      if (!r.ok) {
+        if ('error' in r) setStatus({ kind: 'error', text: r.error })
+        return
+      }
+      // The video may have been edited while the frame was being saved, so change the latest version of it.
+      const latest = live.current.items.find((c) => c.id === target.id)
+      if (latest?.type !== 'video') return
+      live.current.changeItems([{ ...latest, props: { ...latest.props, poster: r.assets[0]!.src } }])
+      setStatus({ kind: 'info', text: 'Poster set. It is shown before the video plays.' })
+    } catch (err) {
+      setStatus({ kind: 'error', text: `Could not make a poster: ${(err as Error).message}` })
+    }
+  }
+
+  const mediaActions: MediaActions = {
+    cropping: croppingId !== null && croppingId === selected?.id,
+    startCrop: () => selected?.type === 'image' && setCroppingId(selected.id),
+    replace: () => void replaceMedia(),
+    resetCrop,
+    resetSize: () => void resetSize(),
+    previewing: previewId !== null && previewId === selected?.id,
+    togglePreview: () => setPreviewId((p) => (selected && p !== selected.id ? selected.id : null)),
+    setPoster: () => void setPoster(),
+    clearPoster: () => {
+      if (selected?.type !== 'video') return
+      const { poster: _removed, ...rest } = selected.props
+      changeItems([{ ...selected, props: rest }])
+    }
+  }
+
+  /** Change a slide's layout: its title and text boxes move, nothing with text is removed. */
+  const setLayout = (i: number, layout: SlideLayout): void => {
+    const s = deck.slides[i]
+    if (s) execute('slides.setLayout', { slideId: s.id, layout })
+  }
+  const insertSlide = (layout: SlideLayout = 'content'): void => {
+    const r = execute('slides.add', { afterSlideId: slide.id, layout })
+    if (r.ok) goToSlide(r.result.index)
+  }
+
+  /**
+   * The selected objects that may be moved or removed by hand. Locked ones are left alone, and a short
+   * message says so. Lock is a guard for the mouse and keyboard only: commands still change locked objects.
+   */
+  const unlocked = (): Component[] => {
+    const free = selectedItems.filter((c) => !c.locked)
+    const kept = selectedItems.length - free.length
+    if (kept > 0) setToast(free.length === 0 ? 'Locked. Unlock it first (Ctrl+Shift+L)' : kept === 1 ? '1 locked object was kept' : `${kept} locked objects were kept`)
+    return free
+  }
+  /** Set `locked` or `hidden` on objects of the scope being edited, or of another one (the Objects list reaches into groups). One undo step. */
+  const setFlag = (flag: 'locked' | 'hidden', ids: string[], on: boolean, groupId: string | null = entered): void => {
+    if (ids.length === 0) return
+    const label = flag === 'locked' ? (on ? 'Lock' : 'Unlock') : on ? 'Hide' : 'Show'
+    execute('objects.update', { slideId: slide.id, ...(groupId ? { groupId } : {}), ids, patch: [{ path: flag, value: on }] }, { label })
+  }
+  /** Ctrl+Shift+L: lock the selection, or unlock it when all of it is locked. */
+  const toggleLock = (): void => setFlag('locked', selectedItems.map((c) => c.id), !selectedItems.every((c) => c.locked))
+  const toggleHidden = (): void => setFlag('hidden', selectedItems.map((c) => c.id), !selectedItems.every((c) => c.hidden))
+  const hiddenHere = items.filter((c) => c.hidden)
+  const showAll = (): void => setFlag('hidden', hiddenHere.map((c) => c.id), false)
+
+  /** Everything selected is locked: the Delete buttons are greyed. The Delete key still answers with a message. */
+  const allLocked = selectedItems.length > 0 && selectedItems.every((c) => c.locked)
+  const deleteSelected = (): void => {
+    if (selectedItems.length === 0) return
+    const free = unlocked()
+    if (free.length > 0 && execute('objects.delete', { ...scope, ids: free.map((c) => c.id) }).ok) setSelectedIds(selectedIds.filter((id) => !free.some((c) => c.id === id)))
+  }
+  const copySelected = (list: Component[] = selectedItems): void => {
+    if (list.length === 0) return
+    clipboard.current = toSlide(list)
+    // Otherwise an older screenshot still on the Windows clipboard would win at the next paste.
+    window.scistage.clearClipboard()
+  }
+  /** Add copies of objects given in slide coordinates. They get new ids and are shifted together. */
+  const paste = (sources: Component[] = clipboard.current): void => {
+    if (sources.length === 0) return
+    // A copy starts unlocked, like the copies PowerPoint makes.
+    const r = execute('objects.add', { ...scope, objects: sources.map((c) => ({ ...toScope(c), locked: false, hidden: false })) }, { label: sources === clipboard.current ? 'Paste' : 'Duplicate' })
+    if (r.ok) setSelectedIds(r.result.ids)
+  }
+  /** A picture or media file on the system clipboard comes first; otherwise the objects copied inside SciStage. */
+  const pasteAny = async (): Promise<void> => {
+    if (!(await insertFrom(window.scistage.pasteMedia()))) live.current.paste()
+  }
+  /**
+   * Ctrl+V. Files copied in Explorer come with the browser's paste event, as files whose place on disk the
+   * preload script can look up; they are inserted like files dragged in. Anything else goes the usual way.
+   */
+  const pasteFromEvent = async (files: File[]): Promise<void> => {
+    if (files.length > 0) {
+      const r = await window.scistage.importPasted(files)
+      if (r.ok) return void (await placeMedia(r.assets))
+      if ('error' in r) return setStatus({ kind: 'error', text: r.error })
+    }
+    await pasteAny()
+  }
+  const reorder = (to: 'front' | 'back' | 'forward' | 'backward'): void => {
+    if (selectedItems.length > 0) execute('objects.reorder', { ...scope, ids: selectedItems.map((c) => c.id), to })
+  }
+  const nudge = (dx: number, dy: number): void => {
+    if (selectedItems.length === 0) return
+    const free = unlocked()
+    const key = `${selectedIds.join(',')}:nudge`
+    // Items of a flow layout (imported decks) are nudged by their style; the layout stays as it is (C2.2).
+    const inFlow = free.filter((c) => c.html && c.html.style?.['position'] !== 'absolute' && flowParentOf(slide, c))
+    const rest = free.filter((c) => !inFlow.includes(c))
+    for (const c of inFlow) {
+      const el = editedElement(c.id)
+      if (!el) continue
+      const set = nudgeStyle(nudgeBaseOf(el), dx, dy)
+      if ('refused' in set) {
+        setToast(set.refused as string)
+        continue
+      }
+      execute('html.setStyle', { slideId: slide.id, ids: [c.id], set }, { label: 'Nudge', key })
+    }
+    if (rest.length > 0) execute('objects.move', { ...scope, ids: rest.map((c) => c.id), dx, dy }, { key })
+  }
+  const toggleText = (key: 'bold' | 'italic'): void => {
+    const texts = selectedItems.filter((c) => c.type === 'text' || c.type === 'shape')
+    if (texts.length === 0) return
+    const on = !texts.every((c) => c.props[key])
+    // Whole-box bold or italic replaces any word-level setting, as in PowerPoint.
+    changeItems(texts.map((c) => ({ ...c, props: { ...c.props, [key]: on, content: clearMark(c.props.content, key) } }) as Component))
+  }
+
+  // ---- arrange: align, distribute, group, select all ----
+
+  /** One object is aligned to the slide, several to each other. */
+  const alignSelected = (mode: AlignMode): void => {
+    if (selectedItems.length === 0) return
+    const free = unlocked()
+    if (free.length > 0) execute('objects.align', { ...scope, ids: free.map((c) => c.id), mode })
+  }
+  const distributeSelected = (axis: 'horizontal' | 'vertical'): void => {
+    if (selectedItems.length < 3) return
+    const free = unlocked()
+    if (free.length >= 3) execute('objects.distribute', { ...scope, ids: free.map((c) => c.id), axis })
+  }
+  const canGroup = entered === null && selectedItems.length >= 2
+  const canUngroup = entered === null && selectedItems.some((c) => c.type === 'group')
+  const groupSelected = (): void => {
+    if (!canGroup) return
+    const r = execute('objects.group', { slideId: slide.id, ids: selectedItems.map((c) => c.id) })
+    if (r.ok) setSelectedId(r.result.id)
+  }
+  const ungroupSelected = (): void => {
+    if (!canUngroup) return
+    const groups = selectedItems.filter((c) => c.type === 'group').map((c) => c.id)
+    const r = execute('objects.ungroup', { slideId: slide.id, ids: groups })
+    if (r.ok) setSelectedIds([...selectedIds.filter((id) => !groups.includes(id)), ...r.result.ids])
+  }
+  /** Ctrl+A passes over locked and hidden objects, like the selection box. */
+  const selectAll = (): void => setSelectedIds(items.filter((c) => !c.locked && !c.hidden).map((c) => c.id))
+
+  // A dot on the Properties tab when the selection changes behind the Versions list.
+  const selectionKey = selectedIds.join(',')
+  useEffect(() => {
+    if (dockTab === 'versions' && selectionKey !== '') setDockDot(true)
+    // Only a change of selection counts, not switching tabs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectionKey])
+
+  /** Everything the Properties panels may read or do. */
+  const propsCtx: PropsCtx = {
+    deck,
+    slide,
+    slideIndex: index,
+    items: selectedItems,
+    inGroup: entered !== null,
+    disabled: preview !== null,
+    editingText: editingId !== null,
+    click: editStep,
+    select: (ids) => {
+      if (editingId !== null) commitText()
+      setCroppingId(null)
+      setEnteredGroupId(null)
+      setSelectedIds(ids)
+    },
+    // Declared further down; this runs only on a click, long after.
+    playClick: (n) => playClickNow(n),
+    trigger: trigView,
+    setTrigger: (v) => (v?.kind === 'open' ? pickOpens() : setTrig(v ? { ...v, slideId: realSlide.id } : null)),
+    playTrigger: (id) => playTriggerNow(id),
+    kind: kindOf,
+    update: (targets, patch, key, label) => {
+      if (targets.length > 0) execute('objects.update', { ...scope, ids: targets.map((c) => c.id), patch }, label ? { key, label } : { key })
+    },
+    replace: (changed, key) => changeItems(changed, key),
+    execute,
+    act: {
+      reorder,
+      align: alignSelected,
+      distribute: distributeSelected,
+      group: groupSelected,
+      ungroup: ungroupSelected,
+      duplicate: () => paste(toSlide(selectedItems)),
+      remove: deleteSelected,
+      openNotes: () => document.querySelector<HTMLTextAreaElement>('.notes-pane textarea')?.focus(),
+      // present is declared further down; this runs only on a click, long after.
+      presentHere: () => present(index),
+      editSkin: () => setSkinOpen(true)
+    },
+    media: mediaActions,
+    pickImage: pickBackgroundImage,
+    focusToken
+  }
+
+  /** Insert > Shape or Line: the next drag on the slide draws it. */
+  const pickTool = (t: Tool): void => {
+    setEditingId(null)
+    setCroppingId(null)
+    setTool(t)
+    setStatus({ kind: 'info', text: t.kind === 'shape' ? 'Drag on the slide to draw the shape. Hold Shift for a square or circle. Esc cancels.' : 'Drag on the slide to draw the line. Hold Shift for 45° steps. Esc cancels.' })
+  }
+  const draw = (d: Drawn): void => {
+    setTool(null)
+    setStatus(null)
+    // The id here is only a stand-in so that the drawing can be checked and moved; the command gives the real one.
+    const base = d.kind === 'shape' ? { id: 'new', type: 'shape', layout: d.box, props: { shape: d.shape, fill: themeRef('accent1'), color: themeRef('onAccent'), stroke: { color: themeRef('text'), width: 0 } } } : { id: 'new', type: 'line', props: { points: d.points, endCap: d.arrow ? 'arrow' : 'none', stroke: { color: themeRef('text') } } }
+    const comp = toScope(ComponentSchema.parse(base))
+    const r = execute('objects.add', { ...scope, objects: [comp], avoidOverlap: false }, { label: d.kind === 'shape' ? 'Draw shape' : d.arrow ? 'Draw arrow' : 'Draw line' })
+    if (r.ok) setSelectedId(r.result.ids[0]!)
+  }
+  const startEdit = (id: string, seed = ''): void => {
+    const c = items.find((x) => x.id === id)
+    setSelectedId(id)
+    setEditingSeed(seed)
+    if (c?.type === 'text' || c?.type === 'shape') setEditingId(id)
+    else if (c?.type === 'image') setCroppingId(id)
+    else if (c?.type === 'video') setPreviewId((p) => (p === id ? null : id))
+    else setFocusToken((t) => t + 1)
+  }
+
+  const doUndo = (): void => {
+    setHist(undo)
+    setEditingId(null)
+    setCroppingId(null)
+  }
+  const doRedo = (): void => {
+    setHist(redo)
+    setEditingId(null)
+    setCroppingId(null)
+  }
+
+  const slideDuplicate = (i: number): void => {
+    const s = deck.slides[i]
+    const r = s && execute('slides.duplicate', { slideId: s.id })
+    if (r?.ok) goToSlide(r.result.index)
+  }
+  const slideDelete = (i: number): void => {
+    const s = deck.slides[i]
+    if (!s || deck.slides.length <= 1) return
+    const r = execute('slides.delete', { slideId: s.id })
+    if (r.ok) goToSlide(r.result.index)
+  }
+  const slideMove = (i: number, to: number): void => {
+    const s = deck.slides[i]
+    if (!s || to === i || to < 0 || to >= deck.slides.length) return
+    const r = execute('slides.move', { slideId: s.id, toIndex: to })
+    if (r.ok) goToSlide(r.result.index)
+  }
+
+  const present = (from: number): void => {
+    commitActiveEditor()
+    setEditingId(null)
+    setCroppingId(null)
+    setPreviewId(null)
+    setTool(null)
+    // The next tick, so that text just committed above is part of the deck that is shown.
+    setTimeout(() => {
+      void window.scistage.startPresenting(serializeDeck(live.current.deck), from).then((r) => {
+        if (!r.ok) setStatus({ kind: 'error', text: r.error })
+      })
+    }, 0)
+  }
+  const sendIntent = useCallback((intent: Intent): void => window.scistage.presentIntent(intent), [])
+  const stopPresenting = (): void => sendIntent({ type: 'exit' })
+  const presentDigits = usePresentKeys(show !== null, sendIntent)
+  const showCode = useCodeFrame(deck, show?.role === 'audience')
+
+  // The main process says where the slide show is, and when it has ended.
+  useEffect(
+    () =>
+      window.scistage.onPresentState((s) => {
+        setShow((before) => {
+          // Back in the editor, stay on the slide the show ended on.
+          if (!s && before) setSlideIndex(before.state.slide)
+          return s
+        })
+        if (!s && document.fullscreenElement) void document.exitFullscreen()
+      }),
+    []
+  )
+  // With one screen this window shows the slides itself, full screen. With two it becomes the presenter view.
+  useEffect(() => {
+    if (show?.role === 'audience' && !document.fullscreenElement) void document.documentElement.requestFullscreen?.().catch(() => undefined)
+  }, [show?.role])
+
+  /**
+   * Show a click trigger closed or open: the banner's "Show closed", the pill on the object and the Animation
+   * tab's Show as are this one action (C2.1).
+   */
+  const showTrigger = (objectId: string, open: boolean): void => {
+    if (editingId !== null) commitText()
+    setTrig({ kind: 'click', objectId, open, slideId: realSlide.id })
+  }
+  /** Select a click of this slide to edit (0 = Start). Open text is closed first, and what is selected stays selected. */
+  const pickClick = (click: number): void => {
+    if (editingId !== null) commitText()
+    setCroppingId(null)
+    setEnteredGroupId(null)
+    setEdit({ slideId: realSlide.id, click })
+    // A click chip leaves the Opens chip; a click trigger shown open closes.
+    setTrig((t) => (t && t.kind === 'click' ? { ...t, open: false } : null))
+  }
+  /** An object's name for the trigger labels, the same as its row in the build list and the timeline: its own name, its first words, or what it is. */
+  // At any depth: an imported card inside its grid can be the clicked object (spec A3 6).
+  const triggerName = (id: string): string => rowLabel(findObject(realSlide.components, id) ?? undefined, id, (c) => kindOf(c).label)
+  /** The "Opens" chip: the slide's open trigger is edited and played (spec A3 3.3). */
+  const pickOpens = (): void => {
+    pickClick(0)
+    setTrig({ kind: 'open', slideId: realSlide.id })
+  }
+  /** Play a trigger on the editor's slide: once, or, for an open trigger that loops, until another chip is picked. */
+  const stopTrigger = (): void => {
+    const r = trigRun.current
+    if (!r) return
+    if (r.timer) clearTimeout(r.timer)
+    r.run.cancel()
+    trigRun.current = null
+  }
+  const playTriggerNow = (id: string): void => {
+    const t = triggersOf(realSlide).find((x) => x.id === id)
+    const stageEl = document.querySelector<HTMLElement>('main.canvas .canvas-stage .stage')
+    if (!t || !stageEl) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setStatus({ kind: 'info', text: 'Animations are turned off in the system settings, so the preview has nothing to play. The slide show still plays them.' })
+      return
+    }
+    if (editingId !== null) commitText()
+    stopTrigger()
+    const loops = isOpen(t) && t.loop !== false ? (t.loop === true ? Infinity : t.loop) : 1
+    const run = playTrigger(stageEl, slide, editStep, t.items, deck.theme, deck, loops)
+    const length = Math.max(0, ...t.items.map((i) => i.at + itemLength(i, deck)))
+    // Held at the end for a moment, then the slide is as the editor draws it again.
+    const timer = loops === Infinity ? null : setTimeout(stopTrigger, length * loops * (isOpen(t) && t.items.some((i) => clipKind(i.clip) === 'change') ? 2 : 1) + 600)
+    trigRun.current = { run, timer }
+  }
+  /** Play one click on the editor's slide, from the click before it. Nothing moves when the system asks for reduced motion. */
+  const playClickNow = (click: number): void => {
+    if (click < 1) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setStatus({ kind: 'info', text: 'Animations are turned off in the system settings, so the preview has nothing to play. The slide show still plays them.' })
+      return
+    }
+    if (editingId !== null) commitText()
+    setPlayingClick({ slideId: realSlide.id, click, token: Date.now() })
+  }
+  return {
+    goToSlide, insert, placeMedia, insertFrom, relink, showMissing, pickBackgroundImage, replaceMedia, resetCrop, resetSize, applyCrop,
+    setPoster, mediaActions, setLayout, insertSlide, unlocked, setFlag, toggleLock, toggleHidden, hiddenHere, showAll, allLocked,
+    deleteSelected, copySelected, paste, pasteAny, pasteFromEvent, reorder, nudge, toggleText, alignSelected, distributeSelected, canGroup,
+    canUngroup, groupSelected, ungroupSelected, selectAll, selectionKey, propsCtx, pickTool, draw, startEdit, doUndo, doRedo,
+    slideDuplicate, slideDelete, slideMove, present, sendIntent, stopPresenting, presentDigits, showCode, showTrigger, pickClick,
+    triggerName, pickOpens, stopTrigger, playTriggerNow, playClickNow
+  }
+}
+
+export type EditCtx = FileCtx & ReturnType<typeof useEditActions>

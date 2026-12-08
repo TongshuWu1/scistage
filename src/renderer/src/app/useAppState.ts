@@ -1,0 +1,167 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type Component, type Deck } from '@core/schema'
+import { blankDeck } from '@core/sample'
+import { type PresInfo } from '@core/library'
+import { type Position } from '@core/steps'
+import { type ClipEdit, type Moment } from '../components/Timeline'
+import { initHistory, type History } from '@core/history'
+import type { PresentBroadcast, UpdateStatus } from '../env'
+import { type Tool } from '../components/Stage'
+import { storedDockWidth, type DockTab } from '../properties/Dock'
+import type { TabId, TriggerView } from '../properties/types'
+import { type TriggerRun } from '../motion/play'
+import type { VersionEntry } from '@core/versions'
+import type { ImportPicked } from '../env'
+import { MINI_KEY, LEFT_TAB_KEY, TIMELINE_KEY, WHEEL_KEY, wheelUses, WHEEL_HINT } from './shared'
+import type { Status } from './shared'
+import type { LiveNow } from './useMenus'
+
+/** The window's state: what is open, panels, selection, dialogs, the show. Plain useState and refs, in their old order. */
+export function useAppState() {
+  // The window shows either the Home screen or one presentation. Until one is opened, `hist` holds an empty deck that is never shown.
+  const [view, setView] = useState<'home' | 'editor'>('home')
+  const [pres, setPres] = useState<PresInfo | null>(null)
+  const [hist, setHist] = useState<History>(() => initHistory(blankDeck()))
+  /** Where the copy on disk stands: written, being written, or not written (with the reason). */
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'failed' | 'outside'>('saved')
+  const [saveError, setSaveError] = useState('')
+  const [opening, setOpening] = useState(false)
+  const [homeError, setHomeError] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  /** The left panel shows the slides or the objects of the current slide. The choice is remembered. */
+  const [leftTab, setLeftTab] = useState<'slides' | 'objects'>(() => (localStorage.getItem(LEFT_TAB_KEY) === 'objects' ? 'objects' : 'slides'))
+  const pickLeftTab = (t: 'slides' | 'objects'): void => {
+    setLeftTab(t)
+    try {
+      localStorage.setItem(LEFT_TAB_KEY, t)
+    } catch {
+      // The choice is then only kept until the app closes.
+    }
+  }
+  /** Until the main process has said what is open, so that Home does not flash before a presentation. */
+  const [starting, setStarting] = useState(true)
+  // ---- versions: the newest numbered one, the deck it holds (while known), the panel, and a version being looked at ----
+  const [latest, setLatest] = useState<number | null>(null)
+  /** The deck object that equals the newest version, or null when the working copy is known to differ. */
+  const [versionDeck, setVersionDeck] = useState<Deck | null>(null)
+  // The right dock shows Properties or Versions, never both.
+  const [dockOpen, setDockOpen] = useState(true)
+  const [dockTab, setDockTab] = useState<DockTab>('properties')
+  const [dockWidth, setDockWidth] = useState(storedDockWidth)
+  /** The selection changed while Versions was showing: a dot on the Properties tab says so. */
+  const [dockDot, setDockDot] = useState(false)
+  const versionsOpen = dockOpen && dockTab === 'versions'
+  /** The chip and File > Versions: show the versions, or go back to Properties when they are showing. */
+  const toggleVersions = (): void => {
+    if (versionsOpen) return setDockTab('properties'), setDockDot(false)
+    setDockOpen(true)
+    setDockTab('versions')
+  }
+  const [justSaved, setJustSaved] = useState<{ n: number; file: string } | null>(null)
+  /** Looking at an old version, read-only. `back` is the editing state to return to. */
+  const [preview, setPreview] = useState<{ entry: VersionEntry; back: History; backSlide: number } | null>(null)
+  const previewRef = useRef(preview)
+  previewRef.current = preview
+  /** A question in the middle of the window. `leave` holds what to do if the user goes on without saving. */
+  const [ask, setAsk] = useState<{ kind: 'leave'; go: () => void } | { kind: 'notSaved' } | { kind: 'copied'; path: string; name: string } | null>(null)
+  const [slideIndex, setSlideIndex] = useState(0)
+  /** Media files of the open presentation that were not on disk when it opened (and have not been relinked since). */
+  const [missing, setMissing] = useState<string[]>([])
+  const missingSet = useMemo(() => new Set(missing), [missing])
+  /** A picture or video failed to load while editing: it gets Relink… too (the bar is only for what was missing on open). */
+  const reportMissing = useCallback((src: string) => setMissing((m) => (m.includes(src) ? m : [...m, src])), [])
+  /** The bar was dismissed: the placeholders stay, the bar does not come back until the next open. */
+  const [missingBar, setMissingBar] = useState(true)
+  /** Help > Keyboard Shortcuts (F1) or Help > About. */
+  const [sheet, setSheet] = useState<'shortcuts' | 'about' | null>(null)
+  // The HTML import dialog (spec I2), from Home or File > Import HTML…
+  const [importing, setImporting] = useState<ImportPicked | null>(null)
+  const importHtml = (): void => {
+    void window.scistage.importPick().then((p) => p && setImporting(p))
+  }
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [enteredGroupId, setEnteredGroupId] = useState<string | null>(null)
+  const [tool, setTool] = useState<Tool | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingSeed, setEditingSeed] = useState('')
+  const setSelectedId = (id: string | null): void => setSelectedIds(id ? [id] : [])
+  const [focusToken, setFocusToken] = useState(0)
+  /** The Design button asks the Properties dock for its Theme tab. */
+  const [showPage, setShowPage] = useState<{ tab: TabId; token: number }>({ tab: 'deck', token: 0 })
+  /** Something is being dragged on the slide: the mini toolbar stays out of the way. */
+  const [stageBusy, setStageBusy] = useState(false)
+  // Alt+drag places an object freely; the main process keeps that Alt from focusing the Windows menu bar.
+  useEffect(() => window.scistage.stageDragging(stageBusy), [stageBusy])
+  /** The quick wheel, centred where the right mouse button went down. */
+  const [wheel, setWheel] = useState<{ x: number; y: number; held: boolean } | null>(null)
+  const closeWheel = useCallback(() => {
+    setWheel(null)
+    setToast((t) => (t === WHEEL_HINT ? null : t))
+  }, [])
+  /** While the right button is held on an object: a small ring that fills until the wheel opens. */
+  const [holdRing, setHoldRing] = useState<{ x: number; y: number } | null>(null)
+  const wheelUsed = useCallback(() => localStorage.setItem(WHEEL_KEY, String(wheelUses() + 1)), [])
+  /** View > Mini Toolbar. */
+  const [miniOn, setMiniOn] = useState(() => localStorage.getItem(MINI_KEY) !== 'off')
+  const [croppingId, setCroppingId] = useState<string | null>(null)
+  const [previewId, setPreviewId] = useState<string | null>(null)
+  const [dropping, setDropping] = useState(false)
+  /** A running slide show, as reported by the main process, which owns its position. */
+  const [show, setShow] = useState<PresentBroadcast | null>(null)
+  const presenting: Position | null = show?.state ?? null
+  const [status, setStatus] = useState<Status>(null)
+  const [version, setVersion] = useState('')
+  const [update, setUpdate] = useState<UpdateStatus>({ state: 'idle' })
+  // The menu stores only what was clicked. Its items are built during render, so they
+  // always act on the current selection and deck, never on a stale snapshot.
+  const [menu, setMenu] = useState<{ x: number; y: number; kind: 'object' | 'canvas' | 'layouts' | 'arrange' | 'shapes' } | { x: number; y: number; kind: 'slide'; slide: number } | { x: number; y: number; kind: 'click'; click: number } | null>(null)
+  /** Sections folded in the slide list, by the id of their first slide. Not saved: only this window's view. */
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
+  /** The "Start a section here" / "Rename section" dialog. */
+  const [sectionAsk, setSectionAsk] = useState<{ slide: number; initial: string; rename: boolean } | null>(null)
+  /** The custom controls editor is open. */
+  const [skinOpen, setSkinOpen] = useState(false)
+  /** The click being edited on a slide (0 = Start). It belongs to one slide: on any other slide it counts as Start. */
+  const [edit, setEdit] = useState<{ slideId: string; click: number }>({ slideId: '', click: 0 })
+  /** Leave out the objects that are not on the slide at the click being edited, instead of drawing them faint. */
+  const [hideGhosts, setHideGhosts] = useState(false)
+  /** A click playing on the editor's slide, as a preview. */
+  const [playingClick, setPlayingClick] = useState<{ slideId: string; click: number; token: number } | null>(null)
+  /** The timeline drawer under the slide (spec A2). Remembered, like the left panel's tab. */
+  const [timelineOpen, setTimelineOpen] = useState(() => localStorage.getItem(TIMELINE_KEY) === '1')
+  /** A change to a built-in animation's keys that waits for the answer to "Make your own version?". */
+  /** The animation whose clip is open in the timeline (spec A2, section 3). */
+  const [openClip, setOpenClip] = useState<string | null>(null)
+  const [ownClip, setOwnClip] = useState<{ itemId: string; edits: ClipEdit[]; label: string } | null>(null)
+  /** The moment of the click that the timeline's playhead shows on the slide. null = the click's end state, which can be edited. */
+  const [moment, setMoment] = useState<Moment | null>(null)
+  /** The click whose chip the pointer is over: its objects are outlined. */
+  const [hoverClick, setHoverClick] = useState<number | null>(null)
+  /** The trigger the editor is looking at (spec A3). It belongs to one slide, like `edit`. */
+  const [trig, setTrig] = useState<(TriggerView & { slideId: string }) | null>(null)
+  /** The object whose hand badge the pointer is over: the targets of its trigger are outlined. */
+  const [hoverHand, setHoverHand] = useState<string | null>(null)
+  /** A trigger playing on the editor's slide, as a preview. */
+  const trigRun = useRef<{ run: TriggerRun; timer: ReturnType<typeof setTimeout> | null } | null>(null)
+  /** Objects copied inside the app, in slide coordinates. */
+  const clipboard = useRef<Component[]>([])
+
+  /** What the long-lived listeners read: set further down (useMenus), each draw. Created here so that autosave and the file actions, which come first, can read it too. */
+  const live = useRef<LiveNow>(null!)
+  return {
+    view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, opening, setOpening, homeError,
+    setHomeError, renaming, setRenaming, toast, setToast, leftTab, setLeftTab, pickLeftTab, starting, setStarting, latest, setLatest,
+    versionDeck, setVersionDeck, dockOpen, setDockOpen, dockTab, setDockTab, dockWidth, setDockWidth, dockDot, setDockDot, versionsOpen,
+    toggleVersions, justSaved, setJustSaved, preview, setPreview, previewRef, ask, setAsk, slideIndex, setSlideIndex, missing, setMissing,
+    missingSet, reportMissing, missingBar, setMissingBar, sheet, setSheet, importing, setImporting, importHtml, selectedIds, setSelectedIds,
+    enteredGroupId, setEnteredGroupId, tool, setTool, editingId, setEditingId, editingSeed, setEditingSeed, setSelectedId, focusToken,
+    setFocusToken, showPage, setShowPage, stageBusy, setStageBusy, wheel, setWheel, closeWheel, holdRing, setHoldRing, wheelUsed, miniOn,
+    setMiniOn, croppingId, setCroppingId, previewId, setPreviewId, dropping, setDropping, show, setShow, presenting, status, setStatus,
+    version, setVersion, update, setUpdate, menu, setMenu, folded, setFolded, sectionAsk, setSectionAsk, skinOpen, setSkinOpen, edit,
+    setEdit, hideGhosts, setHideGhosts, playingClick, setPlayingClick, timelineOpen, setTimelineOpen, openClip, setOpenClip, ownClip,
+    setOwnClip, moment, setMoment, hoverClick, setHoverClick, trig, setTrig, hoverHand, setHoverHand, trigRun, clipboard, live
+  }
+}
+
+export type AppState = ReturnType<typeof useAppState>
