@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { runCommand, runCommandAt } from '@core/commands'
+import { runCommand, runCommandAt, runCommandInTrigger } from '@core/commands'
 import { itemsOfUse, settleUses } from '@core/modules'
 import { objectOpacity, stateAt } from '@core/motion'
-import { parseDeck, SCHEMA_VERSION, type Deck, type ModuleUse, type Slide } from '@core/schema'
+import { ModuleDef, parseDeck, SCHEMA_VERSION, type Deck, type ModuleUse, type Slide } from '@core/schema'
 import { enteringByTrigger, stateWithTrigger } from '@core/triggers'
 import { checkSlide } from '../src/mcp/check'
 
@@ -128,6 +128,19 @@ describe('modules', () => {
     // Without the hand change, unlocking brings it into $others.
     const plain = ok(withUses(deckWith({ components: [box('card', 100), box('detail', 400), box('note', 700, { locked: true }), box('late', 1000)] }), [focus()]), 'objects.update', { ids: ['note'], patch: [{ path: 'locked', value: false }] })
     expect(itemsOfUse(slideOf(plain), 'u-f').map((i) => i.target)).toEqual(['card', 'detail', 'note', 'late'])
+  })
+  it('M10: an edit while a trigger is shown open makes its own item and never changes a module item', () => {
+    const def = { id: 'm-tint', name: 'Tint', category: 'interaction', slots: [{ name: 'clicked', label: 'Clicked', many: false, optional: false }, { name: 'tinted', label: 'Tinted', many: true, optional: false }], knobs: [], start: { kind: 'clicked', slot: 'clicked', mode: 'toggle' }, parts: [{ slot: 'tinted', clip: 'change', set: { 'props.fill': '#ff0000' } }], custom: true }
+    const use: ModuleUse = { id: 'u-t', module: 'm-tint', slots: { clicked: ['card'], tinted: ['detail'] }, knobs: {}, at: { trigger: 'tr' } }
+    const base = deckWith({ triggers: [cardTrigger] })
+    const d = withUses({ ...base, moduleDefs: [ModuleDef.parse(def)] }, [use])
+    const made = slideOf(d).triggers![0]!.items
+    expect(made.map((i) => [i.target, i.set, i.use])).toEqual([['detail', { 'props.fill': '#ff0000' }, 'u-t']])
+    const r = runCommandInTrigger(d, { slideId: 's', click: 0, triggerId: 'tr' }, 'objects.update', { slideId: 's', ids: ['detail'], patch: [{ path: 'layout.x', value: 900 }] })
+    if (!r.ok) throw new Error(r.error)
+    const items = slideOf(r.deck).triggers![0]!.items
+    expect(items.find((i) => i.use === 'u-t')).toEqual(made[0])
+    expect(items.filter((i) => i.use === undefined).map((i) => [i.target, i.clip, i.set])).toEqual([['detail', 'change', { 'layout.x': 900 }]])
   })
   it('M10: a hand change on another click of a dimmed object is allowed and plays after the dim', () => {
     const d = withUses(deckWith({ beats: [{ id: 'k1', items: [] }, { id: 'k2', items: [] }, { id: 'k3', items: [] }] }), [focus('k1')])
