@@ -2,14 +2,58 @@ import { AiActivityDialog, AiConnectDialog, AiConsentDialog, AiTrayReturn } from
 import { AboutSheet, ShortcutsSheet } from '../components/HelpSheets'
 import { ImportHtml } from '../components/ImportHtml'
 import { Button, Dialog } from '../ui'
+import { dateAndTime } from './shared'
 import type { AppCtx } from './useApp'
 
 /** The dialogs, sheets and import dialog that Home and the editor share. */
 export function sharedDialogs(c: AppCtx) {
-  const { ai, aiDialog, ask, auto, importing, live, openListed, pres, saveCopy, saveDetail, saveError, setAiDialog, setAsk, setImporting, setSheet, sheet } = c
+  const { ai, aiDialog, ask, auto, damaged, importing, live, openListed, pres, saveCopy, saveDetail, saveError, setAiDialog, setAsk, setDamaged, setImporting, setSheet, sheet, recoverDamaged, opening } = c
   const importDialog = importing && <ImportHtml key={importing.id} job={importing} onClose={() => setImporting(null)} />
   const sheets = sheet === 'shortcuts' ? <ShortcutsSheet onClose={() => setSheet(null)} /> : sheet === 'about' ? <AboutSheet onClose={() => setSheet(null)} /> : null
-  const dialogs = ask && (
+  // A presentation whose file is damaged (W9.4): what happened, and the newest version that opens, if one was kept.
+  const offer = damaged?.version && damaged.canWrite
+  const damagedDialog = damaged && (
+    <Dialog
+      title={`${damaged.name} could not be opened`}
+      className="damaged-dialog"
+      onClose={() => setDamaged(null)}
+      actions={
+        <>
+          <Button onClick={() => void window.scistage.showDamaged(damaged.path)}>Show in folder</Button>
+          <Button variant={offer ? undefined : 'primary'} onClick={() => setDamaged(null)}>
+            Close
+          </Button>
+          {offer && (
+            <Button variant="primary" disabled={opening} onClick={() => recoverDamaged(damaged)}>
+              Open that version
+            </Button>
+          )}
+        </>
+      }
+    >
+      <p>
+        {damaged.kind === 'json' ? 'Its file is damaged, so SciStage cannot read it.' : 'Its file is not in a form this version of SciStage can read.'} The file was not changed.
+      </p>
+      {damaged.version && (
+        <p>
+          SciStage kept earlier versions. The newest is from {dateAndTime(damaged.version.at)} ({damaged.version.kind === 'manual' ? `V${damaged.version.n}` : 'an automatic version'}).
+        </p>
+      )}
+      {damaged.version && !damaged.canWrite && (
+        <p>This folder cannot be written to, so SciStage cannot bring that version back here. Copy the presentation’s folder to a place you can write to, and open it there.</p>
+      )}
+      {damaged.error && (
+        <p className="damaged-error" role="alert">
+          {damaged.error}
+        </p>
+      )}
+      <details className="save-details">
+        <summary>Details</summary>
+        <code>{damaged.detail}</code>
+      </details>
+    </Dialog>
+  )
+  const askDialog = ask && (
     <Dialog
       title={ask.kind === 'copied' ? 'Copy saved' : ask.kind === 'leave' ? 'Your latest changes aren’t saved' : 'Not saved'}
       onClose={() => setAsk(null)}
@@ -80,6 +124,13 @@ export function sharedDialogs(c: AppCtx) {
         </>
       )}
     </Dialog>
+  )
+
+  const dialogs = (
+    <>
+      {askDialog}
+      {damagedDialog}
+    </>
   )
 
   const aiDialogs = (

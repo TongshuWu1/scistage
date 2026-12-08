@@ -21,6 +21,9 @@ const api = {
   /** Open something the app itself listed: a recent presentation, or a copy it just made. */
   openListed: (path: string) => ipcRenderer.invoke('pres:openListed', path),
   currentPresentation: () => ipcRenderer.invoke('pres:current'),
+  /** A presentation whose file is damaged (W9.4): open its newest readable version in its place, or show the file. */
+  recoverPresentation: (path: string) => ipcRenderer.invoke('pres:recover', path),
+  showDamaged: (path: string) => ipcRenderer.invoke('pres:showDamaged', path),
   writePresentation: (deckJson: string) => ipcRenderer.invoke('pres:write', deckJson),
   resolveOutside: (choice: 'theirs' | 'mine', deckJson: string) => ipcRenderer.invoke('pres:resolveOutside', choice, deckJson),
   renamePresentation: (title: string) => ipcRenderer.invoke('pres:rename', title),

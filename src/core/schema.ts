@@ -728,7 +728,11 @@ function stepsToBeats(raw: Record<string, unknown>): Record<string, unknown> {
   return { ...raw, slides }
 }
 
-export type ParseResult = { ok: true; deck: Deck } | { ok: false; error: string }
+/**
+ * `kind` says why a file was refused: 'json' it is not JSON at all (cut off, empty, overwritten), 'newer' it was made by
+ * a newer SciStage, 'format' it is JSON but not a presentation this version can read.
+ */
+export type ParseResult = { ok: true; deck: Deck } | { ok: false; error: string; kind: 'json' | 'newer' | 'format' }
 
 /** Validate untrusted JSON text (a project file, or output from a coding agent). */
 export function parseDeck(text: string): ParseResult {
@@ -736,12 +740,12 @@ export function parseDeck(text: string): ParseResult {
   try {
     raw = JSON.parse(text)
   } catch (e) {
-    return { ok: false, error: `Not valid JSON: ${(e as Error).message}` }
+    return { ok: false, kind: 'json', error: `Not valid JSON: ${(e as Error).message}` }
   }
   // Older formats are brought up to date first.
   if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
     const v = (raw as Record<string, unknown>)['schemaVersion']
-    if (typeof v === 'number' && v > SCHEMA_VERSION) return { ok: false, error: `This presentation was made with a newer SciStage (format ${v}). Update SciStage to open it.` }
+    if (typeof v === 'number' && v > SCHEMA_VERSION) return { ok: false, kind: 'newer', error: `This presentation was made with a newer SciStage (format ${v}). Update SciStage to open it.` }
     // Each step brings a file one format further, in order: sections and footer (3), then clicks as lists of clips (6).
     // 6 to 7 (deck code, spec I3) adds only optional fields; the number went up so that an older SciStage refuses a
     // deck with code instead of opening it and autosaving it without the code.
@@ -763,12 +767,12 @@ export function parseDeck(text: string): ParseResult {
       .slice(0, 5)
       .map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`)
       .join('\n')
-    return { ok: false, error: `Project file does not match the SciStage format:\n${issues}` }
+    return { ok: false, kind: 'format', error: `Project file does not match the SciStage format:\n${issues}` }
   }
   const ids = new Set<string>()
   for (const s of result.data.slides) {
     for (const key of [s.id, ...allIds(s.components)]) {
-      if (ids.has(key)) return { ok: false, error: `Duplicate id "${key}"` }
+      if (ids.has(key)) return { ok: false, kind: 'format', error: `Duplicate id "${key}"` }
       ids.add(key)
     }
   }

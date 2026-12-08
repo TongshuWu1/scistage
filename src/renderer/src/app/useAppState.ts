@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type Component, type Deck } from '@core/schema'
 import { blankDeck } from '@core/sample'
-import { type PresInfo } from '@core/library'
+import { type DamagedInfo, type PresInfo } from '@core/library'
 import { type MotionCopy } from '@core/motion'
 import { type Position } from '@core/steps'
 import { type ClipEdit, type Moment } from '../components/Timeline'
@@ -43,6 +43,8 @@ export function useAppState() {
   const [saveStuck, setSaveStuck] = useState(false)
   const [opening, setOpening] = useState(false)
   const [homeError, setHomeError] = useState<string | null>(null)
+  /** A presentation that could not be opened because its file is damaged: a dialog offers a way forward (W9.4). `error`: why bringing a version back failed. */
+  const [damaged, setDamaged] = useState<(DamagedInfo & { error?: string }) | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   /** "Deleted X. Undo" after a delete (W1). `deck` is the deck the delete made: Undo only undoes that delete. */
@@ -177,7 +179,7 @@ export function useAppState() {
   /** What the long-lived listeners read: set further down (useMenus), each draw. Created here so that autosave and the file actions, which come first, can read it too. */
   const live = useRef<LiveNow>(null!)
   return {
-    view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, saveDetail, setSaveDetail, saveStuck, setSaveStuck, opening, setOpening, homeError,
+    view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, saveDetail, setSaveDetail, saveStuck, setSaveStuck, opening, setOpening, homeError, damaged, setDamaged,
     setHomeError, renaming, setRenaming, toast, setToast, undoNote, setUndoNote, leftTab, setLeftTab, pickLeftTab, starting, setStarting, latest, setLatest,
     versionDeck, setVersionDeck, dockOpen, setDockOpen, dockTab, setDockTab, dockWidth, setDockWidth, dockDot, setDockDot, versionsOpen,
     toggleVersions, justSaved, setJustSaved, preview, setPreview, previewRef, ask, setAsk, slideIndex, setSlideIndex, missing, setMissing, unreadable, unreadableSet, setUnreadable,

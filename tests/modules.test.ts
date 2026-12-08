@@ -55,7 +55,7 @@ describe('format 11 (spec A4: animation modules)', () => {
   it('a deck from a newer SciStage is refused, with the number it says', () => {
     const next = SCHEMA_VERSION + 1
     const r = parseDeck(JSON.stringify({ ...JSON.parse(format10), schemaVersion: next }))
-    expect(r).toEqual({ ok: false, error: `This presentation was made with a newer SciStage (format ${next}). Update SciStage to open it.` })
+    expect(r).toEqual({ ok: false, kind: 'newer', error: `This presentation was made with a newer SciStage (format ${next}). Update SciStage to open it.` })
   })
   it('refuses malformed modules and uses', () => {
     const def = { id: 'm-x', name: 'X', category: 'enter', slots: [], start: { kind: 'step' }, parts: [{ slot: '$others', clip: 'fade-in' }], custom: true }

@@ -47,6 +47,9 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .chip-button:hover .ui-chip { background: var(--bg-hover); }
 /* What the system said about a failed save, word for word, under "Details" in the Not saved dialog (W9.2). */
 .save-details { margin-top: var(--sp-2); }
+.damaged-dialog .ui-dialog-body p { margin: 0 0 var(--sp-2); }
+.damaged-dialog .damaged-error { color: var(--danger); }
+.damaged-dialog .save-details code { max-height: 140px; overflow-y: auto; white-space: pre-wrap; }
 .save-details summary { width: fit-content; border-radius: var(--r-sm); color: var(--text); cursor: pointer; }
 .save-details code { display: block; margin-top: var(--sp-1); padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-app, transparent); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
 .topbar .center { flex: 1; display: flex; justify-content: center; min-width: 0; }

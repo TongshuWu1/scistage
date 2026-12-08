@@ -60,7 +60,7 @@ describe('deck format', () => {
 
   it('says so when the file comes from a newer SciStage', () => {
     const r = parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: SCHEMA_VERSION + 1 }))
-    expect(r).toEqual({ ok: false, error: `This presentation was made with a newer SciStage (format ${SCHEMA_VERSION + 1}). Update SciStage to open it.` })
+    expect(r).toEqual({ ok: false, kind: 'newer', error: `This presentation was made with a newer SciStage (format ${SCHEMA_VERSION + 1}). Update SciStage to open it.` })
     expect(parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 0 })).ok).toBe(false)
     expect(parseDeck(JSON.stringify({ ...sampleDeck, schemaVersion: 'two' })).ok).toBe(false)
   })
@@ -200,5 +200,26 @@ describe('images and video', () => {
   it('still opens a version 0.2 project with only text and equations', () => {
     const r = parseDeck(deckWith({ id: 't1', type: 'text', layout, props: { text: 'hello' } }))
     expect(r.ok).toBe(true)
+  })
+})
+
+describe('why a file is refused (W9.4)', () => {
+  const kindOf = (text: string): string => {
+    const r = parseDeck(text)
+    return r.ok ? 'ok' : r.kind
+  }
+  it('not JSON: half a file, an empty file, other text', () => {
+    expect(kindOf('{"schemaVersion": 3, "title": "T", "slides": [{"id": "s')).toBe('json')
+    expect(kindOf('')).toBe('json')
+    expect(kindOf('hello')).toBe('json')
+  })
+  it('JSON that is not a presentation', () => {
+    expect(kindOf('{}')).toBe('format')
+    expect(kindOf('[]')).toBe('format')
+    expect(kindOf('null')).toBe('format')
+    expect(kindOf(JSON.stringify({ schemaVersion: SCHEMA_VERSION, title: 'T', slides: [{ id: 's', components: [{ id: 'c', type: 'hologram' }] }] }))).toBe('format')
+  })
+  it('a newer format is its own case', () => {
+    expect(kindOf(JSON.stringify({ schemaVersion: SCHEMA_VERSION + 1, title: 'T', slides: [] }))).toBe('newer')
   })
 })
