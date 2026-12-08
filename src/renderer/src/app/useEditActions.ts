@@ -29,7 +29,7 @@ import { nudgeStyle } from '@core/html'
 import { flowParentOf } from '../properties/panels/flow'
 import { clearMark } from '@core/richtext'
 import type { FileCtx } from './useFileActions'
-import { withText } from './shared'
+import { showFullscreen, withText } from './shared'
 
 /** Editing actions: slides, pictures and video, arrange, the Properties context, drawing, undo, the show, and clicks and triggers played as previews. */
 export function useEditActions(c: FileCtx) {
@@ -626,13 +626,17 @@ export function useEditActions(c: FileCtx) {
           if (!s && before) setSlideIndex(before.state.slide)
           return s
         })
-        if (!s && document.fullscreenElement) void document.exitFullscreen()
+        if (!s && document.fullscreenElement) {
+          showFullscreen.leaving = true
+          void document.exitFullscreen().catch(() => (showFullscreen.leaving = false))
+        }
       }),
     []
   )
   // With one screen this window shows the slides itself, full screen. With two it becomes the presenter view.
   useEffect(() => {
-    if (show?.role === 'audience' && !document.fullscreenElement) void document.documentElement.requestFullscreen?.().catch(() => undefined)
+    // While the last show is still leaving full screen, its end (useMenus) asks again for this one.
+    if (show?.role === 'audience' && !document.fullscreenElement && !showFullscreen.leaving) void document.documentElement.requestFullscreen?.().catch(() => undefined)
   }, [show?.role])
 
   /**

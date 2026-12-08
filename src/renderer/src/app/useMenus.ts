@@ -13,7 +13,7 @@ import type { MenuAction, PresentBroadcast } from '../env'
 import { type Box } from '../components/Stage'
 import { activeEditor, commitActiveEditor } from '../components/RichEditor'
 import { matchShortcut } from '@core/shortcuts'
-import { isTextField, keysActOnObjects, keysReachSelection, MINI_KEY, TIMELINE_KEY } from './shared'
+import { isTextField, keysActOnObjects, keysReachSelection, MINI_KEY, showFullscreen, TIMELINE_KEY } from './shared'
 
 import type { EditCtx } from './useEditActions'
 
@@ -377,7 +377,14 @@ export function useMenus(c: EditCtx) {
   // Leaving fullscreen by other means also ends the presentation.
   useEffect(() => {
     const onFs = (): void => {
-      if (!document.fullscreenElement && live.current.showRole === 'audience') window.scistage.presentIntent({ type: 'exit' })
+      if (document.fullscreenElement) return
+      // The app's own leaving at the end of a show: a show started meanwhile stays, and goes full screen now.
+      if (showFullscreen.leaving) {
+        showFullscreen.leaving = false
+        if (live.current.showRole === 'audience') void document.documentElement.requestFullscreen?.().catch(() => undefined)
+        return
+      }
+      if (live.current.showRole === 'audience') window.scistage.presentIntent({ type: 'exit' })
     }
     document.addEventListener('fullscreenchange', onFs)
     return () => document.removeEventListener('fullscreenchange', onFs)

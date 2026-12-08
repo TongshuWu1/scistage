@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Bot, ChevronDown, ChevronRight, FileCode, Flag, Folder, FolderOpen, FolderPlus, House, LayoutGrid, Library, List, Monitor, MoreHorizontal, Pin, Plus, Search, SearchX } from 'lucide-react'
+import { Bot, ChevronDown, ChevronRight, Flag, Folder, FolderOpen, FolderPlus, House, LayoutGrid, Library, List, Monitor, MoreHorizontal, Pin, Plus, Search, SearchX } from 'lucide-react'
 import { matchesQuery, nameNote, timeAgo, type FolderNode, type FolderView, type HomeData, type HomeItem, type HomeResult } from '@core/library'
 import { sampleDeck } from '@core/sample'
 import { keyOf } from '@core/shortcuts'
@@ -542,9 +542,6 @@ export function Home(props: {
             {inFolder && <IconButton size={32} label="New folder" icon={<Icon of={FolderPlus} />} onClick={() => setAsk({ kind: 'newFolder', parent: place })} />}
             <Button variant="outline" size={32} icon={<Icon of={FolderOpen} />} tooltip="Open a presentation from anywhere on this computer" shortcut={keyOf('open')} disabled={props.busy} onClick={props.onOpen}>
               Open…
-            </Button>
-            <Button variant="outline" size={32} icon={<Icon of={FileCode} />} tooltip="Make a SciStage presentation from an HTML slide deck" disabled={props.busy} onClick={props.onImport}>
-              Import HTML…
             </Button>
             <Button variant="primary" size={32} icon={<Icon of={Plus} />} tooltip={inFolder ? 'New presentation in this folder' : 'New presentation'} shortcut={keyOf('new')} disabled={props.busy} onClick={() => props.onNew('blank', place)}>
               New presentation

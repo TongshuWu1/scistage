@@ -224,18 +224,19 @@ export function AudienceView({ deck, state, send, digits, player, countTitle = '
           Go to slide {digits} · Enter
         </div>
       )}
-      {state.end && <EndPage />}
+      {/* In the app Next leaves from here (W18.9); the exported player stays on the page, so it says nothing more. */}
+      {state.end && <EndPage hint={player ? undefined : 'Click or press a key to leave'} />}
       {state.black && <div className="blank-screen" data-blank={state.black} />}
     </div>
   )
 }
 
-/** Past the last click of the last slide (W13): black, as in PowerPoint. Back returns to the last slide. */
-function EndPage({ presenter = false, ratio }: { presenter?: boolean; ratio?: number }): React.JSX.Element {
+/** Past the last click of the last slide (W13): black, as in PowerPoint. Back returns to the last slide; in the app Next leaves. */
+function EndPage({ presenter = false, ratio, hint }: { presenter?: boolean; ratio?: number; hint?: string }): React.JSX.Element {
   return (
     <div className={'show-end' + (presenter ? ' in-preview' : '')} data-theme="dark" role="status" style={ratio ? { ['--ratio' as string]: ratio } : undefined}>
       <span>End of slide show</span>
-      {presenter && <span className="show-end-hint">Press Esc to leave</span>}
+      {hint && <span className="show-end-hint">{hint}</span>}
     </div>
   )
 }
@@ -341,7 +342,7 @@ export function PresenterView({ deck, state, send, digits, codeErrors = [], code
               onPress={(id) => send({ type: 'press', id })}
               live={mirror.url ? <img className={'stage-live' + (mirror.paused ? ' paused' : '')} src={mirror.url} alt="" draggable={false} /> : undefined}
             />
-            {state.end && <EndPage presenter ratio={deck.canvas.width / deck.canvas.height} />}
+            {state.end && <EndPage presenter ratio={deck.canvas.width / deck.canvas.height} hint="Next or Esc leaves the show" />}
             {mirror.paused && (
               <div className="pv-paused" role="status">
                 Preview paused: the audience&apos;s window isn&apos;t drawing

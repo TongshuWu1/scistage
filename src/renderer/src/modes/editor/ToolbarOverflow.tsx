@@ -45,12 +45,22 @@ export function ToolbarOverflow({ tools, order, onMore, onMoved }: { tools: Tool
     )
     setMoved((m) => (m.join() === next.join() ? m : next))
   }
+  // One watcher for the bar's life (design review of PR 109): it refits when the bar or a drawn tool changes size.
+  const fitNow = useRef(fit)
+  fitNow.current = fit
+  const watch = useRef<ResizeObserver | null>(null)
   useLayoutEffect(() => {
-    fit()
-    const watch = new ResizeObserver(() => fit())
-    if (bar.current) watch.observe(bar.current)
-    return () => watch.disconnect()
-  })
+    const w = new ResizeObserver(() => fitNow.current())
+    watch.current = w
+    if (bar.current) w.observe(bar.current)
+    return () => w.disconnect()
+  }, [])
+  // When the tools or what is drawn change: measure again, and watch the tools now in the bar.
+  const keys = tools.map((t) => t.key).join()
+  useLayoutEffect(() => {
+    fitNow.current()
+    for (const item of bar.current?.querySelectorAll<HTMLElement>(':scope > [data-tool]') ?? []) watch.current?.observe(item)
+  }, [keys, moved.join()]) // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => onMoved(moved), [moved.join()]) // eslint-disable-line react-hooks/exhaustive-deps
   const gone = new Set(moved)
   const shown = tools.filter((t) => !gone.has(t.key))
