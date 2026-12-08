@@ -8,7 +8,7 @@ import { batchLabel, changedObjects, runBatch, touchedSlides, type BatchCommand 
 import type { DesktopInfo, McpInfo, McpState } from '../../../mcp/protocol'
 import { consentRefusal, waitText } from '../../../mcp/consent'
 import { claudeUndo } from '../../../mcp/undo'
-import { noteOwn, noteSeen, noteShown, staleChanges, type Seen } from '../../../mcp/seen'
+import { guardBatch, noteOwn, noteSeen, noteShown, type Seen } from '../../../mcp/seen'
 import { trayChanges, trayToast, type TrayChanges } from '@core/tray'
 import { Button, Chip, ContextMenu, Dialog, Icon, Toggle, type MenuItem } from '../ui'
 import { activeEditor } from '../components/RichEditor'
@@ -39,6 +39,8 @@ export interface AiHost {
   goTo: (slideIndex: number, select: string[]) => void
   /** A short note at the bottom of the window. */
   notify: (text: string) => void
+  /** Write the open presentation to disk now (before Claude copies it). */
+  flush: () => Promise<boolean>
 }
 
 export interface ActivityEntry {
@@ -52,6 +54,8 @@ export interface ActivityEntry {
   owner: number | null
   /** Claude's undo of an earlier change: shown, but nothing to take back ("Undo this" stays off). */
   undid?: true
+  /** Claude made this presentation as a copy of another (duplicate_presentation): nothing to take back either. */
+  copied?: true
 }
 
 /** Writes wait this long for the user to finish typing or dragging, then give up (spec M1, section 3). */
@@ -164,7 +168,7 @@ export function useAi(host: AiHost) {
     // Never overwrite what Claude has not seen: the person may have changed it since Claude read it. Refused as a
     // whole; the answer shows those objects as they are now, so from here on Claude has seen them.
     const known = seenOf(before.owner)
-    const stale = staleChanges(known, before.present, r.deck)
+    const { stale, next: seenAfter } = guardBatch(known, r.steps)
     if (stale.length > 0) {
       noteShown(known, before.present, stale)
       return { ok: false, stale, deckJson: serializeDeck(before.present), error: 'Nothing was changed: some objects changed since you last read them.' }
@@ -176,7 +180,7 @@ export function useAi(host: AiHost) {
     h.setHist(next)
     if (mine.current.owner !== before.owner) mine.current = { decks: [], owner: before.owner }
     mine.current.decks.push(r.deck)
-    noteOwn(known, before.present, r.deck)
+    seen.current = { map: seenAfter, owner: before.owner }
     const t = tray.current
     if (t) {
       t.changes = trayChanges(t.changes, { type: 'change' })
@@ -291,6 +295,29 @@ export function useAi(host: AiHost) {
           return
         }
         if (kind === 'run') return void run((args ?? {}) as { label?: unknown; commands?: unknown }).then(reply)
+        // duplicate_presentation, before: the presentation as it is now, written to disk first.
+        if (kind === 'duplicate') {
+          return void (async () => {
+            const start = Date.now()
+            while (hostRef.current.busy || activeEditor()) {
+              if (Date.now() - start > BUSY_WAIT_MS) return { ok: false, error: 'The user is editing right now, try again in a moment.' }
+              await sleep(100)
+            }
+            const host = hostRef.current
+            if (host.view !== 'editor' || !host.folder) return { ok: false, error: 'No presentation is open in SciStage.' }
+            if (host.viewingMessage) return { ok: false, error: `${host.viewingMessage} (The user is looking at an old version; ask them to go back to the current one.)` }
+            await host.flush()
+            return { ok: true, deckJson: serializeDeck(host.histRef.current.present) }
+          })().then(reply)
+        }
+        // …and after, once the copy is open: the person sees what happened.
+        if (kind === 'copied') {
+          const a = (args ?? {}) as { from?: unknown; title?: unknown }
+          const hist = h.histRef.current
+          h.notify(`Claude made a copy and opened it: ${String(a.title ?? '')}`)
+          setActivity((list) => [{ key: nextKey.current++, time: new Date(), label: `Made this copy of “${String(a.from ?? '')}”`, slides: [], after: hist.present, owner: hist.owner, copied: true as const }, ...list].slice(0, 100))
+          return reply(true)
+        }
         if (kind === 'undo') return void undoMine().then(reply)
         if (kind === 'select') {
           const a = (args ?? {}) as { slideId?: unknown; ids?: unknown }
@@ -314,7 +341,7 @@ export function useAi(host: AiHost) {
   const h = host
   const latest = activity[0]
   // An entry for Claude's own undo has nothing to take back: Ctrl+Y (redo) brings the change back.
-  const canUndoLatest = !!latest && !latest.undid && h.histRef.current.present === latest.after
+  const canUndoLatest = !!latest && !latest.undid && !latest.copied && h.histRef.current.present === latest.after
   const undoLatest = (): void => {
     if (!canUndoLatest) return
     const next = undo(h.histRef.current)
@@ -526,7 +553,7 @@ export function AiActivityDialog({ ai, onClose }: { ai: Ai; onClose: () => void 
               <span className="ai-label">{e.label.replace(/^Claude: /, '')}</span>
               <span className="ai-slides">{e.slides.length === 0 ? 'Presentation' : e.slides.length === 1 ? `Slide ${e.slides[0]}` : `Slides ${e.slides.join(', ')}`}</span>
               {i === 0 && (
-                <Button variant="outline" size={28} disabled={!ai.canUndoLatest} onClick={ai.undoLatest} tooltip={ai.canUndoLatest ? 'Take back this change' : e.undid ? 'Claude already took this change back; Ctrl+Y brings it back' : 'Something changed after this, so use Ctrl+Z instead'}>
+                <Button variant="outline" size={28} disabled={!ai.canUndoLatest} onClick={ai.undoLatest} tooltip={ai.canUndoLatest ? 'Take back this change' : e.copied ? 'Nothing to take back: the original presentation is unchanged' : e.undid ? 'Claude already took this change back; Ctrl+Y brings it back' : 'Something changed after this, so use Ctrl+Z instead'}>
                   Undo this
                 </Button>
               )}

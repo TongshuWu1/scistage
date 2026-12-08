@@ -364,6 +364,7 @@ export function App(): React.JSX.Element {
     busy: stageBusy || editingId !== null || croppingId !== null,
     presenting: presenting !== null,
     notify: (text) => setToast(text),
+    flush: () => flush(),
     goTo: (i, ids) => {
       setSlideIndex(i)
       setEnteredGroupId(null)
