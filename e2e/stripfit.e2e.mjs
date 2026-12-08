@@ -78,10 +78,10 @@ t.ok('900x600: Add click works', await until(() => read().slides[0].beats.length
 await win.keyboard.press('Control+z')
 await until(() => read().slides[0].beats.length === 2)
 
-// G4: at 1100 px with two clicks the words fit, so they show.
+// G4 (design: the chips get up to 160 px before any words are kept): at 1100 px with two clicks every chip shows.
 await win.setViewportSize({ width: 1100, height: 700 })
 await win.waitForTimeout(400)
-t.equal('1100, 2 clicks: the words of every button show', [await win.locator('.step-add .step-add-text').isVisible(), await win.locator('.step-timeline .step-timeline-text').isVisible(), await win.locator('.step-chip.opens .step-opens-text').isVisible(), await win.locator('.step-play .step-play-text').isVisible()], [true, true, true, true])
+t.equal('1100, 2 clicks: the chips come before the words: all three chips are whole, none scrolled off', await win.locator('.step-chips').evaluate((e) => e.scrollWidth <= e.clientWidth + 1), true)
 for (const c of controls) t.equal(`1100, 2 clicks: ${c} is whole and reachable`, await reachable(c), 'ok')
 // G5: the chips are one Tab stop; arrows, Home and End move and pick.
 await chip(0).click()

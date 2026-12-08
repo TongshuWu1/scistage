@@ -9,13 +9,13 @@ import './step-strip.css'
 function rowBoxes(el: Element): HTMLElement[] {
   return [...el.children].flatMap((c) => (getComputedStyle(c).display === 'contents' ? rowBoxes(c) : [c as HTMLElement]))
 }
-/** The width the strip needs as it is now, with the chips at what they need up to 80 px (they scroll below that). */
+/** The width the strip needs as it is now, with the chips at what they need up to 160 px: the chips come before the words. */
 function neededWidth(el: HTMLElement, box: HTMLElement): number {
   const cs = getComputedStyle(el)
   const shown = rowBoxes(el).filter((b) => getComputedStyle(b).display !== 'none')
   let w = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + (parseFloat(cs.columnGap) || 0) * Math.max(0, shown.length - 1)
   for (const b of shown) {
-    if (b === box) w += Math.min(box.scrollWidth, 80)
+    if (b === box) w += Math.min(box.scrollWidth, 160)
     else if (!b.classList.contains('step-space') && !b.classList.contains('step-empty')) {
       const m = getComputedStyle(b)
       w += b.getBoundingClientRect().width + parseFloat(m.marginLeft) + parseFloat(m.marginRight)
