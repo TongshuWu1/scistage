@@ -297,3 +297,21 @@ describe('motion clashes (C3.2)', () => {
     expect(p[0]!.message).toMatch(/^On click 1, two animations \(m1 and .+\) change the position and opacity of the rect shape; only the second plays, from where the click starts\. To change it in several stretches, use one change clip with keys/)
   })
 })
+
+// Spec A4 rule S3 (an object has at most one enter and one exit), as triggers behave TODAY. KNOWN GAP, PINNED ON
+// PURPOSE: motionProblem enforces S3 for click steps only; triggerProblem lets a trigger bring in an object that also
+// comes in on a click step, and lets one trigger bring it in twice. A4 adds the rule; then these become refusals.
+describe('S3 today: enters in triggers are not limited', () => {
+  const fade = (id: string) => ({ id, target: 'late', clip: 'fade-in', at: 0 })
+  it('a click trigger may bring in an object that also appears on click 1', () => {
+    const d = deckWith({ triggers: [{ id: 't', on: { click: 'card' }, mode: 'toggle', items: [fade('t-in')] }] })
+    expect(triggerProblem(slideOf(d), d)).toBeNull()
+    // Before click 1 the trigger is what would bring it in; from click 1 on the click step already has.
+    expect(enteringByTrigger(slideOf(d), 0)).toEqual(['late'])
+    expect(enteringByTrigger(slideOf(d), 1)).toEqual([])
+  })
+  it('one trigger may bring the same object in twice', () => {
+    const d = deckWith({ triggers: [{ id: 't', on: { click: 'card' }, mode: 'toggle', items: [fade('a'), { ...fade('b'), at: 400 }] }] })
+    expect(triggerProblem(slideOf(d), d)).toBeNull()
+  })
+})
