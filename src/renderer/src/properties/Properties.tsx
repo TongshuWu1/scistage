@@ -159,6 +159,16 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
   }, [show?.token])
 
   const tabs = useMemo(() => tabsFor(ctx, panels), [ctx, panels])
+  // Double-clicking an equation asks for its LaTeX box (focusToken), which lives on the Equation tab:
+  // go there, so the box is drawn and takes the keyboard, whatever tab was open (by-hand trial).
+  useEffect(() => {
+    if (ctx.focusToken > 0 && tabs.includes('equation')) {
+      setPeek(null)
+      setObjectTab('equation')
+    }
+    // Only when asked again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ctx.focusToken])
   const has = ctx.items.length > 0
   const tab = has ? (peek ?? tabToShow(objectTab, tabs, true)) : tabToShow(pageTab, tabs, false)
   // Someone working on the Animation tab stays on it when the selection goes away: the build order of the click is still there.

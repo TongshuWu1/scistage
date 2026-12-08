@@ -3,6 +3,7 @@ import { parseDeck, serializeDeck } from '@core/schema'
 import {
   boxWeight,
   clearMark,
+  contentAfterBoxChange,
   everyRunHas,
   fromDoc,
   fromPastedDom,
@@ -219,5 +220,17 @@ describe('a text box weight (one rule for bold and weight)', () => {
     expect(boxWeight({ bold: true, weight: 600 })).toBe(700)
     expect(boxWeight({ bold: true, weight: 800 })).toBe(800)
     expect(boxWeight({ bold: false, weight: 300 })).toBe(300)
+  })
+})
+
+describe('box-wide changes and word marks (by-hand trial)', () => {
+  const para = (runs: RichText[number]['runs']): RichText[number] => ({ type: 'p', list: null, level: 0, runs })
+  const content: RichText = [para([{ text: 'was ' }, { text: '0.17 m', color: 'theme:accent1', size: 80, bold: true }])]
+  it('a box colour replaces word colours, like size, font, bold and italic (deliberate, PowerPoint)', () => {
+    expect(contentAfterBoxChange(content, ['color'])).toEqual([para([{ text: 'was ' }, { text: '0.17 m', size: 80, bold: true }])])
+  })
+  it('a box size, font, bold or italic still replaces the word setting of that kind', () => {
+    expect(contentAfterBoxChange(content, ['fontSize'])).toEqual([para([{ text: 'was ' }, { text: '0.17 m', color: 'theme:accent1', bold: true }])])
+    expect(contentAfterBoxChange(content, ['bold'])).toEqual([para([{ text: 'was ' }, { text: '0.17 m', color: 'theme:accent1', size: 80 }])])
   })
 })
