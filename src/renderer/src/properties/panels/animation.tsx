@@ -93,7 +93,15 @@ export const objectMotionPanel: PanelDef = {
         </>
       )
     }
-    if (ctx.inGroup) return <div className="prop-free"><Hint>A group is animated as one. Press Esc and select the group to animate it.</Hint></div>
+    if (ctx.inGroup) {
+      // R2 (audit of PR 105): paragraphs one by one are not offered inside a group; say how to get there.
+      const list = ctx.items.length === 1 && ctx.items[0]!.type === 'text' && ctx.items[0]!.props.content.length >= 2
+      return (
+        <div className="prop-free">
+          <Hint>A group is animated as one. Press Esc and select the group to animate it.{list ? ' To show its paragraphs one by one, ungroup it first.' : ''}</Hint>
+        </div>
+      )
+    }
     const ids = ctx.items.map((c) => c.id)
     const slideId = ctx.slide.id
     const one = ctx.items.length === 1 ? ctx.items[0]! : null
