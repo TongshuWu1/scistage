@@ -30,7 +30,14 @@ export function partOfModule(slide: Slide, item: ClipUse | undefined, deck: Pick
   return `This is part of ${def?.name ?? 'a module'}: change its settings, or unlink it.`
 }
 
-const key = (k: MotionClash): string => `${k.where}|${[...k.items].sort().join('|')}`
+/**
+ * One key per clashing property: where, the two items, and the property. A pair that already clashed on x before a
+ * command stays editable; the same pair gaining a clash on y is refused. (A property renamed by the edit counts as
+ * new: an old pair clashing on left that now clashes on width is refused.)
+ */
+const keys = (k: MotionClash): string[] => k.properties.map((p) => `${k.where}|${[...k.items].sort().join('|')}|${p}`)
+/** The properties of a clash that the slide did not have before. */
+const newProperties = (k: MotionClash, had: Set<string>): string[] => k.properties.filter((_p, i) => !had.has(keys(k)[i]!))
 
 /** S3: an object a trigger brings in that a click step also brings in, or that one trigger brings in twice. Pairs of item ids. */
 function doubleEnters(slide: Slide): { target: string; items: [string, string]; where: string }[] {
@@ -77,20 +84,22 @@ export function addedProblem(before: Deck, after: Deck): string | null {
       return `${why} ${module(d.items) ?? 'An object comes in once.'}`
     }
     // M1: one property of an object has one animation per click or trigger.
-    const had = new Set(was ? motionClashes(was, before).map(key) : [])
+    const had = new Set(was ? motionClashes(was, before).flatMap(keys) : [])
     for (const k of motionClashes(slide, after)) {
-      if (had.has(key(k))) continue
+      const props = newProperties(k, had)
+      if (props.length === 0) continue
       pairIds = k.items
-      const both = `On ${k.where}, ${label(k.items[0])} and ${label(k.items[1])} would both change the ${plainList(k.properties)} of ${nameOf(slide, k.target)}.`
+      const both = `On ${k.where}, ${label(k.items[0])} and ${label(k.items[1])} would both change the ${plainList(props)} of ${nameOf(slide, k.target)}.`
       return `${both} ${module(k.items) ?? 'One property has one animation per click or trigger: to change it in several stretches, use one change with keys.'}`
     }
     // M2: a property is animated by the slide's opening or by its clicks, not both.
-    const owned = new Set(was ? ownerClashes(was, before).map(key) : [])
+    const owned = new Set(was ? ownerClashes(was, before).flatMap(keys) : [])
     for (const k of ownerClashes(slide, after)) {
-      if (owned.has(key(k))) continue
+      const props = newProperties(k, owned)
+      if (props.length === 0) continue
       pairIds = k.items
       const click = k.where.replace(' and when the slide opens', '')
-      const both = `The ${plainList(k.properties)} of ${nameOf(slide, k.target)} would be animated both when the slide opens (${label(k.items[0])}) and on ${click} (${label(k.items[1])}).`
+      const both = `The ${plainList(props)} of ${nameOf(slide, k.target)} would be animated both when the slide opens (${label(k.items[0])}) and on ${click} (${label(k.items[1])}).`
       return `${both} ${module(k.items) ?? 'A property is animated by the slide\'s opening or by its clicks, not both: keep one.'}`
     }
   }

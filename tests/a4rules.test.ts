@@ -73,6 +73,11 @@ describe('modules', () => {
     expect(checkSlide(old, slideOf(old)).some((p) => p.kind === 'motionClash')).toBe(true)
     expect(error(old, 'objects.move', { ids: ['note'], dx: 5, dy: 0 })).toBe('no error')
   })
+  it('M1: an old clash stays editable on its own property, but the same pair cannot gain a clash on another one', () => {
+    const old = deckWith({ beats: [{ id: 'k1', items: [{ id: 'a', target: 'card', clip: 'change', at: 0, set: { 'layout.x': 300, 'layout.w': 300 } }, { id: 'b', target: 'card', clip: 'change', at: 600, set: { 'layout.x': 500 } }] }] })
+    expect(error(old, 'motion.update', { itemId: 'b', patch: { ms: 800, set: { 'layout.x': 600 } } })).toBe('no error')
+    expect(error(old, 'motion.update', { itemId: 'b', patch: { set: { 'layout.x': 500, 'layout.w': 400 } } })).toMatch(/^On click 1, "Change" \(a\) and "Change" \(b\) would both change the size of "card"\./)
+  })
   it('M1 in a trigger too, and the message names the module when one side is a module item', () => {
     const d = withUses(deckWith({ triggers: [cardTrigger] }), [reveal])
     expect(error(d, 'triggers.addItem', { trigger: 'tr', item: { target: 'detail', clip: 'fade-out', at: 600 } })).toMatch(/would both change the opacity of "detail"\. This is part of Reveal: change its settings, or unlink it\.$/)
