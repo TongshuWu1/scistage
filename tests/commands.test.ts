@@ -115,6 +115,18 @@ describe('slide commands', () => {
     const group = copy.components.find((c) => c.type === 'group')!
     expect(group.type === 'group' && group.children.map((c) => c.id).some((id) => ['g1', 'g2'].includes(id))).toBe(false)
   })
+  it('slides.duplicate copies click triggers onto the copied objects', () => {
+    const withTriggers = ok('triggers.setClick', { slideId: 'slide-1', objectId: 'a', mode: 'toggle', items: [{ target: 'b', clip: 'fade-in' }] }).deck
+    const opens = ok('triggers.setOpen', { slideId: 'slide-1', loop: true, items: [{ target: 'g', clip: 'pulse' }] }, withTriggers).deck
+    const r = ok('slides.duplicate', { slideId: 'slide-1' }, opens)
+    const copy = r.deck.slides[1]!
+    const id = (i: number) => copy.components[i]!.id
+    expect(copy.triggers).toEqual([
+      { ...r.deck.slides[0]!.triggers![0]!, on: { click: id(0) }, items: [{ ...r.deck.slides[0]!.triggers![0]!.items[0]!, target: id(1) }] },
+      { ...r.deck.slides[0]!.triggers![1]!, items: [{ ...r.deck.slides[0]!.triggers![1]!.items[0]!, target: id(4) }] }
+    ])
+    expect(r.deck.slides[0]).toBe(opens.slides[0])
+  })
   it('slides.set', () => {
     const r = ok('slides.set', { slideId: 'slide-2', notes: 'Say hello', background: { kind: 'color', color: '#102030' } })
     expect(r.deck.slides[1]!.notes).toBe('Say hello')
