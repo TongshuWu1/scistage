@@ -478,15 +478,19 @@ export function ContextMenu({ x, y, items, quick, footer, onClose }: { x: number
       onClose()
     }
     const key = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') onClose()
+      if (e.key !== 'Escape') return
+      // Esc closes only the menu, not the selection behind it (as the colour picker does).
+      e.stopPropagation()
+      e.preventDefault()
+      onClose()
     }
     window.addEventListener('pointerdown', close, true)
     window.addEventListener('blur', onClose)
-    window.addEventListener('keydown', key)
+    window.addEventListener('keydown', key, true)
     return () => {
       window.removeEventListener('pointerdown', close, true)
       window.removeEventListener('blur', onClose)
-      window.removeEventListener('keydown', key)
+      window.removeEventListener('keydown', key, true)
     }
   }, [onClose])
   // Keep the menu inside the window: flip left or up near the edges.
