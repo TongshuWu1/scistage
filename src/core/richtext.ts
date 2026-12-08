@@ -354,6 +354,9 @@ const BOX_MARKS: Record<string, MarkKey> = { fontSize: 'size', font: 'font', col
 /**
  * The text after a box-wide setting changed (font, size, colour, bold, italic, alignment): word-level
  * settings of the same kind are removed, so that the whole box really takes the new value, as in PowerPoint.
+ * DELIBERATE (design, Dec 8, after the by-hand trial): a box colour replaces word colours too. With a box
+ * selected, PowerPoint applies a font colour to all its text, and colour must behave like size, font, bold
+ * and italic. The change shows at once and one undo brings the word colours back.
  */
 export function contentAfterBoxChange(content: RichText, changedProps: string[]): RichText {
   let next = content

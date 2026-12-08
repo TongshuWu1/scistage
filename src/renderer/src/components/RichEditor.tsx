@@ -20,6 +20,7 @@ import {
   type RichText
 } from '@core/richtext'
 import { CLEAN_LIGHT, FontChoice, type Theme } from '@core/theme'
+import { takeEditPoint } from './editPoint'
 import { fitText, justifyOf, paddingCss, paragraphAttrs, rootStyle, runStyle, styleString, type TextBox } from './RichText'
 
 // ---- the editor's document: our paragraphs and runs, nothing else ----------------
@@ -405,8 +406,13 @@ export function RichEditor(props: { content: RichText; box: TextBox; theme: Them
       done = true
       latest.current.onCommit(read())
     }
-    // Typing on a selected shape opened the editor: those first characters are text too.
-    editor.commands.focus('end')
+    // A double-click opened the box: the caret goes where the person clicked (by-hand trial).
+    // Typing on a selected shape, or Enter, opens it at the end: those first characters are text too.
+    const clicked = p.seed ? null : takeEditPoint()
+    if (clicked) fit()
+    const at = clicked ? editor.view.posAtCoords({ left: clicked.x, top: clicked.y }) : null
+    if (at) editor.commands.focus(at.pos)
+    else editor.commands.focus('end')
     // An empty box has no words to carry "whole box bold", so the first words typed must be told:
     // otherwise a new slide's title would come out plain although its hint is bold.
     if (isEmpty(p.content)) {

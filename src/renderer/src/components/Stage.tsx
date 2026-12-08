@@ -12,6 +12,7 @@ import { CropOverlay, ImageView, MissingMediaContext, VIDEO_HELD, VideoView, Vid
 import { LineView, ShapeView } from './Shapes'
 import { RichTextView } from './RichText'
 import type { Committed, RichEditor } from './RichEditor'
+import { noteEditPoint } from './editPoint'
 import { backgroundCss, resolveColor, resolveFont, type Background, type Theme } from '@core/theme'
 import { ThemeContext, useAssetUrl, useTheme } from './Theme'
 import { drawnAsHtml, HtmlSlide, isHtmlSlide } from '../html/HtmlSlide'
@@ -810,7 +811,10 @@ export function Stage(props: {
             const p = slidePoint(e)
             const hit = [...c.children].reverse().find((k) => contains(visualBounds(onSlide(outOfGroup(c, k))), p.x, p.y))
             editing.onEnterGroup(c.id, hit ? [hit.id] : [])
-          } else editing.onStartEdit(c.id)
+          } else {
+            if (c.type === 'text' || c.type === 'shape') noteEditPoint(e.clientX, e.clientY)
+            editing.onStartEdit(c.id)
+          }
         }}
         onContextMenu={(e) => {
           // In text that is being typed, the right button is the browser's: spelling suggestions, cut, copy and paste.
