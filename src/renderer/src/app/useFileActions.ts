@@ -147,15 +147,25 @@ export function useFileActions(c: VersionsCtx) {
 
   // When the page starts (or reloads after an error), pick up the presentation that is open, if any.
   useEffect(() => {
+    // A presentation that arrives after this effect was cleaned up is not loaded: React may mount the page twice
+    // (StrictMode does), and a second load() landing late would undo what the person did since the first (slide,
+    // selection, edits). The mount that is kept asks again and loads it. An error is still shown: the main process
+    // gives it only once (a file the app was started with that cannot be opened).
+    let gone = false
     // A file the app was started with comes the same way; if it cannot be opened, Home says why.
     void window.scistage
       .currentPresentation()
       .then((r) => {
-        if (r?.ok) load(r)
-        else if (r && 'error' in r) setHomeError(r.error)
+        if (r?.ok) {
+          if (!gone) load(r)
+        } else if (r && 'error' in r) setHomeError(r.error)
       })
       .finally(() => setStarting(false))
-    return window.scistage.onOpenRequest((path) => openListedRef.current(path))
+    const offOpen = window.scistage.onOpenRequest((path) => openListedRef.current(path))
+    return () => {
+      gone = true
+      offOpen()
+    }
   }, [])
   const openListedRef = useRef(openListed)
   openListedRef.current = openListed

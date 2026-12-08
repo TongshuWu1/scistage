@@ -16,6 +16,7 @@
     "e2e": "node e2e/run.mjs",
     "e2e:smoke": "node e2e/run.mjs launch.e2e look.e2e skin.e2e library.e2e docexport.e2e htmlmotion.e2e showpage.e2e codeplayer.e2e polish.e2e htmlImport.e2e htmldeck.e2e print.e2e export.e2e triggers.e2e",
     "e2e:decks": "node e2e/run.mjs --decks",
+    "e2e:strict": "node scripts/e2e-strict.mjs",
     "check:colors": "node scripts/check-no-hex.mjs"
   },
   "build": {
