@@ -149,6 +149,7 @@ select.prop-select option { font-style: normal; color: var(--text); background: 
 .prop-switch input:checked + .track { background: var(--accent); }
 .prop-switch input:checked + .track::after { translate: 12px 0; background: var(--on-accent); }
 .prop-switch input:focus-visible + .track { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.prop-switch-example { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .prop-switch.disabled { cursor: default; color: var(--text-disabled); }
 .prop-switch.disabled .track { background: var(--border); }
 .prop-switch.disabled input:checked + .track { background: var(--text-disabled); }
@@ -346,3 +347,4 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 /* "Show as: Open" of a click trigger (spec A3): the chosen side in the trigger's violet. */
 .show-as { flex: 1; min-width: 0; display: flex; }
 .show-as.is-open .prop-seg button[aria-checked=true] { background: var(--trigger-bg); color: var(--trigger-text); box-shadow: inset 0 0 0 1px var(--trigger-border); }
+.prop-latex-error { margin: 4px 0 0; color: var(--warning); font: 12px/1.45 var(--font-code); overflow-wrap: anywhere; }

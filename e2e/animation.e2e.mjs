@@ -185,7 +185,7 @@ t.equal('Start selected and nothing selected: no build order, the dock is about 
 await win.locator('.thumb').nth(1).click(); await wait(200)
 await win.mouse.click(...(await at(900, 300))); await wait(150)
 await tab('Text'); await wait(150)
-await win.locator('.prop-row[data-row="One by one"] .prop-switch').click()
+await win.locator('.prop-row[data-row="Appear"]').getByRole('radio', { name: 'One by one' }).click()
 t.ok('one by one: saved, and a box that was there from Start now comes on click 1', await until(() => read().slides[1].components[0].props.reveal === 'paragraphs' && of('list', ['appear'], 1)?.click === 1))
 t.equal('one by one: four paragraphs, four clicks', await win.locator('.step-chip').evaluateAll((els) => els.map((e) => e.textContent.trim()[0])), ['S', '1', '2', '3', '4'])
 t.match('one by one: the panel says how it plays', await win.locator('.prop-panel', { hasText: 'Paragraph' }).locator('.prop-hint').last().innerText(), /first paragraph comes on click 1/)

@@ -7,12 +7,14 @@ import { getPath, pathProblem, setPath } from './paths'
 import { allIds, ClipUse, Component, CustomClip, Deck, ModuleDef, normalizeRotation, SLIDE_LAYOUTS, type ClickTrigger, type ModuleUse, type OpenTrigger, type Slide, type Trigger } from './schema'
 import { bezierOf, clipDef, clipKind, type MotionLib, type TrackProp, type Value } from './clips'
 import { clipNameTaken, clipProblem, customClip, newClip, usesInWords, usesOfClip, usesOfEase, withKey, withoutKey } from './clipEdit'
-import { appearsOn, changeLanes, findObject, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
+import { ANIMATABLE, appearsOn, changeLanes, copyMotion, dropEmptiedClicks, type MotionCopy, findObject, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
 import { BUILTIN_MODULES, expandUse, removedUses, type RemovedUse, freeUseId, knobValueProblem, moduleDef, moduleDefProblem, placeItems, settleUses, usesOf, usesOfModule, type AnyModule } from './modules'
-import { addedProblem, moduleItemRefusal } from './rules'
+import { addedProblem, moduleItemRefusal, newSetProblem } from './rules'
+import { layoutLimitProblem } from './limits'
+import { placementShift } from './placement'
 import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, recordTriggerEdits, triggerEnds, triggerProblem, triggersOf, viewWithTrigger, withTrigger } from './triggers'
 
 /**
@@ -102,7 +104,9 @@ function turnHeld(slide: Slide, old: ClipUse, item: ClipUse, click: number): Cli
 const MOTION_HELP =
   'A slide plays in clicks. Each click has a list of animations ("items"); an item plays one clip on one object. ' +
   'Clips: appear, fade-in, fly-in, zoom-in, wipe-in, draw (the object is hidden until that click); disappear, fade-out, fly-out, zoom-out (it is gone from that click on); ' +
-  'change (from that click on the object has the values in "set", such as { "layout.x": 900, "props.fill": "theme:accent3" }, and moves or recolours to them); ' +
+  'change (from that click on the object has the values in "set", such as { "layout.x": 900, "props.fill": "theme:accent3" }, and moves or recolours to them; "set" takes only ' +
+  ANIMATABLE.map((p) => `"${p}"`).join(', ') +
+  ' ("props.points" on a line only), and on an object of an imported HTML slide not its colour or opacity; set anything else with objects.update); ' +
   'pulse, flash-color, spin, shake (it draws attention and ends as it began). ' +
   'Example, "on click 2 the robot flies in from the left": motion.add { slideId, click: 2, item: { target: "robot", clip: "fly-in", params: { direction: "left" } } }. ' +
   'An object appears at most once and leaves at most once, and only top-level objects of a slide (a group counts as one) can be animated. ' +
@@ -427,25 +431,51 @@ export const commands = {
       slideId,
       groupId,
       objects: z.array(newObject).min(1),
-      avoidOverlap: z.boolean().default(true).describe('Shift the new objects together, diagonally, until none sits exactly on an object that is already there.'),
-      click: z.number().int().min(0).optional().describe('The new objects appear on this click (1 = the first click). Left out or 0: they are there when the slide opens. Not for objects inside a group.')
+      avoidOverlap: z.boolean().default(true).describe('Shift the new objects together, 40 px right and down at a time (at most 10 steps, staying on the slide), until none has its top-left corner on another object\'s corner or its centre within 20 px of another object\'s centre.'),
+      click: z.number().int().min(0).optional().describe('The new objects appear on this click (1 = the first click). Left out or 0: they are there when the slide opens. Not for objects inside a group.'),
+      motion: z
+        .object({
+          sameSlide: z.boolean(),
+          items: z.array(z.object({ beatId: id, index: z.number().int().min(0), item: ClipUse })).max(1000)
+        })
+        .optional()
+        .describe(
+          'Paste and duplicate inside SciStage: the click animations of the copied objects (each with the id and place of its click; item.target = the id the object had in "objects"). On the same slide they join their clicks; otherwise each click becomes a new one after the last. An animation the slide\'s rules refuse is left out (result.droppedMotion). With "click", only the copies that bring no click animations appear on it. Not with "groupId".'
+        )
     }),
     run(deck, p) {
       const { items } = scopeOf(deck, p.slideId, p.groupId)
+      if (p.motion && p.groupId !== undefined) fail('"motion" cannot be used together with "groupId": objects inside a group are animated through it.')
       const n = { next: 1 }
       let fresh = p.objects.map((o, i) => checked(withPlaceholderIds(withDefaults(o), n), `Object ${i + 1}`))
+      let d = 0
       if (p.avoidOverlap) {
-        let d = 0
-        const taken = (d: number): boolean => fresh.some((f) => items.some((c) => boundsOf(c).x === boundsOf(f).x + d && boundsOf(c).y === boundsOf(f).y + d))
-        while (taken(d)) d += 40
-        fresh = fresh.map((c) => moveBy(c, d, d))
+        d = placementShift(items, fresh, deck.canvas)
+        if (d) fresh = fresh.map((c) => moveBy(c, d, d))
       }
       const make = idMaker(deck)
       fresh = fresh.map((c) => reId(c, make))
       const added = inScope(deck, p, [...items, ...fresh])
-      if (!p.click) return { deck: added, result: { ids: fresh.map((c) => c.id) } }
+      if (p.motion && p.motion.items.length > 0) {
+        const ids = new Map(p.objects.flatMap((o, i) => (typeof o['id'] === 'string' ? [[o['id'], fresh[i]!.id] as const] : [])))
+        const base = slideOf(added, p.slideId)
+        // Never refuse the paste: each animation the rules would refuse (M1, M2, S3) is left out instead.
+        const kept: MotionCopy[] = []
+        for (const copy of p.motion.items) {
+          const trial = onSlide(added, p.slideId, () => copyMotion(base, [...kept, copy], ids, p.motion!.sameSlide, d, d))
+          if (addedProblem(added, settled(added, trial)) === null) kept.push(copy)
+        }
+        const droppedMotion = p.motion.items.filter((c) => ids.has(c.item.target)).length - kept.length
+        let slide = copyMotion(base, kept, ids, p.motion.sameSlide, d, d)
+        // With "click": the copies that brought no click animations appear on it, as any new object does.
+        const animated = new Set(slide.beats.flatMap((b) => b.items.map((i) => i.target)))
+        const plain = fresh.map((c) => c.id).filter((id) => !animated.has(id))
+        if (p.click && plain.length > 0) slide = setAppears(slide, plain, p.click)
+        return { deck: onSlide(added, p.slideId, () => slide), result: { ids: fresh.map((c) => c.id), droppedMotion } }
+      }
+      if (!p.click) return { deck: added, result: { ids: fresh.map((c) => c.id), droppedMotion: 0 } }
       if (p.groupId !== undefined) fail('Objects inside a group appear with their group, so "click" cannot be used together with "groupId".')
-      return { deck: onSlide(added, p.slideId, (sl) => setAppears(sl, fresh.map((c) => c.id), p.click!)), result: { ids: fresh.map((c) => c.id) } }
+      return { deck: onSlide(added, p.slideId, (sl) => setAppears(sl, fresh.map((c) => c.id), p.click!)), result: { ids: fresh.map((c) => c.id), droppedMotion: 0 } }
     }
   }),
 
@@ -715,7 +745,10 @@ export const commands = {
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
       clickOf(slide, p.click)
-      return { deck: onSlide(deck, p.slideId, (s) => removeBeat(s, p.click - 1)), result: null }
+      const next = removeBeat(slide, p.click - 1)
+      // W12 A3: the objects that came in on it are there from the start now; the editor says so.
+      const fromStart = [...targetsOf(slide)].filter((id) => appearsOn(slide, id) === p.click && appearsOn(next, id) === 0)
+      return { deck: onSlide(deck, p.slideId, () => next), result: { fromStart } }
     }
   }),
 
@@ -1317,7 +1350,7 @@ function settled(before: Deck, after: Deck): Deck {
     const b = old.get(s.id)
     if (b === s && !allUses) return s
     // Then the uses of animation modules follow (settleUses): slots, `$others`, knobs.
-    const next = settleUses(b ? dropTriggerOrphans(oneByOneFromClick(b, settleMotion(b, s))) : s, after)
+    const next = b ? dropEmptiedClicks(b, settleUses(dropTriggerOrphans(oneByOneFromClick(b, settleMotion(b, s))), after)) : settleUses(s, after)
     if (next !== s) same = false
     return next
   })
@@ -1349,8 +1382,10 @@ export function runCommand(deck: Deck, id: string, params: unknown): CommandOutc
     const next = settled(deck, out.deck)
     const problem = deckProblem(next)
     if (problem) return { ok: false, error: /^(motion|beats|triggers|clips|eases)\./.test(id) ? problem : `${id} would break the presentation (${problem}), so nothing was changed.` }
-    const added = addedProblem(deck, next)
+    const added = addedProblem(deck, next) ?? (/^(motion|triggers)\./.test(id) ? newSetProblem(deck, next) : null)
     if (added) return { ok: false, error: added }
+    const tooFar = layoutLimitProblem(deck, next)
+    if (tooFar) return { ok: false, error: tooFar }
     const removed = removedUses(deck, next)
     return { ok: true, deck: next, result: out.result, title: def.title, ...(removed.length > 0 ? { removedUses: removed } : {}) }
   } catch (e) {

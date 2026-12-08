@@ -162,7 +162,7 @@ export function useAi(host: AiHost) {
     if (h.readOnly) return { ok: false, error: 'This presentation is read-only here, so changes could not be saved. Ask the user to save a copy first (File > Save a Copy).' }
     const before = h.histRef.current
     const r = runBatch(before.present, (args.commands ?? []) as BatchCommand[])
-    if (!r.ok) return { ok: false, error: `Nothing was changed. Command ${r.index} failed: ${r.error}` }
+    if (!r.ok) return { ok: false, error: `Nothing was changed. Command ${r.index} failed: ${r.error.replace(/\s*Nothing was changed\.$/, '')}` }
     const touched = touchedSlides(before.present, r.deck)
     // A batch that changed nothing (moving by 0, say) is not worth an undo step.
     if (r.deck === before.present) return { ok: true, deckJson: serializeDeck(r.deck), results: r.results, touched }

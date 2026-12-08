@@ -51,7 +51,7 @@ export function setupHelp(): void {
   ipcMain.handle('about:licence', async (_e, which: unknown): Promise<string> => {
     const file = which === 'libraries' ? 'THIRD-PARTY-NOTICES.txt' : ASSETS.find((a) => a.file === which)?.file
     if (!file) return ''
-    return fs.readFile(join(licencesDir(), file), 'utf8').catch(() => 'The licence text is missing from this installation.')
+    return fs.readFile(join(licencesDir(), file), 'utf8').catch(() => 'The license text is missing from this installation.')
   })
   ipcMain.on('about:chromium', () => {
     if (existsSync(chromiumNotices())) void shell.openPath(chromiumNotices())

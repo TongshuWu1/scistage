@@ -95,6 +95,24 @@ t.equal('…and has no Delete', await win.locator('.mini-toolbar [aria-label="De
 await win.keyboard.press('Control+z'); await win.keyboard.press('Control+z'); await win.keyboard.press('Control+z'); await win.keyboard.press('Control+z')
 t.ok('four undos put the title back', await until(() => read().slides[1].components.find((x) => x.id === 'text-4').layout.w === 1680))
 
+// ---------- one locked object among the selection: one note says what went and what was kept
+await win.locator('.thumb').nth(1).click(); await wait(300)
+await win.mouse.click(...(await centre(line))); await wait(150)
+await win.keyboard.press('Control+Shift+L')
+await until(() => read().slides[1].components.find((c) => c.id === 'text-5').locked === true)
+await win.mouse.click(...(await centre(eq))); await wait(150)
+await win.keyboard.down('Shift'); await win.mouse.click(...(await centre(line))); await win.keyboard.up('Shift'); await wait(150)
+await win.keyboard.press('Delete')
+t.ok('mixed: the free object goes, the locked one stays', await until(() => !hasEq() && read().slides[1].components.some((c) => c.id === 'text-5')))
+t.equal('mixed: one note with both', await note.innerText().then((x) => x.replace(/\s+/g, ' ').trim()), 'Deleted Equation. 1 locked object was kept. Undo')
+await note.getByRole('button', { name: 'Undo' }).click()
+await until(() => hasEq())
+await win.mouse.click(...(await centre(line))); await wait(150)
+await win.keyboard.press('Delete'); await wait(300)
+t.equal('all locked: the old message, no delete note', [await win.locator('.ui-toast').innerText(), await note.count()], ['Locked. Unlock it first (Ctrl+Shift+L)', 0])
+await win.keyboard.press('Control+Shift+L')
+await until(() => read().slides[1].components.find((c) => c.id === 'text-5').locked === false)
+
 // ---------- a slide
 const slides = read().slides.length
 await win.locator('.thumb').nth(1).click({ button: 'right' }); await wait(200)
