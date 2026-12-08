@@ -20,6 +20,10 @@ export function SkinDialog({ deck, slide, onSave, onClose }: { deck: Deck; slide
   const problems = describeRemoved(clean.removed)
   const previewDeck: Deck = { ...deck, controls: { ...deck.controls, style: 'custom', custom: { html, css } } }
   const send = (intent: Intent): void => setAt((s) => applyIntent(previewDeck, s, intent))
+  // Closing with changed code asks first (Cancel, Esc, a press beside the dialog): typed code is never lost silently.
+  const changed = html !== start.html || css !== start.css
+  const [asking, setAsking] = useState(false)
+  const leave = (): void => (changed ? setAsking(true) : onClose())
   const code = (label: string, value: string, set: (v: string) => void): React.JSX.Element => (
     <label className="skin-code">
       <span>{label}</span>
@@ -30,10 +34,10 @@ export function SkinDialog({ deck, slide, onSave, onClose }: { deck: Deck; slide
     <Dialog
       wide
       title="Custom controls"
-      onClose={onClose}
+      onClose={leave}
       actions={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={leave}>Cancel</Button>
           <Button
             variant="primary"
             onClick={() =>
@@ -46,6 +50,24 @@ export function SkinDialog({ deck, slide, onSave, onClose }: { deck: Deck; slide
         </>
       }
     >
+      {asking && (
+        <Dialog
+          title="Discard your changes to the controls?"
+          onClose={() => setAsking(false)}
+          actions={
+            <>
+              <Button variant="danger" onClick={onClose}>
+                Discard changes
+              </Button>
+              <Button variant="primary" onClick={() => setAsking(false)}>
+                Keep editing
+              </Button>
+            </>
+          }
+        >
+          <p>The HTML and CSS you changed are not saved. Save keeps them; discarding cannot be undone.</p>
+        </Dialog>
+      )}
       <div className="skin-dialog">
         <div className="skin-edit">
           <div className="skin-start">
