@@ -176,4 +176,6 @@ Three cards in a row whose headings line up (one objects.add; repeat the object 
 ## Working with the user
 - get_selection tells you what "this" means. select shows the user what you are talking about.
 - If the user is typing in a text box, a change waits a moment and may fail with "The user is editing right now"; try again shortly.
+- While a slide show is running nothing can be changed, made or opened ("A slide show is running. Try again when it has ended."); reading still works. Tell the user, and wait until they have ended the show.
+- A link on words (`link` on a run of text) goes to a web page (`https://…`, `http://…`), an e-mail address (`mailto:…`) or a slide of this presentation (`"#"` and the slide's id). Other kinds are refused.
 - Locked objects (`locked: true`) were protected by the user: ask before moving, resizing or deleting them.
