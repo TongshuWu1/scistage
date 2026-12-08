@@ -1,6 +1,6 @@
 /* The clicks of the slide, in a row under it. Look: design/look-mockups/timeline-a1-a2.html. */
 /* Above the panel grip's grab area (properties.css), so the buttons at its right end keep their edge. */
-.step-strip { position: relative; z-index: 6; flex: none; container-type: inline-size; display: flex; align-items: center; gap: 6px; height: 40px; margin: var(--sp-2) calc(-1 * var(--sp-6)) 0; padding: 0 14px; background: var(--bg-surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); min-width: 0; }
+.step-strip { position: relative; z-index: 6; flex: none; display: flex; align-items: center; gap: 6px; height: 40px; margin: var(--sp-2) calc(-1 * var(--sp-6)) 0; padding: 0 14px; background: var(--bg-surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); min-width: 0; }
 /* Only the chips give way when the strip is narrow: they scroll sideways (wheel, keyboard, the selected one kept in view).
    Every other control keeps its size. At least two chips stay visible. */
 .step-chips { flex: 0 1 auto; display: flex; align-items: center; gap: 6px; min-width: 80px; overflow-x: auto; scrollbar-width: none; }
@@ -19,15 +19,14 @@
 .step-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .7; }
 .step-dots b { font-size: 11px; line-height: 1; font-weight: 700; opacity: .7; }
 .step-strip .step-add { flex: none; }
-/* A narrow strip: the "Clicks" label goes first; then "Add click", "Plays on open" and Timeline show only their
-   icons (their names stay), so that every control stays whole and reachable at the smallest window. */
-.step-opens-icon { display: none; flex: none; }
-@container (max-width: 700px) { .step-label { display: none; } }
-@container (max-width: 600px) {
-  .step-add .step-add-text, .step-timeline .step-timeline-text, .step-chip.opens .step-opens-text { display: none; }
-  .step-chip.opens .step-opens-icon { display: block; }
-  .step-strip .step-add { width: 28px; padding: 0; justify-content: center; }
-}
+/* A narrow strip (measured in StepStrip.tsx): the "Clicks" label goes first (.no-label); then "Add click", "Plays on
+   open", Timeline and Play show only their icons or "Play" (.icons), with the same names, so that every control stays
+   whole and reachable. */
+.step-opens-icon, .step-play-short { display: none; flex: none; }
+.step-strip.no-label .step-label { display: none; }
+.step-strip.icons .step-add .step-add-text, .step-strip.icons .step-timeline .step-timeline-text, .step-strip.icons .step-chip.opens .step-opens-text, .step-strip.icons .step-play .step-play-text { display: none; }
+.step-strip.icons .step-chip.opens .step-opens-icon, .step-strip.icons .step-play .step-play-short { display: block; }
+.step-strip.icons .step-add { width: 28px; padding: 0; justify-content: center; }
 /* "Clicks": what the chips after it are (UI audit W7). A divider sets them apart from the slide's opening. */
 .step-label { flex: none; padding: 0 2px; color: var(--text-muted); font: 400 12px var(--font-ui); }
 .step-divider { flex: none; width: 1px; height: 18px; margin: 0 4px; background: var(--border); }
