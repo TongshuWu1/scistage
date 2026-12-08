@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type ClipUse, type Component } from '@core/schema'
-import { beatLength, changedPaths, clickCount, isVisibleAt, appearsOn, objectAt, viewAt } from '@core/motion'
+import { beatLength, changedBy, changedPaths, clickCount, isVisibleAt, appearsOn, objectAt, viewAt } from '@core/motion'
 import { STUDIO_IN_EDITOR } from '../features'
 import { commit, dropLastStep } from '@core/history'
 import { intoGroup, outOfGroup } from '@core/geometry'
@@ -93,8 +93,13 @@ export function useDocument(c: AppState) {
   const drawerTrigger = drawerView ? (drawerView.kind === 'open' ? openTrigger(realSlide) : clickTrigger(realSlide, drawerView.objectId)) : null
   /** The animations in the drawer: the trigger's, or the click's. */
   const drawerItems = drawerView ? (drawerTrigger?.items ?? []) : (realSlide.beats[editStep - 1]?.items ?? [])
+  /** An object before and after one of the click's animations in the drawer: a change moves only its own set (as clickEnds). */
+  const drawerClickEnds = (item: ClipUse): { from: Component | null; to: Component | null } => {
+    const from = objectAt(realSlide, item.target, editStep - 1)
+    return { from, to: (from && changedBy(from, item)) ?? objectAt(realSlide, item.target, editStep) }
+  }
   /** An object before and after one of the drawer's animations. */
-  const drawerEnds = (item: ClipUse): { from: Component | null; to: Component | null } => (drawerView ? triggerEnds(realSlide, editStep, item) : { from: objectAt(realSlide, item.target, editStep - 1), to: objectAt(realSlide, item.target, editStep) })
+  const drawerEnds = (item: ClipUse): { from: Component | null; to: Component | null } => (drawerView ? triggerEnds(realSlide, editStep, item) : drawerClickEnds(item))
   /** What only the trigger shown closed brings in: drawn as dashed ghosts (C2.1). */
   const triggerGhostIds = useMemo(
     () => (closedTrigger ? closedTrigger.items.filter((i) => clipKind(i.clip) === 'enter' && appearsOn(realSlide, i.target) === 0).map((i) => i.target) : []),
