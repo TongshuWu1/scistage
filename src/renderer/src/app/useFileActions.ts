@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { serializeDeck } from '@core/schema'
 import { blankDeck } from '@core/sample'
-import { type OpenResult } from '@core/library'
+import { nameNote, type OpenResult } from '@core/library'
 import { initHistory } from '@core/history'
 import { deckAssets } from '@core/exportHtml'
 import { commitActiveEditor } from '../components/RichEditor'
@@ -142,8 +142,16 @@ export function useFileActions(c: VersionsCtx) {
     setRenaming(null)
     const title = text.replace(/\s+/g, ' ').trim()
     if (!title || title === deck.title) return
-    if (!execute('deck.set', { title }).ok) return
-    void window.scistage.renamePresentation(title).then((info) => info && setPres(info))
+    if (!execute('deck.set', { title }, { key: 'title' }).ok) return
+    void window.scistage.renamePresentation(title).then((info) => {
+      if (!info) return
+      setPres(info)
+      // A name already taken: the title takes the same number as the folder, in the same undo step, and says so (audit I2).
+      const note = nameNote(title, info.name, false)
+      if (!note) return
+      setStatus({ kind: 'info', text: note.text })
+      if (note.title && execute('deck.set', { title: note.title }, { key: 'title' }).ok) void window.scistage.renamePresentation(note.title).then((i) => i && setPres(i))
+    })
   }
 
   // When the page starts (or reloads after an error), pick up the presentation that is open, if any.

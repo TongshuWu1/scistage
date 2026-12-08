@@ -549,6 +549,8 @@ export function useEditActions(c: FileCtx) {
     const from = view.current.latest
     const before = c.histRef.current
     const next = back ? undo(before) : redo(before)
+    // Right after Restore there is nothing to undo; say so, and where the state before it went (audit I5).
+    if (back && before.past.length === 0 && before.present === c.auto.current.restored) return void setStatus({ kind: 'info', text: 'Restore is not an undo step. The state before it is kept in Versions.' })
     if (next === before) return
     const label = back ? undoLabel(before) : redoLabel(before)
     c.histRef.current = next

@@ -36,6 +36,25 @@ export function uniqueName(base: string, taken: Iterable<string>): string {
   }
 }
 
+/**
+ * What to tell a person whose name was changed on its way to disk (audit I2): `wanted` is what they typed, `used`
+ * the file name SciStage gave it. A name already taken: "Named "Talk 2" because "Talk" already exists.", and `title`
+ * is the typed title with the same number, so title and Home name end the same. A name Windows refuses or changes
+ * (a device name such as CON, characters it does not allow, a trailing dot, more than 80 letters): "That name
+ * cannot be used on Windows; named "presentation".". `filename` false (a title typed in the editor) says only the
+ * first, and the second for a device name: a title keeps characters a file name cannot hold.
+ */
+export function nameNote(wanted: string, used: string, filename = true): { text: string; title?: string } | null {
+  const typed = wanted.replace(/\s+/g, ' ').trim()
+  const safe = safeFileName(typed)
+  if (used.toLowerCase() !== safe.toLowerCase() && used.toLowerCase().startsWith(safe.toLowerCase() + ' ')) {
+    return { text: `Named “${used}” because “${safe}” already exists.`, title: typed + used.slice(safe.length) }
+  }
+  const refused = safe === 'presentation' && typed.toLowerCase() !== 'presentation'
+  if (used !== typed && (filename || refused)) return { text: `That name cannot be used on Windows; named “${used}”.` }
+  return null
+}
+
 /** One line of the recent list (userData/recent.json). */
 export interface RecentEntry {
   /** Full path of the .scistage file. */

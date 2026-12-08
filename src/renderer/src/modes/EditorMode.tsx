@@ -256,24 +256,29 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     execute('slides.set', { slideId: s.id, section: name }, { label: name === null ? 'Remove section' : s.section === undefined ? 'Start section' : 'Rename section' })
   }
 
-  const slideMenu = (i: number): MenuItem[] => [
-    { label: 'New slide', shortcut: keyOf('addSlide'), onClick: () => insertSlide() },
-    { label: 'Duplicate slide', shortcut: keyOf('duplicateSlide'), onClick: () => slideDuplicate(i) },
+  /** The slide's right-click list. A version being looked at cannot be changed: every item is greyed (audit I4). */
+  const slideMenu = (i: number): MenuItem[] => {
+    const ro = preview !== null
+    return [
+    { label: 'New slide', shortcut: keyOf('addSlide'), disabled: ro, onClick: () => insertSlide() },
+    { label: 'Duplicate slide', shortcut: keyOf('duplicateSlide'), disabled: ro, onClick: () => slideDuplicate(i) },
     {
       label: 'Layout',
       separatorBefore: true,
+      disabled: ro,
       submenu: LAYOUTS.map((l) => ({ label: l.name, disabled: deck.slides[i]?.layout === l.id, onClick: () => setLayout(i, l.id) }))
     },
     ...(deck.slides[i]?.section === undefined
-      ? [{ label: 'Start a section here…', separatorBefore: true, onClick: () => setSectionAsk({ slide: i, initial: '', rename: false }) }]
+      ? [{ label: 'Start a section here…', separatorBefore: true, disabled: ro, onClick: () => setSectionAsk({ slide: i, initial: '', rename: false }) }]
       : [
-          { label: 'Rename section…', separatorBefore: true, onClick: () => setSectionAsk({ slide: i, initial: deck.slides[i]?.section ?? '', rename: true }) },
-          { label: 'Remove section', onClick: () => setSection(i, null) }
+          { label: 'Rename section…', separatorBefore: true, disabled: ro, onClick: () => setSectionAsk({ slide: i, initial: deck.slides[i]?.section ?? '', rename: true }) },
+          { label: 'Remove section', disabled: ro, onClick: () => setSection(i, null) }
         ]),
-    { label: 'Move up', separatorBefore: true, disabled: i === 0, onClick: () => slideMove(i, i - 1) },
-    { label: 'Move down', disabled: i === deck.slides.length - 1, onClick: () => slideMove(i, i + 1) },
-    { label: 'Delete slide', danger: true, separatorBefore: true, disabled: deck.slides.length <= 1, onClick: () => slideDelete(i) }
+    { label: 'Move up', separatorBefore: true, disabled: ro || i === 0, onClick: () => slideMove(i, i - 1) },
+    { label: 'Move down', disabled: ro || i === deck.slides.length - 1, onClick: () => slideMove(i, i + 1) },
+    { label: 'Delete slide', danger: true, separatorBefore: true, disabled: ro || deck.slides.length <= 1, onClick: () => slideDelete(i) }
   ]
+  }
 
 
   /** W12 A3: when the objects that came in on the click are there from the start now, the status bar says so. */
