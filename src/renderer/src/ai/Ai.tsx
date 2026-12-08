@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Activity, Bot, Check, ChevronRight, Copy, Folder, GripVertical, Square, Undo2, X } from 'lucide-react'
 import { commit, undo, type History } from '@core/history'
+import { removedUses } from '@core/modules'
 import { serializeDeck, type Deck } from '@core/schema'
 import { sanitizeSvg, type Removed } from '@core/skin'
 import { measureMedia } from '../mediaTools'
@@ -200,7 +201,9 @@ export function useAi(host: AiHost) {
     setEditing(numbers.length > 0 ? first + 1 : 0)
     if (editTimer.current) clearTimeout(editTimer.current)
     editTimer.current = setTimeout(() => setEditing(null), 1800)
-    return { ok: true, deckJson: serializeDeck(r.deck), results: r.results, touched }
+    // Animation modules the batch took away with it (spec A4 M3), so that Claude can say so.
+    const removed = removedUses(before.present, r.deck)
+    return { ok: true, deckJson: serializeDeck(r.deck), results: r.results, touched, ...(removed.length > 0 ? { removedUses: removed } : {}) }
   }, [])
 
   /** The `undo` tool: Claude's own latest change in this connection, through the history (claudeUndo). */
