@@ -127,3 +127,18 @@ export function valueLimitProblem(before: Deck, after: Deck): string | null {
   }
   return null
 }
+
+/**
+ * A value a change sets on a click, held to the same limits as a stored place (design on PR 97's audit note): a NEW
+ * "layout.x", "layout.y", "layout.w" or "layout.h" past them, in words naming `who`. A value the item already had
+ * is never refused, so an older item keeps playing.
+ */
+export function setLimitProblem(who: string, set: Record<string, unknown>, before: Record<string, unknown> | undefined, canvas: { width: number; height: number }): string | null {
+  const lim = layoutLimits(canvas)
+  for (const [path, v] of Object.entries(set)) {
+    if (typeof v !== 'number' || (before && before[path] === v)) continue
+    if ((path === 'layout.w' || path === 'layout.h') && v > lim.maxSize) return `A change would make ${who} ${Math.round(v)} px; the largest width or height is ${lim.maxSize} px (5 times the slide's longer side). Nothing was changed.`
+    if ((path === 'layout.x' || path === 'layout.y') && (v < lim.minPos || v > lim.maxPos)) return `A change would move ${who} to ${path.slice(-1)} ${Math.round(v)}; positions go from ${lim.minPos} to ${lim.maxPos} (within 5 slide widths of the slide). Nothing was changed.`
+  }
+  return null
+}

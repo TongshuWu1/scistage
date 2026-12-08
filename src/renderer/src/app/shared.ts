@@ -28,9 +28,22 @@ const CONTROL = 'button, input, select, textarea, a[href], summary, [contentedit
 export const keysReachSelection = (el: Element | null): boolean =>
   !el || el === document.body || el === document.documentElement || (el.closest('main.canvas') !== null && el.closest(CONTROL) === null)
 
+/** The slide list and the Objects list: lists whose own keys (arrows, Delete, Enter) act on slides or objects. */
+const KEY_LISTS = '.slides[role=listbox], .objects-list'
+
+/**
+ * Whether keys that delete, duplicate, group or move the selected objects (Delete, Backspace, Ctrl+X, Ctrl+D, Ctrl+G,
+ * Ctrl+Shift+G, arrows) may act: not while a control in Properties has the keyboard (audit J2 on PR 94). A mouse click
+ * there from the slide leaves the keys on the slide (keepKeysOnPress), so this only holds a control the keyboard
+ * reached, or one clicked while typing elsewhere (notes). Toolbar and step-strip buttons are left as they were.
+ * Undo, redo, copy and Save stay global; text fields are handled as typing.
+ */
+export const keysActOnObjects = (el: Element | null): boolean => !(el?.closest('.props') && el.closest(CONTROL))
+
 /**
  * A mouse press on a control in Properties that is not for typing (a button, switch, choice, or one that opens a menu;
- * the colour swatch already does this itself) leaves the keyboard where it was, when that was the slide or the page:
+ * the colour swatch already does this itself) leaves the keyboard where it was, when that was the slide, the page, or
+ * the slide or Objects list:
  * arrows, Delete and type-to-edit then still act on the object, as before W11. Menus close on Esc without letting it
  * through. Text and number fields and lists take the focus as usual; so does the keyboard (W11).
  */
@@ -40,7 +53,8 @@ export function keepKeysOnPress(e: { button: number; target: EventTarget | null;
   if (!t.closest('button, label, [role=switch], [role=radio], [role=checkbox], [role=tab], input[type=checkbox], input[type=radio]')) return
   if (t.closest('input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable="true"]')) return
   const before = document.activeElement
-  if (!keysReachSelection(before)) return
+  // Keys on the slide, the page, or the slide or Objects list stay there (audit J1 on PR 94).
+  if (!keysReachSelection(before) && !before?.closest(KEY_LISTS)) return
   e.preventDefault()
   // A label hands its click to its switch, which may take the focus: give it back once the click is done.
   const at = performance.now()

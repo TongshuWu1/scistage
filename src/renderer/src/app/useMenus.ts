@@ -13,8 +13,12 @@ import type { MenuAction, PresentBroadcast } from '../env'
 import { type Box } from '../components/Stage'
 import { activeEditor, commitActiveEditor } from '../components/RichEditor'
 import { matchShortcut } from '@core/shortcuts'
-import { isTextField, keysReachSelection, MINI_KEY, TIMELINE_KEY } from './shared'
+import { isTextField, keysActOnObjects, keysReachSelection, MINI_KEY, TIMELINE_KEY } from './shared'
+
 import type { EditCtx } from './useEditActions'
+
+/** Shortcuts that delete, duplicate, group or move the selected objects. */
+const ON_OBJECTS = new Set(['delete', 'cut', 'duplicate', 'group', 'ungroup', 'nudgeLeft', 'nudgeRight', 'nudgeUp', 'nudgeDown', 'nudgeLeft1', 'nudgeRight1', 'nudgeUp1', 'nudgeDown1'])
 
 /** What the long-lived listeners (keyboard, menus, paste, autosave) read through the `live` ref: the latest values of each draw. */
 export interface LiveNow {
@@ -303,6 +307,8 @@ export function useMenus(c: EditCtx) {
         }
         // Ctrl+V is left to the browser, which then sends a paste event: only that event carries files copied in Explorer. See onPaste.
         if (sc.id === 'paste') return false
+        // Keys that delete, duplicate, group or move the selected objects act only from the slide, the page or the Objects list (audit J2).
+        if (ON_OBJECTS.has(sc.id) && !keysActOnObjects(document.activeElement)) return false
         const d = sc.id.endsWith('1') ? 1 : 10
         switch (sc.id) {
           case 'contextMenu': {

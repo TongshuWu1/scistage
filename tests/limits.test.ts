@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { runCommand } from '@core/commands'
+import { parseDeck, SCHEMA_VERSION, type Deck } from '@core/schema'
 import { layoutLimits } from '@core/limits'
 import { sampleDeck } from '@core/sample'
 import { oldDataStillWorks } from './oldData'
@@ -111,5 +112,33 @@ describe('W17.2: small edges said in plain words (audit F1, F2, M2)', () => {
       oldDataStillWorks(was, slideId)
       expect(runCommand(was, 'objects.update', { slideId, ids: ['clip'], patch: [{ path: 'layout.x', value: 300 }] })).toMatchObject({ ok: true })
     })
+  })
+})
+
+describe('a change on a click is held to the same limits (audit note on PR 97)', () => {
+  const box = (id: string, x: number) => ({ id, type: 'shape', layout: { x, y: 300, w: 200, h: 200 }, props: {} })
+  const deckWith = (items: unknown[] = []): Deck => {
+    const r = parseDeck(JSON.stringify({ schemaVersion: SCHEMA_VERSION, title: 'Far', slides: [{ id: 's', components: [box('card', 100), box('other', 400)], beats: [{ id: 'k1', items }, { id: 'k2', items: [] }] }] }))
+    if (!r.ok) throw new Error(r.error)
+    return r.deck
+  }
+  const err = (d: Deck, id: string, p: Record<string, unknown>): string => {
+    const r = runCommand(d, id, { slideId: 's', ...p })
+    return r.ok ? 'no error' : r.error
+  }
+  const change = (set: Record<string, unknown>) => ({ target: 'card', clip: 'change', set })
+  it('a new place or size past the limits is refused with the limits sentence; at the limit is fine', () => {
+    expect(err(deckWith(), 'motion.add', { click: 1, item: change({ 'layout.x': 50000 }) })).toBe('A change would move "card" to x 50000; positions go from -9600 to 11520 (within 5 slide widths of the slide). Nothing was changed.')
+    expect(err(deckWith(), 'motion.add', { click: 1, item: change({ 'layout.w': 20000 }) })).toMatch(/^A change would make "card" 20000 px; the largest width or height is 9600 px/)
+    expect(err(deckWith(), 'motion.add', { click: 1, item: change({ 'layout.x': 11520, 'layout.w': 9600 }) })).toBe('no error')
+    const t = runCommand(deckWith(), 'triggers.setClick', { slideId: 's', objectId: 'other', mode: 'replay', items: [{ target: 'card', clip: 'pulse' }] })
+    if (!t.ok) throw new Error(t.error)
+    expect(err(t.deck, 'triggers.addItem', { trigger: t.deck.slides[0]!.triggers![0]!.id, item: change({ 'layout.y': -20000 }) })).toMatch(/^A change would move "card" to y -20000/)
+  })
+  it('an older item that already goes there keeps working, and the shared old-data test passes', () => {
+    const old = deckWith([{ id: 'far', ...change({ 'layout.x': 50000 }) }])
+    expect(err(old, 'motion.update', { itemId: 'far', patch: { ms: 900 } })).toBe('no error')
+    oldDataStillWorks(old, 's')
+    expect(err(old, 'motion.update', { itemId: 'far', patch: { set: { 'layout.x': 60000 } } })).toMatch(/^A change would move "card" to x 60000/)
   })
 })

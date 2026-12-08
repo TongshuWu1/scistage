@@ -78,6 +78,7 @@ export function useVersions(c: AutosaveCtx) {
         a.draft = null
         a.since = 0
         setPreview(null)
+        a.restored = r.deck
         setHist(initHistory(r.deck, a.owner))
         setSlideIndex(0)
         setSelectedIds([])

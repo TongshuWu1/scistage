@@ -8,6 +8,7 @@ import { usesOfEase } from '@core/clipEdit'
 import { toPlain } from '@core/richtext'
 import { clickTrigger, openTrigger } from '@core/triggers'
 import { Icon, Tooltip } from '../../ui'
+import { ParagraphsAppear } from './text'
 import type { PanelDef, PropsCtx } from '../types'
 import { ChoiceField, ColorField, CurveField, Hint, NumberField, Row, RowButton, SelectField, TextField } from '../widgets'
 
@@ -21,6 +22,8 @@ const effectsOf = (kind: ClipKind, lib: MotionLib): { value: string; label: stri
   ...clipsOf(kind).map((c) => ({ value: c.id, label: c.name })),
   ...lib.clips.filter((c) => c.kind === kind).map((c) => ({ value: c.id, label: c.name, group: 'My animations' }))
 ]
+/** A click in the Appears and Leaves lists: the one after the last makes a new click, and says so (W18.6). */
+const clickWords = (n: number, count: number): string => (n > count ? `On a new click (${n})` : `On click ${n}`)
 const seconds = (ms: number): number => Math.round(ms) / 1000
 const TIME = { min: 0, max: 60, step: 0.1, decimals: 2 }
 
@@ -127,7 +130,7 @@ export const objectMotionPanel: PanelDef = {
           <SelectField
             label="Appears"
             value={same(on) ? String(on[0]) : null}
-            options={[{ value: '0', label: 'With the slide' }, ...clicks.map((n) => ({ value: String(n), label: `On click ${n}` }))]}
+            options={[{ value: '0', label: 'With the slide' }, ...clicks.map((n) => ({ value: String(n), label: clickWords(n, count) }))]}
             onChange={(v) => ctx.execute('motion.appearOn', { slideId, ids, click: Number(v) })}
           />
         </Row>
@@ -139,11 +142,13 @@ export const objectMotionPanel: PanelDef = {
             <Knobs ctx={ctx} item={enter} />
           </>
         )}
+        {/* Text boxes: whether the paragraphs come in together or one per click, the same control as in the Text tab. */}
+        {!imported && ctx.items.every((c) => c.type === 'text') && <ParagraphsAppear ctx={ctx} boxes={ctx.items.filter((c): c is Extract<Component, { type: 'text' }> => c.type === 'text')} />}
         <Row label="Leaves" keywords="exit disappear leave on click animation">
           <SelectField
             label="Leaves"
             value={same(off) ? String(off[0] ?? 'never') : null}
-            options={[{ value: 'never', label: 'Never' }, ...clicks.filter((n) => n >= firstLeave).map((n) => ({ value: String(n), label: `On click ${n}` }))]}
+            options={[{ value: 'never', label: 'Never' }, ...clicks.filter((n) => n >= firstLeave).map((n) => ({ value: String(n), label: clickWords(n, count) }))]}
             onChange={(v) => ctx.execute('motion.leaveOn', { slideId, ids, click: v === 'never' ? null : Number(v) })}
           />
         </Row>
@@ -555,7 +560,8 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
                   <span className="ord-clip">{clipName(item, ctx.deck)}</span>
                 </span>
               </button>
-              <span className="ord-time" title={timeTip(item, ctx.deck)}>{timeOf(item, ctx.deck)}</span>
+              {/* A click with one plain Appear says nothing about time (W18.7): "instant" only reads as a puzzle there. */}
+              {!(items.length === 1 && item.clip === 'appear' && item.at <= 0) && <span className="ord-time" title={timeTip(item, ctx.deck)}>{timeOf(item, ctx.deck)}</span>}
               <button type="button" className="ord-more" aria-expanded={isOpen} aria-label={`${isOpen ? 'Hide' : 'Show'} the details of ${name}, ${clipName(item, ctx.deck)}`} onClick={() => setOpen(isOpen ? null : item.id)}>
                 {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               </button>
@@ -658,6 +664,7 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
     <div className="prop-free">
       <BuildList ctx={ctx} items={items} label={`Animations on click ${click}, in order`} ops={ops} changeHint={`It moves, resizes or recolors to how it looks on this click. To change where it ends, select click ${click} and move or recolor it.`} />
       <div className="ord-actions">
+        {items.length >= 2 && (
         <RowButton
           title={staggered.length < 2 ? 'Needs two animations on this click' : picked.length >= 2 ? 'The animations of the selected objects start 0.1 s apart, in this order' : 'Every animation of this click starts 0.1 s after the one before'}
           disabled={staggered.length < 2}
@@ -665,6 +672,7 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
         >
           Space starts 0.1 s apart
         </RowButton>
+        )}
         <RowButton icon={Play} title="Play this click on the slide" onClick={() => ctx.playClick(click)}>
           Play
         </RowButton>

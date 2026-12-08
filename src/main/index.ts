@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, shell, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
@@ -10,6 +10,7 @@ import {
   cleanupTempAssets,
   handleAssetProtocol,
   importBytes,
+  discardStored,
   importFile,
   registerAssetScheme,
   type ImportedAsset
@@ -525,11 +526,35 @@ function buildMenu(): void {
 
 type AssetResult = { ok: true; assets: ImportedAsset[] } | { ok: false; error: string } | { ok: false; canceled: true }
 
-async function importAll(paths: string[]): Promise<AssetResult> {
+/**
+ * Does the page manage to draw this picture? Asked of the page itself, because what Chromium can decode is the only
+ * thing that counts for a slide (W9.5). When the page cannot be asked, or does not answer, the file is taken as before.
+ */
+async function pictureDecodes(page: WebContents, src: string): Promise<boolean> {
+  const js = `new Promise((done) => { const i = new Image(); i.onload = () => done(true); i.onerror = () => done(false); i.src = ${JSON.stringify(`asset://local/${src}`)} })`
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const slow = new Promise<boolean>((done) => (timer = setTimeout(() => done(true), 15_000)))
+    return (await Promise.race([page.executeJavaScript(js, true) as Promise<unknown>, slow])) !== false
+  } catch {
+    return true
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function importAll(paths: string[], page: WebContents): Promise<AssetResult> {
   const assets: ImportedAsset[] = []
   for (const p of paths) {
     try {
-      assets.push(await importFile(p))
+      const asset = await importFile(p)
+      if (asset.kind === 'image' && !(await pictureDecodes(page, asset.src))) {
+        // Nothing is added: the copy just made is taken back, and what was picked with it is not placed either.
+        await discardStored(asset.src)
+        log.warn(`Import refused: ${basename(p)} does not decode as a picture`)
+        return { ok: false, error: `${basename(p)} is not a picture SciStage can read.` }
+      }
+      assets.push(asset)
     } catch (err) {
       log.warn(`Import failed: ${(err as Error).message}`)
       // What the file system said is put in plain words, without the path (W9.2). The app's own refusals
@@ -551,18 +576,18 @@ ipcMain.handle('asset:pick', async (e, kind: unknown, multiple: unknown): Promis
     filters: [video ? { name: 'Video', extensions: [...VIDEO_EXTENSIONS] } : { name: 'Images', extensions: [...IMAGE_EXTENSIONS] }]
   })
   if (r.canceled || r.filePaths.length === 0) return { ok: false, canceled: true }
-  return importAll(r.filePaths)
+  return importAll(r.filePaths, e.sender)
 })
 
 /**
  * Files dragged in from Explorer. The preload script turns each dropped File into its
  * path (the page itself cannot make one up), and only images and video are accepted.
  */
-ipcMain.handle('asset:importPaths', async (_e, paths: unknown): Promise<AssetResult> => {
+ipcMain.handle('asset:importPaths', async (e, paths: unknown): Promise<AssetResult> => {
   if (!Array.isArray(paths) || paths.some((p) => typeof p !== 'string' || p === '')) return { ok: false, error: 'Bad import request.' }
   const usable = (paths as string[]).filter((p) => kindOf(p) !== null)
   if (usable.length === 0) return { ok: false, error: 'Only images (png, jpg, gif, svg, webp) and video (mp4, webm) can be dropped onto a slide.' }
-  return importAll(usable)
+  return importAll(usable, e.sender)
 })
 
 /**
@@ -570,7 +595,7 @@ ipcMain.handle('asset:importPaths', async (_e, paths: unknown): Promise<AssetRes
  * copied in Explorer. Files usually arrive with the page's paste event instead (see pasteFromEvent in App.tsx);
  * this is for Edit > Paste in the menu bar, which has no paste event.
  */
-ipcMain.handle('asset:paste', async (): Promise<AssetResult> => {
+ipcMain.handle('asset:paste', async (e): Promise<AssetResult> => {
   try {
     const items = await clipboard.read()
     for (const item of items) {
@@ -585,7 +610,7 @@ ipcMain.handle('asset:paste', async (): Promise<AssetResult> => {
     if (files.paths.length > 0) {
       const usable = files.paths.filter((p) => kindOf(p) !== null)
       if (usable.length === 0) return { ok: false, error: 'Only pictures (png, jpg, gif, svg, webp) and video (mp4, webm) can be pasted onto a slide.' }
-      return importAll(usable)
+      return importAll(usable, e.sender)
     }
     if (files.unreadable) return { ok: false, error: 'To insert a file, drag it in or use Insert > Image.' }
   } catch (err) {
@@ -639,7 +664,7 @@ ipcMain.handle('asset:relink', async (e, src: unknown): Promise<AssetResult> => 
   })
   if (r.canceled || r.filePaths.length === 0) return { ok: false, canceled: true }
   if (kindOf(r.filePaths[0]!) !== kind) return { ok: false, error: `Pick a ${kind === 'video' ? 'video' : 'picture'} file.` }
-  return importAll(r.filePaths.slice(0, 1))
+  return importAll(r.filePaths.slice(0, 1), e.sender)
 })
 
 /** Which of these media files of the open presentation are not on disk. Used once when a presentation opens. */
