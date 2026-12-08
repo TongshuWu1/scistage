@@ -11,7 +11,7 @@ import { ANIMATABLE, appearsOn, changeLanes, findObject, freeMotionId, insertBea
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
-import { BUILTIN_MODULES, expandUse, freeUseId, knobValueProblem, moduleDef, moduleDefProblem, placeItems, settleUses, usesOf, usesOfModule, type AnyModule } from './modules'
+import { BUILTIN_MODULES, expandUse, removedUses, type RemovedUse, freeUseId, knobValueProblem, moduleDef, moduleDefProblem, placeItems, settleUses, usesOf, usesOfModule, type AnyModule } from './modules'
 import { addedProblem, moduleItemRefusal, newSetProblem } from './rules'
 import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, recordTriggerEdits, triggerEnds, triggerProblem, triggersOf, viewWithTrigger, withTrigger } from './triggers'
 
@@ -165,10 +165,10 @@ function namedItems(slide: Slide, items: Omit<ClipUse, 'id'>[], taken: string[],
 
 const MODULES_HELP =
   'An animation module is a few animations that belong together, with slots for objects and knobs (get_blocks lists them with an example each). ' +
-  'Its animations are ordinary items of a click or trigger, each with "use" set to the use\'s id; they change only through modules.setKnobs, modules.setSlots, modules.remove or modules.unlink. ' +
+  'A use may leave objects out of "$others" with except: [ids] (modules.apply, modules.setSlots). modules.move moves a use that plays on a click to another click. Its animations are ordinary items of a click or trigger, each with "use" set to the use\'s id; they change only through modules.setKnobs, modules.setSlots, modules.move, modules.remove or modules.unlink. ' +
   'reveal: clicking "clicked" in the show brings in "shows" (and takes away "hides"), clicking again takes them back. focus: on a click everything else dims (knob dim, in %) until another focus or an unfocus. unfocus: on a click, ends the focus before it.'
 const MODULE_DEF_HELP =
-  'A module of the presentation\'s own. slots: [{ name, label, many, optional }]; knobs: like a clip\'s ({ name, label, type: number | choice | color, default, min, max, choices }); ' +
+  'A module of the presentation\'s own. slots: [{ name, label, many, optional }]; knobs: like a clip\'s ({ name, label, type: number | choice | color, default, min, max, choices, shownWhen: { knob, is } to apply only for one choice of another knob }); ' +
   'start: { kind: "step" } (on a click), { kind: "clicked", slot, mode: "toggle" | "replay" } or { kind: "open", loop }; ' +
   'parts: [{ slot, clip, at, ms, ease, params, set, when: { knob, is }, stagger }], where slot may also be "$others" (every other object on the slide) and a value may be { "$knob": "<name>" }. ' +
   'Built-in modules cannot be changed: copy one with modules.copyDef.'
@@ -253,6 +253,22 @@ function checkedSlots(slide: Slide, def: AnyModule, given: Record<string, string
   }
   if (whole) for (const s of def.slots) if (!s.optional && (given[s.name]?.length ?? 0) === 0) fail(`"${s.label}" needs an object: slots: { "${s.name}": ["<object id>"] }.`)
   return Object.fromEntries(Object.entries(given).filter(([, list]) => list.length > 0))
+}
+/** The objects a use leaves out of "$others" (format 12): top-level objects of the slide, in no slot of the use. */
+function checkedExcept(slide: Slide, slots: Record<string, string[]>, given: string[]): string[] {
+  const targets = targetsOf(slide)
+  const inSlots = new Set(Object.values(slots).flat())
+  for (const o of given) {
+    if (!targets.has(o)) fail(`"${o}" is not an object of this slide. Objects inside a group are left out as one, through their group.`)
+    if (inSlots.has(o)) fail(`"${o}" is in a slot of this use, so "$others" does not hold it anyway.`)
+  }
+  return [...new Set(given)]
+}
+/** A use with its except list, written only when it holds something. */
+function withExcept(use: ModuleUse, except: string[] | undefined): ModuleUse {
+  if (except === undefined) return use
+  const { except: _old, ...rest } = use
+  return except.length > 0 ? { ...rest, except } : rest
 }
 /** Knob values checked against the module. */
 function checkedKnobs(def: AnyModule, given: Record<string, unknown>): ModuleUse['knobs'] {
@@ -829,7 +845,8 @@ export const commands = {
         module: id.describe('A module from get_blocks: a built-in one ("reveal", "focus", "unfocus") or one of the presentation\'s own.'),
         slots: z.record(z.string(), z.array(id)).default({}).describe('Slot name to object ids, such as { "clicked": ["card"], "shows": ["answer"] }. Top-level objects (a group counts as one). An object fills one slot.'),
         knobs: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).optional().describe('Knob name to value. Left out: the module\'s defaults.'),
-        click: z.union([click, z.literal('new')]).optional().describe('For a module that plays on a click: the click (1 = the first) or "new". Left out: the click on which its first object appears.')
+        click: z.union([click, z.literal('new')]).optional().describe('For a module that plays on a click: the click (1 = the first) or "new". Left out: the click on which its first object appears.'),
+        except: z.array(id).optional().describe('Objects to leave out of "$others" (for Focus: objects that must not dim). Top-level objects in no slot.')
       })
       .describe(MODULES_HELP),
     run(deck, p) {
@@ -870,7 +887,7 @@ export const commands = {
         at = { trigger: t.id }
         result = { useId, itemIds: [], triggerId: t.id }
       }
-      const use: ModuleUse = { id: useId, module: def.id, slots, knobs, at }
+      const use: ModuleUse = withExcept({ id: useId, module: def.id, slots, knobs, at }, p.except === undefined ? undefined : checkedExcept(slide, slots, p.except))
       slide = { ...slide, uses: [...(slide.uses ?? []), use] }
       const items = expandUse(def, use, slide, deck)
       if (items.length === 0) fail(`${def.name} would animate nothing here${def.id === 'unfocus' ? ': there is no Focus on an earlier click' : ''}.`)
@@ -898,7 +915,12 @@ export const commands = {
 
   'modules.setSlots': define({
     title: 'Change animation module',
-    params: z.object({ slideId, use: id, slots: z.record(z.string(), z.array(id)).describe('Slot name to object ids, replacing what the slot held. [] empties an optional slot. Slots left out keep their objects.') }),
+    params: z.object({
+      slideId,
+      use: id,
+      slots: z.record(z.string(), z.array(id)).default({}).describe('Slot name to object ids, replacing what the slot held. [] empties an optional slot. Slots left out keep their objects.'),
+      except: z.array(id).optional().describe('Replaces the objects left out of "$others"; [] leaves none out. Left out: unchanged.')
+    }),
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
       const use = useOf(slide, p.use)
@@ -906,7 +928,10 @@ export const commands = {
       const start = def.start
       if (start.kind === 'clicked' && p.slots[start.slot] !== undefined && !sameIds(p.slots[start.slot]!, use.slots[start.slot] ?? [])) fail(`${def.name} starts when "${use.slots[start.slot]?.[0] ?? start.slot}" is clicked. To start it from another object, remove it (modules.remove) and apply it again.`)
       const slots = checkedSlots(slide, def, { ...use.slots, ...p.slots }, false)
-      return { deck: onSlide(deck, p.slideId, (s) => withUse(s, { ...use, slots })), result: null }
+      // Objects now in a slot leave the except list (they are no longer among "$others").
+      const inSlots = new Set(Object.values(slots).flat())
+      const except = p.except !== undefined ? checkedExcept(slide, slots, p.except) : use.except?.filter((o) => !inSlots.has(o))
+      return { deck: onSlide(deck, p.slideId, (s) => withUse(s, withExcept({ ...use, slots }, except))), result: null }
     }
   }),
 
@@ -923,6 +948,33 @@ export const commands = {
         if (t && t.items.length === 0) next = withTrigger(next, (x) => x.id === tid, null)
       }
       return { deck: onSlide(deck, p.slideId, () => next), result: null }
+    }
+  }),
+
+  'modules.move': define({
+    title: 'Move animation module',
+    params: z
+      .object({ slideId, use: id, toClick: z.union([click, z.literal('new')]).describe('The click it moves to (1 = the first), or "new" for a click after the last.') })
+      .describe('Moves a use that plays on a click, with all its animations, to another click. Checked there like any new animation: one owner per property per click (M1), opening or clicks (M2).'),
+    run(deck, p) {
+      let slide = slideOf(deck, p.slideId)
+      const use = useOf(slide, p.use)
+      const def = moduleDef(use.module, deck) ?? fail(`The module "${use.module}" of this use is missing.`)
+      if (!('beat' in use.at)) fail(`${def.name} plays ${def.start.kind === 'clicked' ? 'when its object is clicked' : 'when the slide opens'}, not on a click, so it has no click to move to.`)
+      const n = p.toClick === 'new' ? slide.beats.length + 1 : clickOf(slide, p.toClick)
+      slide = withClicks(slide, n)
+      const beat = slide.beats[n - 1]!
+      if ('beat' in use.at && use.at.beat === beat.id) return { deck, result: { click: n } }
+      const moved: ModuleUse = { ...use, at: { beat: beat.id } }
+      const withMoved: Slide = { ...slide, uses: usesOf(slide).map((u) => (u.id === use.id ? moved : u)) }
+      const items = expandUse(def, moved, withMoved, deck)
+      if (items.length === 0) fail(`${def.name} would animate nothing on click ${n}${def.id === 'unfocus' ? ': there is no Focus on an earlier click' : ''}.`)
+      const placed = placeItems(withMoved, moved, items)
+      // Moving must not end another use (an Unfocus left before its Focus): say so instead.
+      const after = settleUses(placed, deck)
+      const lost = usesOf(placed).filter((u) => !usesOf(after).some((x) => x.id === u.id))
+      if (lost.length > 0) fail(`Moving ${def.name} to click ${n} would leave ${lost.map((u) => `${moduleDef(u.module, deck)?.name ?? u.module} (${u.id})`).join(', ')} with nothing to animate. Move or remove that first.`)
+      return { deck: onSlide(deck, p.slideId, () => after), result: { click: n } }
     }
   }),
 
@@ -1224,7 +1276,7 @@ export const commands = {
 export type CommandId = keyof typeof commands
 export type ParamsOf<K extends CommandId> = z.input<(typeof commands)[K]['params']>
 export type ResultOf<K extends CommandId> = ReturnType<(typeof commands)[K]['run']>['result']
-export type CommandOutcome<R> = { ok: true; deck: Deck; result: R; title: string } | { ok: false; error: string }
+export type CommandOutcome<R> = { ok: true; deck: Deck; result: R; title: string; /** Uses that went with this command (spec A4 M3), for the notice that names them. */ removedUses?: RemovedUse[] } | { ok: false; error: string }
 
 export const COMMAND_IDS = Object.keys(commands) as CommandId[]
 export const isCommandId = (id: string): id is CommandId => Object.hasOwn(commands, id)
@@ -1301,7 +1353,8 @@ export function runCommand(deck: Deck, id: string, params: unknown): CommandOutc
     if (problem) return { ok: false, error: /^(motion|beats|triggers|clips|eases)\./.test(id) ? problem : `${id} would break the presentation (${problem}), so nothing was changed.` }
     const added = addedProblem(deck, next) ?? (/^(motion|triggers)\./.test(id) ? newSetProblem(deck, next) : null)
     if (added) return { ok: false, error: added }
-    return { ok: true, deck: next, result: out.result, title: def.title }
+    const removed = removedUses(deck, next)
+    return { ok: true, deck: next, result: out.result, title: def.title, ...(removed.length > 0 ? { removedUses: removed } : {}) }
   } catch (e) {
     if (e instanceof CommandError || isHtmlCommandError(e)) return { ok: false, error: e.message }
     return { ok: false, error: `${id} failed: ${e instanceof Error ? e.message : String(e)}` }
