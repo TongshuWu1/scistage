@@ -1,6 +1,6 @@
 import { clipDef, CLIPS, type ClipDef, type MotionLib } from './clips'
 import { boundsOf } from './geometry'
-import { appearsOn, clickEnds, drawnByPage, isVisibleAt, leavesOn, objectOpacity, targetsOf } from './motion'
+import { ANIMATABLE, appearsOn, clickEnds, drawnByPage, isVisibleAt, leavesOn, objectOpacity, targetsOf } from './motion'
 import type { ClipUse, Component, Deck, ModuleDef, ModulePart, ModuleUse, Slide } from './schema'
 import { drivesOf, triggerEnds, triggersOf } from './triggers'
 
@@ -18,7 +18,8 @@ export type AnyModule = BuiltinModule | ModuleDef
  * Special slots a part can name instead of one of the module's own:
  * - `$others`: every top-level object on the slide at that moment that is in no slot of the use (rule M6), except
  *   locked ones, the slide's title, an object covering 90 % or more of the slide, an object of an imported page
- *   (its page draws its opacity), and on a click, an object that comes or goes on that same click.
+ *   (its page draws its opacity), on a click, an object that comes or goes on that same click, and the objects the
+ *   person ticked out (the use's `except`, format 12).
  * - `$focused`: the objects an earlier Focus on the slide touched, that are still there (the built-in Unfocus).
  */
 export const OTHERS = '$others'
@@ -47,6 +48,7 @@ export const BUILTIN_MODULES: BuiltinModule[] = [
         label: 'Direction',
         type: 'choice',
         default: 'left',
+        shownWhen: { knob: 'effect', is: 'wipe' },
         choices: [{ value: 'left', label: 'From the left' }, { value: 'right', label: 'From the right' }, { value: 'top', label: 'From the top' }, { value: 'bottom', label: 'From the bottom' }]
       },
       duration(400)
@@ -101,6 +103,15 @@ export const usesOf = (slide: Slide): ModuleUse[] => slide.uses ?? []
 type Knob = AnyModule['knobs'][number]
 type KnobValue = number | string | boolean
 
+/**
+ * Does a knob apply to a use right now? A knob with `shownWhen` applies only while that choice knob has that value
+ * (Direction only for a Wipe); the drop card and the use's panel hide the others. Its stored value is kept.
+ */
+export function knobShown(def: AnyModule, use: Pick<ModuleUse, 'knobs'>, k: Knob): boolean {
+  if (!k.shownWhen) return true
+  return String(knobOf(def, use, k.shownWhen.knob)) === k.shownWhen.is
+}
+
 /** Why a value does not fit a knob, in plain words, or null. */
 export function knobValueProblem(k: Knob, v: unknown): string | null {
   if (k.type === 'number') {
@@ -119,7 +130,7 @@ export function knobValueProblem(k: Knob, v: unknown): string | null {
  * A knob's value in a use: what the use says, else the module's default. A value that no longer fits the knob
  * (its module was changed: a choice that is gone, a number out of range) gives the default too (spec A4 M4).
  */
-export function knobOf(def: AnyModule, use: ModuleUse, name: string): KnobValue | undefined {
+export function knobOf(def: AnyModule, use: Pick<ModuleUse, 'knobs'>, name: string): KnobValue | undefined {
   const k = def.knobs.find((x) => x.name === name)
   if (!k) return undefined
   const v = use.knobs[name]
@@ -147,7 +158,7 @@ function coversSlide(c: Component, canvas: { width: number; height: number }): b
 /** The objects `$others` stands for in a use (see OTHERS), in slide order. */
 export function othersOf(slide: Slide, use: ModuleUse, lib: ModuleLib): string[] {
   const click = clickOfUse(slide, use) ?? 0
-  const inSlots = new Set(Object.values(use.slots).flat())
+  const inSlots = new Set([...Object.values(use.slots).flat(), ...(use.except ?? [])])
   const canvas = lib.canvas ?? { width: 1920, height: 1080 }
   return slide.components
     .filter((c) => !inSlots.has(c.id) && !c.locked && !drawnByPage(c) && !(c.type === 'text' && c.role === 'title') && !coversSlide(c, canvas))
@@ -286,7 +297,13 @@ export function settleUses(slide: Slide, lib: ModuleLib): Slide {
     // A required slot whose last object is gone ends the use (M3). One the use never filled (the module gained it
     // after the use was made) does not: the use keeps working without it (M4).
     if (def.slots.some((s) => !s.optional && (use.slots[s.name]?.length ?? 0) > 0 && (slots[s.name]?.length ?? 0) === 0)) continue
-    kept.push(same(slots, use.slots) ? use : { ...use, slots })
+    const except = use.except?.filter((id) => targets.has(id))
+    let next = same(slots, use.slots) ? use : { ...use, slots }
+    if (use.except && !same(except, use.except)) {
+      const { except: _old, ...rest } = next
+      next = except && except.length > 0 ? { ...rest, except } : rest
+    }
+    kept.push(next)
   }
   // Items tagged with a use that is no longer there go too.
   const live = new Set(kept.map((u) => u.id))
@@ -328,6 +345,44 @@ export function useMismatches(slide: Slide, lib: ModuleLib): ModuleUse[] {
   })
 }
 
+/** A use that a command took away (spec A4 M3), in words a notice can show: "Focus on click 2". */
+export type RemovedUse = { slideId: string; useId: string; module: string; name: string; where: string }
+
+/**
+ * The uses that are in `before` and not in `after`, slide by slide: deleted with the last object of a required slot,
+ * with their click or trigger, by modules.remove or unlink, or left with nothing to animate. Slides that are gone
+ * count too. `where` is "on click N", "when <object> is clicked" or "when the slide opens", as it was before.
+ */
+export function removedUses(before: Pick<Deck, 'slides' | 'moduleDefs'>, after: Pick<Deck, 'slides'>): RemovedUse[] {
+  if (before.slides === after.slides) return []
+  const now = new Map(after.slides.map((s) => [s.id, s]))
+  const out: RemovedUse[] = []
+  for (const slide of before.slides) {
+    const uses = usesOf(slide)
+    if (uses.length === 0) continue
+    const next = now.get(slide.id)
+    if (next === slide) continue
+    const kept = new Set(next ? usesOf(next).map((u) => u.id) : [])
+    for (const use of uses) {
+      if (kept.has(use.id)) continue
+      const n = clickOfUse(slide, use)
+      let where = 'when the slide opens'
+      if ('beat' in use.at) where = n === null ? 'on a click' : `on click ${n}`
+      else {
+        const tid = use.at.trigger
+        const t = triggersOf(slide).find((x) => x.id === tid)
+        if (t && 'click' in t.on) {
+          const objectId = t.on.click
+          const o = slide.components.find((c) => c.id === objectId)
+          where = `when ${o?.name ?? 'its object'} is clicked`
+        }
+      }
+      out.push({ slideId: slide.id, useId: use.id, module: use.module, name: moduleDef(use.module, before)?.name ?? use.module, where })
+    }
+  }
+  return out
+}
+
 /** Every use of a module in the deck, with its slide. */
 export function usesOfModule(deck: Pick<Deck, 'slides'>, moduleId: string): { slideId: string; use: ModuleUse }[] {
   return deck.slides.flatMap((s) => usesOf(s).filter((u) => u.module === moduleId).map((use) => ({ slideId: s.id, use })))
@@ -356,6 +411,13 @@ export function moduleDefProblem(def: ModuleDef, lib: ModuleLib): string | null 
     if (why) return `The default of the knob "${k.name}" does not fit it: ${why}`
   }
   const knob = (name: string): Knob | undefined => def.knobs.find((k) => k.name === name)
+  for (const k of def.knobs) {
+    if (!k.shownWhen) continue
+    const on = knob(k.shownWhen.knob)
+    if (k.shownWhen.knob === k.name) return `The knob "${k.name}" cannot depend on itself.`
+    if (!on || on.type !== 'choice') return `The knob "${k.name}" shows only when "${k.shownWhen.knob}" has a value, which is not a choice knob of the module.`
+    if (!(on.choices ?? []).some((c) => c.value === k.shownWhen!.is)) return `The knob "${k.name}" shows only when "${k.shownWhen.knob}" is "${k.shownWhen.is}", which is not one of its choices.`
+  }
   const refs = (v: unknown): string[] => (isKnobRef(v) ? [v.$knob] : isStored(v) && isKnobRef(v.percent) ? [v.percent.$knob] : [])
   for (const [i, part] of def.parts.entries()) {
     const where = `Part ${i + 1}`
@@ -364,6 +426,8 @@ export function moduleDefProblem(def: ModuleDef, lib: ModuleLib): string | null 
     if (!clip) return `${where} plays "${part.clip}", which is not a clip.`
     if (clip.importOnly) return `${where} plays an imported deck's own styles, which a module cannot use.`
     if (part.set && clip.kind !== 'change') return `${where} has values to set, which only a change clip takes.`
+    const bad = Object.keys(part.set ?? {}).find((p) => !ANIMATABLE.includes(p))
+    if (bad) return `${where} sets "${bad}", which a change cannot animate. A change animates only ${ANIMATABLE.map((p) => `"${p}"`).join(', ')}.`
     if (part.when) {
       const k = knob(part.when.knob)
       if (!k || k.type !== 'choice') return `${where} depends on "${part.when.knob}", which is not a choice knob of the module.`

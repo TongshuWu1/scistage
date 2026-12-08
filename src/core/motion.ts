@@ -307,8 +307,7 @@ export const ANIMATABLE = ['layout.x', 'layout.y', 'layout.w', 'layout.h', 'rota
 export function editTarget(slide: Slide, objectId: string, editStep: number, paths: string[], after?: Component): { base: string[]; record: string[] } {
   const there = editStep > 0 && isVisibleAt(slide, objectId, editStep) && appearsOn(slide, objectId) < editStep
   if (!there) return { base: paths, record: [] }
-  const c = findObject(slide.components, objectId)
-  const can = c ? recordableFor(c, after ?? c) : ANIMATABLE
+  const can = recordableFor(findObject(slide.components, objectId), after)
   return { base: paths.filter((p) => !can.includes(p)), record: paths.filter((p) => can.includes(p)) }
 }
 
@@ -316,14 +315,25 @@ export function editTarget(slide: Slide, objectId: string, editStep: number, pat
 export const growsWithText = (c: Component): boolean => c.type === 'text' && c.props.autofit === 'grow'
 
 /**
- * The properties an edit of object `c` (now `after`) may record on a click. The page's colours of an imported
- * object never are (PAGE_OWNED). Nor is the height of a box that grows with its text: that height is the
+ * The properties an edit of object `c` (now `after`) may record on a click: animatablePaths (no page colours on an
+ * imported object, points only on a line), but never the height of a box that grows with its text: that height is the
  * object's own on every click, so the box is tall enough wherever it shows. A drag of its top or bottom edge
  * turns growing off first (Stage), and that height is recorded as usual.
  */
-export function recordableFor(c: Component, after: Component): string[] {
-  const can = drawnByPage(c) ? ANIMATABLE.filter((p) => !PAGE_OWNED.includes(p)) : ANIMATABLE
-  return growsWithText(after) ? can.filter((p) => p !== 'layout.h') : can
+export function recordableFor(c: Component | null | undefined, after?: Component): readonly string[] {
+  const can = animatablePaths(c)
+  const now = after ?? c
+  return now && growsWithText(now) ? can.filter((p) => p !== 'layout.h') : can
+}
+
+/**
+ * The properties a change can animate on this object: ANIMATABLE, without colour and opacity on an object
+ * an imported page draws, and without "props.points" on anything but a line. The one list for recording edits on a click and for checking a change's "set".
+ */
+export function animatablePaths(c: Component | null | undefined): readonly string[] {
+  if (!c) return ANIMATABLE
+  // Only a line has end points.
+  return ANIMATABLE.filter((p) => (p !== 'props.points' || c.type === 'line') && !(drawnByPage(c) && PAGE_OWNED.includes(p)))
 }
 
 /**

@@ -1,5 +1,5 @@
 import { clipDef, clipKind, type ClipKind, type MotionLib } from './clips'
-import { appearsOn, changedPaths, clickEnds, findObject, freeMotionId, isVisibleAt, keyframesFor, recordableFor, leavesOn, objectAt, parentOf, targetsOf, viewAt } from './motion'
+import { appearsOn, changedPaths, clickEnds, findObject, freeMotionId, isVisibleAt, keyframesFor, leavesOn, objectAt, parentOf, recordableFor, targetsOf, viewAt } from './motion'
 import { getPath, setPath } from './paths'
 import type { ClickTrigger, ClipUse, Component, OpenTrigger, Slide, Trigger } from './schema'
 
