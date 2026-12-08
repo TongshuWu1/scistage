@@ -1,5 +1,5 @@
 // Bugs found in the by-hand trial (design/by-hand-trial.md), done the way a person does them.
-// 1. A box text colour is only the default: a word with its own colour keeps it, and undo brings the old box colour back.
+// 1. A box text colour replaces word colours (deliberate: PowerPoint does so with a box selected), and one undo brings them back.
 // 2. Double-clicking an equation opens its LaTeX box (the Equation tab), whatever tab was open.
 // 3. Double-clicking into text puts the caret where you clicked, not at the end.
 import { mkdtempSync, readFileSync } from 'node:fs'
@@ -46,11 +46,10 @@ await win.locator('.color-popover [aria-label="Accent 2"]').click()
 await win.locator('.props-header').click(); await wait(200)
 t.ok('box colour: the box takes the new colour', await until(() => added('text').props.color === 'theme:accent2'))
 const after = added('text')
-t.equal('box colour: the coloured word keeps its own colour', runs(after).find((r) => r.text?.includes('0.17'))?.color, 'theme:accent1')
-t.ok('box colour: the other words have no colour of their own (they follow the box)', runs(after).filter((r) => !r.text?.includes('0.17')).every((r) => r.color === undefined))
+t.ok('box colour: it replaces the word colour too (deliberate, as in PowerPoint)', runs(after).every((r) => r.color === undefined), JSON.stringify(runs(after)))
 await win.keyboard.press('Control+z')
 t.ok('undo: the box colour is back to what it was', await until(() => added('text').props.color !== 'theme:accent2'))
-t.equal('undo: the word still has its colour', runs(added('text')).find((r) => r.text?.includes('0.17'))?.color, 'theme:accent1')
+t.equal('undo: the word colour is back', runs(added('text')).find((r) => r.text?.includes('0.17'))?.color, 'theme:accent1')
 
 // ---------- 2. double-click on an equation
 await win.keyboard.press('Escape')

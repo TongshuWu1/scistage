@@ -226,8 +226,8 @@ describe('a text box weight (one rule for bold and weight)', () => {
 describe('box-wide changes and word marks (by-hand trial)', () => {
   const para = (runs: RichText[number]['runs']): RichText[number] => ({ type: 'p', list: null, level: 0, runs })
   const content: RichText = [para([{ text: 'was ' }, { text: '0.17 m', color: 'theme:accent1', size: 80, bold: true }])]
-  it('a box colour keeps the words that have their own colour', () => {
-    expect(contentAfterBoxChange(content, ['color'])).toEqual(content)
+  it('a box colour replaces word colours, like size, font, bold and italic (deliberate, PowerPoint)', () => {
+    expect(contentAfterBoxChange(content, ['color'])).toEqual([para([{ text: 'was ' }, { text: '0.17 m', size: 80, bold: true }])])
   })
   it('a box size, font, bold or italic still replaces the word setting of that kind', () => {
     expect(contentAfterBoxChange(content, ['fontSize'])).toEqual([para([{ text: 'was ' }, { text: '0.17 m', color: 'theme:accent1', bold: true }])])
