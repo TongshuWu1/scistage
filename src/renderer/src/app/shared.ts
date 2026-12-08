@@ -21,7 +21,7 @@ export const keysReachSelection = (el: Element | null): boolean =>
   !el || el === document.body || el === document.documentElement || (el.closest('main.canvas') !== null && el.closest(CONTROL) === null)
 
 /**
- * A mouse press on a control in Properties that is not for typing (a button, switch, choice or colour swatch) leaves
+ * A mouse press on a control in Properties that is not for typing (a button, switch or choice) leaves
  * the keyboard where it was, when that was the slide or the page: arrows, Delete and type-to-edit then still act on
  * the object, as before W11. Text and number fields and lists take the focus as usual; so does the keyboard (W11).
  */
@@ -30,6 +30,9 @@ export function keepKeysOnPress(e: { button: number; target: EventTarget | null;
   if (e.button !== 0 || !(t instanceof Element)) return
   if (!t.closest('button, label, [role=switch], [role=radio], [role=checkbox], [role=tab], input[type=checkbox], input[type=radio]')) return
   if (t.closest('input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable="true"]')) return
+  // A control that opens a menu or a colour picker keeps today's focus: its popup takes the keys (Esc closes only it)
+  // and gives the focus back to the control when it closes.
+  if (t.closest('[aria-haspopup]:not([aria-haspopup="false"])')) return
   const before = document.activeElement
   if (!keysReachSelection(before)) return
   e.preventDefault()
@@ -41,7 +44,8 @@ export function keepKeysOnPress(e: { button: number; target: EventTarget | null;
       setTimeout(() => {
         if (performance.now() - at > 1500) return
         const now = document.activeElement
-        if (now === before || !(now instanceof HTMLElement) || isTextField(now)) return
+        // Only a focus the control itself took is given back; a menu or popover the click opened keeps its own.
+        if (now === before || !(now instanceof HTMLElement) || isTextField(now) || !now.closest('.props')) return
         if (before instanceof HTMLElement && before !== document.body && before.isConnected) before.focus({ preventScroll: true })
         else now.blur()
       }, 0),
