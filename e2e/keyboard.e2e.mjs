@@ -112,7 +112,8 @@ async function target(win, label, locator) {
   await win.getByRole('tab', { name: 'Slide show', exact: true }).click()
   const custom = win.getByRole('button', { name: /^Custom(…|: edit)/ })
   await dialogKeys(win, 'Custom controls', () => custom.click(), { opener: custom })
-  // Custom controls: Esc while typing CSS keeps the dialog and the text; a second Esc closes it.
+  // Custom controls: Esc while typing CSS keeps the dialog and the text; a second Esc asks the
+  // discard question (there are typed changes), whose Keep editing keeps them and Discard closes.
   await custom.click()
   const css = win.getByRole('dialog', { name: 'Custom controls' }).getByLabel('CSS', { exact: true })
   await css.click(); await win.keyboard.press('Control+End'); await win.keyboard.type('.typed { color: red; }')
@@ -120,7 +121,18 @@ async function target(win, label, locator) {
   t.ok('Custom controls: Esc in the CSS box keeps the dialog open and the typed text', (await win.locator('.ui-dialog').count()) === 1 && (await css.inputValue()).includes('.typed { color: red; }'))
   t.ok('Custom controls: …and puts the keyboard on the dialog', await win.evaluate(() => document.activeElement?.getAttribute('role') === 'dialog'))
   await win.keyboard.press('Escape')
-  t.ok('Custom controls: a second Esc closes it', await until(async () => (await win.locator('.ui-dialog').count()) === 0))
+  const discard = win.getByRole('dialog', { name: 'Discard your changes to the controls?' })
+  t.ok('Custom controls: a second Esc asks before discarding the typed CSS', await until(async () => (await discard.count()) === 1))
+  t.ok('Custom controls: …with the keyboard inside the question', await win.evaluate(() => !!document.activeElement?.closest('[role=dialog]')?.textContent?.includes('Discarding them cannot be undone')))
+  await win.keyboard.press('Escape')
+  t.ok('Custom controls: Esc on the question keeps editing, text intact', await until(async () => (await discard.count()) === 0) && (await win.locator('.ui-dialog').count()) === 1 && (await css.inputValue()).includes('.typed { color: red; }'))
+  await win.keyboard.press('Escape')
+  await discard.getByRole('button', { name: 'Discard changes' }).click()
+  t.ok('Custom controls: Discard changes closes it', await until(async () => (await win.locator('.ui-dialog').count()) === 0))
+  // …and with the code unchanged, Esc in the box then Esc on the dialog closes at once.
+  await custom.click()
+  await css.click(); await win.keyboard.press('Escape'); await wait(200); await win.keyboard.press('Escape')
+  t.ok('Custom controls: unchanged code, a second Esc closes it with no question', await until(async () => (await win.locator('.ui-dialog').count()) === 0))
 
   // About: a licence button hides the list it is in; the keyboard stays in the dialog (Esc still closes it).
   await s.menu('about')
