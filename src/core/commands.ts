@@ -13,6 +13,8 @@ import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
 import { BUILTIN_MODULES, expandUse, freeUseId, knobValueProblem, moduleDef, moduleDefProblem, placeItems, settleUses, usesOf, usesOfModule, type AnyModule } from './modules'
 import { addedProblem, moduleItemRefusal } from './rules'
+import { layoutLimitProblem } from './limits'
+import { placementShift } from './placement'
 import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, recordTriggerEdits, triggerEnds, triggerProblem, triggersOf, viewWithTrigger, withTrigger } from './triggers'
 
 /**
@@ -411,7 +413,7 @@ export const commands = {
       slideId,
       groupId,
       objects: z.array(newObject).min(1),
-      avoidOverlap: z.boolean().default(true).describe('Shift the new objects together, diagonally, until none sits exactly on an object that is already there.'),
+      avoidOverlap: z.boolean().default(true).describe('Shift the new objects together, 40 px right and down at a time (at most 10 steps, staying on the slide), until none has its top-left corner on another object\'s corner or its centre within 20 px of another object\'s centre.'),
       click: z.number().int().min(0).optional().describe('The new objects appear on this click (1 = the first click). Left out or 0: they are there when the slide opens. Not for objects inside a group.')
     }),
     run(deck, p) {
@@ -419,10 +421,8 @@ export const commands = {
       const n = { next: 1 }
       let fresh = p.objects.map((o, i) => checked(withPlaceholderIds(withDefaults(o), n), `Object ${i + 1}`))
       if (p.avoidOverlap) {
-        let d = 0
-        const taken = (d: number): boolean => fresh.some((f) => items.some((c) => boundsOf(c).x === boundsOf(f).x + d && boundsOf(c).y === boundsOf(f).y + d))
-        while (taken(d)) d += 40
-        fresh = fresh.map((c) => moveBy(c, d, d))
+        const d = placementShift(items, fresh, deck.canvas)
+        if (d) fresh = fresh.map((c) => moveBy(c, d, d))
       }
       const make = idMaker(deck)
       fresh = fresh.map((c) => reId(c, make))
@@ -1299,6 +1299,8 @@ export function runCommand(deck: Deck, id: string, params: unknown): CommandOutc
     if (problem) return { ok: false, error: /^(motion|beats|triggers|clips|eases)\./.test(id) ? problem : `${id} would break the presentation (${problem}), so nothing was changed.` }
     const added = addedProblem(deck, next)
     if (added) return { ok: false, error: added }
+    const tooFar = layoutLimitProblem(deck, next)
+    if (tooFar) return { ok: false, error: `${id}: ${tooFar} Nothing was changed.` }
     return { ok: true, deck: next, result: out.result, title: def.title }
   } catch (e) {
     if (e instanceof CommandError || isHtmlCommandError(e)) return { ok: false, error: e.message }

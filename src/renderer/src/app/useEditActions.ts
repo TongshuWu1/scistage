@@ -1,8 +1,8 @@
-import { useCallback, useEffect } from 'react'
-import { serializeDeck, type Component, type Layout } from '@core/schema'
+import { useCallback, useEffect, useRef } from 'react'
+import { serializeDeck, type Component, type Deck, type Layout } from '@core/schema'
 import { type SlideLayout } from '@core/layouts'
 import { findObject, itemLength } from '@core/motion'
-import { redo, undo } from '@core/history'
+import { dropLastStep, foldLastStep, redo, undo } from '@core/history'
 import { boundsOf, setBounds, turn } from '@core/geometry'
 import type { AlignMode } from '@core/arrange'
 import { Component as ComponentSchema } from '@core/schema'
@@ -20,13 +20,14 @@ import { isOpen, triggersOf } from '@core/triggers'
 import { clipKind } from '@core/clips'
 import { playTrigger } from '../motion/play'
 import { captureVideoFrame, measureMedia } from '../mediaTools'
-import { commitActiveEditor } from '../components/RichEditor'
+import { commitActiveEditor, type Committed } from '../components/RichEditor'
 import { editedElement } from '../html/computed'
 import { nudgeBaseOf } from '../html/HtmlEditing'
 import { nudgeStyle } from '@core/html'
 import { flowParentOf } from '../properties/panels/flow'
 import { clearMark } from '@core/richtext'
 import type { FileCtx } from './useFileActions'
+import { withText } from './shared'
 
 /** Editing actions: slides, pictures and video, arrange, the Properties context, drawing, undo, the show, and clicks and triggers played as previews. */
 export function useEditActions(c: FileCtx) {
@@ -52,9 +53,48 @@ export function useEditActions(c: FileCtx) {
     setPreviewId(null)
   }
 
+  /** A text box just made with the Text tool, and the deck right after it was made (W10.2). */
+  const freshText = useRef<{ id: string; deck: Deck } | null>(null)
+  /**
+   * The text editor closed. A box made with the Text tool whose first edit ends empty goes away and leaves no undo
+   * step; when its first edit has words, making it and the words are one step ("Add text"). Layout placeholders and
+   * boxes emptied later stay.
+   */
+  const finishTextEdit = (id: string, r: Committed): void => {
+    setEditingId(null)
+    setEditingSeed('')
+    const f = freshText.current
+    freshText.current = null
+    const fresh = f?.id === id && c.histRef.current.present === f.deck
+    const comp = items.find((x) => x.id === id)
+    if (!comp) return
+    if (fresh && r.content.length === 0) {
+      const h = c.histRef.current
+      const back = dropLastStep(h, h.past.at(-1)!, (a, b) => a === b)
+      if (back !== h) {
+        c.histRef.current = back
+        setHist(back)
+        setSelectedId(null)
+      }
+      return
+    }
+    const next = withText(comp, r)
+    if (JSON.stringify(next) === JSON.stringify(comp)) return
+    changeItems([next])
+    if (fresh) {
+      const folded = foldLastStep(c.histRef.current)
+      c.histRef.current = folded
+      setHist(folded)
+    }
+  }
+
   const insert = (type: 'text' | 'latex'): void => {
-    const r = execute('objects.add', { slideId: slide.id, objects: [starterObject(type)] }, { label: type === 'text' ? 'Add text' : 'Add equation' })
+    const s = starterObject(type)
+    // A box made with the Text tool follows its text (W10.1); Claude's and the layouts' boxes keep their own setting.
+    const made = s.type === 'text' ? { ...s, props: { ...s.props, autofit: 'grow' as const } } : s
+    const r = execute('objects.add', { slideId: slide.id, objects: [made] }, { label: type === 'text' ? 'Add text' : 'Add equation' })
     if (!r.ok) return
+    if (type === 'text') freshText.current = { id: r.result.ids[0]!, deck: c.histRef.current.present }
     setEnteredGroupId(null)
     setSelectedId(r.result.ids[0]!)
     setEditingSeed('')
@@ -420,7 +460,8 @@ export function useEditActions(c: FileCtx) {
     // The id here is only a stand-in so that the drawing can be checked and moved; the command gives the real one.
     const base = d.kind === 'shape' ? { id: 'new', type: 'shape', layout: d.box, props: { shape: d.shape, fill: themeRef('accent1'), color: themeRef('onAccent'), stroke: { color: themeRef('text'), width: 0 } } } : { id: 'new', type: 'line', props: { points: d.points, endCap: d.arrow ? 'arrow' : 'none', stroke: { color: themeRef('text') } } }
     const comp = toScope(ComponentSchema.parse(base))
-    const r = execute('objects.add', { ...scope, objects: [comp], avoidOverlap: false }, { label: d.kind === 'shape' ? 'Draw shape' : d.arrow ? 'Draw arrow' : 'Draw line' })
+    // A drawn box goes where it was drawn; a shape placed by a click moves off one already there (W10.3).
+    const r = execute('objects.add', { ...scope, objects: [comp], avoidOverlap: d.kind === 'shape' && d.click === true }, { label: d.kind === 'shape' ? 'Draw shape' : d.arrow ? 'Draw arrow' : 'Draw line' })
     if (r.ok) setSelectedId(r.result.ids[0]!)
   }
   const startEdit = (id: string, seed = ''): void => {
@@ -559,7 +600,7 @@ export function useEditActions(c: FileCtx) {
     setPlayingClick({ slideId: realSlide.id, click, token: Date.now() })
   }
   return {
-    goToSlide, insert, placeMedia, insertFrom, relink, showMissing, pickBackgroundImage, replaceMedia, resetCrop, resetSize, applyCrop,
+    finishTextEdit, goToSlide, insert, placeMedia, insertFrom, relink, showMissing, pickBackgroundImage, replaceMedia, resetCrop, resetSize, applyCrop,
     setPoster, mediaActions, setLayout, insertSlide, unlocked, setFlag, toggleLock, toggleHidden, hiddenHere, showAll, allLocked,
     deleteSelected, copySelected, paste, pasteAny, pasteFromEvent, reorder, nudge, toggleText, alignSelected, distributeSelected, canGroup,
     canUngroup, groupSelected, ungroupSelected, selectAll, selectionKey, propsCtx, pickTool, draw, startEdit, doUndo, doRedo,
