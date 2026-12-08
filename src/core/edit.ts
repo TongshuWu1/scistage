@@ -1,4 +1,4 @@
-import { allIds, Component as ComponentSchema, type Component, type Deck, type GroupComponent, type LatexComponent, type Layout, type Slide, type TextComponent } from './schema'
+import { allIds, Component as ComponentSchema, type ClipUse, type Component, type Deck, type GroupComponent, type LatexComponent, type Layout, type Slide, type TextComponent, type Trigger } from './schema'
 import { groupChildren, makeGroup, refitGroup } from './arrange'
 import { boundsOf, moveBy, setBounds } from './geometry'
 import { applyLayout, layoutComponents, type SlideLayout } from './layouts'
@@ -238,14 +238,20 @@ export function duplicateSlide(deck: Deck, index: number): { deck: Deck; index: 
   const { section: _section, ...rest } = source
   // Everything inside groups gets a new id too: an id may be used only once in a presentation.
   const components = source.components.map((c) => reId(c, make))
-  const renamed = new Map(source.components.map((c, i) => [c.id, components[i]!.id]))
+  // Old id -> new id, inside groups too (a trigger of an imported slide may name a nested object).
+  const oldIds = allIds(source.components)
+  const newIds = allIds(components)
+  const renamed = new Map(oldIds.map((id, i) => [id, newIds[i]!]))
+  const to = (id: string): string => renamed.get(id) ?? id
+  const items = (list: ClipUse[]): ClipUse[] => list.map((i) => ({ ...i, target: to(i.target) }))
   const copy: Slide = {
     // The copy comes right after its source, in the same section: it does not start a second one.
     ...rest,
     id: make('slide'),
     components,
-    // The clicks come along and animate the copies. Their own ids need to be different only within a slide.
-    beats: source.beats.map((b) => ({ ...b, items: b.items.map((i) => ({ ...i, target: renamed.get(i.target) ?? i.target })) }))
+    // The clicks and triggers come along and animate the copies. Their own ids need to be different only within a slide.
+    beats: source.beats.map((b) => ({ ...b, items: items(b.items) })),
+    ...(source.triggers ? { triggers: source.triggers.map((t) => ({ ...t, ...('click' in t.on ? { on: { click: to(t.on.click) } } : {}), items: items(t.items) }) as Trigger) } : {})
   }
   const slides = [...deck.slides]
   slides.splice(index + 1, 0, copy)
