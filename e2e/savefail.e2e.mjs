@@ -28,6 +28,20 @@ const dir = join(library, 'Example presentation')
 const file = join(dir, 'Example presentation.scistage')
 t.ok('the sample is on disk', await until(() => existsSync(file), 5000))
 t.ok('before: Saved, no banner', (await chip()) === 'Saved' && (await win.locator('.ui-banner').count()) === 0)
+// Every save call is counted, so the checks below know that retries really happened while they looked.
+await s.app.evaluate(({ ipcMain }) => {
+  const real = ipcMain._invokeHandlers.get('pres:write')
+  if (typeof real !== 'function') throw new Error('test: the pres:write handler was not found')
+  globalThis.__writes = 0
+  globalThis.__throwNext = false
+  ipcMain.removeHandler('pres:write')
+  ipcMain.handle('pres:write', (e, ...args) => {
+    globalThis.__writes++
+    if (globalThis.__throwNext) { globalThis.__throwNext = false; throw new Error('test: the save handler threw') }
+    return real(e, ...args)
+  })
+})
+const writes = () => s.app.evaluate(() => globalThis.__writes)
 const latex = () => count(readFileSync(file, "utf8"), /"type":\s*"latex"/g)
 const latex0 = latex()
 const greyChip = await win.locator('.topbar .ui-chip').evaluate((e) => getComputedStyle(e).color)
@@ -77,7 +91,7 @@ await win.screenshot({ path: join(outputDir, 'savefail-banner.png') })
 // ---------- Details: the chip's box, with a plain sentence and the raw text folded away
 await win.locator('.ui-banner').getByRole('button', { name: 'Details' }).click()
 const body = () => win.locator('.ui-dialog-body').innerText()
-t.match('details: the plain sentence', (await body()).replace(/\s+/g, ' '), /SciStage could not write the presentation’s file\. The folder is no longer there\. A drive may have been removed\. It keeps trying\. Your work stays in this window meanwhile\./)
+t.match('details: the plain sentence', (await body()).replace(/\s+/g, ' '), /SciStage could not write the presentation’s file\. The folder is no longer there\. A drive may have been removed\. SciStage keeps trying\. Your work stays in this window meanwhile\./)
 t.ok('details: no path and no error code in what is read first', !(await win.locator('.ui-dialog-body p').innerText()).includes(library) && !/ENOENT|EPERM/.test(await win.locator('.ui-dialog-body p').innerText()))
 t.ok('details: the raw text is folded away', !(await win.locator('.save-details code').isVisible()))
 await win.locator('.save-details summary').click()
@@ -90,8 +104,35 @@ await win.locator('.topbar .chip-button').click()
 t.match('the chip opens the same box', await body(), /could not write/)
 await win.getByRole('button', { name: 'OK' }).click()
 
+// ---------- through the retries the banner stays, the chip stays, and nothing under the banner moves
+{
+  const look = () => win.evaluate(() => ({
+    banner: [...document.querySelectorAll('.ui-banner')].some((b) => b.textContent.includes('SciStage cannot save this presentation')),
+    chip: document.querySelector('.topbar .ui-chip')?.textContent ?? '',
+    top: Math.round(document.querySelector('main.canvas').getBoundingClientRect().top * 10) / 10
+  }))
+  const writes0 = await writes()
+  const first = await look()
+  const seen = { samples: 0, noBanner: 0, chips: new Set(), tops: new Set() }
+  // The tries come 2 s and then 5 s apart from here on: long enough to see two of them.
+  const end = Date.now() + 8200
+  while (Date.now() < end) {
+    const now = await look()
+    seen.samples++
+    if (!now.banner) seen.noBanner++
+    seen.chips.add(now.chip)
+    seen.tops.add(now.top)
+    await new Promise((r) => setTimeout(r, 25))
+  }
+  const tries = (await writes()) - writes0
+  t.ok('retries: at least two happened while looking', tries >= 2, `${tries} tries, ${seen.samples} looks`)
+  t.ok('retries: looked often enough', seen.samples > 100, String(seen.samples))
+  t.equal('retries: the banner was there every time', seen.noBanner, 0)
+  t.equal('retries: the chip said Not saved every time', [...seen.chips], ['Not saved'])
+  t.equal('retries: the top edge of the slide area never moved', [...seen.tops], [first.top])
+}
+
 // ---------- the log: one line for the streak, however many retries
-await win.waitForTimeout(3500)
 const during = logText()
 t.equal('log: one line when the failures start', count(during, /Saving the presentation failed: /g), 2)
 t.match('log: it holds what the system said', during, /Saving the presentation failed: The folder of this presentation is gone/)
@@ -113,17 +154,8 @@ t.equal('later: no banner', await banner(), '')
 t.equal('later: the log has no new save lines', count(logText(), /Saving the presentation/g), 4)
 
 // ---------- W9.3: the save call itself does not answer (the main process threw). Once, then it works.
-await s.app.evaluate(({ ipcMain }) => {
-  const real = ipcMain._invokeHandlers.get('pres:write')
-  if (typeof real !== 'function') throw new Error('test: the pres:write handler was not found')
-  let thrown = 0
-  globalThis.__writeCalls = () => thrown
-  ipcMain.removeHandler('pres:write')
-  ipcMain.handle('pres:write', (e, ...args) => {
-    if (thrown++ === 0) throw new Error('test: the save handler threw')
-    return real(e, ...args)
-  })
-})
+const before = await writes()
+await s.app.evaluate(() => { globalThis.__throwNext = true })
 const states = []
 const watch = setInterval(() => void chip().then((c) => { if (states.at(-1) !== c) states.push(c) }).catch(() => undefined), 40)
 await s.menu('addEquation'); await win.waitForTimeout(200); await win.keyboard.press('Escape')
@@ -132,7 +164,7 @@ t.ok('rejected call: then Saved, by the retry', await until(async () => (await c
 clearInterval(watch)
 states.push(await chip())
 t.ok('rejected call: the chip went Not saved, then Saved', states.indexOf('Not saved') >= 0 && states.lastIndexOf('Saved') > states.indexOf('Not saved'), states.join(' > '))
-t.ok('rejected call: the handler was called again', (await s.app.evaluate(() => globalThis.__writeCalls())) >= 2)
+t.ok('rejected call: the handler was called again', (await writes()) - before >= 2)
 t.ok('rejected call: the work is in the file', await until(() => latex() === latex0 + 4, 3000), String(latex() - latex0))
 t.match('rejected call: it is in the log', logText(), /Saving the presentation failed: the save call did not answer: .*test: the save handler threw/)
 t.equal('the only errors on the page are the rejected call', s.errors.filter((e) => !/the save call did not answer/.test(e)), [])

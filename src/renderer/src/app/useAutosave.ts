@@ -62,7 +62,18 @@ export function useAutosave(c: DocCtx) {
     const next = deckToWrite()
     if (next.base === a.saved && next.draft === a.draft) return true
     if (l.pres.readOnly || a.blocked) return false
-    setSaveState('saving')
+    // A retry is not shown as "Saving…": while a streak of failures lasts, the chip stays "Not saved" and the banner
+    // stays where it is, so nothing under it jumps at every try.
+    if (!a.retrying) setSaveState('saving')
+    /** The streak of failed writes is over, by a save or because another state takes over (changed outside, read-only). */
+    const endStreak = (): boolean => {
+      const was = a.stuck
+      a.attempt = 0
+      a.retrying = false
+      a.stuck = false
+      if (was) setSaveStuck(false)
+      return was
+    }
     /** The write did not happen: keep the work in memory, say so, and try again after 1, 2, 5, then every 10 seconds. */
     const failed = (error: string, detail: string): void => {
       // A save problem needs the person: a window in the tray comes back (spec M4, R8). Once, not at every retry.
@@ -84,23 +95,20 @@ export function useAutosave(c: DocCtx) {
         if (r.ok) {
           a.saved = next.base
           a.draft = next.draft
-          a.attempt = 0
-          a.retrying = false
           a.since = 0
-          if (a.stuck) {
-            a.stuck = false
-            setSaveStuck(false)
-            setStatus({ kind: 'info', text: 'Saved again' })
-          }
+          if (endStreak()) setStatus({ kind: 'info', text: 'Saved again' })
           const now = deckToWrite()
           if (now.base !== a.saved || now.draft !== a.draft) scheduleRef.current()
           else setSaveState('saved')
           return true
         }
         if (r.reason === 'outside') {
+          // Their own banners take over. The streak ends here, so that writing starts again once this is settled.
+          endStreak()
           a.blocked = true
           setSaveState('outside')
         } else if (r.reason === 'readonly') {
+          endStreak()
           setPres((p) => (p ? { ...p, readOnly: true } : p))
           setSaveState('saved')
         } else {

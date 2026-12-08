@@ -69,7 +69,7 @@ export function sharedDialogs(c: AppCtx) {
       ) : (
         <>
           <p>
-            SciStage could not write the presentation’s file. {saveError} {ask.kind === 'leave' ? 'Close anyway?' : 'It keeps trying. Your work stays in this window meanwhile.'}
+            SciStage could not write the presentation’s file. {saveError} {ask.kind === 'leave' ? 'Close anyway?' : 'SciStage keeps trying. Your work stays in this window meanwhile.'}
           </p>
           {saveDetail && (
             <details className="save-details">
