@@ -64,6 +64,17 @@ describe('W8: what the editor shows after the person undoes or redoes', () => {
     expect(viewAfterStep(moved, grouped, s(1), g.id)).toEqual({ slideId: s(1), jump: false, groupId: g.id, select: ['eq-1'] })
   })
 
+  it('inside a group, a child moved past the group\'s edge: only that child is selected (audit U1 of PR 91)', () => {
+    const grouped = run(deck, 'objects.group', { slideId: s(1), ids: ['text-5', 'eq-1'] })
+    const g = grouped.slides[1]!.components.find((c) => c.type === 'group')!
+    // Left of the group's box: the box re-fits, and the sibling's place in the group is rewritten although it did not move.
+    const moved = run(grouped, 'objects.update', { slideId: s(1), groupId: g.id, ids: ['eq-1'], patch: [{ path: 'layout.x', value: -200 }] })
+    const sib = (d: Deck) => (d.slides[1]!.components.find((c) => c.id === g.id) as Extract<Deck['slides'][number]['components'][number], { type: 'group' }>).children.find((c) => c.id === 'text-5')!
+    expect(sib(moved)).not.toBe(sib(grouped)) // the cause: the re-fit gave the sibling a new stored place
+    expect(viewAfterStep(moved, grouped, s(1), g.id)).toEqual({ slideId: s(1), jump: false, groupId: g.id, select: ['eq-1'] })
+    expect(viewAfterStep(grouped, moved, s(1), g.id)).toEqual({ slideId: s(1), jump: false, groupId: g.id, select: ['eq-1'] })
+  })
+
   it('inside a group, a change outside it: leave the group and select at the top level', () => {
     const grouped = run(deck, 'objects.group', { slideId: s(1), ids: ['text-5', 'eq-1'] })
     const g = grouped.slides[1]!.components.find((c) => c.type === 'group')!

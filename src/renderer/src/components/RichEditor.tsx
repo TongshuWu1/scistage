@@ -22,6 +22,7 @@ import {
 import { CLEAN_LIGHT, FontChoice, type Theme } from '@core/theme'
 import { editPoint } from './editPoint'
 import { fitText, justifyOf, paddingCss, paragraphAttrs, rootStyle, runStyle, styleString, type TextBox } from './RichText'
+import { quietHandlers } from '../html/sanitize'
 
 // ---- the editor's document: our paragraphs and runs, nothing else ----------------
 
@@ -215,9 +216,11 @@ const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;'
 
 /** Pasted HTML from outside: reduced to paragraphs, lists, bold, italic and links. */
 export function cleanPastedHtml(html: string): string {
+  // Handler attributes are renamed before any parse (W10.6): even an inert one logs them as refused by the page's policy.
+  const quiet = quietHandlers(html)
   // A copy made inside this editor is already in our own form and keeps everything.
-  if (html.includes('data-pm-slice')) return html
-  const dom = new DOMParser().parseFromString(html, 'text/html')
+  if (quiet.includes('data-pm-slice')) return quiet
+  const dom = new DOMParser().parseFromString(quiet, 'text/html')
   return fromPastedDom(dom.body)
     .map((p) => {
       const inner = p.runs
@@ -365,7 +368,16 @@ export interface Committed {
  * The in-box editor. Mounted only while a text box or shape is being edited, in the same
  * place and with the same styles as the display, so starting and stopping does not move the text.
  */
-export function RichEditor(props: { content: RichText; box: TextBox; theme: Theme; seed: string; shrink: boolean; onCommit: (c: Committed) => void }): React.JSX.Element {
+export function RichEditor(props: {
+  content: RichText
+  box: TextBox
+  theme: Theme
+  seed: string
+  shrink: boolean
+  onCommit: (c: Committed) => void
+  /** Told the text's height after every change, for a box whose height follows its text (W10.1). */
+  onHeight?: (h: number) => void
+}): React.JSX.Element {
   const { box } = props
   const boxRef = useRef<HTMLDivElement>(null)
   const mount = useRef<HTMLDivElement>(null)
@@ -420,11 +432,17 @@ export function RichEditor(props: { content: RichText; box: TextBox; theme: Them
       if (p.box.italic) editor.commands.setItalic()
     }
     if (p.seed) editor.commands.insertContent(p.seed)
+    const measure = (): void => {
+      const rt = boxRef.current?.querySelector<HTMLElement>('.rt')
+      if (rt && latest.current.onHeight) latest.current.onHeight(rt.scrollHeight)
+    }
     editor.on('transaction', () => {
       fit()
+      measure()
       notify()
     })
     fit()
+    measure()
     current = editor
     commitCurrent = commit
     peekCurrent = () => (done ? null : read())

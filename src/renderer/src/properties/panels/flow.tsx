@@ -4,7 +4,7 @@ import type { Component, Slide } from '@core/schema'
 import { alignOf, alignStyle, canFill, COLUMN_CHOICES, columnsChoice, columnsCss, directionStyle, findInTree, flowKind, nudgeOf, sizeModeOf, unnudge, sizeStyle, type FlowKind, type Place, type SizeMode } from '@core/html'
 import type { PanelDef, PropsCtx } from '../types'
 import { ChoiceField, Hint, NumberField, Row, RowButton, SelectField } from '../widgets'
-import { Icon } from '../../ui'
+import { Icon, RadioGroup } from '../../ui'
 import { editedElement, isOverride, useComputed } from '../../html/computed'
 import { boxInBlock } from '../../html/flowDrag'
 
@@ -59,14 +59,14 @@ const DIRECTIONS: { value: FlowKind; label: string; icon: LucideIcon }[] = [
 /** Row, column, grid or stack, as icons; the chosen one also says its name. */
 function DirectionField({ value, onChange, disabled }: { value: FlowKind; onChange: (k: FlowKind) => void; disabled: boolean }): React.JSX.Element {
   return (
-    <div className="prop-seg flow-direction" role="radiogroup" aria-label="Direction">
+    <RadioGroup className="prop-seg flow-direction" label="Direction">
       {DIRECTIONS.map((d) => (
         <button key={d.value} type="button" role="radio" aria-checked={d.value === value} aria-label={d.label} title={d.label} disabled={disabled} onClick={() => d.value !== value && onChange(d.value)}>
           <Icon of={d.icon} size={15} />
           {d.value === value && <span>{d.label}</span>}
         </button>
       ))}
-    </div>
+    </RadioGroup>
   )
 }
 
@@ -76,7 +76,7 @@ const PLACE_WORDS: Record<Place, [string, string]> = { start: ['Top', 'left'], c
 /** The 3 x 3 align box: where the items sit in the group. When they stretch, a bar shows it. */
 function AlignBox({ x, y, stretch, kind, onChange, disabled }: { x: Place; y: Place; stretch: boolean; kind: FlowKind; onChange: (x: Place, y: Place) => void; disabled: boolean }): React.JSX.Element {
   return (
-    <div className="flow-align" role="radiogroup" aria-label="Align">
+    <RadioGroup className="flow-align" label="Align" columns={3}>
       {PLACES.map((py) =>
         PLACES.map((pxx) => {
           const on = pxx === x && py === y
@@ -88,7 +88,7 @@ function AlignBox({ x, y, stretch, kind, onChange, disabled }: { x: Place; y: Pl
           )
         })
       )}
-    </div>
+    </RadioGroup>
   )
 }
 

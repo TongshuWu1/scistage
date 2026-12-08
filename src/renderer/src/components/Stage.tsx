@@ -23,7 +23,7 @@ import type { CommandId } from '@core/commands'
 
 /** A drawing tool picked from Insert > Shape or Line: the next drag on the slide draws it. */
 export type Tool = { kind: 'shape'; shape: (typeof SHAPES)[number] } | { kind: 'line'; arrow: boolean }
-export type Drawn = { kind: 'shape'; shape: (typeof SHAPES)[number]; box: Layout } | { kind: 'line'; arrow: boolean; points: [[number, number], [number, number]] }
+export type Drawn = { kind: 'shape'; shape: (typeof SHAPES)[number]; box: Layout; click?: boolean } | { kind: 'line'; arrow: boolean; points: [[number, number], [number, number]] }
 
 /** Editing callbacks. When absent, the stage is display-only (thumbnails, presenting). */
 export interface StageEditing {
@@ -348,11 +348,16 @@ export function Stage(props: {
   const stageRef = useRef<HTMLDivElement>(null)
   /** Esc with nothing selected lets the next Tab leave the stage (W5). Any other key or a click takes it back. */
   const [released, setReleased] = useState(false)
-  /** Text editing was started from the keyboard on the stage: when it ends, focus comes back to the stage. */
+  /**
+   * Text editing was started from the keyboard on the stage (Enter, F2, or a letter typed on a shape): when it ends,
+   * focus comes back to the stage. A key on the stage just before editing starts is what says so.
+   */
   const returnFocus = useRef(false)
+  const lastStageKey = useRef(0)
   const editingNow = editing?.editingId ?? null
   useEffect(() => {
-    if (editingNow === null && returnFocus.current) {
+    if (editingNow !== null) returnFocus.current = performance.now() - lastStageKey.current < 500
+    else if (returnFocus.current) {
       returnFocus.current = false
       outer.current?.focus()
     }
@@ -360,6 +365,10 @@ export function Stage(props: {
   const [scale, setScale] = useState(0.5)
   const [drag, setDrag] = useState<Drag | null>(null)
   const [marquee, setMarquee] = useState<Rubber | null>(null)
+  /** W10.1: while a "grow" text box is typed in, its height follows the text (the deck gets it when the edit ends). */
+  const [liveHeight, setLiveHeight] = useState<{ id: string; h: number } | null>(null)
+  const editingId = editing?.editingId ?? null
+  useEffect(() => setLiveHeight(null), [editingId])
   const [drawing, setDrawing] = useState<Rubber | null>(null)
   /** A locked object was pressed: a click selects it, a drag from it draws a selection box as if the slide were empty there. */
   const pressedLocked = useRef<string | null>(null)
@@ -687,6 +696,7 @@ export function Stage(props: {
    */
   const stageKey = (e: React.KeyboardEvent): void => {
     if (!editing || e.target !== outer.current) return
+    lastStageKey.current = performance.now()
     if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
       if (released) return
       const last = selectedIds[selectedIds.length - 1]
@@ -711,7 +721,6 @@ export function Stage(props: {
       editing.onEnterGroup(one.id, [])
       return
     }
-    if ((e.key === 'Enter' || e.key === 'F2') && (one?.type === 'text' || one?.type === 'shape')) returnFocus.current = true
   }
   const describedBy = 'Tab moves between objects. Esc, then Tab, leaves.'
 
@@ -819,17 +828,33 @@ export function Stage(props: {
     setDrag({ mode: handle, startX: e.clientX, startY: e.clientY, origs, cur: origs, moved: false, guidesX: [], guidesY: [], together: unionBox(origs.map(visualBounds)) })
   }
 
+  /**
+   * W10.1, a text box that follows its text ("grow"): a top or bottom handle sets a height the person chose, so the box
+   * stops following ("Do nothing", in the same undo step); a side handle keeps it, and the height fits the new width.
+   */
+  const afterResize = (c: Component, handle: Handle): Component => {
+    if (c.type !== 'text' || c.props.autofit !== 'grow') return c
+    if (handle.includes('n') || handle.includes('s')) return { ...c, props: { ...c.props, autofit: 'none' } }
+    // The text is drawn at the new width while the handle is held, so its height there is the one to take.
+    const rt = outer.current?.querySelector<HTMLElement>(`.comp[data-id="${CSS.escape(c.id)}"] .rt`)
+    return rt ? setBounds(c, { ...boundsOf(c), h: Math.max(20, Math.ceil(rt.scrollHeight + c.props.padding.t + c.props.padding.b)) }) : c
+  }
   const end = (): void => {
     if (!drag) return
+    const resized = drag.mode !== 'move' && drag.mode !== 'rotate' && drag.mode !== 'p0' && drag.mode !== 'p1'
+    const cur = resized ? drag.cur.map((c) => afterResize(c, drag.mode as Handle)) : drag.cur
     // Named for what the hand did, in the undo list and in Claude's answers ("Move", not "Change objects").
-    if (drag.moved) editing?.onChange(drag.cur, drag.mode === 'rotate' ? 'Rotate' : drag.mode === 'move' ? 'Move' : drag.mode === 'p0' || drag.mode === 'p1' ? undefined : 'Resize')
+    if (drag.moved) editing?.onChange(cur, drag.mode === 'rotate' ? 'Rotate' : drag.mode === 'move' ? 'Move' : drag.mode === 'p0' || drag.mode === 'p1' ? undefined : 'Resize')
     setDrag(null)
   }
 
   const proportionalOnly = (c: Component): boolean => c.type === 'group' && hasRotation(c)
 
-  /** The object as it should be drawn right now: mid-drag if it is being dragged. */
-  const live = (c: Component): Component => drag?.cur.find((d) => d.id === c.id) ?? c
+  /** The object as it should be drawn right now: mid-drag if it is being dragged, as tall as its text while typed in. */
+  const live = (c: Component): Component => {
+    const d = drag?.cur.find((x) => x.id === c.id) ?? c
+    return liveHeight && d.id === liveHeight.id && d.id === editingId ? setBounds(d, { ...boundsOf(d), h: liveHeight.h }) : d
+  }
   const inv = 1 / scale
   const cropping = editing ? items.find((c) => c.id === editing.croppingId && c.type === 'image') : undefined
   const videoMode = (c: Component): VideoMode => (!editing && props.step !== null && !props.stillVideos ? 'present' : editing?.previewId === c.id ? 'preview' : 'still')
@@ -882,7 +907,18 @@ export function Stage(props: {
         }}
       >
         {isEditingText && c.type === 'text' ? (
-          <editing.Editor content={c.props.content} box={c.props} theme={theme} seed={editing.editingSeed} shrink={c.props.autofit === 'shrink'} onCommit={commit} />
+          <editing.Editor
+            content={c.props.content}
+            box={c.props}
+            theme={theme}
+            seed={editing.editingSeed}
+            shrink={c.props.autofit === 'shrink'}
+            onCommit={commit}
+            onHeight={c.props.autofit === 'grow' ? (h) => {
+              const next = Math.max(20, Math.ceil(h + c.props.padding.t + c.props.padding.b))
+              setLiveHeight((was) => (was?.id === c.id && was.h === next ? was : { id: c.id, h: next }))
+            } : undefined}
+          />
         ) : isEditingText && c.type === 'shape' ? (
           <>
             <ShadowLayer c={c} turn={scopeTurn + rotationOf(c)} />
@@ -1032,7 +1068,7 @@ export function Stage(props: {
       return { kind: 'line', arrow: tool.arrow, points: [from, to] }
     }
     // A plain click places a default-sized shape centred on the click.
-    if (click) return { kind: 'shape', shape: tool.shape, box: { x: round(r.x0 - 160), y: round(r.y0 - 100), w: 320, h: 200 } }
+    if (click) return { kind: 'shape', shape: tool.shape, box: { x: round(r.x0 - 160), y: round(r.y0 - 100), w: 320, h: 200 }, click: true }
     let w = Math.abs(r.x1 - r.x0)
     let h = Math.abs(r.y1 - r.y0)
     // Shift draws a square or circle.

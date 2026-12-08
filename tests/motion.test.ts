@@ -348,6 +348,27 @@ describe('editing with a click selected (recordEdits and runCommandAt)', () => {
     expect(s.beats[1]!.items[0]!.set).toEqual({ 'layout.y': 450 })
   })
 
+  it('G1: the height of a box that grows with its text is never recorded on a click; a drag that turns growing off is', () => {
+    const grow = run(deck, { slideId: 's', click: 0 }, 'objects.update', { slideId: 's', ids: ['label'], patch: [{ path: 'props.autofit', value: 'grow' }] })
+    const h0 = boundsOf(of(grow.slides[0]!, 'label')).h
+    // Typing three lines on click 2: the box is taller on every click, and click 2 has nothing.
+    const typed = run(grow, at2, 'objects.update', { slideId: 's', ids: ['label'], patch: [{ path: 'layout.h', value: h0 + 120 }] })
+    let s = typed.slides[0]!
+    expect(boundsOf(of(s, 'label')).h).toBe(h0 + 120)
+    expect(s.beats[1]!.items).toEqual([])
+    for (const k of [0, 1, 2]) expect(boundsOf(stateAt(s, k).find((c) => c.id === 'label')!).h).toBe(h0 + 120)
+    // A side-handle resize on click 2: the width is recorded, the height that follows the text is not.
+    const wider = run(typed, at2, 'objects.update', { slideId: 's', ids: ['label'], patch: [{ path: 'layout.w', value: 500 }, { path: 'layout.h', value: h0 + 60 }] })
+    s = wider.slides[0]!
+    expect(s.beats[1]!.items.map((i) => i.set)).toEqual([{ 'layout.w': 500 }])
+    expect(boundsOf(of(s, 'label')).h).toBe(h0 + 60)
+    // A top/bottom drag turns growing off (on every click) and its height is recorded as before.
+    const dragged = run(typed, at2, 'objects.update', { slideId: 's', ids: ['label'], patch: [{ path: 'props.autofit', value: 'none' }, { path: 'layout.h', value: h0 + 300 }] })
+    s = dragged.slides[0]!
+    expect(getPath(of(s, 'label'), 'props.autofit')).toBe('none')
+    expect(s.beats[1]!.items.map((i) => i.set)).toEqual([{ 'layout.h': h0 + 300 }])
+  })
+
   it('an object that appears on that click, or is not there yet, is changed itself', () => {
     const on1 = run(deck, { slideId: 's', click: 1 }, 'objects.move', { slideId: 's', ids: ['dot'], dx: 10, dy: 0 })
     expect(boundsOf(of(on1.slides[0]!, 'dot')).x).toBe(510)
