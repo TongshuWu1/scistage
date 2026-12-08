@@ -77,6 +77,12 @@ export interface StageEditing {
    * Commands with the same key in one gesture are one undo step. Returns whether it worked.
    */
   onCommand?: (id: CommandId, params: unknown, opts?: { label?: string; key?: string }) => boolean
+  /** How a screen reader names an object (W5): its role and the name the Objects list gives it. */
+  nameOf?: (c: Component) => { role: 'img' | 'group'; label: string }
+  /** The slide as a screen reader names the stage, such as "Slide 2". */
+  slideLabel?: string
+  /** The stage got (true) or lost keyboard focus; focus from a mouse click does not count. */
+  onKeyFocus?: (on: boolean) => void
   /** The pointer is over (or left: null) the hand badge of an object with a click trigger (spec A3). */
   onHandHover?: (id: string | null) => void
   /**
@@ -340,6 +346,22 @@ export function Stage(props: {
   const assetUrl = useAssetUrl()
   const outer = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
+  /** Esc with nothing selected lets the next Tab leave the stage (W5). Any other key or a click takes it back. */
+  const [released, setReleased] = useState(false)
+  /**
+   * Text editing was started from the keyboard on the stage (Enter, F2, or a letter typed on a shape): when it ends,
+   * focus comes back to the stage. A key on the stage just before editing starts is what says so.
+   */
+  const returnFocus = useRef(false)
+  const lastStageKey = useRef(0)
+  const editingNow = editing?.editingId ?? null
+  useEffect(() => {
+    if (editingNow !== null) returnFocus.current = performance.now() - lastStageKey.current < 500
+    else if (returnFocus.current) {
+      returnFocus.current = false
+      outer.current?.focus()
+    }
+  }, [editingNow])
   const [scale, setScale] = useState(0.5)
   const [drag, setDrag] = useState<Drag | null>(null)
   const [marquee, setMarquee] = useState<Rubber | null>(null)
@@ -665,6 +687,42 @@ export function Stage(props: {
   const onSlide = (c: Component): Component => path.reduceRight<Component>((k, g) => outOfGroup(g, k), c)
   const items = (scope ? scope.children : slide.components).filter((c) => !htmlMode || !drawnAsHtml(c))
   const selectedIds = editing?.selectedIds ?? []
+  /** The objects Tab visits, in Objects-list order (top first): those a click can select now. */
+  const tabOrder = editing ? [...items].reverse().filter((c) => !c.hidden && c.id !== editing.croppingId && !(!scope && editing.hideGhosts && editing.ghostIds?.includes(c.id))) : []
+  /**
+   * Keys on the stage itself (W5): Tab and Shift+Tab step through the objects and select them, and leave the stage
+   * after the last (or before the first) one; Esc with nothing selected lets the next Tab leave; Enter goes into a group.
+   * Everything else (Delete, arrows, Enter on text, Ctrl+C…) is the window's, as before.
+   */
+  const stageKey = (e: React.KeyboardEvent): void => {
+    if (!editing || e.target !== outer.current) return
+    lastStageKey.current = performance.now()
+    if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (released) return
+      const last = selectedIds[selectedIds.length - 1]
+      const at = last === undefined ? -1 : tabOrder.findIndex((c) => c.id === last)
+      const next = at === -1 ? (e.shiftKey ? tabOrder.length - 1 : 0) : at + (e.shiftKey ? -1 : 1)
+      const c = tabOrder[next]
+      if (!c) return
+      e.preventDefault()
+      e.stopPropagation()
+      editing.onSelect([c.id])
+      return
+    }
+    if (e.key === 'Escape') {
+      setReleased(selectedIds.length === 0)
+      return
+    }
+    setReleased(false)
+    const one = selectedIds.length === 1 ? items.find((c) => c.id === selectedIds[0]) : undefined
+    if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.shiftKey && one?.type === 'group') {
+      e.preventDefault()
+      e.stopPropagation()
+      editing.onEnterGroup(one.id, [])
+      return
+    }
+  }
+  const describedBy = 'Tab moves between objects. Esc, then Tab, leaves.'
 
   /** Pointer position in slide pixels. */
   const slidePoint = (e: { clientX: number; clientY: number }): { x: number; y: number } => {
@@ -820,6 +878,8 @@ export function Stage(props: {
       <div
         key={c.id}
         data-id={c.id}
+        id={`obj-${c.id}`}
+        {...(editing.nameOf ? ((n) => ({ role: n.role, 'aria-label': n.label }))(editing.nameOf(orig)) : {})}
         className={`comp editable type-${c.type}` + (hand ? ' has-trigger' : '') + (c.locked ? ' locked' : '') + (ghost ? ' ghost' + (editing.triggerGhostIds?.includes(orig.id) ? ' trigger-ghost' : '') : '') + (!scope && editing.markIds?.includes(orig.id) ? ' marked' : '') + (drag?.mode === 'move' && drag.moved && drag.cur.some((d) => d.id === c.id) ? ' dragging' : '')}
         style={{ left: l.x, top: l.y, width: l.w, height: l.h, ...turned(c), ...dimmed(c) }}
         onPointerDown={(e) => !isEditingText && begin(e, orig, 'move')}
@@ -1025,7 +1085,26 @@ export function Stage(props: {
     <div
       className="stage-outer"
       ref={outer}
-      onPointerDown={(e) => editing && rubberStart(e, setMarquee)}
+      {...(editing
+        ? {
+            tabIndex: 0,
+            role: 'group',
+            'aria-label': `${editing.slideLabel ?? 'Slide'}, ${tabOrder.length === 1 ? '1 object' : `${tabOrder.length} objects`}`,
+            'aria-description': describedBy,
+            'aria-activedescendant': selectedIds.length === 1 && tabOrder.some((c) => c.id === selectedIds[0]) ? `obj-${selectedIds[0]}` : undefined,
+            onKeyDown: stageKey,
+            onFocus: (e: React.FocusEvent<HTMLDivElement>) => e.target === e.currentTarget && e.currentTarget.matches(':focus-visible') && editing.onKeyFocus?.(true),
+            onBlur: (e: React.FocusEvent<HTMLDivElement>) => {
+              if (e.target !== e.currentTarget) return
+              setReleased(false)
+              editing.onKeyFocus?.(false)
+            }
+          }
+        : {})}
+      onPointerDown={(e) => {
+        setReleased(false)
+        if (editing) rubberStart(e, setMarquee)
+      }}
       onPointerMove={(e) => rubberMove(e, marquee, setMarquee)}
       onPointerUp={finishMarquee}
       onPointerCancel={() => setMarquee(null)}

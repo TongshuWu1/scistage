@@ -11,6 +11,7 @@ import { DataRows } from './rows'
 import { SHAPE_NAMES } from './panels/style'
 import type { PanelDef, PropsCtx, TabId } from './types'
 import { PropsUi } from './widgets'
+import { keepKeysOnPress } from '../app/shared'
 import './properties.css'
 
 const TAB_LABELS: Record<TabId, string> = { object: 'Object', style: 'Style', text: 'Text', media: 'Media', equation: 'Equation', animation: 'Animation', slide: 'Slide', theme: 'Theme', show: 'Slide show', deck: 'Presentation' }
@@ -211,7 +212,7 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show }: {
   })
 
   return (
-    <div className="props">
+    <div className="props" onMouseDown={keepKeysOnPress}>
       <TabRail label="Properties tabs" value={tab} onChange={pick} tabs={tabs.map((t) => ({ id: t, label: TAB_LABELS[t], icon: <Icon of={TAB_ICONS[t]} size={18} /> }))} />
       <div className="props-main">
         <Header ctx={ctx} />

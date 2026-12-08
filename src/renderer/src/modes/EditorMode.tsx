@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { type Component } from '@core/schema'
 import { LAYOUTS } from '@core/layouts'
 import { LayoutPopover } from '../components/LayoutGrid'
@@ -13,6 +14,8 @@ import { SkinDialog } from '../components/SkinDialog'
 import { type StageEditing } from '../components/Stage'
 import { clickTrigger } from '@core/triggers'
 import { MiniToolbar } from '../components/MiniToolbar'
+import { wordsOf } from '../components/ObjectsList'
+import { kindOf } from '../properties/Properties'
 import { QuickWheel, type WheelColor, type WheelSlot } from '../components/QuickWheel'
 import { commitActiveEditor, RichEditor } from '../components/RichEditor'
 import { HtmlTextEditor } from '../html/HtmlTextEditor'
@@ -33,7 +36,65 @@ import { sharedDialogs } from '../app/dialogs'
 import { TopBar, type Workspace } from './editor/TopBar'
 import { SlidesWorkspace } from './editor/SlidesWorkspace'
 
+/** What the status bar says while the slide has keyboard focus (W5). */
+const STAGE_KEYS = 'Tab: next object. Enter: edit. Esc: deselect.'
+
 /** The editor of one presentation: top bar, toolbar, banners, the workspace, the status bar and what floats over them. */
+/**
+ * The "Deleted …. Undo" note. The keyboard comes back to where it was when the note appeared (the slide or the slide
+ * list) after its Undo, and also when the note goes away by itself while its button had the focus (W11, K3). A mouse
+ * press on the button leaves the focus where it is.
+ */
+function UndoNote({ text, onUndo }: { text: string; onUndo: () => void }): React.JSX.Element {
+  const from = useRef<{ stage: boolean } | null>(null)
+  const held = useRef(false)
+  const back = (): void => {
+    const f = from.current
+    if (!f) return
+    // The slide list's thumbnails are drawn again after an undo, so the one to focus is looked up afresh.
+    const to = f.stage ? document.querySelector<HTMLElement>('main.canvas .stage-outer') : document.querySelector<HTMLElement>('.slides .thumb.active')
+    to?.focus()
+  }
+  useEffect(() => {
+    const pick = (): void => {
+      const a = document.activeElement
+      from.current = a?.matches('main.canvas .stage-outer') ? { stage: true } : a?.closest('.slides .thumb') ? { stage: false } : null
+    }
+    pick()
+    // A slide deleted from the list: the list gives the focus to the next slide a frame later.
+    if (!from.current) requestAnimationFrame(() => requestAnimationFrame(pick))
+    return () => {
+      // Gone while its button had the focus: the focus would be left on the page.
+      if (held.current) requestAnimationFrame(() => document.activeElement === document.body && back())
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- where the focus was when this note appeared
+  }, [text])
+  return (
+    <Toast>
+      {text}{' '}
+      <Button
+        variant="outline"
+        className="toast-action"
+        onMouseDown={(e) => e.preventDefault()}
+        onFocus={() => void (held.current = true)}
+        onBlur={(e) => {
+          // A blur because the note went away leaves `held` set, for the clean-up above.
+          const el = e.currentTarget
+          setTimeout(() => el.isConnected && (held.current = false), 0)
+        }}
+        onClick={() => {
+          const wasHeld = held.current
+          held.current = false
+          onUndo()
+          if (wasHeld || document.activeElement === document.body) requestAnimationFrame(back)
+        }}
+      >
+        Undo
+      </Button>
+    </Toast>
+  )
+}
+
 export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
   const {
     actions, allLocked, finishTextEdit, applyCrop, backToCurrent, canGroup, canUngroup, changeItems, closeMenu, closeWheel, croppingId, deck,
@@ -43,8 +104,8 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     reportMissing, resolveOutside, restoreVersion, saveCopy, saveState, saveVersionAsNew, scope, scopePath, sectionAsk, selectAll, selected,
     selectedIds, selectedItems, setCroppingId, setDockDot, setDockOpen, setDockTab, setEditingId, setEditingSeed, setEnteredGroupId,
     setFlag, setHoverHand, setLayout, setMenu, setMissingBar, setPreviewId, setSectionAsk, setSelectedId, setSelectedIds, setShowPage,
-    setSkinOpen, setStageBusy, setUpdate, showMissing, showTrigger, shownOpen, skinOpen, slide, slideDelete, slideDuplicate, slideMove,
-    stageBusy, startEdit, status, toast, toggleHidden, toggleLock, tool, trigView, triggerGhostIds, ungroupSelected, update, version, wheel,
+    setSkinOpen, setStageBusy, setUndoNote, setUpdate, showMissing, showTrigger, shownOpen, skinOpen, slide, slideDelete, slideDuplicate, slideMove,
+    setStatus, stageBusy, startEdit, status, toast, toggleHidden, undoNote, toggleLock, tool, trigView, triggerGhostIds, ungroupSelected, update, version, wheel,
     wheelUsed
   } = c
   // ---- editor --------------------------------------------------------------
@@ -79,7 +140,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     { label: 'Copy', icon: mi(Copy), shortcut: keyOf('copy'), disabled: !hasObject, onClick: actions.copy },
     { label: 'Paste', icon: mi(ClipboardPaste), shortcut: keyOf('paste'), onClick: () => void pasteAny() },
     { label: 'Duplicate', icon: mi(CopyPlus), shortcut: keyOf('duplicate'), disabled: !hasObject, onClick: actions.duplicate },
-    { label: allLocked ? 'Delete (locked)' : 'Delete', icon: mi(Trash2), shortcut: keyOf('delete'), danger: true, disabled: !hasObject || allLocked, onClick: deleteSelected }
+    { label: allLocked ? 'Delete (locked)' : 'Delete', icon: mi(Trash2), shortcut: keyOf('delete'), danger: true, disabled: !hasObject || allLocked, onClick: () => deleteSelected() }
   ]
   /** The rows under it: what is special about this object first, so it is nearest the pointer. */
   /** Turn each selected object around its own centre. One undo step. */
@@ -166,7 +227,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     { label: 'Duplicate', icon: CopyPlus, run: actions.duplicate },
     { label: 'Bring forward', icon: ArrowUp, run: () => reorder('forward') },
     groupSlot,
-    { label: 'Delete', icon: Trash2, danger: true, disabled: allLocked, why: 'Locked', run: deleteSelected },
+    { label: 'Delete', icon: Trash2, danger: true, disabled: allLocked, why: 'Locked', run: () => deleteSelected() },
     { label: 'Send backward', icon: ArrowDown, run: () => reorder('backward') },
     { label: 'Color', icon: Palette, colors: true, disabled: colorable.length === 0, why: 'This object has no color to change' },
     { label: 'Animate', icon: Sparkles, disabled: true, why: 'Coming with animations' }
@@ -277,7 +338,20 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     previewId,
     onPreviewEnd: () => setPreviewId(null),
     onRelink: preview ? undefined : (src) => void relink(src),
-    onCommand: (id, params, opts) => execute(id, params as never, opts ?? {}).ok
+    onCommand: (id, params, opts) => execute(id, params as never, opts ?? {}).ok,
+    // W5: how a screen reader names the stage and each object. Words are never hidden behind role=img.
+    slideLabel: `Slide ${index + 1}`,
+    nameOf: (c) => {
+      const kind = kindOf(c).label
+      const words = wordsOf(c)
+      const named = c.name ?? (words ? `${kind}: ${words}` : kind)
+      if (c.type === 'image') return { role: 'img', label: c.name ?? (c.props.alt.trim() || 'Picture') }
+      if (c.type === 'latex') return { role: 'img', label: `Equation ${c.props.latex}` }
+      if (c.type === 'video') return { role: 'group', label: c.name ?? 'Video' }
+      if (c.type === 'line' || c.type === 'vector' || (c.type === 'shape' && !words)) return { role: 'img', label: named }
+      return { role: 'group', label: named }
+    },
+    onKeyFocus: (on) => setStatus((s) => (on ? { kind: 'info', text: STAGE_KEYS } : s?.text === STAGE_KEYS ? null : s))
   }
 
   const { dialogs, sheets, aiDialogs, importDialog } = sharedDialogs(c)
@@ -455,11 +529,19 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
         <span>v{version}</span>
       </footer>
 
-      {toast && (
-        <Toasts>
-          <Toast>{toast}</Toast>
-        </Toasts>
-      )}
+      {/* One message region, always on the page, so screen readers read what is added to it (UI audit K6). */}
+      <Toasts>
+        {toast && <Toast>{toast}</Toast>}
+        {undoNote && (
+          <UndoNote
+            text={undoNote.text}
+            onUndo={() => {
+              if (hist.present === undoNote.deck) doUndo()
+              setUndoNote(null)
+            }}
+          />
+        )}
+      </Toasts>
       {dialogs}
       {sheets}
       {aiDialogs}

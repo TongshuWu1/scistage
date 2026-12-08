@@ -7,7 +7,7 @@ import { matchesQuery } from '@core/library'
 import { colorLabel, resolveColor } from '@core/theme'
 import { ColorPicker } from '../../components/ColorPicker'
 import { useTheme } from '../../components/Theme'
-import { ContextMenu, Icon, Tooltip, type MenuItem } from '../../ui'
+import { ContextMenu, Icon, RadioGroup, Tooltip, type MenuItem } from '../../ui'
 import { beginGesture, endGesture } from '../../gesture'
 
 /**
@@ -200,7 +200,7 @@ export function SliderField({ value, onChange, label, disabled: off }: { value: 
 export function SegmentedField<T extends string>({ value, options, onChange, label, disabled: off }: { value: T | null; options: { value: T; icon: LucideIcon; title: string }[]; onChange: (v: T) => void; label: string; disabled?: boolean }): React.JSX.Element {
   const disabled = useDisabled(off)
   return (
-    <div className="prop-seg" role="radiogroup" aria-label={label}>
+    <RadioGroup className="prop-seg" label={label}>
       {options.map((o) => (
         <Tooltip key={o.value} text={o.title}>
           <button type="button" role="radio" aria-label={o.title} aria-checked={o.value === value} disabled={disabled} onClick={() => o.value !== value && onChange(o.value)}>
@@ -208,7 +208,7 @@ export function SegmentedField<T extends string>({ value, options, onChange, lab
           </button>
         </Tooltip>
       ))}
-    </div>
+    </RadioGroup>
   )
 }
 
@@ -302,16 +302,44 @@ export function TextField({ value, onChange, label, placeholder, lead, disabled:
 }
 
 /** Several lines of code, such as LaTeX. `focusToken` moves the keyboard here when it changes. */
+/** The last focus request a code field acted on (see CodeField). */
+let usedFocusToken = 0
+
 export function CodeField({ value, onChange, label, rows = 5, focusToken = 0, disabled: off }: { value: string; onChange: (v: string) => void; label: string; rows?: number; focusToken?: number; disabled?: boolean }): React.JSX.Element {
   const disabled = useDisabled(off)
   const ref = useRef<HTMLTextAreaElement>(null)
+  /** The slide, when it sent the focus here (Enter or F2 on an equation): Esc goes back to it (W11, K2). */
+  const back = useRef<HTMLElement | null>(null)
   useEffect(() => {
-    if (focusToken > 0) {
+    // Each request to focus is used once: the field drawn again later (an undo brings its object back) keeps out of the way.
+    if (focusToken > usedFocusToken) {
+      usedFocusToken = focusToken
+      const from = document.activeElement
+      back.current = from instanceof HTMLElement && from.matches('.stage-outer') ? from : null
       ref.current?.focus()
       ref.current?.select()
     }
   }, [focusToken])
-  return <textarea ref={ref} className="prop-code" aria-label={label} rows={rows} spellCheck={false} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+  return (
+    <textarea
+      ref={ref}
+      className="prop-code"
+      aria-label={label}
+      rows={rows}
+      spellCheck={false}
+      disabled={disabled}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onBlur={() => (back.current = null)}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        const to = back.current
+        if (e.key !== 'Escape' || !to?.isConnected) return
+        e.preventDefault()
+        to.focus()
+      }}
+    />
+  )
 }
 
 /** A button that fills the row, or shares it with others. */
@@ -340,13 +368,13 @@ export function IconToggle({ icon, on, title, shortcut, onClick, disabled }: { i
 export function ChoiceField<T extends string>({ value, options, onChange, label, disabled: off }: { value: T | null; options: { value: T; label: string; title?: string; disabled?: boolean }[]; onChange: (v: T) => void; label: string; disabled?: boolean }): React.JSX.Element {
   const disabled = useDisabled(off)
   return (
-    <div className="prop-seg words" role="radiogroup" aria-label={label}>
+    <RadioGroup className="prop-seg words" label={label}>
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={o.value === value} title={o.title} disabled={disabled || o.disabled} onClick={() => o.value !== value && onChange(o.value)}>
           {o.label}
         </button>
       ))}
-    </div>
+    </RadioGroup>
   )
 }
 
@@ -427,7 +455,7 @@ export function CurveField({ value, onChange, label, lib, mine, disabled: off }:
   const taken = naming !== null && lib.eases.some((e) => e.id !== naming.id && e.name === naming.name.trim())
   return (
     <div className="prop-curves">
-      <div className="prop-curve-row" role="radiogroup" aria-label={label}>
+      <RadioGroup className="prop-curve-row" label={label}>
         {(Object.keys(EASES) as EaseId[]).map((id) => one(id, EASES[id].name, CURVE_PATHS[id], false))}
         {lib.eases.map((e) => one(e.id, e.name, drawn(e.bezier), true))}
         {loose && one(value, 'Custom curve', drawn(loose), true)}
@@ -452,7 +480,7 @@ export function CurveField({ value, onChange, label, lib, mine, disabled: off }:
             {editing ? 'Close' : 'Edit curve…'}
           </button>
         )}
-      </div>
+      </RadioGroup>
       {naming && mine && (
         <form
           className="curve-actions"
