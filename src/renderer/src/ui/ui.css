@@ -187,4 +187,6 @@
 @media (prefers-reduced-motion: reduce) {
   *:not(.stage, .stage *), *:not(.stage, .stage *)::before, *:not(.stage, .stage *)::after { animation-duration: 0s !important; transition-duration: 0s !important; }
 }
+.ui-thumb:focus { outline: none; }
+.ui-thumb:focus-visible .thumb-frame { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .ui-toast .toast-action { margin-left: auto; height: 24px; }
