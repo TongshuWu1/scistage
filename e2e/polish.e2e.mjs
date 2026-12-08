@@ -71,7 +71,7 @@ await win.waitForSelector('.thumb')
 const railTabs = () => win.locator('.props-rail [role=tab]:not([disabled])').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
 const panelOf = () => win.locator('.props [role=tabpanel]').getAttribute('aria-label')
 const panels = () => win.locator('.props .prop-panel').evaluateAll((els) => els.filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.dataset.panel))
-const pick = async (name) => { const b = win.locator('.props-rail').getByRole('tab', { name, exact: true }); if ((await b.getAttribute('aria-selected')) !== 'true') await b.click() }
+const pick = (name) => win.locator('.props-rail').getByRole('tab', { name, exact: true }).click()
 // Animation shows too: with nothing selected it holds the slide's "When the slide opens" (spec A3 3.2).
 t.equal('nothing selected: Animation and the four page tabs', await railTabs(), ['Animation', 'Slide', 'Theme', 'Slide show', 'Presentation'])
 await win.locator('main.canvas .comp.type-text').first().click(); await wait(150)

@@ -24,7 +24,7 @@ const until = async (fn, ms = 5000) => {
 }
 const wait = (ms) => win.waitForTimeout(ms)
 const added = (type) => read().slides[0].components.filter((c) => c.type === type).at(-1)
-const pickTab = async (name) => { const b = win.locator('.props-rail').getByRole('tab', { name, exact: true }); if ((await b.getAttribute('aria-selected')) !== 'true') await b.click() }
+const pickTab = (name) => win.locator('.props-rail').getByRole('tab', { name, exact: true }).click()
 const railTab = () => win.locator('.props [role=tabpanel]').getAttribute('aria-label')
 const runs = (c) => c.props.content.flatMap((p) => p.runs)
 

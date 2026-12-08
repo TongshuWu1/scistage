@@ -26,7 +26,7 @@ const wait = (ms) => win.waitForTimeout(ms)
 const stage = () => win.locator('main.canvas .stage').first()
 /** A point on the slide given in slide pixels (1920 x 1080), as a place on the screen. */
 const at = async (x, y) => { const b = await stage().boundingBox(); return [b.x + (x / 1920) * b.width, b.y + (y / 1080) * b.height] }
-const pickTab = async (name) => { const b = win.locator('.props-rail').getByRole('tab', { name, exact: true }); if ((await b.getAttribute('aria-selected')) !== 'true') await b.click() }
+const pickTab = (name) => win.locator('.props-rail').getByRole('tab', { name, exact: true }).click()
 const field = (label) => win.locator(`.props input[aria-label="${label}"]`)
 const type = async (label, text) => { await field(label).click(); await win.keyboard.press('Control+a'); await win.keyboard.type(text); await win.keyboard.press('Enter'); await wait(120) }
 const rowsShown = () => win.locator('.props .prop-panel:not(.closed) .prop-row').evaluateAll((els) => els.map((e) => e.dataset.row))

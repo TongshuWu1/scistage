@@ -51,7 +51,7 @@ const middle = async (id) => {
   return [r.x + r.w / 2, r.y + r.h / 2]
 }
 const selected = () => win.locator('main.canvas .html-overlay .selection').evaluateAll((els) => els.map((e) => e.dataset.htmlSelection))
-const pickTab = async (name) => { const b = win.locator('.props-rail').getByRole('tab', { name, exact: true }); if ((await b.getAttribute('aria-selected')) !== 'true') await b.click() }
+const pickTab = (name) => win.locator('.props-rail').getByRole('tab', { name, exact: true }).click()
 const propValue = (label) => win.locator(`.props input[aria-label="${label}"]`).inputValue()
 
 // ---------- open it

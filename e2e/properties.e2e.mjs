@@ -26,7 +26,7 @@ const stage = () => win.locator('main.canvas .stage').first()
 const at = async (x, y) => { const b = await stage().boundingBox(); return [b.x + (x / 1920) * b.width, b.y + (y / 1080) * b.height] }
 const railTabs = () => win.locator('.props-rail [role=tab]:not([disabled])').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? e.textContent.trim()))
 const railTab = () => win.locator('.props [role=tabpanel]').getAttribute('aria-label')
-const pickTab = async (name) => { const b = win.locator('.props-rail').getByRole('tab', { name, exact: true }); if ((await b.getAttribute('aria-selected')) !== 'true') await b.click() }
+const pickTab = (name) => win.locator('.props-rail').getByRole('tab', { name, exact: true }).click()
 const field = (label) => win.locator(`.props input[aria-label="${label}"]`)
 const rowsShown = () => win.locator('.props .prop-panel:not(.closed) .prop-row').evaluateAll((els) => els.map((e) => e.dataset.row))
 /** Type into a number field and press Enter. */
