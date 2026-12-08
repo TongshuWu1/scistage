@@ -632,6 +632,8 @@ export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onS
         >
           Allow AI apps on this PC to edit my presentations
         </Toggle>
+        {/* Right under the switch it is about (UI audit U7). */}
+        {!on && <p className="ai-hint">Turn on the switch above first. While it is off, no AI app can reach SciStage.</p>}
         {on && (
           <div className="ai-tray">
             <Toggle
@@ -710,7 +712,6 @@ export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onS
             </div>
           )}
         </section>
-        {!on && <p className="ai-hint">Turn on the switch above first. While it is off, no AI app can reach SciStage.</p>}
       </div>
     </Dialog>
   )

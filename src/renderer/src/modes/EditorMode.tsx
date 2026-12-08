@@ -462,26 +462,25 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
         <span>v{version}</span>
       </footer>
 
-      {(toast || undoNote) && (
-        <Toasts>
-          {toast && <Toast>{toast}</Toast>}
-          {undoNote && (
-            <Toast>
-              {undoNote.text}{' '}
-              <Button
-                variant="outline"
-                className="toast-action"
-                onClick={() => {
-                  if (hist.present === undoNote.deck) doUndo()
-                  setUndoNote(null)
-                }}
-              >
-                Undo
-              </Button>
-            </Toast>
-          )}
-        </Toasts>
-      )}
+      {/* One message region, always on the page, so screen readers read what is added to it (UI audit K6). */}
+      <Toasts>
+        {toast && <Toast>{toast}</Toast>}
+        {undoNote && (
+          <Toast>
+            {undoNote.text}{' '}
+            <Button
+              variant="outline"
+              className="toast-action"
+              onClick={() => {
+                if (hist.present === undoNote.deck) doUndo()
+                setUndoNote(null)
+              }}
+            >
+              Undo
+            </Button>
+          </Toast>
+        )}
+      </Toasts>
       {dialogs}
       {sheets}
       {aiDialogs}

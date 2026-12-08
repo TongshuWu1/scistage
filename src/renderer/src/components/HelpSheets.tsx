@@ -66,9 +66,6 @@ export function AboutSheet({ onClose }: { onClose: () => void }): React.JSX.Elem
   const [autoUpdate, setAutoUpdate] = useState<boolean | null>(null)
   useEffect(() => {
     void window.scistage.getAutoUpdate().then(setAutoUpdate)
-    // The Dialog puts the keyboard on the first input, which is now this switch: About keeps it on Close, as before.
-    // (This runs after the Dialog's own effect, since a child's effects run first.)
-    document.querySelector<HTMLElement>('.about-sheet .ui-dialog-actions button:last-child')?.focus()
   }, [])
   const first = useRef(true)
   // A layout effect, so the keyboard is back in the dialog before anything can be pressed: with a plain effect
