@@ -8,7 +8,7 @@ import { clickables, clickTrigger, enteringByTrigger, openTrigger } from '@core/
 import { MotionPaths } from './MotionPaths'
 import { groupPath } from '@core/groups'
 import { boundsOf, contains, HANDLES, hasMedia, hasRotation, intersects, moveBy, outOfGroup, resize, resizeRotated, resizeTogether, rotationOf, setBounds, snapAngle, snapMove, toLocal, unionBox, visualBounds, type Handle } from '@core/geometry'
-import { CropOverlay, ImageView, MissingMediaContext, VideoView, VideoWaitContext, type VideoMode } from './Media'
+import { CropOverlay, ImageView, MissingMediaContext, VIDEO_HELD, VideoView, VideoWaitContext, type VideoMode } from './Media'
 import { LineView, ShapeView } from './Shapes'
 import { RichTextView } from './RichText'
 import type { Committed, RichEditor } from './RichEditor'
@@ -437,13 +437,37 @@ export function Stage(props: {
   const clickIds = interactiveTriggers || (!editing && props.handBadges && step !== null) ? clickables(slide, step ?? 0).map((c) => c.id) : []
   const clickKey = clickIds.join(' ')
   const waiting = interactiveTriggers || (!editing && props.asInShow && step !== null) ? enteringByTrigger(slide, step!) : []
-  const runs = useRef(new Map<string, { run: TriggerRun; open: boolean }>())
+  /**
+   * Videos a trigger brings in start when their entrance is over, as on a click (cleanup D7). They waited paused
+   * (VIDEO_HELD) since the slide was drawn. The answer stops them again: the trigger closed or was cancelled.
+   */
+  const startEntering = (items: readonly ClipUse[], now = false): (() => void) => {
+    const timers: ReturnType<typeof setTimeout>[] = []
+    const videos: HTMLVideoElement[] = []
+    for (const item of items) {
+      const c = slideRef.current.components.find((x) => x.id === item.target)
+      if (c?.type !== 'video' || clipKind(item.clip) !== 'enter') continue
+      const v = stageRef.current?.querySelector<HTMLVideoElement>(`.comp[data-id="${CSS.escape(c.id)}"] video`)
+      if (!v) continue
+      videos.push(v)
+      v.currentTime = c.props.start
+      if (c.props.autoplay) timers.push(setTimeout(() => void v.play().catch(() => undefined), now ? 0 : item.at + itemLength(item, libRef.current)))
+    }
+    return () => {
+      for (const t of timers) clearTimeout(t)
+      for (const v of videos) v.pause()
+    }
+  }
+  const runs = useRef(new Map<string, { run: TriggerRun; open: boolean; videos: () => void }>())
   const reduced = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
   // Another click, or another slide: every click trigger closes at once, with no animation.
   useLayoutEffect(() => {
     const all = runs.current
     return () => {
-      for (const r of all.values()) r.run.cancel()
+      for (const r of all.values()) {
+        r.run.cancel()
+        r.videos()
+      }
       all.clear()
     }
   }, [playKey])
@@ -453,7 +477,11 @@ export function Stage(props: {
     if (!opener || !stageRef.current || (pageMode && !pageDrawn)) return
     const loops = reduced() || opener.loop === false ? 1 : opener.loop === true ? Infinity : opener.loop
     const run = playTrigger(stageRef.current, slideRef.current, step ?? 0, opener.items, themeRef.current, libRef.current, loops)
-    return () => run.cancel()
+    const videos = startEntering(opener.items)
+    return () => {
+      run.cancel()
+      videos()
+    }
     // Keyed on the slide, not the click: a loop keeps going while the presenter clicks through the slide.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opener?.id, slide.id, pageMode, pageDrawn])
@@ -467,14 +495,20 @@ export function Stage(props: {
       // Open → close, closing → open again: from wherever it is now, never queued.
       had.open = !had.open
       if (reduced()) {
-        if (had.open) had.run.finishNow()
-        else {
+        if (had.open) {
+          had.run.finishNow()
+          had.videos = startEntering(t.items, true)
+        } else {
           had.run.cancel()
+          had.videos()
           runs.current.delete(id)
         }
         return
       }
       followRing()
+      // Closing: its videos stop at once; opening again: they start again when they are in.
+      had.videos()
+      if (had.open) had.videos = startEntering(t.items)
       void had.run.reverse().then(() => {
         if (runs.current.get(id) === had && !had.open) {
           had.run.cancel()
@@ -485,9 +519,10 @@ export function Stage(props: {
       return
     }
     had?.run.cancel()
+    had?.videos()
     const run = playTrigger(stageEl, slide, step, t.items, theme, deck)
     if (reduced()) run.finishNow()
-    runs.current.set(id, { run, open: true })
+    runs.current.set(id, { run, open: true, videos: startEntering(t.items, reduced()) })
     followRing()
   }
   /** The trigger object under a click or key press, in SciStage's layer or in an imported slide's page. */
@@ -819,6 +854,8 @@ export function Stage(props: {
 
   /** A video that comes in on the click being played starts when its entrance is over. */
   const videoWait = (c: Component): number => {
+    // One a trigger brings in waits, paused, until the trigger plays (cleanup D7): startEntering starts it.
+    if (c.type === 'video' && interactiveTriggers && waiting.includes(c.id)) return VIDEO_HELD
     if (!playing || step === null || c.type !== 'video') return 0
     const enter = slide.beats[step - 1]?.items.find((i) => i.target === c.id && clipKind(i.clip) === 'enter')
     return enter ? enter.at + itemLength(enter, deck) : 0
