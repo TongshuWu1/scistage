@@ -107,6 +107,8 @@ await win.locator('.props input[aria-label="Search properties"]').fill('')
 
 // ---------- audit F3: in a narrow window the mini toolbar never pokes over the Properties panel
 await win.setViewportSize({ width: 900, height: 600 }); await wait(500)
+// Narrowing folds the panel (audit W1); open it again, as a person would.
+if (await win.locator('.dock[hidden]').count()) { await win.locator('.props-rail').getByRole('tab', { name: 'Slide', exact: true }).click(); await wait(300) }
 await win.locator('.thumb').nth(2).click(); await wait(300)
 await s.menu('addRect'); await wait(150)
 const st2 = await win.locator('main.canvas .stage').boundingBox()
