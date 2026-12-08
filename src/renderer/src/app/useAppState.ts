@@ -25,6 +25,10 @@ export function useAppState() {
   /** Where the copy on disk stands: written, being written, or not written (with the reason). */
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'failed' | 'outside'>('saved')
   const [saveError, setSaveError] = useState('')
+  /** What the system said about the failed save, word for word: shown under Details. */
+  const [saveDetail, setSaveDetail] = useState('')
+  /** Saving has failed twice in a row: the banner over the slide says so until a save succeeds (W9.1). */
+  const [saveStuck, setSaveStuck] = useState(false)
   const [opening, setOpening] = useState(false)
   const [homeError, setHomeError] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -152,7 +156,7 @@ export function useAppState() {
   /** What the long-lived listeners read: set further down (useMenus), each draw. Created here so that autosave and the file actions, which come first, can read it too. */
   const live = useRef<LiveNow>(null!)
   return {
-    view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, opening, setOpening, homeError,
+    view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, saveDetail, setSaveDetail, saveStuck, setSaveStuck, opening, setOpening, homeError,
     setHomeError, renaming, setRenaming, toast, setToast, undoNote, setUndoNote, leftTab, setLeftTab, pickLeftTab, starting, setStarting, latest, setLatest,
     versionDeck, setVersionDeck, dockOpen, setDockOpen, dockTab, setDockTab, dockWidth, setDockWidth, dockDot, setDockDot, versionsOpen,
     toggleVersions, justSaved, setJustSaved, preview, setPreview, previewRef, ask, setAsk, slideIndex, setSlideIndex, missing, setMissing,

@@ -163,7 +163,8 @@
 /* ---- Chip, ColorSwatch, StepPill, Thumbnail ---- */
 .ui-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--text-muted); font: 500 12px var(--font-ui); white-space: nowrap; }
 .ui-chip.success svg { color: var(--success); }
-.ui-chip.warning svg { color: var(--warning); }
+/* A warning chip ("Not saved", "Read-only") is in the warning colour as a whole, not grey with a coloured dot (W9.1). */
+.ui-chip.warning { border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); color: var(--warning); }
 .ui-chip.danger { color: var(--danger); }
 .ui-swatch { flex: none; width: 22px; height: 22px; padding: 0; border: 1px solid var(--border-control); border-radius: var(--r-md); cursor: pointer; transition: scale var(--t-fast); }
 .ui-swatch:hover:not(:disabled) { scale: 1.12; }
