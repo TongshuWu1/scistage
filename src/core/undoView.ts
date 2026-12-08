@@ -4,6 +4,7 @@
  * deck before with the deck after (by reference, matched by id) tells what the step changed. No field on the
  * history entry is needed.
  */
+import { outOfGroup } from './geometry'
 import type { Component, Deck, Slide } from './schema'
 
 export interface UndoView {
@@ -23,6 +24,39 @@ const SLIDE_SETTINGS = ['layout', 'background', 'notes', 'section', 'showFooter'
 function changedIn(before: Component[], after: Component[]): string[] {
   const old = new Map(before.map((c) => [c.id, c]))
   return after.filter((c) => old.get(c.id) !== c && !c.hidden).map((c) => c.id)
+}
+
+type Group = Extract<Component, { type: 'group' }>
+
+/** The groups from the top level down to the one with this id (it last), or null. */
+function pathTo(list: Component[], id: string): Group[] | null {
+  for (const c of list) {
+    if (c.type !== 'group') continue
+    if (c.id === id) return [c]
+    const p = pathTo(c.children, id)
+    if (p) return [c, ...p]
+  }
+  return null
+}
+
+/**
+ * Children of the group `id` that are new or look different on the slide. A child's stored place is relative to its
+ * group's box, and a group's box re-fits around its children after every change inside it, so moving one child also
+ * rewrites its siblings' stored places although they did not move. Comparing them as placed on the slide (rounded
+ * to 1/100 px, as the re-fit rounds) picks only the child the step changed.
+ */
+function changedOnSlide(before: Component[], after: Component[], id: string): string[] {
+  const a = pathTo(before, id)
+  const b = pathTo(after, id)
+  if (!a || !b) return []
+  const placed = (path: Group[], c: Component): string => JSON.stringify(path.reduceRight<Component>((k, g) => outOfGroup(g, k), c), (_, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v))
+  const old = new Map(a.at(-1)!.children.map((c) => [c.id, c]))
+  return b.at(-1)!.children
+    .filter((c) => {
+      const o = old.get(c.id)
+      return !c.hidden && (o === undefined || (o !== c && placed(a, o) !== placed(b, c)))
+    })
+    .map((c) => c.id)
 }
 
 /** The group with this id anywhere in the list, and the top-level object that holds it. */
@@ -67,7 +101,7 @@ export function viewAfterStep(before: Deck, after: Deck, currentSlideId: string,
     const b = findGroup(target.components, enteredGroupId)
     // Every change is inside the entered group: stay in it and pick its children that changed.
     if (a && b && top.length > 0 && top.every((id) => id === b.top.id) && a.top.id === b.top.id) {
-      const inner = changedIn(a.group.children, b.group.children)
+      const inner = changedOnSlide(was.components, target.components, enteredGroupId)
       if (inner.length > 0) return { slideId: target.id, jump, groupId: enteredGroupId, select: inner }
     }
     if (top.length === 0) return { slideId: target.id, jump, groupId: b ? enteredGroupId : null, select: null }
