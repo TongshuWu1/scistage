@@ -39,6 +39,7 @@ export function sharedDialogs(c: AppCtx) {
           SciStage kept earlier versions. The newest is from {dateAndTime(damaged.version.at)} ({damaged.version.kind === 'manual' ? `V${damaged.version.n}` : 'an automatic version'}). Changes made after that are not in it.
         </p>
       )}
+      {damaged.version && damaged.modified && <p>The damaged file was last saved on {dateAndTime(damaged.modified)}.</p>}
       {damaged.version && !damaged.canWrite && (
         <p>This folder cannot be written to, so SciStage cannot bring that version back here. Copy the presentation’s folder to a place you can write to, and open it there.</p>
       )}

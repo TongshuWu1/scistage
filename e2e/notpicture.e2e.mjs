@@ -1,6 +1,6 @@
 // W9.5: a file that is not a picture is refused when it is inserted, and a presentation that already holds such a
 // file says it cannot be read (not that it is missing).
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checker, fixture, launchApp, outputDir } from './helpers.mjs'
@@ -82,6 +82,25 @@ t.equal('several: the good file\'s copy was taken back too: assets/ is as before
   await insert('good.png', 'notes.png')
   t.ok('a mixed pick with a picture already there: refused', await until(async () => (await s.status()) === 'notes.png is not a picture SciStage can read.'), await s.status())
   t.ok('…and the picture already there stays', existsSync(join(dir, 'assets', kept)))
+}
+// A picture stored by another door: the clipboard's picture through Edit > Paste's own call (importBytes; Claude's
+// add_image and video posters use the same store). Picked again with a file that is not a picture, the refusal must
+// not take that file away (design, PR 108).
+{
+  const png = readFileSync(fixture('photo.png')).toString('base64')
+  await s.app.evaluate(async ({ clipboard, ClipboardItem }, b64) => clipboard.write([new ClipboardItem({ 'image/png': new Blob([Buffer.from(b64, 'base64')], { type: 'image/png' }) })]), png)
+  const r = await win.evaluate(() => window.scistage.pasteMedia())
+  const pasted = r.ok ? r.assets[0].src.replace(/^assets\//, '') : null
+  t.ok('paste: the clipboard\'s picture is stored', !!pasted && existsSync(join(dir, 'assets', pasted)), JSON.stringify(r))
+  if (pasted) {
+    copyFileSync(join(dir, 'assets', pasted), join(pics, 'same-as-pasted.png'))
+    // A bad file of its own name, so that the status line of an earlier refusal cannot pass for this one.
+    copyFileSync(join(pics, 'notes.png'), join(pics, 'notes-again.png'))
+    await insert('same-as-pasted.png', 'notes-again.png')
+    t.ok('pasted, then picked again with a bad file: refused', await until(async () => (await s.status()) === 'notes-again.png is not a picture SciStage can read.'), await s.status())
+    t.ok('…and the pasted picture\'s file stays', existsSync(join(dir, 'assets', pasted)))
+    t.ok('…and the bad file\'s copy is gone', !assets().some((n) => n.includes('notes')), assets().join(', '))
+  }
 }
 t.equal('no errors on the page', s.errors, [])
 await s.close()

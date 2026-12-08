@@ -510,7 +510,8 @@ export function setupPresentations(o: {
       kind,
       detail,
       version: good ? { at: good.entry.at, kind: good.entry.kind, n: good.entry.n } : null,
-      canWrite
+      canWrite,
+      modified: await fs.stat(file).then((st) => st.mtime.toISOString(), () => null)
     }
   }
 

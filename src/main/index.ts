@@ -10,9 +10,9 @@ import {
   cleanupTempAssets,
   handleAssetProtocol,
   importBytes,
-  discardStored,
-  keepStored,
+  discardWritten,
   importFile,
+  importFileForInsert,
   registerAssetScheme,
   type ImportedAsset
 } from './assets'
@@ -546,17 +546,19 @@ async function pictureDecodes(page: WebContents, src: string): Promise<boolean> 
 
 async function importAll(paths: string[], page: WebContents): Promise<AssetResult> {
   const assets: ImportedAsset[] = []
-  // A refused pick places nothing, so every copy it made is taken back, not only the bad one (audit of PR 103, V1).
-  // discardStored removes only files this insert wrote: one that was already in assets/ stays.
+  // The files THIS insert wrote into assets/. A refused pick places nothing, so all of them are taken back (audit of
+  // PR 103, V1), and only them: a file that was already there (an earlier insert, a paste, Claude's picture, a
+  // poster) stays, even when the same content was picked again now.
+  const wrote: string[] = []
   const refuse = async (error: string): Promise<AssetResult> => {
-    for (const a of assets) await discardStored(a.src)
+    for (const src of wrote) await discardWritten(src)
     return { ok: false, error }
   }
   for (const p of paths) {
     try {
-      const asset = await importFile(p)
+      const { asset, written } = await importFileForInsert(p)
+      if (written) wrote.push(asset.src)
       if (asset.kind === 'image' && !(await pictureDecodes(page, asset.src))) {
-        await discardStored(asset.src)
         log.warn(`Import refused: ${basename(p)} does not decode as a picture`)
         return refuse(`${basename(p)} is not a picture SciStage can read.`)
       }
@@ -569,7 +571,6 @@ async function importAll(paths: string[], page: WebContents): Promise<AssetResul
       return refuse(code ? fileErrorSentence(code, 'read', basename(p)) : (err as Error).message)
     }
   }
-  for (const a of assets) keepStored(a.src)
   return { ok: true, assets }
 }
 

@@ -59,6 +59,10 @@ const E = make('Newest is damaged too', half, {
 const F = make('Old format version', half, { 'v0001.json': { text: oldFormat, at: '2025-10-05T16:30:00Z' } })
 const G = make('Copy fails', half, { 'v0001.json': { text: titled('Would be brought back'), at: '2026-11-23T08:00:00Z' } })
 const H = make('Read only folder', half, { 'v0001.json': { text: titled('Cannot come back here'), at: '2026-11-24T08:00:00Z' } })
+// When the damaged files were last written: the dialog says so under the version (T1, audit of PR 108).
+const savedAt = { A: '2026-12-03T14:40:00Z', B: '2026-11-21T09:30:00Z', C: '2025-12-24T17:05:00Z', H: '2026-11-24T09:00:00Z' }
+utimesSync(H.file, new Date(savedAt.H), new Date(savedAt.H))
+utimesSync(A.file, new Date(savedAt.A), new Date(savedAt.A)); utimesSync(B.file, new Date(savedAt.B), new Date(savedAt.B)); utimesSync(C.file, new Date(savedAt.C), new Date(savedAt.C))
 const N = make('From the future', JSON.stringify({ ...JSON.parse(good), schemaVersion: 9999 }), { 'v0001.json': { text: titled('Older'), at: '2026-11-25T08:00:00Z' } })
 const X = make('All versions damaged', half, { 'v0001.json': { text: half, at: '2026-11-26T08:00:00Z' }, 'a-20261127T080000.json': { text: '', at: '2026-11-27T08:00:00Z' } })
 
@@ -84,7 +88,8 @@ t.ok('half: a dialog opens', await until(() => dialog.isVisible()))
 t.equal('half: its title names the presentation', await title(), '“Half a file” could not be opened')
 t.equal('half: what it says', await paragraphs(), [
   'Its file is damaged, so SciStage cannot read it. The file was not changed.',
-  `SciStage kept earlier versions. The newest is from ${when('2026-12-01T10:15:00Z')} (an automatic version). Changes made after that are not in it.`
+  `SciStage kept earlier versions. The newest is from ${when('2026-12-01T10:15:00Z')} (an automatic version). Changes made after that are not in it.`,
+  `The damaged file was last saved on ${when(savedAt.A)}.`
 ])
 t.equal('half: the buttons, the main one last', await buttons(), ['Show in folder', 'Close', 'Open that version'])
 t.ok('half: the main button is the primary one and has the focus', await dialog.getByRole('button', { name: 'Open that version' }).evaluate((b) => b.classList.contains('primary') && document.activeElement === b))
@@ -158,7 +163,7 @@ await goHome()
 // ---------- an empty file
 await open(B); await until(() => dialog.isVisible())
 t.equal('empty: title', await title(), '“Empty file” could not be opened')
-t.equal('empty: what it says', await paragraphs(), ['Its file is damaged, so SciStage cannot read it. The file was not changed.', `SciStage kept earlier versions. The newest is from ${when('2026-11-21T08:00:00Z')} (V1). Changes made after that are not in it.`])
+t.equal('empty: what it says', await paragraphs(), ['Its file is damaged, so SciStage cannot read it. The file was not changed.', `SciStage kept earlier versions. The newest is from ${when('2026-11-21T08:00:00Z')} (V1). Changes made after that are not in it.`, `The damaged file was last saved on ${when(savedAt.B)}.`])
 await dialog.getByRole('button', { name: 'Open that version' }).click()
 t.ok('empty: V1 opens', await until(async () => (await win.locator('.deck-title').innerText()) === 'Kept', 8000))
 t.ok('empty: the empty file was kept too', readdirSync(B.damaged).length === 1 && readFileSync(join(B.damaged, readdirSync(B.damaged)[0])).length === 0)
@@ -166,7 +171,8 @@ await goHome()
 
 // ---------- a wrong type deep in a slide: the other sentence
 await open(C); await until(() => dialog.isVisible())
-t.equal('wrong type: what it says', await paragraphs(), ['Its file is not in a form this version of SciStage can read. The file was not changed.', `SciStage kept earlier versions. The newest is from ${when('2026-11-22T08:00:00Z')} (V2). Changes made after that are not in it.`])
+t.equal('wrong type: what it says', await paragraphs(), ['Its file is not in a form this version of SciStage can read. The file was not changed.', `SciStage kept earlier versions. The newest is from ${when('2026-11-22T08:00:00Z')} (V2). Changes made after that are not in it.`, `The damaged file was last saved on ${when(savedAt.C)}.`])
+t.match('wrong type: the damaged file\'s date of another year carries the year', (await paragraphs())[2], /on Dec 24, 2025, /)
 await dialog.locator('.save-details summary').click()
 t.match('wrong type: the technical line names the place', await dialog.locator('.save-details code').innerText(), /slides\.0\.components\.0/)
 t.ok('wrong type: nothing of that in what is read first', !/slides\.0|JSON/.test((await paragraphs()).join(' ')))
@@ -241,6 +247,7 @@ await goHome()
       t.equal('read-only: what it says', await paragraphs(), [
         'Its file is damaged, so SciStage cannot read it. The file was not changed.',
         `SciStage kept earlier versions. The newest is from ${when('2026-11-24T08:00:00Z')} (V1). Changes made after that are not in it.`,
+        `The damaged file was last saved on ${when(savedAt.H)}.`,
         'This folder cannot be written to, so SciStage cannot bring that version back here. Copy the presentation’s folder to a place you can write to, and open it there.'
       ])
       t.equal('read-only: no "Open that version"', await buttons(), ['Show in folder', 'Close'])

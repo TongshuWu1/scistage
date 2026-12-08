@@ -173,6 +173,8 @@ export interface DamagedInfo {
   version: { at: string; kind: 'manual' | 'auto'; n: number } | null
   /** False when the folder cannot be written to: then that version cannot be brought back here. */
   canWrite: boolean
+  /** When the damaged file itself was last written (ISO), so the gap after the version shows; null if it cannot be read. */
+  modified: string | null
 }
 
 /** The name of the file a damaged presentation file is kept under, inside .scistage/damaged. `n` tells two of the same second apart. */
