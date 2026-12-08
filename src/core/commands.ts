@@ -11,6 +11,7 @@ import { changeLanes, freeMotionId, insertBeat, objectAt, oneByOneFromClick, mot
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
+import { settleUses } from './modules'
 import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, recordTriggerEdits, triggerEnds, triggerProblem, triggersOf, viewWithTrigger, withTrigger } from './triggers'
 
 /**
@@ -965,12 +966,16 @@ function deckProblem(deck: Deck): string | null {
 
 /** After a command: the clicks of every slide whose objects changed follow them (see settleMotion and oneByOneFromClick). */
 function settled(before: Deck, after: Deck): Deck {
-  if (before.slides === after.slides) return after
+  // The deck's own modules (or its size, which `$others` reads) changed: every use is written again (spec A4 M4).
+  const allUses = before.moduleDefs !== after.moduleDefs || before.canvas !== after.canvas
+  if (before.slides === after.slides && !allUses) return after
   const old = new Map(before.slides.map((s) => [s.id, s]))
   let same = true
   const slides = after.slides.map((s) => {
     const b = old.get(s.id)
-    const next = b ? dropTriggerOrphans(oneByOneFromClick(b, settleMotion(b, s))) : s
+    if (b === s && !allUses) return s
+    // Then the uses of animation modules follow (settleUses): slots, `$others`, knobs.
+    const next = settleUses(b ? dropTriggerOrphans(oneByOneFromClick(b, settleMotion(b, s))) : s, after)
     if (next !== s) same = false
     return next
   })
@@ -1019,7 +1024,8 @@ export function runCommandAt(deck: Deck, at: { slideId: string; click: number },
   if (!out.ok) return out
   const edited = out.deck.slides.find((s) => s.id === at.slideId)
   if (!edited) return out
-  const next: Deck = { ...out.deck, slides: out.deck.slides.map((s) => (s === edited ? recordEdits(slide, at.click, edited) : s)) }
+  // Settled again on the real slide: uses were written against the click's view inside runCommand.
+  const next: Deck = settled(deck, { ...out.deck, slides: out.deck.slides.map((s) => (s === edited ? recordEdits(slide, at.click, edited) : s)) })
   const problem = deckProblem(next)
   if (problem) return { ok: false, error: `${id} would break the presentation (${problem}), so nothing was changed.` }
   return { ...out, deck: next }
