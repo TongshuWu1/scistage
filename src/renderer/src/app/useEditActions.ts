@@ -434,6 +434,9 @@ export function useEditActions(c: FileCtx) {
   }
 
   const doUndo = (): void => {
+    // Right after Restore there is nothing to undo; say so, and where the state before it went (audit I5).
+    const h = c.histRef.current
+    if (h.past.length === 0 && h.present === c.auto.current.restored) setStatus({ kind: 'info', text: 'Restore is not an undo step. The state before it is kept in Versions.' })
     setHist(undo)
     setEditingId(null)
     setCroppingId(null)

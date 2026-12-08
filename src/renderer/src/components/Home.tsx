@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Bot, ChevronDown, ChevronRight, FileCode, Flag, Folder, FolderOpen, FolderPlus, House, LayoutGrid, Library, List, Monitor, MoreHorizontal, Pin, Plus, Search, SearchX } from 'lucide-react'
-import { matchesQuery, timeAgo, type FolderNode, type FolderView, type HomeData, type HomeItem, type HomeResult } from '@core/library'
+import { matchesQuery, nameNote, timeAgo, type FolderNode, type FolderView, type HomeData, type HomeItem, type HomeResult } from '@core/library'
 import { sampleDeck } from '@core/sample'
 import { keyOf } from '@core/shortcuts'
 import { Banner, Button, ContextMenu, Dialog, Icon, IconButton, Segmented, Toast, Toasts, type MenuItem } from '../ui'
@@ -318,12 +318,17 @@ export function Home(props: {
     })
   }
   const go = (path: string | null): void => {
-    setView(null)
     setQuery('')
     setError(null)
-    setPlace(path)
     if (path) setOpen((o) => new Set(o).add(path))
+    // The place already shown: load it again, keeping what is on screen until the new list is in (audit I1).
+    if (path === placeRef.current) return refresh()
+    setView(null)
+    setPlace(path)
   }
+  // File > Home goes to Home from any Home view too (audit I1).
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- go uses only setters, refs and the stable refresh
+  useEffect(() => window.scistage.onMenuAction((a) => void (a === 'home' && go(null))), [])
   const toggle = (path: string): void =>
     setOpen((o) => {
       const next = new Set(o)
@@ -669,7 +674,11 @@ export function Home(props: {
           onSubmit={(name) => {
             const item = ask.item
             setAsk(null)
-            run(window.scistage.homeOp('rename', item.path, name))
+            run(window.scistage.homeOp('rename', item.path, name), (r) => {
+              // A name changed on its way to disk is said (audit I2).
+              const note = r.path ? nameNote(name, r.path.split(/[\\/]/).pop()!.replace(/\.scistage$/i, '')) : null
+              if (note) setToast(note.text)
+            })
           }}
         />
       )}

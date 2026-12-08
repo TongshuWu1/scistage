@@ -9,6 +9,7 @@ import {
   isInside,
   META_DIR,
   moveRecent,
+  nameNote,
   rebase,
   removeRecent,
   safeFileName,
@@ -236,7 +237,7 @@ export function setupHomeLibrary(ctx: LibraryContext): void {
         }
         // The title inside the file follows, so the name is the same everywhere.
         const parsed = parseDeck(await fs.readFile(next, 'utf8'))
-        if (parsed.ok) await atomicWrite(next, serializeDeck({ ...parsed.deck, title: name.replace(/\s+/g, ' ').trim() }))
+        if (parsed.ok) await atomicWrite(next, serializeDeck({ ...parsed.deck, title: nameNote(name, basename(next, extname(next)))?.title ?? name.replace(/\s+/g, ' ').trim() }))
         await ctx.setRecent(moveRecent(await ctx.loadRecent(), file, next, basename(next, extname(next))))
         return { ok: true, path: next }
       } catch (err) {

@@ -28,7 +28,9 @@ export function useAutosave(c: DocCtx) {
     blocked: false,
     writing: null as Promise<boolean> | null,
     /** The number given to the presentation that is open, at the moment it was loaded. See History.owner. */
-    owner: 0
+    owner: 0,
+    /** The deck a Restore just put in place, with an empty undo list: Ctrl+Z then says why it does nothing (audit I5). */
+    restored: null as Deck | null
   })
 
   /** The deck as it should be on disk: with the text of a text box that is still open, so typing is saved too. */
