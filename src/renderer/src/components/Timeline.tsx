@@ -328,7 +328,7 @@ export function Timeline(props: {
   const several = selected.length >= 2 && !disabled
   const timedPicked = items.filter((i) => selected.includes(i.id) && isTimed(i, deck)).length
   const menuItems: MenuItem[] = [
-    { label: 'Space starts apart…', disabled: !several, onClick: () => setStagger({ gap: '100', order: 'build' }) },
+    { label: 'Space out starts…', disabled: !several, onClick: () => setStagger({ gap: '100', order: 'build' }) },
     { label: 'Align starts', disabled: !several, onClick: alignStarts },
     { label: 'Same length', disabled: disabled || timedPicked < 2, onClick: sameLength }
   ]
@@ -674,7 +674,7 @@ export function Timeline(props: {
           {/* Staggering a trigger's animations comes with its playhead. */}
           {!trig && (
             <Button className="tl-btn" disabled={!several} tooltip="Start the selected animations one after the other" aria-expanded={stagger !== null} onClick={() => setStagger(stagger ? null : { gap: '100', order: 'build' })}>
-              Space starts apart
+              Space out starts…
             </Button>
           )}
           <Button className="tl-btn" disabled={!several} tooltip="Start the selected animations at the same moment, the earliest of them" onClick={alignStarts}>
@@ -687,7 +687,7 @@ export function Timeline(props: {
             <form
               className="tl-stagger"
               role="group"
-              aria-label="Space starts apart"
+              aria-label="Space out starts"
               onSubmit={(e) => {
                 e.preventDefault()
                 applyStagger()
@@ -703,7 +703,7 @@ export function Timeline(props: {
               <Field aria-label="Milliseconds between starts" unit="ms" inputMode="numeric" value={stagger.gap} autoFocus onChange={(e) => setStagger({ ...stagger, gap: e.target.value.replace(/[^0-9]/g, '') })} />
               <span>in</span>
               <Select aria-label="Order" value={stagger.order} onChange={(e) => setStagger({ ...stagger, order: e.target.value as StaggerOrder })}>
-                <option value="build">build order</option>
+                <option value="build">list order</option>
                 <option value="leftToRight">left to right</option>
                 <option value="topToBottom">top to bottom</option>
               </Select>

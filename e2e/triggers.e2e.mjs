@@ -233,7 +233,7 @@ t.equal('Start: picking another chip stops it', await win.evaluate(() => documen
   t.equal('timeline, Start selected: nothing to show', await summary(), 'Start')
   await win.locator('.step-chip.opens').click(); await win.waitForTimeout(200)
   t.equal('timeline, Opens selected: it shows what plays when the slide opens, one pass, and says that it loops', [await summary(), await win.locator('.tl-loops').innerText(), await blocks()], ['When the slide opens · 1 animation · 0.60 s', 'loops 2×', ['o1 Change']])
-  t.equal('a trigger has no playhead yet: the drawer says to press Play, and has no Space starts apart', [await win.locator('.tl-playhead').count(), await win.locator('.tl-playhint').innerText(), await win.locator('.tl-tools').getByRole('button', { name: 'Space starts apart' }).count()], [0, 'Press Play to see it', 0])
+  t.equal('a trigger has no playhead yet: the drawer says to press Play, and has no Space out starts', [await win.locator('.tl-playhead').count(), await win.locator('.tl-playhint').innerText(), await win.locator('.tl-tools').getByRole('button', { name: 'Space out starts' }).count()], [0, 'Press Play to see it', 0])
   t.equal('its rows name objects as the build list does: by name or first words', await win.locator('.tl-name:not(.lane) span').allInnerTexts(), ['Loop'])
   await win.mouse.move(700, 400); await win.waitForTimeout(200)
   await shot('timeline-opens')

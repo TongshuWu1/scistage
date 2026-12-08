@@ -230,6 +230,10 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .ord-detail { display: flex; flex-direction: column; gap: var(--sp-2); margin: 2px 0 6px 8px; padding-left: 8px; border-left: 2px solid var(--border); }
 .ord-stack { display: flex; flex-direction: column; gap: 4px; }
 .ord-stack > .prop-label { width: auto; text-align: left; }
+/* Timing: its label above, so that the chosen value ("After the one above") is never cut off. */
+.ord-detail .prop-row[data-row="Timing"] { flex-wrap: wrap; gap: 4px; }
+.ord-detail .prop-row[data-row="Timing"] > .prop-label { width: 100%; text-align: left; }
+.ord-detail .prop-row[data-row="Timing"] > .prop-controls { flex: 1 0 100%; }
 .ord-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .ord-actions > .prop-button { flex: 1 0 auto; padding: 0 12px; }
 
