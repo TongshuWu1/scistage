@@ -302,16 +302,44 @@ export function TextField({ value, onChange, label, placeholder, lead, disabled:
 }
 
 /** Several lines of code, such as LaTeX. `focusToken` moves the keyboard here when it changes. */
+/** The last focus request a code field acted on (see CodeField). */
+let usedFocusToken = 0
+
 export function CodeField({ value, onChange, label, rows = 5, focusToken = 0, disabled: off }: { value: string; onChange: (v: string) => void; label: string; rows?: number; focusToken?: number; disabled?: boolean }): React.JSX.Element {
   const disabled = useDisabled(off)
   const ref = useRef<HTMLTextAreaElement>(null)
+  /** The slide, when it sent the focus here (Enter or F2 on an equation): Esc goes back to it (W11, K2). */
+  const back = useRef<HTMLElement | null>(null)
   useEffect(() => {
-    if (focusToken > 0) {
+    // Each request to focus is used once: the field drawn again later (an undo brings its object back) keeps out of the way.
+    if (focusToken > usedFocusToken) {
+      usedFocusToken = focusToken
+      const from = document.activeElement
+      back.current = from instanceof HTMLElement && from.matches('.stage-outer') ? from : null
       ref.current?.focus()
       ref.current?.select()
     }
   }, [focusToken])
-  return <textarea ref={ref} className="prop-code" aria-label={label} rows={rows} spellCheck={false} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+  return (
+    <textarea
+      ref={ref}
+      className="prop-code"
+      aria-label={label}
+      rows={rows}
+      spellCheck={false}
+      disabled={disabled}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onBlur={() => (back.current = null)}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        const to = back.current
+        if (e.key !== 'Escape' || !to?.isConnected) return
+        e.preventDefault()
+        to.focus()
+      }}
+    />
+  )
 }
 
 /** A button that fills the row, or shares it with others. */

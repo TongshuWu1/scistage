@@ -348,11 +348,16 @@ export function Stage(props: {
   const stageRef = useRef<HTMLDivElement>(null)
   /** Esc with nothing selected lets the next Tab leave the stage (W5). Any other key or a click takes it back. */
   const [released, setReleased] = useState(false)
-  /** Text editing was started from the keyboard on the stage: when it ends, focus comes back to the stage. */
+  /**
+   * Text editing was started from the keyboard on the stage (Enter, F2, or a letter typed on a shape): when it ends,
+   * focus comes back to the stage. A key on the stage just before editing starts is what says so.
+   */
   const returnFocus = useRef(false)
+  const lastStageKey = useRef(0)
   const editingNow = editing?.editingId ?? null
   useEffect(() => {
-    if (editingNow === null && returnFocus.current) {
+    if (editingNow !== null) returnFocus.current = performance.now() - lastStageKey.current < 500
+    else if (returnFocus.current) {
       returnFocus.current = false
       outer.current?.focus()
     }
@@ -687,6 +692,7 @@ export function Stage(props: {
    */
   const stageKey = (e: React.KeyboardEvent): void => {
     if (!editing || e.target !== outer.current) return
+    lastStageKey.current = performance.now()
     if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
       if (released) return
       const last = selectedIds[selectedIds.length - 1]
@@ -711,7 +717,6 @@ export function Stage(props: {
       editing.onEnterGroup(one.id, [])
       return
     }
-    if ((e.key === 'Enter' || e.key === 'F2') && (one?.type === 'text' || one?.type === 'shape')) returnFocus.current = true
   }
   const describedBy = 'Tab moves between objects. Esc, then Tab, leaves.'
 

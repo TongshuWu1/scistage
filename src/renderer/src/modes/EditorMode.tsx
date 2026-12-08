@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { type Component } from '@core/schema'
 import { LAYOUTS } from '@core/layouts'
 import { LayoutPopover } from '../components/LayoutGrid'
@@ -39,6 +40,61 @@ import { SlidesWorkspace } from './editor/SlidesWorkspace'
 const STAGE_KEYS = 'Tab: next object. Enter: edit. Esc: deselect.'
 
 /** The editor of one presentation: top bar, toolbar, banners, the workspace, the status bar and what floats over them. */
+/**
+ * The "Deleted …. Undo" note. The keyboard comes back to where it was when the note appeared (the slide or the slide
+ * list) after its Undo, and also when the note goes away by itself while its button had the focus (W11, K3). A mouse
+ * press on the button leaves the focus where it is.
+ */
+function UndoNote({ text, onUndo }: { text: string; onUndo: () => void }): React.JSX.Element {
+  const from = useRef<{ stage: boolean } | null>(null)
+  const held = useRef(false)
+  const back = (): void => {
+    const f = from.current
+    if (!f) return
+    // The slide list's thumbnails are drawn again after an undo, so the one to focus is looked up afresh.
+    const to = f.stage ? document.querySelector<HTMLElement>('main.canvas .stage-outer') : document.querySelector<HTMLElement>('.slides .thumb.active')
+    to?.focus()
+  }
+  useEffect(() => {
+    const pick = (): void => {
+      const a = document.activeElement
+      from.current = a?.matches('main.canvas .stage-outer') ? { stage: true } : a?.closest('.slides .thumb') ? { stage: false } : null
+    }
+    pick()
+    // A slide deleted from the list: the list gives the focus to the next slide a frame later.
+    if (!from.current) requestAnimationFrame(() => requestAnimationFrame(pick))
+    return () => {
+      // Gone while its button had the focus: the focus would be left on the page.
+      if (held.current) requestAnimationFrame(() => document.activeElement === document.body && back())
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- where the focus was when this note appeared
+  }, [text])
+  return (
+    <Toast>
+      {text}{' '}
+      <Button
+        variant="outline"
+        className="toast-action"
+        onMouseDown={(e) => e.preventDefault()}
+        onFocus={() => void (held.current = true)}
+        onBlur={(e) => {
+          // A blur because the note went away leaves `held` set, for the clean-up above.
+          const el = e.currentTarget
+          setTimeout(() => el.isConnected && (held.current = false), 0)
+        }}
+        onClick={() => {
+          const wasHeld = held.current
+          held.current = false
+          onUndo()
+          if (wasHeld || document.activeElement === document.body) requestAnimationFrame(back)
+        }}
+      >
+        Undo
+      </Button>
+    </Toast>
+  )
+}
+
 export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
   const {
     actions, allLocked, applyCrop, backToCurrent, canGroup, canUngroup, changeItems, closeMenu, closeWheel, croppingId, deck,
@@ -484,19 +540,13 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
         <Toasts>
           {toast && <Toast>{toast}</Toast>}
           {undoNote && (
-            <Toast>
-              {undoNote.text}{' '}
-              <Button
-                variant="outline"
-                className="toast-action"
-                onClick={() => {
-                  if (hist.present === undoNote.deck) doUndo()
-                  setUndoNote(null)
-                }}
-              >
-                Undo
-              </Button>
-            </Toast>
+            <UndoNote
+              text={undoNote.text}
+              onUndo={() => {
+                if (hist.present === undoNote.deck) doUndo()
+                setUndoNote(null)
+              }}
+            />
           )}
         </Toasts>
       )}
