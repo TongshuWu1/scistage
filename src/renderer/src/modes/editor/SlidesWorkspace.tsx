@@ -26,7 +26,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
     pickOpens, playClickNow, playTriggerNow, playingNow, pres, preview, previewVersion, propsCtx, realSlide, recordAt, recordChange,
     restoreVersion, saveState, saveVersionAsNew, selectedIds, selectedItems, setCroppingId, setDockDot, setDockOpen, setDockTab,
     setDockWidth, setDropping, setEnteredGroupId, setFlag, setFolded, setHideGhosts, setHoverClick, setMenu, setMoment, setOpenClip,
-    setOwnClip, setPlayingClick, setSelectedIds, setStatus, setTrig, showAll, showPage, showTrigger, shownOpen, slide, timelineOpen,
+    setOwnClip, setPlayingClick, setSelectedIds, setStatus, setTrig, showAll, showPage, showTrigger, shownOpen, slide, slideDelete, timelineOpen,
     toggleTimeline, trigView, triggerName
   } = c
   /**
@@ -44,7 +44,8 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
         : undefined
   /**
    * Keys on a slide thumbnail (W5): Up/Down/Home/End go to that slide like a click, and focus follows; Enter moves
-   * focus to the slide. They stop here, so the window does not also nudge objects or turn slides.
+   * focus to the slide; Delete and Backspace delete the slide (B3), with the note that offers Undo. They stop here,
+   * so the window does not also nudge or delete objects.
    */
   const slideListKey = (e: React.KeyboardEvent<HTMLDivElement>): void => {
     const thumb = (e.target as HTMLElement).closest<HTMLElement>('.thumb')
@@ -54,6 +55,14 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
       e.preventDefault()
       e.stopPropagation()
       document.querySelector<HTMLElement>('main.canvas .stage-outer')?.focus()
+      return
+    }
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault()
+      e.stopPropagation()
+      // The last slide stays, as from the right-click list.
+      slideDelete(index)
+      requestAnimationFrame(() => list.querySelector<HTMLElement>('.thumb.active')?.focus())
       return
     }
     if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return
