@@ -198,7 +198,7 @@ await pv.keyboard.press('End'); await until(async () => JSON.stringify(await at(
 t.equal('C3: no end page before the last Next', await win.locator('.show-end').count(), 0)
 await pv.keyboard.press('ArrowRight')
 t.ok('C3: Next after the last click shows the end page to the audience', await until(async () => (await win.locator('.show-end').innerText()).trim().startsWith('End of slide show')))
-t.ok('W18.9: the audience page says how to leave', (await win.locator('.show-end .show-end-hint').innerText()).trim() === 'Click or press a key to leave')
+t.ok('W18.9: the audience page says how to leave', (await win.locator('.show-end .show-end-hint').innerText()).trim() === 'Click or press Space to leave')
 t.ok('C3: the presenter sees it in Now, with "Next or Esc leaves the show"', await until(async () => (await pv.locator('.pv-current .show-end').innerText()).includes('Next or Esc leaves the show')))
 t.ok('C3: the audience page does not say Esc', !(await win.locator('.show-end').innerText()).includes('Esc'))
 t.ok('C3: the end page is black', await win.locator('.show-end').evaluate((e) => getComputedStyle(e).backgroundColor === 'rgb(0, 0, 0)'))
@@ -220,7 +220,7 @@ await pv.keyboard.press('Enter').catch(() => undefined)
 t.ok('C1: Enter on End show ends the show', await until(async () => (await win.locator('.presenter').count()) === 0 && pv.isClosed()))
 
 // ---------- W18.9: on the end page Next leaves the show (app only; the exported page stays, see showpage)
-for (const [how, go] of [['Next key', () => win.keyboard.press('ArrowRight')], ['click', () => win.locator('.presenter.audience').click({ position: { x: 300, y: 300 } })]]) {
+for (const [how, go] of [['Space (the key the page names)', () => win.keyboard.press('Space')], ['click', () => win.locator('.presenter.audience').click({ position: { x: 300, y: 300 } })]]) {
   // Right after the last show ended (its full screen still being left): one Present starts a show that stays.
   await s.menu('present')
   t.ok(`W18.9: right after a show ended, one Present starts the next (before the ${how} check)`, await win.locator('.presenter.audience .stage').waitFor({ timeout: 4000 }).then(() => true, () => false))

@@ -225,7 +225,7 @@ export function AudienceView({ deck, state, send, digits, player, countTitle = '
         </div>
       )}
       {/* In the app Next leaves from here (W18.9); the exported player stays on the page, so it says nothing more. */}
-      {state.end && <EndPage hint={player ? undefined : 'Click or press a key to leave'} />}
+      {state.end && <EndPage hint={player ? undefined : 'Click or press Space to leave'} />}
       {state.black && <div className="blank-screen" data-blank={state.black} />}
     </div>
   )
