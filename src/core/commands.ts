@@ -7,7 +7,7 @@ import { getPath, pathProblem, setPath } from './paths'
 import { allIds, ClipUse, Component, CustomClip, Deck, ModuleDef, normalizeRotation, SLIDE_LAYOUTS, type ClickTrigger, type ModuleUse, type OpenTrigger, type Slide, type Trigger } from './schema'
 import { bezierOf, clipDef, clipKind, type MotionLib, type TrackProp, type Value } from './clips'
 import { clipNameTaken, clipProblem, customClip, newClip, usesInWords, usesOfClip, usesOfEase, withKey, withoutKey } from './clipEdit'
-import { appearsOn, changeLanes, findObject, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
+import { ANIMATABLE, appearsOn, changeLanes, findObject, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
@@ -102,7 +102,9 @@ function turnHeld(slide: Slide, old: ClipUse, item: ClipUse, click: number): Cli
 const MOTION_HELP =
   'A slide plays in clicks. Each click has a list of animations ("items"); an item plays one clip on one object. ' +
   'Clips: appear, fade-in, fly-in, zoom-in, wipe-in, draw (the object is hidden until that click); disappear, fade-out, fly-out, zoom-out (it is gone from that click on); ' +
-  'change (from that click on the object has the values in "set", such as { "layout.x": 900, "props.fill": "theme:accent3" }, and moves or recolours to them); ' +
+  'change (from that click on the object has the values in "set", such as { "layout.x": 900, "props.fill": "theme:accent3" }, and moves or recolours to them; "set" takes only ' +
+  ANIMATABLE.map((p) => `"${p}"`).join(', ') +
+  ', and on an object of an imported HTML slide not its colour or opacity; set anything else with objects.update); ' +
   'pulse, flash-color, spin, shake (it draws attention and ends as it began). ' +
   'Example, "on click 2 the robot flies in from the left": motion.add { slideId, click: 2, item: { target: "robot", clip: "fly-in", params: { direction: "left" } } }. ' +
   'An object appears at most once and leaves at most once, and only top-level objects of a slide (a group counts as one) can be animated. ' +

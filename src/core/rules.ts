@@ -1,5 +1,6 @@
 import { clipKind } from './clips'
-import { clipLabel, findObject } from './motion'
+import { animatablePaths, clipLabel, drawnByPage, findObject, PAGE_OWNED } from './motion'
+import { sameValue } from './paths'
 import { moduleDef } from './modules'
 import type { ClipUse, Component, Deck, Slide } from './schema'
 import { motionClashes, ownerClashes, triggersOf, type MotionClash } from './triggers'
@@ -76,6 +77,12 @@ export function addedProblem(before: Deck, after: Deck): string | null {
     let pairIds: readonly string[] = []
     const label = (id: string): string => (pairIds.length === 2 && plainLabel(pairIds[0]!) === plainLabel(pairIds[1]!) ? `${plainLabel(id)} (${id})` : plainLabel(id))
     const module = (ids: readonly string[]): string | null => ids.map((id) => partOfModule(slide, items.get(id), after)).find((m) => m !== null) ?? null
+    // A change animates only what the editor records on a click (animatablePaths); any other path in "set" would jump or do nothing.
+    const wasItems = was ? itemsById(was) : new Map<string, ClipUse>()
+    for (const item of items.values()) {
+      const bad = badSetPath(slide, item, wasItems.get(item.id))
+      if (bad) return `${bad} ${module([item.id]) ?? ''}`.trim()
+    }
     // S3: an object comes in once, by a click step or by one trigger.
     const twice = new Set(was ? doubleEnters(was).map((d) => [...d.items].sort().join('|')) : [])
     for (const d of doubleEnters(slide)) {
@@ -102,6 +109,27 @@ export function addedProblem(before: Deck, after: Deck): string | null {
       const both = `The ${plainList(props)} of ${nameOf(slide, k.target)} would be animated both when the slide opens (${label(k.items[0])}) and on ${click} (${label(k.items[1])}).`
       return `${both} ${module(k.items) ?? 'A property is animated by the slide\'s opening or by its clicks, not both: keep one.'}`
     }
+  }
+  return null
+}
+
+/**
+ * The refusal for a path in an item's "set" that a change cannot animate on its object, or null. Only paths the
+ * item did not have before with the same value are looked at, so an older item keeps playing, moving and going.
+ */
+function badSetPath(slide: Slide, item: ClipUse, before: ClipUse | undefined): string | null {
+  if (!item.set) return null
+  const c = findObject(slide.components, item.target)
+  if (!c) return null
+  const can = animatablePaths(c)
+  for (const [path, value] of Object.entries(item.set)) {
+    if (can.includes(path)) continue
+    if (before?.set && path in before.set && sameValue(before.set[path], value)) continue
+    const legal = can.map((p) => `"${p}"`).join(', ')
+    if (drawnByPage(c) && PAGE_OWNED.includes(path)) {
+      return `A change cannot animate "${path}" of ${nameOf(slide, item.target)}: the imported page draws its colour and opacity. A change on it can animate ${legal}.`
+    }
+    return `A change cannot animate "${path}" of ${nameOf(slide, item.target)}: it animates only ${legal}. To set "${path}" on every click, use objects.update.`
   }
   return null
 }

@@ -1,6 +1,6 @@
 import { clipDef, CLIPS, type ClipDef, type MotionLib } from './clips'
 import { boundsOf } from './geometry'
-import { appearsOn, clickEnds, drawnByPage, isVisibleAt, leavesOn, objectOpacity, targetsOf } from './motion'
+import { ANIMATABLE, appearsOn, clickEnds, drawnByPage, isVisibleAt, leavesOn, objectOpacity, targetsOf } from './motion'
 import type { ClipUse, Component, Deck, ModuleDef, ModulePart, ModuleUse, Slide } from './schema'
 import { drivesOf, triggerEnds, triggersOf } from './triggers'
 
@@ -364,6 +364,8 @@ export function moduleDefProblem(def: ModuleDef, lib: ModuleLib): string | null 
     if (!clip) return `${where} plays "${part.clip}", which is not a clip.`
     if (clip.importOnly) return `${where} plays an imported deck's own styles, which a module cannot use.`
     if (part.set && clip.kind !== 'change') return `${where} has values to set, which only a change clip takes.`
+    const bad = Object.keys(part.set ?? {}).find((p) => !ANIMATABLE.includes(p))
+    if (bad) return `${where} sets "${bad}", which a change cannot animate. A change animates only ${ANIMATABLE.map((p) => `"${p}"`).join(', ')}.`
     if (part.when) {
       const k = knob(part.when.knob)
       if (!k || k.type !== 'choice') return `${where} depends on "${part.when.knob}", which is not a choice knob of the module.`
