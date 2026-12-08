@@ -1,6 +1,7 @@
 import { clipKind } from './clips'
 import { animatablePaths, clipLabel, drawnByPage, findObject, PAGE_OWNED } from './motion'
 import { sameValue } from './paths'
+import { setLimitProblem } from './limits'
 import { moduleDef } from './modules'
 import type { ClipUse, Component, Deck, Slide } from './schema'
 import { motionClashes, ownerClashes, triggersOf, type MotionClash } from './triggers'
@@ -121,14 +122,14 @@ export function newSetProblem(before: Deck, after: Deck): string | null {
     if (was === slide) continue
     const wasItems = was ? itemsById(was) : new Map<string, ClipUse>()
     for (const item of itemsById(slide).values()) {
-      const bad = badSetPath(slide, item, wasItems.get(item.id))
+      const bad = badSetPath(slide, item, wasItems.get(item.id), after.canvas)
       if (bad) return `${bad} ${partOfModule(slide, item, after) ?? ''}`.trim()
     }
   }
   return null
 }
 
-function badSetPath(slide: Slide, item: ClipUse, before: ClipUse | undefined): string | null {
+function badSetPath(slide: Slide, item: ClipUse, before: ClipUse | undefined, canvas: Deck['canvas']): string | null {
   if (!item.set || item.use !== undefined) return null
   if (item.clip === 'change' && Object.keys(item.set).length === 0) {
     return before?.set && Object.keys(before.set).length === 0 ? null : 'A change needs at least one value to set, such as { "layout.x": 900 }.'
@@ -145,7 +146,7 @@ function badSetPath(slide: Slide, item: ClipUse, before: ClipUse | undefined): s
     }
     return `A change cannot animate "${path}" of ${nameOf(slide, item.target)}: it animates only ${legal}. To set "${path}" on every click, use objects.update.`
   }
-  return null
+  return setLimitProblem(nameOf(slide, item.target), item.set, before?.set, canvas)
 }
 
 /** M10: commands that change one animation by id refuse an item made by a module. */
