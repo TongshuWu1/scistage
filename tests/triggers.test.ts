@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runCommand, runCommandInTrigger } from '@core/commands'
-import { stateAt } from '@core/motion'
+import { clickEnds, stateAt } from '@core/motion'
 import { parseDeck, SCHEMA_VERSION, serializeDeck, type Deck, type Slide } from '@core/schema'
 import { clickables, dropEmptyClickTriggers, dropTriggerOrphans, isEmptyClickTrigger, enteringByTrigger, LOOP_REFUSED, motionClashes, stateWithTrigger, triggerEnds, triggerProblem } from '@core/triggers'
 import { checkSlide } from '../src/mcp/check'
@@ -280,10 +280,10 @@ describe('motion clashes (C3.2)', () => {
     const d = deckWith({ beats: [{ id: 'c1', items: [move('m1', 0, 300)] }, { id: 'c2', items: [move('m2', 0, 600)] }] })
     expect(motionClashes(slideOf(d), d)).toEqual([])
   })
-  it('two change items on one object clash even when they set different properties: each runs the whole click', () => {
+  it('two change items on one object that set different properties are fine: each moves only its own set', () => {
     const colour = { id: 'col', target: 'card', clip: 'change', at: 1000, ms: 500, set: { 'props.fill': '#00ff00' } }
     const d = deckWith({ beats: [{ id: 'c1', items: [move('m1', 0, 300), colour] }] })
-    expect(motionClashes(slideOf(d), d)).toEqual([{ where: 'click 1', target: 'card', properties: ['left', 'fill'], items: ['m1', 'col'] }])
+    expect(motionClashes(slideOf(d), d)).toEqual([])
   })
   it('in a trigger too', () => {
     const d = deckWith({ triggers: [{ id: 't', on: { open: true }, items: [{ id: 'p1', target: 'card', clip: 'pulse', at: 0 }, { id: 'p2', target: 'card', clip: 'pulse', at: 2000 }] }] })
@@ -295,6 +295,27 @@ describe('motion clashes (C3.2)', () => {
     const p = checkSlide(d, slideOf(d)).filter((x) => x.kind === 'motionClash')
     expect(p.map((x) => [x.id, x.advice ?? false])).toEqual([['card', false]])
     expect(p[0]!.message).toMatch(/^On click 1, two animations \(m1 and .+\) change the position and opacity of the rect shape; only the second plays, from where the click starts\. To change it in several stretches, use one change clip with keys/)
+  })
+})
+
+// Spec A4, decisions after the builder's review (2): a click's change plays only its own set, as in a trigger.
+describe('clickEnds: a change moves what it sets', () => {
+  it('two changes of one object on one click: each goes from before the click to its own set', () => {
+    const d = deckWith({ beats: [{ id: 'c1', items: [{ id: 'mv', target: 'card', clip: 'change', at: 0, set: { 'layout.x': 300 } }, { id: 'col', target: 'card', clip: 'change', at: 500, set: { 'props.fill': '#00ff00' } }] }] })
+    const s = slideOf(d)
+    const [mv, col] = s.beats[0]!.items
+    const a = clickEnds(s, 1, mv!)
+    const b = clickEnds(s, 1, col!)
+    expect([a.from?.type === 'shape' && a.from.layout.x, a.to?.type === 'shape' && a.to.layout.x, a.to?.type === 'shape' && a.to.props.fill]).toEqual([100, 300, '#112233'])
+    expect([b.to?.type === 'shape' && b.to.layout.x, b.to?.type === 'shape' && b.to.props.fill]).toEqual([100, '#00ff00'])
+    // What the slide looks like after the click is unchanged: both sets, in list order.
+    const after = stateAt(s, 1).find((c) => c.id === 'card')
+    expect([after?.type === 'shape' && after.layout.x, after?.type === 'shape' && after.props.fill]).toEqual([300, '#00ff00'])
+  })
+  it('an object that comes in on the click plays from nothing to how it is after', () => {
+    const d = deckWith()
+    const s = slideOf(d)
+    expect(clickEnds(s, 1, s.beats[0]!.items[0]!)).toEqual({ from: null, to: stateAt(s, 1).find((c) => c.id === 'late') })
   })
 })
 

@@ -143,6 +143,24 @@ export function objectAt(slide: Slide, id: string, s: number): Component | null 
 }
 
 /**
+ * What an item of click `step` plays from and to: the object before the click (null when it is not on the slide
+ * then) and after it (null when it is not on the slide after). A change plays only its own set from there, as in a
+ * trigger (spec A4, decisions after the builder's review, 2): two changes of one object on one click each move what
+ * they set, not the whole click's difference.
+ */
+export function clickEnds(slide: Slide, step: number, item: ClipUse): { from: Component | null; to: Component | null } {
+  const from = isVisibleAt(slide, item.target, step - 1) ? objectAt(slide, item.target, step - 1) : null
+  const after = isVisibleAt(slide, item.target, step) ? objectAt(slide, item.target, step) : null
+  return { from, to: from && after ? (changedBy(from, item) ?? after) : after }
+}
+
+/** A change item's own set applied to the object as it was before (null when the item is not a change with a set). */
+export function changedBy(before: Component, item: ClipUse): Component | null {
+  if (kindOf(item) !== 'change' || item.clip === 'classes' || !item.set) return null
+  return Object.entries(item.set).reduce<Component>((o, [p, v]) => setPath(o, p, v) ?? o, before)
+}
+
+/**
  * The slide as the editor shows it while click s is selected: every object as it is after that click,
  * with its whole text, including the objects that are not on the slide then (the editor draws those as ghosts).
  */

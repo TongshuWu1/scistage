@@ -1,6 +1,6 @@
 import { clipDef, type MotionLib } from '@core/clips'
 import { boundsOf } from '@core/geometry'
-import { isVisibleAt, itemLength, keyframesFor, objectAt, paragraphEnter, type Anim } from '@core/motion'
+import { clickEnds, isVisibleAt, itemLength, keyframesFor, objectAt, paragraphEnter, type Anim } from '@core/motion'
 import { triggerEnds } from '@core/triggers'
 import type { ClipUse, Component } from '@core/schema'
 import { lineParts, shapePath } from '../components/Shapes'
@@ -505,11 +505,7 @@ function playItems(stage: HTMLElement, items: ClipUse[], o: PlayOptions): Run {
  * animations are over (`atOnce`: it had none). Returns what is playing: to end it, or to hold it at a moment.
  */
 export function playClick(stage: HTMLElement, slide: Slide, step: number, theme: Theme, lib: MotionLib, onLeft: (id: string, atOnce: boolean) => void, pageRoot?: ParentNode): Playing {
-  const ends = (item: ClipUse): { from: Component | null; to: Component | null } => ({
-    from: isVisibleAt(slide, item.target, step - 1) ? objectAt(slide, item.target, step - 1) : null,
-    to: isVisibleAt(slide, item.target, step) ? objectAt(slide, item.target, step) : null
-  })
-  return playItems(stage, slide.beats[step - 1]?.items ?? [], { theme, lib, pageRoot, ends, hold: false, onLeft, paragraphs: { slide, step } })
+  return playItems(stage, slide.beats[step - 1]?.items ?? [], { theme, lib, pageRoot, ends: (item) => clickEnds(slide, step, item), hold: false, onLeft, paragraphs: { slide, step } })
 }
 
 /**

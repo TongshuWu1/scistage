@@ -1,5 +1,5 @@
 import { clipDef, clipKind, type ClipKind, type MotionLib } from './clips'
-import { ANIMATABLE, appearsOn, changedPaths, drawnByPage, findObject, freeMotionId, isVisibleAt, keyframesFor, leavesOn, objectAt, PAGE_OWNED, parentOf, targetsOf, viewAt } from './motion'
+import { ANIMATABLE, appearsOn, changedPaths, clickEnds, drawnByPage, findObject, freeMotionId, isVisibleAt, keyframesFor, leavesOn, objectAt, PAGE_OWNED, parentOf, targetsOf, viewAt } from './motion'
 import { getPath, setPath } from './paths'
 import type { ClickTrigger, ClipUse, Component, OpenTrigger, Slide, Trigger } from './schema'
 
@@ -293,7 +293,7 @@ export function motionClashes(slide: Slide, lib: MotionLib): MotionClash[] {
       }
     }
   }
-  slide.beats.forEach((b, i) => look(`click ${i + 1}`, b.items, (item) => ({ from: objectAt(slide, item.target, i), to: objectAt(slide, item.target, i + 1) })))
+  slide.beats.forEach((b, i) => look(`click ${i + 1}`, b.items, (item) => clickEnds(slide, i + 1, item)))
   for (const t of triggersOf(slide)) look(isOpen(t) ? 'when the slide opens' : `when ${t.on.click} is clicked`, t.items, (item) => triggerEnds(slide, 0, item))
   return out
 }
