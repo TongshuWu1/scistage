@@ -7,12 +7,12 @@ import { getPath, pathProblem, setPath } from './paths'
 import { allIds, ClipUse, Component, CustomClip, Deck, ModuleDef, normalizeRotation, SLIDE_LAYOUTS, type ClickTrigger, type ModuleUse, type OpenTrigger, type Slide, type Trigger } from './schema'
 import { bezierOf, clipDef, clipKind, type MotionLib, type TrackProp, type Value } from './clips'
 import { clipNameTaken, clipProblem, customClip, newClip, usesInWords, usesOfClip, usesOfEase, withKey, withoutKey } from './clipEdit'
-import { appearsOn, changeLanes, findObject, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
+import { ANIMATABLE, appearsOn, changeLanes, findObject, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
 import { BUILTIN_MODULES, expandUse, removedUses, type RemovedUse, freeUseId, knobValueProblem, moduleDef, moduleDefProblem, placeItems, settleUses, usesOf, usesOfModule, type AnyModule } from './modules'
-import { addedProblem, moduleItemRefusal } from './rules'
+import { addedProblem, moduleItemRefusal, newSetProblem } from './rules'
 import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, recordTriggerEdits, triggerEnds, triggerProblem, triggersOf, viewWithTrigger, withTrigger } from './triggers'
 
 /**
@@ -102,7 +102,9 @@ function turnHeld(slide: Slide, old: ClipUse, item: ClipUse, click: number): Cli
 const MOTION_HELP =
   'A slide plays in clicks. Each click has a list of animations ("items"); an item plays one clip on one object. ' +
   'Clips: appear, fade-in, fly-in, zoom-in, wipe-in, draw (the object is hidden until that click); disappear, fade-out, fly-out, zoom-out (it is gone from that click on); ' +
-  'change (from that click on the object has the values in "set", such as { "layout.x": 900, "props.fill": "theme:accent3" }, and moves or recolours to them); ' +
+  'change (from that click on the object has the values in "set", such as { "layout.x": 900, "props.fill": "theme:accent3" }, and moves or recolours to them; "set" takes only ' +
+  ANIMATABLE.map((p) => `"${p}"`).join(', ') +
+  ' ("props.points" on a line only), and on an object of an imported HTML slide not its colour or opacity; set anything else with objects.update); ' +
   'pulse, flash-color, spin, shake (it draws attention and ends as it began). ' +
   'Example, "on click 2 the robot flies in from the left": motion.add { slideId, click: 2, item: { target: "robot", clip: "fly-in", params: { direction: "left" } } }. ' +
   'An object appears at most once and leaves at most once, and only top-level objects of a slide (a group counts as one) can be animated. ' +
@@ -1349,7 +1351,7 @@ export function runCommand(deck: Deck, id: string, params: unknown): CommandOutc
     const next = settled(deck, out.deck)
     const problem = deckProblem(next)
     if (problem) return { ok: false, error: /^(motion|beats|triggers|clips|eases)\./.test(id) ? problem : `${id} would break the presentation (${problem}), so nothing was changed.` }
-    const added = addedProblem(deck, next)
+    const added = addedProblem(deck, next) ?? (/^(motion|triggers)\./.test(id) ? newSetProblem(deck, next) : null)
     if (added) return { ok: false, error: added }
     const removed = removedUses(deck, next)
     return { ok: true, deck: next, result: out.result, title: def.title, ...(removed.length > 0 ? { removedUses: removed } : {}) }

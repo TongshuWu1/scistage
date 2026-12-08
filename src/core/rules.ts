@@ -1,5 +1,6 @@
 import { clipKind } from './clips'
-import { clipLabel, findObject } from './motion'
+import { animatablePaths, clipLabel, drawnByPage, findObject, PAGE_OWNED } from './motion'
+import { sameValue } from './paths'
 import { moduleDef } from './modules'
 import type { ClipUse, Component, Deck, Slide } from './schema'
 import { motionClashes, ownerClashes, triggersOf, type MotionClash } from './triggers'
@@ -102,6 +103,47 @@ export function addedProblem(before: Deck, after: Deck): string | null {
       const both = `The ${plainList(props)} of ${nameOf(slide, k.target)} would be animated both when the slide opens (${label(k.items[0])}) and on ${click} (${label(k.items[1])}).`
       return `${both} ${module(k.items) ?? 'A property is animated by the slide\'s opening or by its clicks, not both: keep one.'}`
     }
+  }
+  return null
+}
+
+/**
+ * What is wrong with the "set" of the changes a motion.… or triggers.… command adds or edits, or null: a change that
+ * sets nothing, or a path a change cannot animate on its object (animatablePaths: anything else would jump or do
+ * nothing). Only those commands carry a person's or Claude's new wish for a change; commands that copy what the deck
+ * already holds (Duplicate slide, paste) are not checked, and neither is a value an item already had, so an older
+ * item keeps playing, moving and going. Runs beside addedProblem, for those commands only.
+ */
+export function newSetProblem(before: Deck, after: Deck): string | null {
+  const old = new Map(before.slides.map((s) => [s.id, s]))
+  for (const slide of after.slides) {
+    const was = old.get(slide.id)
+    if (was === slide) continue
+    const wasItems = was ? itemsById(was) : new Map<string, ClipUse>()
+    for (const item of itemsById(slide).values()) {
+      const bad = badSetPath(slide, item, wasItems.get(item.id))
+      if (bad) return `${bad} ${partOfModule(slide, item, after) ?? ''}`.trim()
+    }
+  }
+  return null
+}
+
+function badSetPath(slide: Slide, item: ClipUse, before: ClipUse | undefined): string | null {
+  if (!item.set || item.use !== undefined) return null
+  if (item.clip === 'change' && Object.keys(item.set).length === 0) {
+    return before?.set && Object.keys(before.set).length === 0 ? null : 'A change needs at least one value to set, such as { "layout.x": 900 }.'
+  }
+  const c = findObject(slide.components, item.target)
+  if (!c) return null
+  const can = animatablePaths(c)
+  for (const [path, value] of Object.entries(item.set)) {
+    if (can.includes(path)) continue
+    if (before?.set && path in before.set && sameValue(before.set[path], value)) continue
+    const legal = can.map((p) => `"${p}"`).join(', ')
+    if (drawnByPage(c) && PAGE_OWNED.includes(path)) {
+      return `A change cannot animate "${path}" of ${nameOf(slide, item.target)}: the imported page draws its colour and opacity. A change on it can animate ${legal}.`
+    }
+    return `A change cannot animate "${path}" of ${nameOf(slide, item.target)}: it animates only ${legal}. To set "${path}" on every click, use objects.update.`
   }
   return null
 }
