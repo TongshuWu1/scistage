@@ -1,4 +1,4 @@
-import { clipDef, type MotionLib } from './clips'
+import { clipDef, CLIPS, type ClipDef, type MotionLib } from './clips'
 import { boundsOf } from './geometry'
 import { appearsOn, clickEnds, drawnByPage, isVisibleAt, leavesOn, objectOpacity, targetsOf } from './motion'
 import type { ClipUse, Component, Deck, ModuleDef, ModulePart, ModuleUse, Slide } from './schema'
@@ -98,9 +98,32 @@ export function moduleDef(id: string, lib: Pick<Deck, 'moduleDefs'>): AnyModule 
 /** The uses of a slide. */
 export const usesOf = (slide: Slide): ModuleUse[] => slide.uses ?? []
 
-/** A knob's value in a use: what the use says, else the module's default. */
-export function knobOf(def: AnyModule, use: ModuleUse, name: string): number | string | boolean | undefined {
-  return use.knobs[name] ?? def.knobs.find((k) => k.name === name)?.default
+type Knob = AnyModule['knobs'][number]
+type KnobValue = number | string | boolean
+
+/** Why a value does not fit a knob, in plain words, or null. */
+export function knobValueProblem(k: Knob, v: unknown): string | null {
+  if (k.type === 'number') {
+    if (typeof v !== 'number' || !Number.isFinite(v)) return `${k.label} takes a number.`
+    if ((k.min !== undefined && v < k.min) || (k.max !== undefined && v > k.max)) return `${k.label} goes from ${k.min ?? '-∞'} to ${k.max ?? '∞'}.`
+    return null
+  }
+  if (k.type === 'choice') {
+    const values = (k.choices ?? []).map((c) => c.value)
+    return typeof v === 'string' && values.includes(v) ? null : `${k.label} is one of ${values.map((x) => `"${x}"`).join(', ')}.`
+  }
+  return typeof v === 'string' && v.trim() !== '' ? null : `${k.label} takes a colour.`
+}
+
+/**
+ * A knob's value in a use: what the use says, else the module's default. A value that no longer fits the knob
+ * (its module was changed: a choice that is gone, a number out of range) gives the default too (spec A4 M4).
+ */
+export function knobOf(def: AnyModule, use: ModuleUse, name: string): KnobValue | undefined {
+  const k = def.knobs.find((x) => x.name === name)
+  if (!k) return undefined
+  const v = use.knobs[name]
+  return v !== undefined && knobValueProblem(k, v) === null ? v : k.default
 }
 
 /** The click a use's items are on (1 = the first), 0 for a trigger (judged as when the slide opens), null when its holder is gone. */
@@ -222,7 +245,7 @@ export function itemsOfUse(slide: Slide, useId: string): ClipUse[] {
 }
 
 /** Put a use's items in its holder: where its first old item was, else at the end. Its old items anywhere are dropped. */
-function placeItems(slide: Slide, use: ModuleUse, items: ClipUse[]): Slide {
+export function placeItems(slide: Slide, use: ModuleUse, items: ClipUse[]): Slide {
   const put = (list: ClipUse[]): ClipUse[] => {
     const at = list.findIndex((i) => i.use === use.id)
     const rest = list.filter((i) => i.use !== use.id)
@@ -260,7 +283,9 @@ export function settleUses(slide: Slide, lib: ModuleLib): Slide {
     const def = moduleDef(use.module, lib)
     if (!def || clickOfUse(slide, use) === null) continue
     const slots = Object.fromEntries(Object.entries(use.slots).map(([name, ids]) => [name, ids.filter((id) => targets.has(id))]))
-    if (def.slots.some((s) => !s.optional && (slots[s.name]?.length ?? 0) === 0)) continue
+    // A required slot whose last object is gone ends the use (M3). One the use never filled (the module gained it
+    // after the use was made) does not: the use keeps working without it (M4).
+    if (def.slots.some((s) => !s.optional && (use.slots[s.name]?.length ?? 0) > 0 && (slots[s.name]?.length ?? 0) === 0)) continue
     kept.push(same(slots, use.slots) ? use : { ...use, slots })
   }
   // Items tagged with a use that is no longer there go too.
@@ -279,11 +304,16 @@ export function settleUses(slide: Slide, lib: ModuleLib): Slide {
   const order = [...kept].sort((a, b) => (clickOfUse(out, a) ?? 0) - (clickOfUse(out, b) ?? 0))
   for (const use of order) {
     const items = expandUse(moduleDef(use.module, lib)!, use, out, lib)
+    // A use with nothing left to animate is no use (an Unfocus whose Focus is gone): it goes, with its items.
+    if (items.length === 0) {
+      out = placeItems({ ...out, uses: usesOf(out).filter((u) => u.id !== use.id) }, use, [])
+      continue
+    }
     if (same(items, itemsOfUse(out, use.id))) continue
     out = placeItems(out, use, items)
   }
   // A slide that never had uses keeps no empty list (its file stays as it was).
-  if (kept.length === 0 && slide.uses === undefined) {
+  if (usesOf(out).length === 0 && slide.uses === undefined) {
     const { uses: _gone, ...rest } = out
     out = rest
   }
@@ -296,4 +326,94 @@ export function useMismatches(slide: Slide, lib: ModuleLib): ModuleUse[] {
     const def = moduleDef(use.module, lib)
     return !def || !same(expandUse(def, use, slide, lib), itemsOfUse(slide, use.id))
   })
+}
+
+/** Every use of a module in the deck, with its slide. */
+export function usesOfModule(deck: Pick<Deck, 'slides'>, moduleId: string): { slideId: string; use: ModuleUse }[] {
+  return deck.slides.flatMap((s) => usesOf(s).filter((u) => u.module === moduleId).map((use) => ({ slideId: s.id, use })))
+}
+
+/** A new use id on a slide: u-<module>-<n>. */
+export function freeUseId(slide: Slide, moduleId: string): string {
+  let n = 1
+  while (usesOf(slide).some((u) => u.id === `u-${moduleId}-${n}`)) n++
+  return `u-${moduleId}-${n}`
+}
+
+const SPECIAL = new Set([OTHERS, FOCUSED])
+
+/** What is wrong with a module of the deck's own, in plain words, or null (spec A4 2.1). Built-ins are not checked here. */
+export function moduleDefProblem(def: ModuleDef, lib: ModuleLib): string | null {
+  const slotNames = def.slots.map((s) => s.name)
+  if (new Set(slotNames).size !== slotNames.length) return 'Two slots have the same name.'
+  const bad = slotNames.find((n) => n.startsWith('$'))
+  if (bad) return `A slot's name cannot start with "$" ("${bad}"): $others and $focused are given by SciStage.`
+  const knobNames = def.knobs.map((k) => k.name)
+  if (new Set(knobNames).size !== knobNames.length) return 'Two knobs have the same name.'
+  for (const k of def.knobs) {
+    if (k.type === 'choice' && (k.choices ?? []).length === 0) return `The knob "${k.name}" is a choice with no choices.`
+    const why = knobValueProblem(k, k.default)
+    if (why) return `The default of the knob "${k.name}" does not fit it: ${why}`
+  }
+  const knob = (name: string): Knob | undefined => def.knobs.find((k) => k.name === name)
+  const refs = (v: unknown): string[] => (isKnobRef(v) ? [v.$knob] : isStored(v) && isKnobRef(v.percent) ? [v.percent.$knob] : [])
+  for (const [i, part] of def.parts.entries()) {
+    const where = `Part ${i + 1}`
+    if (!SPECIAL.has(part.slot) && !slotNames.includes(part.slot)) return `${where} names the slot "${part.slot}", which the module does not have.`
+    const clip = clipDef(part.clip, lib)
+    if (!clip) return `${where} plays "${part.clip}", which is not a clip.`
+    if (clip.importOnly) return `${where} plays an imported deck's own styles, which a module cannot use.`
+    if (part.set && clip.kind !== 'change') return `${where} has values to set, which only a change clip takes.`
+    if (part.when) {
+      const k = knob(part.when.knob)
+      if (!k || k.type !== 'choice') return `${where} depends on "${part.when.knob}", which is not a choice knob of the module.`
+      if (!(k.choices ?? []).some((c) => c.value === part.when!.is)) return `${where} depends on "${part.when.knob}" being "${part.when.is}", which is not one of its choices.`
+    }
+    const named = [...refs(part.ms), ...Object.values(part.params ?? {}).flatMap(refs), ...Object.values(part.set ?? {}).flatMap(refs)]
+    const missing = named.find((n) => !knob(n))
+    if (missing) return `${where} uses the knob "${missing}", which the module does not have.`
+  }
+  if (def.start.kind === 'clicked') {
+    const start = def.start
+    const slot = def.slots.find((s) => s.name === start.slot)
+    if (!slot) return `It starts when "${start.slot}" is clicked, but the module has no such slot.`
+    if (slot.many || slot.optional) return `It starts when "${slot.label}" is clicked, so that slot holds exactly one object (not many, not optional).`
+  }
+  return null
+}
+
+const KIND_WORDS: Record<ClipDef['kind'], string> = { enter: 'brings an object in', exit: 'takes an object away', change: 'changes an object to the values in "set"', emphasis: 'draws attention to an object and ends as it began' }
+
+/** An example run_commands entry: what get_blocks shows for each block, with <placeholders> for the ids. */
+type Example = { id: string; params: Record<string, unknown> }
+
+/**
+ * The catalog Claude reads (spec A4 section 7, get_blocks): every effect and every module, built-in and the deck's
+ * own, each with what it needs and one example call. Placeholders: "<slide id>", "<object id>", "<slot> object id".
+ */
+export function blocksOf(deck: Pick<Deck, 'clips' | 'moduleDefs'>): { effects: unknown[]; modules: unknown[] } {
+  const effects = [...CLIPS, ...(deck.clips as readonly ClipDef[])]
+    .filter((c) => !c.importOnly)
+    .map((c) => {
+      const example: Example = { id: 'motion.add', params: { slideId: '<slide id>', click: 'new', item: { target: '<object id>', clip: c.id, ...(c.kind === 'change' ? { set: { 'layout.x': 900 } } : {}) } } }
+      return { id: c.id, name: c.name, kind: c.kind, does: KIND_WORDS[c.kind], ms: c.ms, ...(c.params.length > 0 ? { knobs: c.params } : {}), ...(c.custom ? { own: true } : {}), example }
+    })
+  const modules = [...BUILTIN_MODULES, ...(deck.moduleDefs ?? [])].map((m) => {
+    const slots = Object.fromEntries(m.slots.filter((s) => !s.optional).map((s) => [s.name, [`<${s.name} object id>`]]))
+    const knobs = Object.fromEntries(m.knobs.map((k) => [k.name, k.default]))
+    const params: Record<string, unknown> = { slideId: '<slide id>', module: m.id, slots, knobs, ...(m.start.kind === 'step' ? { click: 'new' } : {}) }
+    return {
+      id: m.id,
+      name: m.name,
+      description: m.description,
+      category: m.category,
+      start: m.start,
+      slots: m.slots,
+      knobs: m.knobs,
+      ...('custom' in m ? { own: true } : {}),
+      example: { id: 'modules.apply', params } satisfies Example,
+      ...(m.id === 'unfocus' ? { note: 'Needs a Focus on an earlier click of the same slide.' } : {})
+    }
+  })
+  return { effects, modules }
 }

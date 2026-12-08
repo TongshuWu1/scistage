@@ -190,7 +190,7 @@ export function checkSlide(deck: Deck, slide: Slide, overflowIds: readonly strin
   // shows up in a file changed by something else.
   for (const use of useMismatches(slide, deck)) {
     const def = moduleDef(use.module, deck)
-    out.push({ id: use.id, kind: 'useMismatch', message: def ? `The animations of ${def.name} (${use.id}) differ from its settings. Changing any of its settings writes them again.` : `${use.id} uses a module "${use.module}" that this presentation does not have.` })
+    out.push({ id: use.id, kind: 'useMismatch', message: def ? `The animations of ${def.name} (${use.id}) differ from its settings. Changing any of its settings writes them again; modules.unlink keeps them as they are, as plain animations.` : `${use.id} uses a module "${use.module}" that this presentation does not have.` })
   }
   return out
 }

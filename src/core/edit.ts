@@ -251,7 +251,9 @@ export function duplicateSlide(deck: Deck, index: number): { deck: Deck; index: 
     components,
     // The clicks and triggers come along and animate the copies. Their own ids need to be different only within a slide.
     beats: source.beats.map((b) => ({ ...b, items: items(b.items) })),
-    ...(source.triggers ? { triggers: source.triggers.map((t) => ({ ...t, ...('click' in t.on ? { on: { click: to(t.on.click) } } : {}), items: items(t.items) }) as Trigger) } : {})
+    ...(source.triggers ? { triggers: source.triggers.map((t) => ({ ...t, ...('click' in t.on ? { on: { click: to(t.on.click) } } : {}), items: items(t.items) }) as Trigger) } : {}),
+    // Animation modules fill their slots with the copies (their items are then written again for them).
+    ...(source.uses ? { uses: source.uses.map((u) => ({ ...u, slots: Object.fromEntries(Object.entries(u.slots).map(([k, list]) => [k, list.map(to)])) })) } : {})
   }
   const slides = [...deck.slides]
   slides.splice(index + 1, 0, copy)

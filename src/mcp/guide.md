@@ -110,6 +110,15 @@ Example: an arrow that keeps pulsing while the slide is open, and a card that re
 ]
 ```
 
+## Animation modules
+A **module** is a few animations that belong together, with **slots** for objects and **knobs**. Prefer a module where one fits, then plain effects; never write animation code. `get_blocks` lists every module and effect with one example `run_commands` entry each (replace the `<placeholders>`).
+- **Reveal** (`reveal`): clicking `clicked` in the show brings in `shows` (and takes away `hides`); the next click takes them back. Knobs `effect` (fade, wipe, zoom), `direction`, `duration`.
+- **Focus** (`focus`): on a click, everything else on the slide dims to `dim` % so `this` stands out. It stays until another Focus or an **Unfocus** (`unfocus`) on a later click. Locked objects, the title, backgrounds and objects coming or going on that click are not dimmed.
+- `modules.apply { slideId, module, slots, knobs?, click? }` → `{ useId, itemIds }`. Change a use with `modules.setKnobs { slideId, use, knobs }` and `modules.setSlots { slideId, use, slots }`; `modules.remove { slideId, use }` takes its animations away; `modules.unlink { slideId, use }` keeps them as plain ones.
+- `get_slide` lists uses under `uses`. Their animations carry `use`: change them only through the module (motion.* and triggers.* refuse them).
+- One property of an object has one animation per click or trigger, and is animated by the slide's opening or by its clicks, not both: a command that breaks this is refused with both animations named.
+- A module of the presentation's own: `modules.define { def }`, `modules.updateDef { id, patch }` (every use follows), `modules.copyDef { module }` (built-in ones cannot change: copy first), `modules.deleteDef { id, unlink? }`.
+
 ## Presentations imported from HTML
 A presentation imported from an HTML deck keeps the deck's own HTML and CSS, so it looks exactly as it did in the browser. SciStage does not check whether the person changed a slide's own element (`root`) or the deck stylesheet since you read them, so read them again (get_slide, get_styles) right before you change them. Its objects differ in two ways:
 - **HTML identity.** An object may carry `html: { tag, classes, id, attrs, style }`: the element it came from. The deck's stylesheet styles it through its tag and classes, so `props` alone don't say how it looks; `html.style` holds inline overrides (CSS property names, such as `"font-size": "48px"`). Objects SciStage made have no `html`.
