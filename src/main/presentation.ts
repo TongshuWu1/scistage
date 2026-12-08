@@ -1,9 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import log from 'electron-log/main'
 import { execFile } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { parseDeck, serializeDeck, type Deck } from '../core/schema'
 import { blankDeck, sampleDeck } from '../core/sample'
+import { describeFileError, fileErrorSentence } from '../core/fileErrors'
 import { deckAssets } from '../core/exportHtml'
 import {
   autoVersionName,
@@ -30,7 +32,8 @@ import {
   type WriteResult
 } from '../core/library'
 import { resetAssets, useProjectAssets } from './assets'
-import { atomicWrite, copyPresentation, setupHomeLibrary } from './homeLibrary'
+import { atomicWrite, copyPresentation, plainFailure, setupHomeLibrary } from './homeLibrary'
+import { writeNewFlushed } from './atomicWrite'
 import {
   addAuto,
   addManual,
@@ -69,6 +72,8 @@ interface Presentation {
   openedText: string | null
   /** When the last automatic version was made. */
   autoAt: number
+  /** How many writes in a row have failed. The log gets one line when such a streak starts and one when it ends. */
+  failed: number
 }
 
 /** Holds the title a folder still has to be renamed to, when Windows refused the rename. */
@@ -223,7 +228,7 @@ export function setupPresentations(o: {
       file = autoVersionName(now, n)
       if (!(await exists(join(dir, file)))) break
     }
-    await fs.writeFile(join(dir, file), text, { encoding: 'utf8', flag: 'wx' })
+    await writeNewFlushed(join(dir, file), text)
     const thinned = thin(addAuto(index, now.toISOString(), file, reason), now)
     index = thinned.index
     for (const f of thinned.remove) {
@@ -240,18 +245,37 @@ export function setupPresentations(o: {
     const dir = versionsDir(p)
     await fs.mkdir(dir, { recursive: true })
     const added = addManual(await loadIndex(p), new Date().toISOString(), opts)
-    await atomicWrite(join(dir, added.entry.file), text)
+    await atomicWrite(join(dir, added.entry.file), text, { flush: true })
     await saveIndex(p, added.index)
     drawVersionThumb(p, added.entry.file, text)
     return added.entry
   }
 
+  /**
+   * A write did not happen, for a reason that is not the person's choice. The log gets one line when a streak of
+   * such failures starts, with what the system said, and one when it ends (noteSaved): not one per retry.
+   */
+  function noteFailed(p: Presentation, detail: string): void {
+    if (p.failed++ === 0) log.error(`Saving the presentation failed: ${detail}`)
+  }
+  function noteSaved(p: Presentation): void {
+    if (p.failed > 0) log.info(`Saving the presentation works again, after ${p.failed} failed ${p.failed === 1 ? 'try' : 'tries'}`)
+    p.failed = 0
+  }
+
   /** Write the working copy. Shared by autosave, Save version and Restore. */
   async function writeDeck(p: Presentation, deck: Deck): Promise<WriteResult> {
+    const r = await writeDeckNow(p, deck)
+    if (r.ok) noteSaved(p)
+    else if (r.reason === 'error') noteFailed(p, r.detail ?? r.error)
+    return r
+  }
+
+  async function writeDeckNow(p: Presentation, deck: Deck): Promise<WriteResult> {
     if (p.readOnly) return { ok: false, reason: 'readonly', error: 'This presentation is read-only here.' }
     const text = serializeDeck(deck)
     try {
-      if (!(await exists(p.dir))) return { ok: false, reason: 'error', error: `The folder of this presentation is gone: ${p.dir}` }
+      if (!(await exists(p.dir))) return { ok: false, reason: 'error', error: fileErrorSentence('ENOENT', 'write'), detail: `The folder of this presentation is gone: ${p.dir}` }
       const now = await stampOf(p.file)
       // A deleted file with its folder still there is simply written again.
       if (now && changedOutside(p.stamp, now) && (await fs.readFile(p.file, 'utf8')) !== p.text) return { ok: false, reason: 'outside', error: 'This presentation was changed outside SciStage.' }
@@ -267,7 +291,7 @@ export function setupPresentations(o: {
         const before = parseDeck(p.text)
         if (before.ok && hasContent(before.deck)) await keepAutoVersion(p, p.text, 'before everything was removed').catch(() => undefined)
       }
-      await atomicWrite(p.file, text)
+      await atomicWrite(p.file, text, { flush: true })
       p.stamp = await stampOf(p.file)
       p.text = text
       p.title = deck.title
@@ -276,7 +300,7 @@ export function setupPresentations(o: {
       if (Date.now() - p.autoAt > AUTO_EVERY_MS) await keepAutoVersion(p, text, 'editing').catch(() => undefined)
       return { ok: true }
     } catch (err) {
-      return { ok: false, reason: 'error', error: (err as Error).message }
+      return { ok: false, reason: 'error', ...describeFileError(err, 'write') }
     }
   }
 
@@ -380,7 +404,7 @@ export function setupPresentations(o: {
     try {
       text = await fs.readFile(file, 'utf8')
     } catch (err) {
-      return { ok: false, error: `Could not open the presentation: ${(err as Error).message}` }
+      return { ok: false, error: plainFailure('Could not open the presentation', err, 'read', basename(file)) }
     }
     const parsed = parseDeck(text)
     if (!parsed.ok) return { ok: false, error: parsed.error }
@@ -392,7 +416,7 @@ export function setupPresentations(o: {
       try {
         const name = uniqueName(safeFileName(basename(dir)), (await fs.readdir(dir)).filter((n) => extname(n).toLowerCase() === DECK_EXT).map((n) => basename(n, extname(n))))
         const target = join(dir, name + DECK_EXT)
-        await atomicWrite(target, text)
+        await atomicWrite(target, text, { flush: true })
         await fs.rename(file, `${file}.old`)
         file = target
         migrated = true
@@ -421,7 +445,7 @@ export function setupPresentations(o: {
       }
     }
 
-    const p: Presentation = { dir, file, readOnly, stamp: await stampOf(file), text, title: parsed.deck.title, syncedTitle: parsed.deck.title, thumbDirty: false, thumbAt: 0, thumbJob: null, openedText: readOnly ? null : text, autoAt: Date.now() }
+    const p: Presentation = { dir, file, readOnly, stamp: await stampOf(file), text, title: parsed.deck.title, syncedTitle: parsed.deck.title, thumbDirty: false, thumbAt: 0, thumbJob: null, openedText: readOnly ? null : text, autoAt: Date.now(), failed: 0 }
     p.thumbDirty = !readOnly && !(await exists(join(metaDir(dir), 'thumb.png')))
     // A rename that Windows refused last time is done now, before anything in the folder is in use.
     if (!readOnly && (await fs.readFile(join(metaDir(dir), RENAME_NOTE), 'utf8').catch(() => null)) === p.title) await matchName(p, p.title)
@@ -450,7 +474,7 @@ export function setupPresentations(o: {
     const file = join(dir, name + DECK_EXT)
     // The title keeps what a file name cannot hold (a ':' from Claude's create_presentation); only a number added to
     // tell it from another presentation ("Untitled 2") goes into the title too.
-    await atomicWrite(file, serializeDeck({ ...deck, title: name === want ? deck.title.trim().slice(0, 80) || name : name }))
+    await atomicWrite(file, serializeDeck({ ...deck, title: name === want ? deck.title.trim().slice(0, 80) || name : name }), { flush: true })
     return file
   }
 
@@ -458,7 +482,7 @@ export function setupPresentations(o: {
     try {
       return await openPath(await makeFolder(outer, deck))
     } catch (err) {
-      return { ok: false, error: `Could not make a new presentation in ${outer}: ${(err as Error).message}` }
+      return { ok: false, error: plainFailure('Could not make a new presentation', err) }
     }
   }
 
@@ -526,7 +550,12 @@ export function setupPresentations(o: {
       if (!p || typeof deckJson !== 'string') return { ok: false, reason: 'error', error: 'No presentation is open.' }
       // Re-validate in the trusted process: never write something we could not open again.
       const parsed = parseDeck(deckJson)
-      if (!parsed.ok) return { ok: false, reason: 'error', error: parsed.error }
+      if (!parsed.ok) {
+        // Not a problem of the disk: the page sent something that would not open again. The person gets the plain
+        // sentence; what was wrong with it is for Details and the log.
+        noteFailed(p, parsed.error)
+        return { ok: false, reason: 'error', error: fileErrorSentence('', 'write'), detail: parsed.error }
+      }
       return writeDeck(p, parsed.deck)
     })
   )
@@ -568,7 +597,7 @@ export function setupPresentations(o: {
         const entry = await keepManualVersion(p, p.text)
         return { ok: true, n: entry.n, file: entry.file, unchanged: false }
       } catch (err) {
-        return { ok: false, error: `Could not save the version: ${(err as Error).message}` }
+        return { ok: false, error: plainFailure('Could not save the version', err) }
       }
     })
   )
@@ -626,7 +655,7 @@ export function setupPresentations(o: {
         const made = await keepManualVersion(p, p.text, entry.kind === 'manual' ? { restoredFrom: entry.n } : { description: 'Restored from an automatic version' })
         return { ok: true, deck: parsed.deck, n: made.n }
       } catch (err) {
-        return { ok: false, error: `Could not restore: ${(err as Error).message}` }
+        return { ok: false, error: plainFailure('Could not restore the version', err) }
       }
     })
   )
@@ -653,7 +682,7 @@ export function setupPresentations(o: {
         offered.add(copy.file)
         return { ok: true, path: copy.file, name: copy.name }
       } catch (err) {
-        return { ok: false, error: `Could not save it: ${(err as Error).message}` }
+        return { ok: false, error: plainFailure('Could not save it', err) }
       }
     })
   })
@@ -684,14 +713,14 @@ export function setupPresentations(o: {
         p.openedText = null
         if (theirs !== null) await keepAutoVersion(p, theirs, 'changed outside SciStage')
         const text = serializeDeck(mine.deck)
-        await atomicWrite(p.file, text)
+        await atomicWrite(p.file, text, { flush: true })
         p.stamp = await stampOf(p.file)
         p.text = text
         p.title = mine.deck.title
         p.thumbDirty = true
         return { ok: true, deck: null }
       } catch (err) {
-        return { ok: false, error: (err as Error).message }
+        return { ok: false, error: plainFailure('Could not write the presentation', err) }
       }
     })
   )
@@ -742,7 +771,7 @@ export function setupPresentations(o: {
         offered.add(copy.file)
         return { ok: true, path: copy.file, name: copy.name }
       } catch (err) {
-        return { ok: false, error: `Could not save the copy: ${(err as Error).message}` }
+        return { ok: false, error: plainFailure('Could not save the copy', err) }
       }
     })
   })

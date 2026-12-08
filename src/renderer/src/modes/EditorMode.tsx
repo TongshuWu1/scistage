@@ -101,8 +101,8 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     deleteSelected, doRedo, doUndo, draw, editStep, editingId, editingSeed, entered, execute, ghostIds, groupSelected, hideGhosts, hist,
     holdRing, hoverClick, hoverHand, index, insert, insertSlide, items, leaveTo, mediaActions, menu, miniOn, missing, missingBar,
     missingSet, pasteAny, peekIds, pickClick, pickTool, playClickNow, pres, preview, previewId, propsCtx, realSlide, relink, reorder,
-    reportMissing, resolveOutside, restoreVersion, saveCopy, saveState, saveVersionAsNew, scope, scopePath, sectionAsk, selectAll, selected,
-    selectedIds, selectedItems, setCroppingId, setDockDot, setDockOpen, setDockTab, setEditingId, setEditingSeed, setEnteredGroupId,
+    reportMissing, resolveOutside, restoreVersion, saveCopy, saveState, saveStuck, saveVersionAsNew, scope, scopePath, sectionAsk, selectAll, selected,
+    selectedIds, selectedItems, setAsk, setCroppingId, setDockDot, setDockOpen, setDockTab, setEditingId, setEditingSeed, setEnteredGroupId,
     setFlag, setHoverHand, setLayout, setMenu, setMissingBar, setPreviewId, setSectionAsk, setSelectedId, setSelectedIds, setShowPage,
     setSkinOpen, setStageBusy, setUndoNote, setUpdate, showMissing, showTrigger, shownOpen, skinOpen, slide, slideDelete, slideDuplicate, slideMove,
     setStatus, stageBusy, startEdit, status, toast, toggleHidden, undoNote, toggleLock, tool, trigView, triggerGhostIds, ungroupSelected, update, version, wheel,
@@ -481,6 +481,19 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
           }
         >
           This presentation was changed outside SciStage.
+        </Banner>
+      )}
+      {saveStuck && saveState === 'failed' && !pres?.readOnly && (
+        <Banner
+          tone="warning"
+          actions={
+            <>
+              <Button onClick={() => saveCopy('ask')}>Save a copy…</Button>
+              <Button onClick={() => setAsk({ kind: 'notSaved' })}>Details</Button>
+            </>
+          }
+        >
+          SciStage cannot save this presentation. Your work is kept while the app stays open, and SciStage keeps trying.
         </Banner>
       )}
       {pres?.readOnly && (

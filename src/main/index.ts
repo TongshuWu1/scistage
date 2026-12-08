@@ -1,7 +1,8 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, shell, type MenuItemConstructorOptions } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
+import { fileErrorCode, fileErrorSentence } from '../core/fileErrors'
 import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, extensionForMime, filePathsFromUriList, kindOf } from '../core/assets'
 import {
   assetFile,
@@ -524,14 +525,19 @@ function buildMenu(): void {
 type AssetResult = { ok: true; assets: ImportedAsset[] } | { ok: false; error: string } | { ok: false; canceled: true }
 
 async function importAll(paths: string[]): Promise<AssetResult> {
-  try {
-    const assets: ImportedAsset[] = []
-    for (const p of paths) assets.push(await importFile(p))
-    return { ok: true, assets }
-  } catch (err) {
-    log.warn(`Import failed: ${(err as Error).message}`)
-    return { ok: false, error: (err as Error).message }
+  const assets: ImportedAsset[] = []
+  for (const p of paths) {
+    try {
+      assets.push(await importFile(p))
+    } catch (err) {
+      log.warn(`Import failed: ${(err as Error).message}`)
+      // What the file system said is put in plain words, without the path (W9.2). The app's own refusals
+      // ("… is not a supported image or video") have no error code and are shown as they are.
+      const code = fileErrorCode(err)
+      return { ok: false, error: code ? fileErrorSentence(code, 'read', basename(p)) : (err as Error).message }
+    }
   }
+  return { ok: true, assets }
 }
 
 /** Insert > Image… / Video…: the user picks files in a native dialog. */
