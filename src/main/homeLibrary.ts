@@ -1,7 +1,10 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import log from 'electron-log/main'
 import { promises as fs } from 'node:fs'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { parseDeck, serializeDeck, type Deck } from '../core/schema'
+import { describeFileError, type FileDoing } from '../core/fileErrors'
+import { atomicWrite } from './atomicWrite'
 import { deckAssets } from '../core/exportHtml'
 import { latestManual, milestones, parseIndex } from '../core/versions'
 import {
@@ -30,16 +33,13 @@ export const ownsFolder = (file: string): boolean => sameName(basename(dirname(f
 /** What stands for the presentation on disk: its folder, or only the file when it sits in a folder of another name. */
 const unitOf = (file: string): string => (ownsFolder(file) ? dirname(file) : file)
 
-/** Write to a temp file, then rename, so a crash mid-save never leaves a half-written file. */
-export async function atomicWrite(file: string, data: string | Uint8Array): Promise<void> {
-  const tmp = `${file}.tmp-${process.pid}`
-  try {
-    await fs.writeFile(tmp, data)
-    await fs.rename(tmp, file)
-  } catch (err) {
-    await fs.rm(tmp, { force: true }).catch(() => undefined)
-    throw err
-  }
+export { atomicWrite }
+
+/** "<what>. <plain sentence>" for the person (W9.2); what the system said word for word goes to the log. */
+export function plainFailure(what: string, err: unknown, doing: FileDoing = 'write', name?: string): string {
+  const d = describeFileError(err, doing, name)
+  log.warn(`${what}: ${d.detail}`)
+  return `${what}. ${d.error}`
 }
 
 /**
@@ -58,7 +58,7 @@ export async function copyPresentation(deck: Deck, assetsFrom: string, outer: st
   }
   const file = join(dir, name + DECK_EXT)
   // The deck's own title when the folder could take it as it is, apart from what a file name cannot hold (a ':').
-  await atomicWrite(file, serializeDeck({ ...deck, title: safeFileName(deck.title) === name ? deck.title.trim().slice(0, 80) || name : name }))
+  await atomicWrite(file, serializeDeck({ ...deck, title: safeFileName(deck.title) === name ? deck.title.trim().slice(0, 80) || name : name }), { flush: true })
   return { file, name }
 }
 
@@ -136,7 +136,7 @@ export function setupHomeLibrary(ctx: LibraryContext): void {
   }
 
   const busy = (file: string): HomeResult | null => (ctx.openFile() && sameName(ctx.openFile()!, file) ? { ok: false, error: 'Close this presentation first.' } : null)
-  const fail = (what: string, err: unknown): HomeResult => ({ ok: false, error: `${what}: ${(err as Error).message}` })
+  const fail = (what: string, err: unknown): HomeResult => ({ ok: false, error: plainFailure(what, err) })
 
   const ops: { [K in keyof HomeOps]: (...args: unknown[]) => ReturnType<HomeOps[K]> } = {
     tree: () => tree(lib(), 0),
@@ -236,7 +236,7 @@ export function setupHomeLibrary(ctx: LibraryContext): void {
         }
         // The title inside the file follows, so the name is the same everywhere.
         const parsed = parseDeck(await fs.readFile(next, 'utf8'))
-        if (parsed.ok) await atomicWrite(next, serializeDeck({ ...parsed.deck, title: name.replace(/\s+/g, ' ').trim() }))
+        if (parsed.ok) await atomicWrite(next, serializeDeck({ ...parsed.deck, title: name.replace(/\s+/g, ' ').trim() }), { flush: true })
         await ctx.setRecent(moveRecent(await ctx.loadRecent(), file, next, basename(next, extname(next))))
         return { ok: true, path: next }
       } catch (err) {

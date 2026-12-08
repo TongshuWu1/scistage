@@ -1,8 +1,10 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, shell, type MenuItemConstructorOptions } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
+import { fileErrorCode, fileErrorSentence } from '../core/fileErrors'
 import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, extensionForMime, filePathsFromUriList, kindOf } from '../core/assets'
+import { isExternalLink } from '../core/links'
 import {
   assetFile,
   cleanupTempAssets,
@@ -19,6 +21,7 @@ import { setupPresenting } from './present'
 import { setupHtmlExport } from './exportHtml'
 import { setupPrintExport } from './exportPrint'
 import { setupAppearance } from './appearance'
+import { UI_SIZES } from '../core/appearance'
 import { deckArg } from '../core/library'
 import { setupPresentations } from './presentation'
 import { setupMcp } from './mcp'
@@ -247,7 +250,10 @@ function createWindow(): BrowserWindow {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       sandbox: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // View > Interface size. Only this window: the unseen windows (thumbnails, PDF and PNG export, print) and the
+      // slide show windows load the same page but keep 100 % (e2e/uisize checks that exports come out the same).
+      zoomFactor: appearance?.uiSize() ?? 1
     }
   })
   if (b.maximized) win.maximize()
@@ -265,7 +271,7 @@ function createWindow(): BrowserWindow {
   // Block navigation away from the app and open external links in the system browser.
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) void shell.openExternal(url)
+    if (isExternalLink(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
 
@@ -479,6 +485,18 @@ function buildMenu(): void {
             act(item.checked ? 'miniToolbarOn' : 'miniToolbarOff')()
           }
         },
+        {
+          label: 'Interface Size',
+          submenu: UI_SIZES.map((f) => ({
+            label: `${Math.round(f * 100)}%`,
+            type: 'radio' as const,
+            checked: (appearance?.uiSize() ?? 1) === f,
+            click: () => {
+              appearance?.setUiSize(f)
+              mainWindow?.webContents.setZoomFactor(f)
+            }
+          }))
+        },
         { type: 'separator' },
         { role: 'togglefullscreen' },
         ...(app.isPackaged ? [] : ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[]))
@@ -508,14 +526,19 @@ function buildMenu(): void {
 type AssetResult = { ok: true; assets: ImportedAsset[] } | { ok: false; error: string } | { ok: false; canceled: true }
 
 async function importAll(paths: string[]): Promise<AssetResult> {
-  try {
-    const assets: ImportedAsset[] = []
-    for (const p of paths) assets.push(await importFile(p))
-    return { ok: true, assets }
-  } catch (err) {
-    log.warn(`Import failed: ${(err as Error).message}`)
-    return { ok: false, error: (err as Error).message }
+  const assets: ImportedAsset[] = []
+  for (const p of paths) {
+    try {
+      assets.push(await importFile(p))
+    } catch (err) {
+      log.warn(`Import failed: ${(err as Error).message}`)
+      // What the file system said is put in plain words, without the path (W9.2). The app's own refusals
+      // ("… is not a supported image or video") have no error code and are shown as they are.
+      const code = fileErrorCode(err)
+      return { ok: false, error: code ? fileErrorSentence(code, 'read', basename(p)) : (err as Error).message }
+    }
   }
+  return { ok: true, assets }
 }
 
 /** Insert > Image… / Video…: the user picks files in a native dialog. */

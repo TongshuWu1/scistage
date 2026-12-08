@@ -196,7 +196,7 @@ export function checkSlide(deck: Deck, slide: Slide, overflowIds: readonly strin
 }
 
 /** A CSS property the way a person says it. */
-const PLAIN_PROPERTY: Record<string, string> = { left: 'position', top: 'position', translate: 'position', width: 'size', height: 'size', scale: 'scale', rotate: 'rotation', opacity: 'opacity', filter: 'opacity', fill: 'fill colour', color: 'text colour' }
+const PLAIN_PROPERTY: Record<string, string> = { left: 'position', top: 'position', translate: 'position', width: 'size', height: 'size', scale: 'scale', rotate: 'rotation', opacity: 'opacity', filter: 'opacity', fill: 'fill color', color: 'text color' }
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 

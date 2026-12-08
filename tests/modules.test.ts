@@ -7,21 +7,21 @@ import { ClipUse, Deck, MODULES_FORMAT, ModuleDef, ModuleUse, parseDeck, SCHEMA_
 const format10 = readFileSync(join(__dirname, 'fixtures', 'format10.scistage'), 'utf8')
 
 describe('format 11 (spec A4: animation modules)', () => {
-  it('is the current format', () => {
-    expect(SCHEMA_VERSION).toBe(MODULES_FORMAT)
+  it('is at or below the current format', () => {
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(MODULES_FORMAT)
   })
   it('a format 10 deck opens with its animations exactly as they were, and gains no uses', () => {
     const raw = JSON.parse(format10) as { schemaVersion: number; slides: unknown[]; clips: unknown[] }
     expect(raw.schemaVersion).toBe(10)
     const r = parseDeck(format10)
     if (!r.ok) throw new Error(r.error)
-    expect(r.deck.schemaVersion).toBe(11)
+    expect(r.deck.schemaVersion).toBe(SCHEMA_VERSION)
     expect(r.deck.slides).toEqual(raw.slides)
     expect(r.deck.clips).toEqual(raw.clips)
     expect(r.deck.moduleDefs).toBeUndefined()
     expect(r.deck.slides.some((s) => s.uses !== undefined)).toBe(false)
     // Saved again, only the format number differs.
-    expect(JSON.parse(serializeDeck(r.deck))).toEqual({ ...raw, schemaVersion: 11 })
+    expect(JSON.parse(serializeDeck(r.deck))).toEqual({ ...raw, schemaVersion: SCHEMA_VERSION })
   })
   it('an item may name the use that made it; a slide its uses; the deck its own modules', () => {
     const r = parseDeck(format10)
@@ -52,9 +52,10 @@ describe('format 11 (spec A4: animation modules)', () => {
     if (!back.ok) throw new Error(back.error)
     expect(back.deck).toEqual(deck)
   })
-  it('an older SciStage format number is not enough to open a deck with uses: the file says 11', () => {
-    const r = parseDeck(JSON.stringify({ ...JSON.parse(format10), schemaVersion: 12 }))
-    expect(r).toEqual({ ok: false, error: 'This presentation was made with a newer SciStage (format 12). Update SciStage to open it.' })
+  it('a deck from a newer SciStage is refused, with the number it says', () => {
+    const next = SCHEMA_VERSION + 1
+    const r = parseDeck(JSON.stringify({ ...JSON.parse(format10), schemaVersion: next }))
+    expect(r).toEqual({ ok: false, error: `This presentation was made with a newer SciStage (format ${next}). Update SciStage to open it.` })
   })
   it('refuses malformed modules and uses', () => {
     const def = { id: 'm-x', name: 'X', category: 'enter', slots: [], start: { kind: 'step' }, parts: [{ slot: '$others', clip: 'fade-in' }], custom: true }

@@ -697,11 +697,7 @@ export function Home(props: {
         </Dialog>
       )}
 
-      {toast && (
-        <Toasts>
-          <Toast>{toast}</Toast>
-        </Toasts>
-      )}
+      <Toasts>{toast && <Toast>{toast}</Toast>}</Toasts>
     </div>
   )
 }

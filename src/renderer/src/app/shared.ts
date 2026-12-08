@@ -9,6 +9,48 @@ export const isTextField = (el: Element | null): boolean =>
   (el instanceof HTMLInputElement && !['checkbox', 'color', 'button'].includes(el.type)) ||
   (el instanceof HTMLElement && el.isContentEditable)
 
+/** Anything that takes keys of its own: Space and Enter press it, letters type into it. */
+const CONTROL = 'button, input, select, textarea, a[href], summary, [contenteditable="true"], [role=button], [role=switch], [role=checkbox], [role=radio], [role=tab], [role=menuitem], [role=option], [role=slider], [role=spinbutton], [role=combobox], [role=textbox]'
+
+/**
+ * Whether keys that act on the selection itself (typing starts a shape's text, Enter or F2 opens a text box) may act:
+ * only when the focus is on the slide area or on nothing (the page body), never on a control such as a switch or
+ * button in Properties, which then gets its own Space and Enter (W11).
+ */
+export const keysReachSelection = (el: Element | null): boolean =>
+  !el || el === document.body || el === document.documentElement || (el.closest('main.canvas') !== null && el.closest(CONTROL) === null)
+
+/**
+ * A mouse press on a control in Properties that is not for typing (a button, switch, choice, or one that opens a menu;
+ * the colour swatch already does this itself) leaves the keyboard where it was, when that was the slide or the page:
+ * arrows, Delete and type-to-edit then still act on the object, as before W11. Menus close on Esc without letting it
+ * through. Text and number fields and lists take the focus as usual; so does the keyboard (W11).
+ */
+export function keepKeysOnPress(e: { button: number; target: EventTarget | null; preventDefault: () => void }): void {
+  const t = e.target
+  if (e.button !== 0 || !(t instanceof Element)) return
+  if (!t.closest('button, label, [role=switch], [role=radio], [role=checkbox], [role=tab], input[type=checkbox], input[type=radio]')) return
+  if (t.closest('input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable="true"]')) return
+  const before = document.activeElement
+  if (!keysReachSelection(before)) return
+  e.preventDefault()
+  // A label hands its click to its switch, which may take the focus: give it back once the click is done.
+  const at = performance.now()
+  window.addEventListener(
+    'click',
+    () =>
+      setTimeout(() => {
+        if (performance.now() - at > 1500) return
+        const now = document.activeElement
+        // Only a focus the control itself took is given back; a menu or popover the click opened keeps its own.
+        if (now === before || !(now instanceof HTMLElement) || isTextField(now) || !now.closest('.props')) return
+        if (before instanceof HTMLElement && before !== document.body && before.isConnected) before.focus({ preventScroll: true })
+        else now.blur()
+      }, 0),
+    { once: true, capture: true }
+  )
+}
+
 /** What the breadcrumb calls a group: its name, or "Group 2" for the id group-2. */
 export const groupLabel = (g: Component): string => g.name ?? (/^group-(\d+)$/.test(g.id) ? `Group ${g.id.slice(6)}` : 'Group')
 

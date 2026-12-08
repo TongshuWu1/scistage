@@ -85,7 +85,7 @@ export const sampleDeck: Deck = {
       components: [
         text('text-4', 'Equation of motion', 120, 80, 1680, 110, { role: 'title', fontSize: 60, heading: true }),
         // One line, sized by hand (its slot is 700 high): it stays put when the layout changes, as do the objects under it.
-        text('text-5', 'The system is modelled as a second-order mechanical system:', 120, 240, 1680, 70, { role: 'body' }),
+        text('text-5', 'The system is modeled as a second-order mechanical system:', 120, 240, 1680, 70, { role: 'body' }),
         {
           id: 'eq-1',
           type: 'latex',
@@ -95,7 +95,7 @@ export const sampleDeck: Deck = {
           hidden: false,
           props: { latex: 'M\\ddot{q} + C\\dot{q} + Kq = f', fontSize: 80, color: TEXT }
         },
-        text('text-6', '- **M, C, K**: mass, damping and stiffness matrices\n- **q**: generalised coordinates\n- **f**: applied force', 120, 640, 1680, 260)
+        text('text-6', '- **M, C, K**: mass, damping and stiffness matrices\n- **q**: generalized coordinates\n- **f**: applied force', 120, 640, 1680, 260)
       ],
       // The equation appears on the first click, what its letters mean on the second.
       beats: [
