@@ -104,9 +104,9 @@ declare global {
       trayChanges(n: number): void
       needPerson(): void
       reload(): void
-      exportHtml(deckJson: string, slides?: { id: string; markup: string; hashes?: Record<string, string> }[]): Promise<{ ok: true; path: string; kind: 'file' | 'folder'; bytes: number; missing: string[] } | Fail>
-      exportPdf(deckJson: string): Promise<{ ok: true; path: string; pages: number; bytes: number } | Fail>
-      exportPng(deckJson: string): Promise<{ ok: true; path: string; files: number } | Fail>
+      exportHtml(deckJson: string, slides?: { id: string; markup: string; hashes?: Record<string, string> }[]): Promise<{ ok: true; path: string; kind: 'file' | 'folder'; bytes: number; missing: string[]; notes: boolean } | Fail>
+      exportPdf(deckJson: string): Promise<{ ok: true; path: string; pages: number; bytes: number; missing: string[] } | Fail>
+      exportPng(deckJson: string): Promise<{ ok: true; path: string; files: number; missing: string[] } | Fail>
       printInfo(): Promise<{ deckJson: string; steps: PrintSteps; single: boolean; quick?: boolean } | null>
       printReady(index: number): void
       onPrintShow(cb: (index: number) => void): () => void

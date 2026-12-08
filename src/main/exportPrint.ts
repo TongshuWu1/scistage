@@ -1,5 +1,6 @@
 import { BrowserWindow, dialog, ipcMain, nativeImage, session, type Session, type WebContents } from 'electron'
 import { assetResponse } from './assets'
+import { exportFailure, findAssets } from './exportHtml'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { parseDeck, type Deck } from '../core/schema'
@@ -7,8 +8,9 @@ import { hasSteps, pageInches, pngName, printPages, safeFileName, type PrintStep
 import { maxStep } from '../core/steps'
 
 type Fail = { ok: false; error: string } | { ok: false; canceled: true }
-export type PdfResult = { ok: true; path: string; pages: number; bytes: number } | Fail
-export type PngResult = { ok: true; path: string; files: number } | Fail
+/** `missing`: pictures and videos that are not on disk; their place on the page shows a grey box (W14.4). */
+export type PdfResult = { ok: true; path: string; pages: number; bytes: number; missing: string[] } | Fail
+export type PngResult = { ok: true; path: string; files: number; missing: string[] } | Fail
 
 interface Job {
   deckJson: string
@@ -214,13 +216,15 @@ export function setupPrintExport(): PrintExport {
       const pages = printPages(deck, steps).length
       const data = await withPrintWindow(deck, deckJson, steps, false, async (win, ready) => {
         await ready(-1)
+        // The PDF's own title is the presentation's name, not the app's (W14.6): a reader shows it in its title bar or tab.
+        await win.webContents.executeJavaScript(`document.title = ${JSON.stringify(deck.title)}`, true)
         // printBackground: without it themes and slide backgrounds are left out.
         return win.webContents.printToPDF({ pageSize: pageInches(deck), margins: { top: 0, bottom: 0, left: 0, right: 0 }, printBackground: true, preferCSSPageSize: true })
       })
       await writeWhole(target, data)
-      return { ok: true, path: target, pages, bytes: data.length }
+      return { ok: true, path: target, pages, bytes: data.length, missing: (await findAssets(deck)).missing }
     } catch (err) {
-      return { ok: false, error: `Could not export the PDF: ${(err as Error).message}` }
+      return { ok: false, error: exportFailure('Could not export the PDF', err) }
     }
   })
 
@@ -262,9 +266,9 @@ export function setupPrintExport(): PrintExport {
           await writeWhole(join(dir, names[i]!), image.toPNG())
         }
       })
-      return { ok: true, path: dir, files: pages.length }
+      return { ok: true, path: dir, files: pages.length, missing: (await findAssets(deck)).missing }
     } catch (err) {
-      return { ok: false, error: `Could not export the pictures: ${(err as Error).message}` }
+      return { ok: false, error: exportFailure('Could not export the pictures', err) }
     }
   })
 

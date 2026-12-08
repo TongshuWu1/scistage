@@ -86,7 +86,8 @@ function Player({ deck }: { deck: Deck }): React.JSX.Element {
       if (e.ctrlKey || e.metaKey || e.altKey) return
       const k = e.key.toLowerCase()
       if (k === 'f') toggleFullscreen()
-      else if (k === 'n') setNotes((v) => !v)
+      // N follows the Speaker notes button: with the button switched off the page has no notes to show (W14.3).
+      else if (k === 'n' && deck.controls.buttons.notes) setNotes((v) => !v)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -112,7 +113,7 @@ function Player({ deck }: { deck: Deck }): React.JSX.Element {
   const above = c.style === 'bar' && c.position === 'bottom' ? 44 : c.style === 'line' && c.position === 'bottom' ? 4 : 0
   return (
     <div className="player" data-theme="dark" style={{ ['--sc-accent' as string]: resolveColor(c.color, deck.theme), ['--notes-bottom' as string]: `${above}px` }}>
-      <AudienceView deck={deck} state={state} send={send} digits={digits} countTitle="F full screen · N notes" player={{ notesOpen: notes, toggleNotes: () => setNotes((v) => !v), fullscreen, toggleFullscreen }}>
+      <AudienceView deck={deck} state={state} send={send} digits={digits} countTitle={deck.controls.buttons.notes ? 'F full screen · N notes' : 'F full screen'} player={{ notesOpen: notes, toggleNotes: () => setNotes((v) => !v), fullscreen, toggleFullscreen }}>
         {notes && (
           // A click in the notes is not a click on the slide.
           <div className="player-notes" data-notes onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>

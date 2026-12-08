@@ -36,11 +36,22 @@ export function useFileActions(c: VersionsCtx) {
       void window.scistage.exportHtml(serializeDeck(deck), slides).then((r) => {
         if (r.ok) {
           const size = r.bytes >= 1024 * 1024 ? `${(r.bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(r.bytes / 1024))} KB`
-          const lost = r.missing.length > 0 ? ` ${r.missing.length} missing picture or video file${r.missing.length > 1 ? 's were' : ' was'} left out.` : ''
-          setStatus({ kind: r.missing.length > 0 ? 'error' : 'info', text: `Exported ${r.kind === 'folder' ? 'a folder' : 'one file'} (${size}): ${r.path}.${lost}` })
-        } else setStatus('error' in r ? { kind: 'error', text: r.error } : null)
+          setStatus({ kind: r.missing.length > 0 ? 'error' : 'info', text: `Exported ${r.kind === 'folder' ? 'a folder' : 'one file'} (${size}): ${r.path}.${leftOut(r.missing)}` })
+          // Once per export (W14.3): the notes travel with the page, and whoever gets the file can read them.
+          if (r.notes) setToast('Speaker notes are included. Anyone with the file can read them.')
+        } else exportFailed(r)
       })
     }, 0)
+  }
+
+  /** The sentence every export adds when pictures or videos are not on disk (W14.4). */
+  const leftOut = (missing: string[]): string => (missing.length > 0 ? ` ${missing.length} missing picture or video file${missing.length > 1 ? 's were' : ' was'} left out.` : '')
+
+  /** A failed export says so twice (W14.5): the status line, and a danger note that does not go unseen. */
+  const exportFailed = (r: { ok: false; error: string } | { ok: false; canceled: true }): void => {
+    if (!('error' in r)) return setStatus(null)
+    setStatus({ kind: 'error', text: r.error })
+    setFailNote(r.error)
   }
 
   /** File > Export > PDF… and PNG Images…: the main process draws the slides in a window of its own. */
@@ -49,10 +60,9 @@ export function useFileActions(c: VersionsCtx) {
     setTimeout(() => {
       setStatus({ kind: 'info', text: 'Exporting…', lasting: true })
       const json = serializeDeck(live.current.deck)
-      const fail = (r: { ok: false; error: string } | { ok: false; canceled: true }): void => setStatus('error' in r ? { kind: 'error', text: r.error } : null)
-      if (kind === 'pdf')
-        void window.scistage.exportPdf(json).then((r) => (r.ok ? setStatus({ kind: 'info', text: `Exported a PDF with ${r.pages} page${r.pages === 1 ? '' : 's'}: ${r.path}.` }) : fail(r)))
-      else void window.scistage.exportPng(json).then((r) => (r.ok ? setStatus({ kind: 'info', text: `Exported ${r.files} picture${r.files === 1 ? '' : 's'} to ${r.path}.` }) : fail(r)))
+      const done = (text: string, missing: string[]): void => setStatus({ kind: missing.length > 0 ? 'error' : 'info', text: `${text}${leftOut(missing)}` })
+      if (kind === 'pdf') void window.scistage.exportPdf(json).then((r) => (r.ok ? done(`Exported a PDF with ${r.pages} page${r.pages === 1 ? '' : 's'}: ${r.path}.`, r.missing) : exportFailed(r)))
+      else void window.scistage.exportPng(json).then((r) => (r.ok ? done(`Exported ${r.files} picture${r.files === 1 ? '' : 's'} to ${r.path}.`, r.missing) : exportFailed(r)))
     }, 0)
   }
 
