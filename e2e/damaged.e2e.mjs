@@ -91,6 +91,19 @@ t.ok('half: the main button is the primary one and has the focus', await dialog.
 t.equal('half: no red bar on Home', await win.locator('.home .error, .home-error').count(), 0)
 t.ok('half: the technical line is folded away', !(await dialog.locator('.save-details code').isVisible()))
 await win.screenshot({ path: join(outputDir, 'damaged-dialog.png') })
+// With the keyboard alone: Tab reaches Details, Enter opens it, Space closes it.
+{
+  const at = () => win.evaluate(() => { const e = document.activeElement; return e ? (e.tagName === 'SUMMARY' ? 'Details' : e.textContent.trim()) : '' })
+  const walk = []
+  for (let i = 0; i < 4; i++) { walk.push(await at()); await win.keyboard.press('Tab') }
+  t.equal('keyboard: Tab walks the main button, Details, the other buttons, and round again', [...walk, await at()], ['Open that version', 'Details', 'Show in folder', 'Close', 'Open that version'])
+  await win.keyboard.press('Tab')
+  await win.keyboard.press('Enter')
+  t.ok('keyboard: Enter on Details opens it', (await at()) === 'Details' && (await dialog.locator('.save-details code').isVisible()))
+  await win.keyboard.press('Space')
+  t.ok('keyboard: Space closes it again', await until(async () => !(await dialog.locator('.save-details code').isVisible())))
+  t.ok('keyboard: the dialog is still open', await dialog.isVisible())
+}
 await dialog.locator('.save-details summary').click()
 t.match('half: the technical line is under Details', await dialog.locator('.save-details code').innerText(), /^Not valid JSON: /)
 await win.screenshot({ path: join(outputDir, 'damaged-dialog-details.png') })
