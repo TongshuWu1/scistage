@@ -2,7 +2,8 @@ import { useCallback, useEffect } from 'react'
 import { serializeDeck, type Component, type Layout } from '@core/schema'
 import { type SlideLayout } from '@core/layouts'
 import { findObject, itemLength } from '@core/motion'
-import { redo, undo } from '@core/history'
+import { redo, redoLabel, undo, undoLabel } from '@core/history'
+import { viewAfterStep } from '@core/undoView'
 import { boundsOf, setBounds, turn } from '@core/geometry'
 import type { AlignMode } from '@core/arrange'
 import { Component as ComponentSchema } from '@core/schema'
@@ -433,16 +434,38 @@ export function useEditActions(c: FileCtx) {
     else setFocusToken((t) => t + 1)
   }
 
-  const doUndo = (): void => {
-    setHist(undo)
+  /**
+   * The person's own Undo and Redo (W8): the editor follows the change. It goes to the slide that changed (unless the
+   * current one did, or none), keeps the current slide by id otherwise, selects what changed or came back, and the
+   * status bar says what was undone. Claude's undo and an undo inside an open text box do not come here.
+   */
+  const historyStep = (back: boolean): void => {
+    const before = c.hist
+    const next = back ? undo(before) : redo(before)
+    if (next === before) return
+    const label = back ? undoLabel(before) : redoLabel(before)
+    setHist(next)
     setEditingId(null)
     setCroppingId(null)
+    const v = viewAfterStep(before.present, next.present, realSlide.id, entered)
+    if (v) {
+      const i = next.present.slides.findIndex((s) => s.id === v.slideId)
+      if (v.jump) {
+        goToSlide(i)
+        // The list shows the slide it went to.
+        requestAnimationFrame(() => document.querySelector('.slides .thumb.active')?.scrollIntoView({ block: 'nearest' }))
+      } else {
+        setSlideIndex(i)
+        if (v.groupId !== entered) setEnteredGroupId(v.groupId)
+      }
+      if (v.select) setSelectedIds(v.select)
+    }
+    const text = `${back ? 'Undid' : 'Redid'}: ${label ?? 'the last change'}`
+    setStatus({ kind: 'info', text })
+    setTimeout(() => setStatus((st) => (st?.text === text ? null : st)), 4000)
   }
-  const doRedo = (): void => {
-    setHist(redo)
-    setEditingId(null)
-    setCroppingId(null)
-  }
+  const doUndo = (): void => historyStep(true)
+  const doRedo = (): void => historyStep(false)
 
   const slideDuplicate = (i: number): void => {
     const s = deck.slides[i]
