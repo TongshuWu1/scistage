@@ -336,6 +336,59 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
 ]
 `;
 
+exports[`what a click plays > every built-in clip, on a shape with a fill and an outline > pop-in 1`] = `
+[
+  {
+    "css": "scale",
+    "delay": 0,
+    "duration": 450,
+    "easing": "linear",
+    "iterations": 1,
+    "keyframes": [
+      {
+        "easing": "cubic-bezier(.4,0,.2,1)",
+        "offset": 0,
+        "value": 0.6,
+      },
+      {
+        "easing": "cubic-bezier(.4,0,.2,1)",
+        "offset": 0.7,
+        "value": 1.08,
+      },
+      {
+        "offset": 1,
+        "value": 1,
+      },
+    ],
+    "part": "box",
+  },
+  {
+    "css": "opacity",
+    "delay": 0,
+    "duration": 450,
+    "easing": "linear",
+    "iterations": 1,
+    "keyframes": [
+      {
+        "easing": "cubic-bezier(.4,0,.2,1)",
+        "offset": 0,
+        "value": 0,
+      },
+      {
+        "easing": "cubic-bezier(.4,0,.2,1)",
+        "offset": 0.4,
+        "value": 1,
+      },
+      {
+        "offset": 1,
+        "value": 1,
+      },
+    ],
+    "part": "box",
+  },
+]
+`;
+
 exports[`what a click plays > every built-in clip, on a shape with a fill and an outline > pulse 1`] = `
 [
   {
@@ -354,6 +407,49 @@ exports[`what a click plays > every built-in clip, on a shape with a fill and an
         "easing": "cubic-bezier(.4,0,.2,1)",
         "offset": 0.5,
         "value": 1.08,
+      },
+      {
+        "offset": 1,
+        "value": 1,
+      },
+    ],
+    "part": "box",
+  },
+]
+`;
+
+exports[`what a click plays > every built-in clip, on a shape with a fill and an outline > rise-in 1`] = `
+[
+  {
+    "css": "top",
+    "delay": 0,
+    "duration": 500,
+    "easing": "linear",
+    "iterations": 1,
+    "keyframes": [
+      {
+        "easing": "cubic-bezier(0,0,.2,1)",
+        "offset": 0,
+        "value": "140px",
+      },
+      {
+        "offset": 1,
+        "value": "100px",
+      },
+    ],
+    "part": "box",
+  },
+  {
+    "css": "opacity",
+    "delay": 0,
+    "duration": 500,
+    "easing": "linear",
+    "iterations": 1,
+    "keyframes": [
+      {
+        "easing": "cubic-bezier(0,0,.2,1)",
+        "offset": 0,
+        "value": 0,
       },
       {
         "offset": 1,
