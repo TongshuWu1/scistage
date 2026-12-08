@@ -246,6 +246,29 @@ t.equal('K3 setup: Delete in the slide list deleted the slide, the list has the 
 await undoBtn.click(); await wait(500)
 t.equal('K3: Undo in the note by mouse: the slide is back and the focus is still in the slide list', [await win.locator('.thumb').count(), await focusOn()], [3, 'thumb'])
 
+// ---------- J1 (audit on PR 94): a mouse click in Properties leaves the keys with the slide list
+const thumbAt = () => win.evaluate(() => [...document.querySelectorAll('.slides .thumb')].findIndex((x) => x.contains(document.activeElement)))
+await win.locator('.thumb').nth(0).click(); await wait(300)
+await win.mouse.click(...(await centre(win.locator('.props [role=tab]').first()))); await wait(300)
+t.equal('J1: slide list focused, a mouse click on a Properties tab: the slide list keeps the keys', await focusOn(), 'thumb')
+await win.keyboard.press('ArrowDown'); await wait(300)
+t.equal('J1: …and Down moves to the next slide in the list', await thumbAt(), 1)
+
+// ---------- J2: with the keyboard on a Properties control, Delete, arrows, Ctrl+D and Ctrl+G leave the selected object alone
+await stage.click({ position: { x: 5, y: 5 } }); await wait(200)
+await tabToEq()
+const eqNow = () => read().slides[1].components.find((c) => c.id === 'eq-1')
+const jx0 = eqNow().layout.x
+const jn0 = read().slides[1].components.length
+await win.locator('.props button:visible').first().focus(); await wait(100)
+for (const k of ['Delete', 'Backspace', 'ArrowRight', 'Shift+ArrowDown', 'Control+d', 'Control+g']) { await win.keyboard.press(k); await wait(150) }
+await wait(500)
+t.equal('J2: Delete, Backspace, arrows, Ctrl+D and Ctrl+G on a focused Properties button: the equation is untouched', [eqNow()?.layout.x, read().slides[1].components.length, await win.locator('main.canvas .comp[data-id="eq-1"]').count()], [jx0, jn0, 1])
+await win.locator('main.canvas .stage-outer').focus(); await tabToEq()
+await win.keyboard.press('ArrowRight'); await wait(400)
+t.ok('J2: from the slide, an arrow still moves it', await until(() => eqNow().layout.x === jx0 + 10), JSON.stringify([jx0, eqNow().layout.x]))
+await win.keyboard.press('Control+z'); await wait(300)
+
 t.equal('no errors in the console', s.errors, [])
 await s.close()
 t.finish()
