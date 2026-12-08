@@ -63,13 +63,14 @@ t.ok('an SVG without a size: added', await until(async () => (await images()) ==
 await insert('really-a-png.jpg')
 t.ok('a real picture under another picture ending: added (Chromium reads the contents)', await until(async () => (await images()) === images0 + 3))
 
-// ---------- several picked at once, one of them not a picture: none is placed, and the bad one is not kept
+// ---------- several picked at once, one of them not a picture: none is placed, and no copy made by that pick is kept
 const before = { images: await images(), assets: assets() }
 writeFileSync(join(pics, 'second.png'), Buffer.concat([real, Buffer.from('x')]))
 await insert('second.png', 'notes.png')
 t.ok('several: the one that is not a picture is named', await until(async () => (await s.status()) === 'notes.png is not a picture SciStage can read.'), await s.status())
 t.equal('several: nothing was placed', await images(), before.images)
 t.ok('several: the file that is not a picture was not kept', !assets().some((n) => n.includes('notes')), assets().join(', '))
+t.equal('several: the good file\'s copy was taken back too: assets/ is as before', assets().sort(), [...before.assets].sort())
 
 // ---------- the same bytes as a file already in the presentation are never taken away by a refusal
 // (A refused insert removes only the copy it made itself.)
@@ -77,6 +78,10 @@ t.ok('several: the file that is not a picture was not kept', !assets().some((n) 
   const kept = assets().find((n) => n.endsWith('good.png'))
   await insert('good.png')
   t.ok('same picture again: stored once', await until(async () => (await images()) === before.images + 1) && assets().filter((n) => n.endsWith('good.png')).length === 1 && existsSync(join(dir, 'assets', kept)))
+  // Picked again together with a file that is not a picture: refused, and the file already there is not taken away.
+  await insert('good.png', 'notes.png')
+  t.ok('a mixed pick with a picture already there: refused', await until(async () => (await s.status()) === 'notes.png is not a picture SciStage can read.'), await s.status())
+  t.ok('…and the picture already there stays', existsSync(join(dir, 'assets', kept)))
 }
 t.equal('no errors on the page', s.errors, [])
 await s.close()

@@ -111,6 +111,12 @@ export async function discardStored(src: string): Promise<void> {
   await fs.rm(file, { force: true }).catch(() => undefined)
 }
 
+/** An insert that went through: its files are the deck's now, never taken back by `discardStored`. */
+export function keepStored(src: string): void {
+  const file = assetFile(src)
+  if (file) justStored.delete(file)
+}
+
 /** Copy a file the user chose (dialog or drag-in) into the asset store. */
 export async function importFile(path: string): Promise<ImportedAsset> {
   return store(await hashFile(path), basename(path), (dest) => fs.copyFile(path, dest))

@@ -11,6 +11,7 @@ import {
   handleAssetProtocol,
   importBytes,
   discardStored,
+  keepStored,
   importFile,
   registerAssetScheme,
   type ImportedAsset
@@ -545,14 +546,19 @@ async function pictureDecodes(page: WebContents, src: string): Promise<boolean> 
 
 async function importAll(paths: string[], page: WebContents): Promise<AssetResult> {
   const assets: ImportedAsset[] = []
+  // A refused pick places nothing, so every copy it made is taken back, not only the bad one (audit of PR 103, V1).
+  // discardStored removes only files this insert wrote: one that was already in assets/ stays.
+  const refuse = async (error: string): Promise<AssetResult> => {
+    for (const a of assets) await discardStored(a.src)
+    return { ok: false, error }
+  }
   for (const p of paths) {
     try {
       const asset = await importFile(p)
       if (asset.kind === 'image' && !(await pictureDecodes(page, asset.src))) {
-        // Nothing is added: the copy just made is taken back, and what was picked with it is not placed either.
         await discardStored(asset.src)
         log.warn(`Import refused: ${basename(p)} does not decode as a picture`)
-        return { ok: false, error: `${basename(p)} is not a picture SciStage can read.` }
+        return refuse(`${basename(p)} is not a picture SciStage can read.`)
       }
       assets.push(asset)
     } catch (err) {
@@ -560,9 +566,10 @@ async function importAll(paths: string[], page: WebContents): Promise<AssetResul
       // What the file system said is put in plain words, without the path (W9.2). The app's own refusals
       // ("… is not a supported image or video") have no error code and are shown as they are.
       const code = fileErrorCode(err)
-      return { ok: false, error: code ? fileErrorSentence(code, 'read', basename(p)) : (err as Error).message }
+      return refuse(code ? fileErrorSentence(code, 'read', basename(p)) : (err as Error).message)
     }
   }
+  for (const a of assets) keepStored(a.src)
   return { ok: true, assets }
 }
 
