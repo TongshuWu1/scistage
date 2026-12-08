@@ -6,7 +6,9 @@
 @keyframes dock-in { from { opacity: 0; translate: 16px 0; } }
 .dock-grip { position: absolute; left: -3px; top: 0; bottom: 0; z-index: 5; width: 6px; cursor: ew-resize; }
 .dock-grip:hover, .dock-grip:active { background: color-mix(in srgb, var(--accent) 40%, transparent); }
-.dock-grip:focus-visible { outline: none; background: var(--accent-text); }
+/* The standard ring (UI audit K3), and 24 px to grab (K5): the grab area reaches 9 px either side of the drawn edge. */
+.dock-grip:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 0; background: var(--accent-text); }
+.dock-grip::before { content: ''; position: absolute; top: 0; bottom: 0; left: -9px; right: -9px; }
 .dock-head { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 var(--sp-1) 0 6px; border-bottom: 1px solid var(--border); }
 .dock-head button[role=tab] { position: relative; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); font: 600 12px var(--font-ui); letter-spacing: .01em; cursor: pointer; }
 .dock-head button[role=tab]:hover { color: var(--text); background: var(--bg-hover); }
@@ -23,7 +25,7 @@
 .props-header { flex: none; display: flex; align-items: center; gap: 10px; padding: var(--sp-3) var(--sp-2) 10px var(--sp-3); }
 .props-tile { flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--on-accent-soft); }
 .props-who { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
-.props-name { display: block; max-width: 100%; height: auto; min-height: 20px; margin-left: -4px; padding: 1px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--text); font: 600 13px/1.3 var(--font-ui); text-align: left; }
+.props-name { display: block; max-width: 100%; height: auto; min-height: 24px; margin-left: -4px; padding: 1px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--text); font: 600 13px/1.3 var(--font-ui); text-align: left; }
 button.props-name { cursor: text; }
 button.props-name:hover:not(:disabled) { background: var(--bg-sunken); border-color: var(--border-control); }
 .props-name.plain { cursor: default; }
@@ -123,6 +125,9 @@ select.prop-select option { font-style: normal; color: var(--text); background: 
 .prop-seg.actions button:hover:not(:disabled) { background: var(--bg-hover); }
 .prop-seg.actions button:active:not(:disabled) { background: var(--bg-active); }
 .prop-seg button[aria-checked=true], .prop-seg button[aria-pressed=true] { background: var(--bg-surface); color: var(--text); box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 16%, transparent); }
+/* 24 px to click (UI audit K5): a narrow button's click area reaches into the 2 px gap beside it. */
+.prop-seg.actions button { position: relative; }
+.prop-seg.actions button::before { content: ''; position: absolute; inset: 0 -1px; }
 .prop-seg button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 0; }
 .prop-seg button:disabled { color: var(--text-disabled); cursor: default; }
 /* A lone button (the proportions lock) takes only its own width. */
@@ -151,6 +156,8 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .prop-code:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 
 .prop-button { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; height: var(--h-control); padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); font: 500 12px var(--font-ui); cursor: pointer; transition: border-color var(--t-fast), background var(--t-fast); }
+/* In a column (Slide show > Custom…) the button keeps its height instead of shrinking to its text (UI audit K5). */
+.prop-free > .prop-button { flex: none; }
 .prop-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prop-button svg { flex: none; color: var(--text-muted); }
 .prop-button:hover:not(:disabled) { border-color: var(--border-control); }

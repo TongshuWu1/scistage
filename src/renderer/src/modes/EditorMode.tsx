@@ -462,11 +462,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
         <span>v{version}</span>
       </footer>
 
-      {toast && (
-        <Toasts>
-          <Toast>{toast}</Toast>
-        </Toasts>
-      )}
+      <Toasts>{toast && <Toast>{toast}</Toast>}</Toasts>
       {dialogs}
       {sheets}
       {aiDialogs}

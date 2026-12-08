@@ -290,6 +290,9 @@ export interface QuickItem {
  * above the list (Up from the first row reaches it). Closing is up to the caller: onClose is
  * called after a command ran, and on Escape.
  */
+/** What had the keyboard before each open menu, so a dialog opened from a menu item can give it back there. */
+const menuOpeners = new WeakMap<Element, HTMLElement>()
+
 export function Menu({ items, quick, footer, onClose, onBack, className, style, autoFocus = true, startAt = -1 }: { items: MenuItem[]; quick?: QuickItem[]; footer?: ReactNode; onClose: () => void; /** A submenu was left with the Left arrow or Escape. */ onBack?: () => void; className?: string; style?: React.CSSProperties; autoFocus?: boolean; startAt?: number }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState(startAt)
@@ -298,8 +301,20 @@ export function Menu({ items, quick, footer, onClose, onBack, className, style, 
   const [flip, setFlip] = useState(false)
   const sub = useRef<HTMLDivElement>(null)
   const anyIcon = items.some((i) => i.icon)
+  // What has the keyboard when the menu opens (read while rendering, before the menu takes it).
+  const [opener] = useState(() => (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null))
   useEffect(() => {
-    if (autoFocus) ref.current?.focus({ preventScroll: true })
+    if (!autoFocus) return
+    if (ref.current && opener && !onBack) menuOpeners.set(ref.current, opener)
+    ref.current?.focus({ preventScroll: true })
+    // A menu (not a submenu: its parent takes the keyboard back) gives the keyboard back to what opened it when it closes,
+    // unless the chosen item has put it somewhere else (a text field, a dialog).
+    return () => {
+      if (onBack || !opener?.isConnected) return
+      const now = document.activeElement
+      if (!now || now === document.body || !now.isConnected) opener.focus({ preventScroll: true })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoFocus])
   // A submenu opens to the right, or to the left when the window ends there.
   useLayoutEffect(() => {
@@ -467,15 +482,58 @@ export function ContextMenu({ x, y, items, quick, footer, onClose }: { x: number
 
 // ---------------------------------------------------------------- Dialog, toast, banner
 
+/** The controls Tab can reach inside `box`, in page order (disabled, hidden and tabindex=-1 ones left out). */
+function tabStops(box: HTMLElement): HTMLElement[] {
+  return [...box.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]')].filter(
+    (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && !el.closest('[inert], [hidden]') && el.getClientRects().length > 0
+  )
+}
+
+/**
+ * Where the keyboard goes when a dialog opens: the first text field (something to type in), else the main button
+ * (the last action), else the first control, else the dialog box itself. Switches and check boxes never take it, and
+ * nothing disabled does: focusing a disabled control does nothing, and the keyboard stayed on the page behind.
+ */
+function dialogStart(box: HTMLElement): HTMLElement {
+  const stops = tabStops(box)
+  const typing = stops.find((el) => (el instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'range', 'color', 'file'].includes(el.type)) || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)
+  const actions = stops.filter((el) => el.closest('.ui-dialog-actions'))
+  return typing ?? actions[actions.length - 1] ?? stops[0] ?? box
+}
+
 /** A question or a form in the middle of the window. Buttons go in `actions`, the main one last. Escape calls onClose. */
 export function Dialog({ title, children, actions, onClose, wide, className }: { title: string; children: ReactNode; actions: ReactNode; onClose: () => void; wide?: boolean; className?: string }): React.JSX.Element {
   const id = useId()
   const ref = useRef<HTMLDivElement>(null)
+  // What has the keyboard before the dialog, read while rendering: by the time an effect runs, a field with autoFocus
+  // inside the dialog has it already. Opened from a menu item, that is what had the keyboard before the menu.
+  const [before] = useState(() => {
+    const now = document.activeElement
+    if (now?.closest('.ui-menu')) {
+      for (let m = now.closest('.ui-menu'); m; m = m.parentElement?.closest('.ui-menu') ?? null) if (menuOpeners.has(m)) return menuOpeners.get(m)!
+      return null
+    }
+    return now instanceof HTMLElement && now !== document.body ? now : null
+  })
   useEffect(() => {
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const first = ref.current?.querySelector<HTMLElement>('.ui-dialog-actions button:last-child, input, select, textarea')
-    ;(first ?? ref.current)?.focus()
-    return () => before?.focus()
+    const box = ref.current
+    if (box && !box.contains(document.activeElement)) dialogStart(box).focus()
+    // If the focused control goes away (a button that hides itself, a row that closes), the keyboard would fall to the
+    // page behind, where Tab and Esc no longer reach the dialog: catch it and put it back on the dialog.
+    let check = 0
+    const out = (e: FocusEvent): void => {
+      if (e.relatedTarget) return
+      cancelAnimationFrame(check)
+      check = requestAnimationFrame(() => {
+        if (box && box.isConnected && (document.activeElement === document.body || document.activeElement === null)) box.focus()
+      })
+    }
+    box?.addEventListener('focusout', out)
+    return () => {
+      cancelAnimationFrame(check)
+      box?.removeEventListener('focusout', out)
+      if (before?.isConnected) before.focus()
+    }
   }, [])
   return createPortal(
     <div className="ui-scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -489,16 +547,17 @@ export function Dialog({ title, children, actions, onClose, wide, className }: {
         onKeyDown={(e) => {
           e.stopPropagation()
           if (e.key === 'Escape') onClose()
-          // Keep Tab inside the dialog.
-          if (e.key === 'Tab') {
-            const stops = [...(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)') ?? [])]
+          // Keep Tab inside the dialog, also when the dialog box itself has the keyboard.
+          if (e.key === 'Tab' && ref.current) {
+            const stops = tabStops(ref.current)
             const first = stops[0]
             const last = stops[stops.length - 1]
-            if (!first || !last) return
-            if (e.shiftKey && document.activeElement === first) {
+            if (!first || !last) return e.preventDefault()
+            const at = stops.indexOf(document.activeElement as HTMLElement)
+            if (e.shiftKey && at <= 0) {
               e.preventDefault()
               last.focus()
-            } else if (!e.shiftKey && document.activeElement === last) {
+            } else if (!e.shiftKey && (at === -1 || at === stops.length - 1)) {
               e.preventDefault()
               first.focus()
             }
@@ -518,17 +577,23 @@ export function Dialog({ title, children, actions, onClose, wide, className }: {
 
 export type Tone = 'info' | 'success' | 'warning' | 'danger'
 
-/** A short confirmation at the bottom left. Put toasts inside one <Toasts>. */
+/** A short confirmation at the bottom left. Put toasts inside one <Toasts>, which is the part screen readers read. */
 export function Toast({ tone = 'info', icon, children }: { tone?: Tone; icon?: ReactNode; children: ReactNode }): React.JSX.Element {
   return (
-    <div className={cx('ui-toast', tone)} role="status">
+    <div className={cx('ui-toast', tone)}>
       {icon}
       <span>{children}</span>
     </div>
   )
 }
 export function Toasts({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className="ui-toasts">{children}</div>
+  // Keep <Toasts> on the page and put or take away the toast inside it: a screen reader reads what is added to a
+  // status region that is already there, and often says nothing for one that appears with its text (UI audit K6).
+  return (
+    <div className="ui-toasts" role="status">
+      {children}
+    </div>
+  )
 }
 
 /** A bar under the toolbar for errors, updates and recovery. Buttons go in `actions`. */

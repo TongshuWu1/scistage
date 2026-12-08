@@ -54,6 +54,10 @@ export function TopBar({ c, workspace }: { c: AppCtx; workspace: Workspace }): R
       <div className="center" />
       <div className="right">
         <AiChip ai={ai} onActivity={() => setAiDialog('activity')} onSettings={() => setAiDialog('connect')} />
+        {/* Screen readers hear the save state change (UI audit K6); the chip below is what everyone else sees. */}
+        <span className="sr-only" role="status" data-save-live>
+          {pres?.readOnly ? 'Read-only' : saveState === 'failed' || saveState === 'outside' ? 'Not saved' : saveState === 'saving' ? 'Saving…' : 'Saved'}
+        </span>
         {pres?.readOnly ? (
           <Chip tone="warning" icon={<Icon of={Lock} size={14} />} title={pres.folder}>
             {unsaved ? 'Read-only · changes not saved' : 'Read-only'}
