@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { serializeDeck, type Component, type Layout } from '@core/schema'
 import { type SlideLayout } from '@core/layouts'
 import { findObject, itemLength } from '@core/motion'
@@ -439,15 +439,24 @@ export function useEditActions(c: FileCtx) {
    * current one did, or none), keeps the current slide by id otherwise, selects what changed or came back, and the
    * status bar says what was undone. Claude's undo and an undo inside an open text box do not come here.
    */
+  // Many presses can arrive before React renders (a held Ctrl+Z sends one menu message per repeat; the closure here
+  // is the last render's). So the history, slide and group the next press starts from are kept in a ref: reset from
+  // each render, moved on by each press. The update itself only applies if nothing else changed the history since.
+  const rendered = { hist: c.hist, slideId: realSlide.id, entered }
+  const now = useRef({ rendered, latest: rendered })
+  const r0 = now.current.rendered
+  if (r0.hist !== rendered.hist || r0.slideId !== rendered.slideId || r0.entered !== rendered.entered) now.current = { rendered, latest: rendered }
   const historyStep = (back: boolean): void => {
-    const before = c.hist
+    const from = now.current.latest
+    const before = from.hist
     const next = back ? undo(before) : redo(before)
     if (next === before) return
     const label = back ? undoLabel(before) : redoLabel(before)
-    setHist(next)
+    setHist((h) => (h === before ? next : h))
     setEditingId(null)
     setCroppingId(null)
-    const v = viewAfterStep(before.present, next.present, realSlide.id, entered)
+    const v = viewAfterStep(before.present, next.present, from.slideId, from.entered)
+    now.current.latest = { hist: next, slideId: v?.slideId ?? from.slideId, entered: v ? v.groupId : from.entered }
     if (v) {
       const i = next.present.slides.findIndex((s) => s.id === v.slideId)
       if (v.jump) {
@@ -456,7 +465,7 @@ export function useEditActions(c: FileCtx) {
         requestAnimationFrame(() => document.querySelector('.slides .thumb.active')?.scrollIntoView({ block: 'nearest' }))
       } else {
         setSlideIndex(i)
-        if (v.groupId !== entered) setEnteredGroupId(v.groupId)
+        if (v.groupId !== from.entered) setEnteredGroupId(v.groupId)
       }
       if (v.select) setSelectedIds(v.select)
     }

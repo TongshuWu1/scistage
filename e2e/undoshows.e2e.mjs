@@ -117,6 +117,26 @@ await wait(300)
 t.equal('…and the person is still on slide 3', await shown(), 'Slide 3')
 await client.close()
 
+// ---------- many undos at once: each press undoes exactly one step (design check on PR 91). The menu sends one
+// IPC message per press; 20 sent in one go all arrive before React renders, which is the held-key case.
+const comps = () => win.locator('main.canvas .comp').count()
+await win.locator('main.canvas .comp').first().click(); await wait(200)
+const base = await comps()
+const footerBefore = read().footer.text
+for (let i = 1; i <= 20; i++) { await win.keyboard.press('Control+d'); await until(async () => (await comps()) === base + i, 2000) }
+t.equal('20 duplicates made', await comps(), base + 20)
+const burst = (action) => s.app.evaluate(({ BrowserWindow }, a) => { const w = BrowserWindow.getAllWindows()[0]; for (let i = 0; i < 20; i++) w.webContents.send('menu:action', a) }, action)
+await burst('undo'); await wait(1500)
+t.equal('20 undos sent at once undo exactly the 20 duplicates', [await comps(), read().footer.text], [base, footerBefore])
+await burst('redo'); await wait(1500)
+t.equal('20 redos sent at once redo exactly 20', await comps(), base + 20)
+for (let i = 0; i < 20; i++) await win.keyboard.press('Control+z')
+await wait(1500)
+t.equal('20 Ctrl+Z pressed with no waits undo exactly 20', [await comps(), read().footer.text], [base, footerBefore])
+for (let i = 0; i < 20; i++) await win.keyboard.press('Control+y')
+await wait(1500)
+t.equal('20 Ctrl+Y pressed with no waits redo exactly 20', await comps(), base + 20)
+
 t.equal('no errors in the console', s.errors, [])
 await s.close()
 t.finish()
