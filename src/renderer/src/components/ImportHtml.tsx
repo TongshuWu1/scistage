@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom'
 import { Check, ChevronDown, ChevronRight, Info } from 'lucide-react'
 import { DESIGN_SIZES, IMPORT_STEPS, IMPORT_STEP_NAMES, importFraction, importSecondsFor, type ImportEvent, type ImportStep, type ImportSummary } from '@core/htmlCapture'
 import type { ImportPicked, ImportProbe } from '../env'
-import { Button, Icon, RadioGroup } from '../ui'
+import { Button, Icon, RadioGroup, useModalFocus } from '../ui'
 import './import-html.css'
 
 type Phase = 'look' | 'choose' | 'running' | 'canceling' | 'report' | 'failed'
@@ -82,6 +82,8 @@ export function ImportHtml({ job, onClose }: { job: ImportPicked; onClose: () =>
   useEffect(() => {
     box.current?.querySelector<HTMLElement>('.imp-foot button:last-child')?.focus()
   }, [phase])
+  // Keyboard inside while it is open, Tab goes round inside, and back to where it was after (UI audit K1).
+  const keys = useModalFocus(box)
 
   const start = (): void => {
     startedAt.current = Date.now()
@@ -114,6 +116,7 @@ export function ImportHtml({ job, onClose }: { job: ImportPicked; onClose: () =>
 
   const onKey = (e: React.KeyboardEvent): void => {
     e.stopPropagation()
+    keys(e)
     if (e.key !== 'Escape') return
     if (phase === 'running' || phase === 'canceling') return
     close()
