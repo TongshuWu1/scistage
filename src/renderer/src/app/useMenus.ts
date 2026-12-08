@@ -13,7 +13,7 @@ import type { MenuAction, PresentBroadcast } from '../env'
 import { type Box } from '../components/Stage'
 import { activeEditor, commitActiveEditor } from '../components/RichEditor'
 import { matchShortcut } from '@core/shortcuts'
-import { isTextField, MINI_KEY, TIMELINE_KEY } from './shared'
+import { isTextField, keysReachSelection, MINI_KEY, TIMELINE_KEY } from './shared'
 import type { EditCtx } from './useEditActions'
 
 /** What the long-lived listeners (keyboard, menus, paste, autosave) read through the `live` ref: the latest values of each draw. */
@@ -101,13 +101,13 @@ export function useMenus(c: EditCtx) {
     cut: textOr('cut', () => {
       // Locked objects stay, so they are not on the clipboard either.
       copySelected(selectedItems.filter((c) => !c.locked))
-      deleteSelected()
+      deleteSelected({ quiet: true })
     }),
     copy: textOr('copy', () => copySelected()),
     paste: textOr('paste', () => void pasteAny()),
     selectAll: textOr('selectAll', selectAll),
     duplicate: duplicateSelected,
-    delete: textOr('delete', deleteSelected),
+    delete: textOr('delete', () => deleteSelected()),
     bringFront: () => reorder('front'),
     sendBack: () => reorder('back'),
     bringForward: () => reorder('forward'),
@@ -291,11 +291,13 @@ export function useMenus(c: EditCtx) {
       // What each key means comes from the shortcut table in core/shortcuts.ts, which the F1 sheet shows too.
       const typing = isTextField(document.activeElement)
       const sc = matchShortcut(e, { slideshow: false, typing, selection: s.selectedItems.length > 0 })
+      // Type-to-edit and Enter-to-edit only from the slide or the page, never from a focused control.
+      const onSelection = keysReachSelection(document.activeElement)
 
       const handled = ((): boolean => {
         if (!sc) {
           // Typing on a selected shape starts writing its text, as in PowerPoint.
-          if (!typing && s.selected?.type === 'shape' && !ctrl && !e.altKey && e.key.length === 1) return s.startEdit(s.selected.id, e.key), true
+          if (!typing && onSelection && s.selected?.type === 'shape' && !ctrl && !e.altKey && e.key.length === 1) return s.startEdit(s.selected.id, e.key), true
           return false
         }
         // Ctrl+V is left to the browser, which then sends a paste event: only that event carries files copied in Explorer. See onPaste.
@@ -335,7 +337,7 @@ export function useMenus(c: EditCtx) {
           case 'nudgeDown1':
             return s.nudge(0, d), true
           case 'editText':
-            return s.selected && s.selected.type !== 'group' ? (s.startEdit(s.selected.id), true) : false
+            return onSelection && s.selected && s.selected.type !== 'group' ? (s.startEdit(s.selected.id), true) : false
           case 'shortcuts':
             return s.openShortcuts(), true
           case 'timeline':

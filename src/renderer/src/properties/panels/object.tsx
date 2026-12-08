@@ -1,3 +1,4 @@
+import { layoutLimits } from '@core/limits'
 import { keyOf } from '@core/shortcuts'
 import { placedByHtml } from './flow'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowUp, BringToFront, Group, Lock, LockOpen, RotateCcw, RotateCw, SendToBack, Ungroup } from 'lucide-react'
@@ -17,7 +18,7 @@ function RotationRow({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
   const set = (value: number): void => ctx.update(targets, [{ path: 'rotation', value }], key)
   const by = (d: number): void => ctx.replace(targets.map((c) => ({ ...c, rotation: normalizeRotation(c.rotation + d) })), `${key}:quarter`)
   return (
-    <Row label="Rotation" keywords="rotate turn angle degrees tilt" menu={[{ label: 'Reset to default', disabled: ctx.disabled, onClick: () => set(0) }]}>
+    <Row label="Rotation" keywords="transform rotate turn angle degrees tilt" menu={[{ label: 'Reset to default', disabled: ctx.disabled, onClick: () => set(0) }]}>
       <NumberField label="Rotation" unit="°" value={shared.mixed ? null : (shared.value as number)} rules={{ step: 1, decimals: 1 }} onChange={set} />
       <ActionsField
         label="Quarter turns"
@@ -34,20 +35,20 @@ function RotationRow({ ctx }: { ctx: PropsCtx }): React.JSX.Element | null {
 export const transformPanel: PanelDef = {
   id: 'object.transform',
   tab: 'object',
-  title: 'Transform',
+  title: 'Position and size',
   // An object a flow layout places (or one placed freely in it) has Size and Placement instead.
   when: (ctx) => ctx.items.length > 0 && !ctx.items.every((c) => placedByHtml(ctx.slide, c)),
   rows: [
-    { label: 'Position', keywords: 'x y left top move', widget: 'vec2', paths: ['layout.x', 'layout.y'], inner: ['X', 'Y'] },
+    { label: 'Position', keywords: 'transform x y left top move', widget: 'vec2', paths: ['layout.x', 'layout.y'], inner: ['X', 'Y'], rules: (_t, canvas) => ({ min: layoutLimits(canvas).minPos, max: layoutLimits(canvas).maxPos }) },
     {
       label: 'Size',
-      keywords: 'width height w h resize',
+      keywords: 'transform width height w h resize',
       widget: 'vec2',
       paths: ['layout.w', 'layout.h'],
       inner: ['W', 'H'],
       lockAspect: true,
       // A line may be perfectly flat, so only boxes have a smallest size.
-      rules: (targets) => ({ min: targets.some((c) => c.type === 'line') ? 1 : 20 })
+      rules: (targets, canvas) => ({ min: targets.some((c) => c.type === 'line') ? 1 : 20, max: layoutLimits(canvas).maxSize })
     }
   ],
   // Lock guards against slips of the mouse: a locked object does not move, resize or turn until it is unlocked.
@@ -150,7 +151,7 @@ export const visibilityPanel: PanelDef = {
       <>
         <DataRows ctx={ctx} rows={[{ label: 'Opacity', keywords: 'transparent transparency see-through fade', widget: 'slider', path: 'props.opacity', applies: (c) => c.type === 'shape' || c.type === 'image', reset: 1 }]} />
         <Row label="Hide" keywords="hide hidden show eye visible while editing">
-          <SwitchField label="Hide while editing" value={value} on="While editing" off="While editing" onChange={(v) => ctx.update(ctx.items, [{ path: 'hidden', value: v }], 'hidden', v ? 'Hide' : 'Show')} />
+          <SwitchField label="Hide while editing" text="Hide while editing" value={value} onChange={(v) => ctx.update(ctx.items, [{ path: 'hidden', value: v }], 'hidden', v ? 'Hide' : 'Show')} />
         </Row>
         {value !== false && <Hint>Hidden only here, so you can reach what is under it. It still shows in the slide show and in every export.</Hint>}
       </>

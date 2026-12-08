@@ -25,7 +25,7 @@ export const COLOR_LABELS: Record<ThemeColorName, string> = {
   onAccent: 'On accent'
 }
 
-const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be a colour like #1f2328')
+const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be a color like #1f2328')
 
 // ---- fonts --------------------------------------------------------------------
 

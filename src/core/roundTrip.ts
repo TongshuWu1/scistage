@@ -238,7 +238,7 @@ export function mergeRoundTrip(old: Deck, fresh: Deck, page: ExportedPage, src: 
   const themeWrote = flat((old.theme.extra ?? []).length ? `:root { ${(old.theme.extra ?? []).map((e) => `${e.cssVar}: ${e.value};`).join(' ')} }` : '')
   if (flat(page.themeCss) !== themeWrote && page.themeCss !== null) {
     theme = { ...old.theme, extra: fresh.theme.extra }
-    changes.notes.push('The deck’s colours were edited: the new ones are used.')
+    changes.notes.push('The deck’s colors were edited: the new ones are used.')
   }
   return { deck: { ...old, styles, theme, slides }, changes }
 }

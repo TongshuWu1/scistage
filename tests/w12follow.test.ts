@@ -3,6 +3,7 @@ import { runCommand, runCommandAt } from '@core/commands'
 import { appearsOn, isVisibleAt, lostAnimations, stateAt, type MotionCopy } from '@core/motion'
 import { parseDeck, SCHEMA_VERSION, serializeDeck, type Deck, type Slide } from '@core/schema'
 import { copiedMotion } from '@core/triggers'
+import { oldDataStillWorks } from './oldData'
 
 // W12 "animations follow their objects": A1 a click a Delete or Cut leaves empty goes too; A2 copies keep their
 // click animations; A3 deleting a click says which objects now show from the start.
@@ -172,6 +173,28 @@ describe('A2: copies keep their click animations', () => {
     const items: MotionCopy[] = [{ beatId: 'k1', index: 0, item: { id: 'u1', target: 'a', clip: 'fade-in', at: 0, use: 'u-x' } }]
     const r = run(three(), 'objects.add', { slideId: 't', objects: [box('a', 100)], motion: { sameSlide: false, items } })
     expect(slide(r.deck, 't').beats.length).toBe(1)
+  })
+})
+
+describe('copies and old out-of-rule data (PR 96 with W12)', () => {
+  // A change written before the path check: it sets a property a change no longer animates (stroke width).
+  const old = (): Deck =>
+    deckWith([
+      { id: 's', components: [box('a', 100), box('b', 400)], beats: [{ id: 'k1', items: [enter('a-in', 'a'), { id: 'a-wide', target: 'a', clip: 'change', at: 0, set: { 'props.stroke.width': 6 } }] }] },
+      { id: 't', components: [box('x', 100)], beats: [] }
+    ])
+  it('copy and paste of its object still pastes, on the same slide and on another, with the old change kept', () => {
+    const same = paste(old(), 's', ['a'], old(), 's')
+    const copy = same.result.ids[0]!
+    expect(slide(same.deck).beats[0]!.items.filter((i) => i.target === copy).map((i) => i.clip)).toEqual(['fade-in', 'change'])
+    expect(same.result.droppedMotion).toBe(0)
+    const other = paste(old(), 's', ['a'], old(), 't')
+    expect(beatsOf(slide(other.deck, 't'))).toEqual([`${slide(other.deck, 't').beats[0]!.id}:${other.result.ids[0]}/fade-in,${other.result.ids[0]}/change`])
+  })
+  it('the everyday commands still work on its slide, and a fresh request for the same change is still refused', () => {
+    oldDataStillWorks(old(), 's')
+    const r = runCommand(old(), 'motion.add', { slideId: 's', click: 1, item: { target: 'b', clip: 'change', set: { 'props.stroke.width': 6 } } })
+    expect(r.ok ? 'ok' : r.error).toMatch(/^A change cannot animate "props\.stroke\.width"/)
   })
 })
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Activity, Bot, Check, ChevronRight, Copy, Folder, GripVertical, Square, Undo2, X } from 'lucide-react'
 import { commit, undo, type History } from '@core/history'
+import { removedUses } from '@core/modules'
 import { serializeDeck, type Deck } from '@core/schema'
 import { sanitizeSvg, type Removed } from '@core/skin'
 import { measureMedia } from '../mediaTools'
@@ -161,7 +162,7 @@ export function useAi(host: AiHost) {
     if (h.readOnly) return { ok: false, error: 'This presentation is read-only here, so changes could not be saved. Ask the user to save a copy first (File > Save a Copy).' }
     const before = h.histRef.current
     const r = runBatch(before.present, (args.commands ?? []) as BatchCommand[])
-    if (!r.ok) return { ok: false, error: `Nothing was changed. Command ${r.index} failed: ${r.error}` }
+    if (!r.ok) return { ok: false, error: `Nothing was changed. Command ${r.index} failed: ${r.error.replace(/\s*Nothing was changed\.$/, '')}` }
     const touched = touchedSlides(before.present, r.deck)
     // A batch that changed nothing (moving by 0, say) is not worth an undo step.
     if (r.deck === before.present) return { ok: true, deckJson: serializeDeck(r.deck), results: r.results, touched }
@@ -200,7 +201,9 @@ export function useAi(host: AiHost) {
     setEditing(numbers.length > 0 ? first + 1 : 0)
     if (editTimer.current) clearTimeout(editTimer.current)
     editTimer.current = setTimeout(() => setEditing(null), 1800)
-    return { ok: true, deckJson: serializeDeck(r.deck), results: r.results, touched }
+    // Animation modules the batch took away with it (spec A4 M3), so that Claude can say so.
+    const removed = removedUses(before.present, r.deck)
+    return { ok: true, deckJson: serializeDeck(r.deck), results: r.results, touched, ...(removed.length > 0 ? { removedUses: removed } : {}) }
   }, [])
 
   /** The `undo` tool: Claude's own latest change in this connection, through the history (claudeUndo). */
@@ -632,6 +635,8 @@ export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onS
         >
           Allow AI apps on this PC to edit my presentations
         </Toggle>
+        {/* Right under the switch it is about (UI audit U7). */}
+        {!on && <p className="ai-hint">Turn on the switch above first. While it is off, no AI app can reach SciStage.</p>}
         {on && (
           <div className="ai-tray">
             <Toggle
@@ -710,7 +715,6 @@ export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onS
             </div>
           )}
         </section>
-        {!on && <p className="ai-hint">Turn on the switch above first. While it is off, no AI app can reach SciStage.</p>}
       </div>
     </Dialog>
   )

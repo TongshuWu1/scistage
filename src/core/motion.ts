@@ -302,13 +302,38 @@ export const ANIMATABLE = ['layout.x', 'layout.y', 'layout.w', 'layout.h', 'rota
  *   the rest (words, font, shape kind, crop, padding) is base.
  * - For an object of an imported HTML slide, colour and opacity are base too: the page draws those,
  *   and nothing would animate.
+ * - For a text box that grows with its text, height is base too (recordableFor). `after` is the edited object.
  */
-export function editTarget(slide: Slide, objectId: string, editStep: number, paths: string[]): { base: string[]; record: string[] } {
+export function editTarget(slide: Slide, objectId: string, editStep: number, paths: string[], after?: Component): { base: string[]; record: string[] } {
   const there = editStep > 0 && isVisibleAt(slide, objectId, editStep) && appearsOn(slide, objectId) < editStep
   if (!there) return { base: paths, record: [] }
-  const c = findObject(slide.components, objectId)
-  const can = c && drawnByPage(c) ? ANIMATABLE.filter((p) => !PAGE_OWNED.includes(p)) : ANIMATABLE
+  const can = recordableFor(findObject(slide.components, objectId), after)
   return { base: paths.filter((p) => !can.includes(p)), record: paths.filter((p) => can.includes(p)) }
+}
+
+/** A text box set to "Resize the box to fit": its height follows its words. */
+export const growsWithText = (c: Component): boolean => c.type === 'text' && c.props.autofit === 'grow'
+
+/**
+ * The properties an edit of object `c` (now `after`) may record on a click: animatablePaths (no page colours on an
+ * imported object, points only on a line), but never the height of a box that grows with its text: that height is the
+ * object's own on every click, so the box is tall enough wherever it shows. A drag of its top or bottom edge
+ * turns growing off first (Stage), and that height is recorded as usual.
+ */
+export function recordableFor(c: Component | null | undefined, after?: Component): readonly string[] {
+  const can = animatablePaths(c)
+  const now = after ?? c
+  return now && growsWithText(now) ? can.filter((p) => p !== 'layout.h') : can
+}
+
+/**
+ * The properties a change can animate on this object: ANIMATABLE, without colour and opacity on an object
+ * an imported page draws, and without "props.points" on anything but a line. The one list for recording edits on a click and for checking a change's "set".
+ */
+export function animatablePaths(c: Component | null | undefined): readonly string[] {
+  if (!c) return ANIMATABLE
+  // Only a line has end points.
+  return ANIMATABLE.filter((p) => (p !== 'props.points' || c.type === 'line') && !(drawnByPage(c) && PAGE_OWNED.includes(p)))
 }
 
 /**
@@ -1052,7 +1077,7 @@ export function recordEdits(slide: Slide, s: number, edited: Slide): Slide {
     // (a Change resized it), so its edited children are brought back to the stored size.
     const inner = b.type === 'group' && shown.type === 'group' && e.type === 'group' && !sameValue(shown.children, e.children) && !sameValue(setBounds(shown, e.layout).children, e.children)
     const paths = changedPaths(shown, e).filter((p) => p !== 'children' || !inner)
-    const where = editTarget(slide, e.id, s, paths)
+    const where = editTarget(slide, e.id, s, paths, e)
     let next = b
     if (inner && b.type === 'group' && shown.type === 'group' && e.type === 'group') {
       const sx = shown.layout.w / b.layout.w

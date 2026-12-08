@@ -6,7 +6,7 @@ import type { AppCtx } from './useApp'
 
 /** The dialogs, sheets and import dialog that Home and the editor share. */
 export function sharedDialogs(c: AppCtx) {
-  const { ai, aiDialog, ask, auto, importing, live, openListed, pres, saveCopy, saveError, setAiDialog, setAsk, setImporting, setSheet, sheet } = c
+  const { ai, aiDialog, ask, auto, importing, live, openListed, pres, saveCopy, saveDetail, saveError, setAiDialog, setAsk, setImporting, setSheet, sheet } = c
   const importDialog = importing && <ImportHtml key={importing.id} job={importing} onClose={() => setImporting(null)} />
   const sheets = sheet === 'shortcuts' ? <ShortcutsSheet onClose={() => setSheet(null)} /> : sheet === 'about' ? <AboutSheet onClose={() => setSheet(null)} /> : null
   const dialogs = ask && (
@@ -67,9 +67,17 @@ export function sharedDialogs(c: AppCtx) {
       ) : pres?.readOnly ? (
         <p>This presentation is read-only here, so your changes are only in this window. Save a copy to keep them.</p>
       ) : (
-        <p>
-          SciStage could not write the presentation’s file{saveError ? `: ${saveError}` : '.'} {ask.kind === 'leave' ? 'Close anyway?' : 'It keeps trying. Your work stays in this window meanwhile.'}
-        </p>
+        <>
+          <p>
+            SciStage could not write the presentation’s file. {saveError} {ask.kind === 'leave' ? 'Close anyway?' : 'SciStage keeps trying. Your work stays in this window meanwhile.'}
+          </p>
+          {saveDetail && (
+            <details className="save-details">
+              <summary>Details</summary>
+              <code>{saveDetail}</code>
+            </details>
+          )}
+        </>
       )}
     </Dialog>
   )

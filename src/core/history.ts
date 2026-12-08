@@ -47,6 +47,15 @@ export function dropLastStep(h: History, deck: Deck, same: (a: Deck, b: Deck) =>
   return { ...h, past: h.past.slice(0, -1), present: prev, future: [], lastKey: null, lastTime: 0, pastLabels: h.pastLabels.slice(0, -1), futureLabels: [] }
 }
 
+/**
+ * Join the latest step into the one before it, keeping that one's name: a text box made with the Text tool and its
+ * first words are one step, "Add text" (W10.2). With fewer than two steps the history is returned as it is.
+ */
+export function foldLastStep(h: History): History {
+  if (h.past.length < 2) return h
+  return { ...h, past: h.past.slice(0, -1), pastLabels: h.pastLabels.slice(0, -1), lastKey: null, lastTime: 0 }
+}
+
 export function undo(h: History): History {
   const prev = h.past[h.past.length - 1]
   if (!prev) return h

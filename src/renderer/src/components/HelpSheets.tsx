@@ -66,9 +66,6 @@ export function AboutSheet({ onClose }: { onClose: () => void }): React.JSX.Elem
   const [autoUpdate, setAutoUpdate] = useState<boolean | null>(null)
   useEffect(() => {
     void window.scistage.getAutoUpdate().then(setAutoUpdate)
-    // The Dialog puts the keyboard on the first input, which is now this switch: About keeps it on Close, as before.
-    // (This runs after the Dialog's own effect, since a child's effects run first.)
-    document.querySelector<HTMLElement>('.about-sheet .ui-dialog-actions button:last-child')?.focus()
   }, [])
   const first = useRef(true)
   // A layout effect, so the keyboard is back in the dialog before anything can be pressed: with a plain effect
@@ -107,7 +104,7 @@ export function AboutSheet({ onClose }: { onClose: () => void }): React.JSX.Elem
             <AppMark size={40} />
             <div>
               <p className="about-version">Version {info?.version ?? '…'}</p>
-              <p>A desktop studio for interactive scientific presentations. Free and open source under the Apache 2.0 licence.</p>
+              <p>A desktop studio for interactive scientific presentations. Free and open source under the Apache 2.0 license.</p>
               <p className="about-tech">{info ? `Electron ${info.electron} · Chromium ${info.chrome} · Node ${info.node}` : ''}</p>
             </div>
           </div>
@@ -132,14 +129,14 @@ export function AboutSheet({ onClose }: { onClose: () => void }): React.JSX.Elem
           <h3>Libraries</h3>
           <p className="about-note">
             {info ? `${info.libraries.length} open source packages ship inside SciStage.` : ''}{' '}
-            <button type="button" className="about-licence" onClick={() => void show('Licences of the libraries', 'libraries')}>
-              Show all licence texts
+            <button type="button" className="about-licence" onClick={() => void show('Licenses of the libraries', 'libraries')}>
+              Show all license texts
             </button>
             {info?.chromiumNotices && (
               <>
                 {' · '}
                 <button type="button" className="about-licence" onClick={() => window.scistage.openChromiumNotices()}>
-                  Chromium licences
+                  Chromium licenses
                 </button>
               </>
             )}

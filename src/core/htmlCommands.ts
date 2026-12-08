@@ -157,7 +157,7 @@ export const htmlCommands = {
   },
 
   'css.setVar': {
-    title: 'Change colour variable',
+    title: 'Change color variable',
     params: z.object({
       name: z.string().regex(/^--[A-Za-z0-9_-]+$/).describe('The variable, such as "--accent".'),
       value: z.string().nullable().describe('Its new value; null removes it from the stylesheet.')
@@ -168,7 +168,7 @@ export const htmlCommands = {
       const extra = deck.theme.extra ?? []
       const entry = extra.find((e) => e.cssVar === p.name)
       if (entry) {
-        if (p.value === null) fail(`${p.name} is the theme colour "${entry.label}" and cannot be removed, only changed.`)
+        if (p.value === null) fail(`${p.name} is the theme color "${entry.label}" and cannot be removed, only changed.`)
         return { deck: { ...deck, theme: { ...deck.theme, extra: extra.map((e) => (e === entry ? { ...e, value: p.value! } : e)) } }, result: null }
       }
       const styles = deck.styles ?? fail('This presentation has no deck stylesheet (it was not imported from HTML).')
