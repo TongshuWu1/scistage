@@ -69,7 +69,8 @@ export const sampleDeck: Deck = {
       // A title slide carries no footer, as in PowerPoint.
       showFooter: false,
       components: [
-        text('text-1', 'Dynamics of a drone–cable system', 160, 340, 1600, 150, { role: 'title', fontSize: 84, heading: true, align: 'center' }),
+        text('text-1', 'Dynamics of a drone–cable system', 160, 360, 1600, 150, { role: 'title', fontSize: 84, heading: true, align: 'center' }),
+        // Off its slot (y 540) on purpose: it leaves room for the date line under it. It stays put when the layout changes.
         text('text-2', 'Author Name · Institution', 160, 520, 1600, 80, { role: 'subtitle', fontSize: 40, color: MUTED, align: 'center' }),
         text('text-3', 'Group meeting, 2026', 160, 610, 1600, 70, { fontSize: 32, color: MUTED, align: 'center' })
       ],
@@ -83,6 +84,7 @@ export const sampleDeck: Deck = {
       showFooter: true,
       components: [
         text('text-4', 'Equation of motion', 120, 80, 1680, 110, { role: 'title', fontSize: 60, heading: true }),
+        // One line, sized by hand (its slot is 700 high): it stays put when the layout changes, as do the objects under it.
         text('text-5', 'The system is modelled as a second-order mechanical system:', 120, 240, 1680, 70, { role: 'body' }),
         {
           id: 'eq-1',
@@ -115,7 +117,7 @@ export const sampleDeck: Deck = {
           120,
           240,
           1680,
-          520,
+          700,
           { role: 'body' }
         )
       ],

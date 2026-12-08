@@ -340,7 +340,7 @@ export const commands = {
       layout: z.enum(SLIDE_LAYOUTS).describe(
         LAYOUT_HELP +
           ' ' +
-          'Changes where the slide\'s title and text boxes go. Text boxes that came from a layout have a "role" (title, subtitle, body, body2): they move to their place in the new layout and keep their text and look. Missing ones are added empty. Boxes whose role the new layout lacks are removed only when empty. Objects without a role are never touched, and no text is ever deleted.'
+          'Changes where the slide\'s title and text boxes go. Text boxes that came from a layout have a "role" (title, subtitle, body, body2): they move to their place in the new layout and keep their text and look, if they still sit where a layout put them; a box moved or resized by hand keeps its place and size. Missing ones are added empty. Boxes whose role the new layout lacks are removed only when empty. Objects without a role are never touched, and no text is ever deleted.'
       )
     }),
     run(deck, p) {
