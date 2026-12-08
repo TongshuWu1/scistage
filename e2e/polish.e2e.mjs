@@ -92,12 +92,12 @@ await pick('Animation')
 // The Animation tab is real now (spec A1b): no promise of a later version, and at Start it says where to go.
 {
   const text = await win.locator('.props-panels').innerText()
-  t.match('animation hint: says what to do today', text, /pick that click under the slide first/)
+  t.match('animation hint: says what to do today', text, /To animate it on a click, pick the click first\./)
   t.ok('animation hint: no placeholder left', !/arrive in the next version|will arrive here/.test(text), text)
 }
 await pick('Slide show')
 const slides = JSON.parse(readFileSync(join(library, readdirSync(library)[0], `${readdirSync(library)[0]}.scistage`), 'utf8')).slides.length
-t.equal('count preview: the real numbers of this deck', (await win.locator('.prop-row[data-row="Count"]').innerText()).replace(/\s+/g, ' ').trim().replace(/^Count /, ''), `1 / ${slides}`)
+t.equal('count preview: the real numbers of this deck', (await win.locator('.prop-row[data-row="Count"]').innerText()).replace(/\s+/g, ' ').trim().replace(/^Count Show /, ''), `1 / ${slides}`)
 await shot('rail-slide-show')
 await pick('Theme'); await wait(80)
 await shot('rail-theme')

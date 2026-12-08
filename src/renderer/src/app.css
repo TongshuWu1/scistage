@@ -45,6 +45,10 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .deck-folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-muted); }
 .chip-button { display: flex; height: auto; padding: 0; border: 0; border-radius: var(--r-pill); background: none; cursor: pointer; }
 .chip-button:hover .ui-chip { background: var(--bg-hover); }
+/* What the system said about a failed save, word for word, under "Details" in the Not saved dialog (W9.2). */
+.save-details { margin-top: var(--sp-2); }
+.save-details summary { width: fit-content; border-radius: var(--r-sm); color: var(--text); cursor: pointer; }
+.save-details code { display: block; margin-top: var(--sp-1); padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-app, transparent); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
 .topbar .center { flex: 1; display: flex; justify-content: center; min-width: 0; }
 .topbar .right { display: flex; align-items: center; gap: var(--sp-2); }
 
@@ -291,9 +295,11 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .pv-next { flex: 0 0 38%; }
 .pv-notes { flex: 1; }
 .pv-label { flex: none; font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px; }
-.pv-stage { flex: 1; min-height: 0; position: relative; }
+.pv-stage { flex: 1; min-height: 0; position: relative; container-type: size; }
 .pv-stage .stage { box-shadow: 0 0 0 1px var(--border); }
 .pv-stage .stage-outer { pointer-events: none; }
+/* Objects with a click trigger can be pressed in Now (W13): the press plays in Now and for the audience. */
+.pv-current .stage .comp[data-trigger], .pv-current .stage .html-host { pointer-events: auto; }
 /* The presenter's Now on a deck with code (cleanup C3.3): the audience's picture, with only the hand badges of the objects over it. */
 .stage.live > :not(.stage-live):not(.comp) { opacity: 0 !important; }
 .stage.live > .comp, .stage.live > .comp * { visibility: hidden !important; }
@@ -548,6 +554,15 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .flow-hint { left: calc(24px * var(--inv)); translate: 0 calc(-100% - 20px * var(--inv)); padding: calc(6px * var(--inv)) calc(10px * var(--inv)); border: calc(1px * var(--inv)) solid var(--border); border-radius: calc(6px * var(--inv)); background: color-mix(in srgb, var(--bg-app) 90%, transparent); color: var(--text-muted); font: 500 calc(12px * var(--inv)) var(--font-ui); white-space: nowrap; }
 .flow-hint.class-preview { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 40%, var(--border)); }
 .flow-hint kbd { padding: calc(1px * var(--inv)) calc(5px * var(--inv)); border: calc(1px * var(--inv)) solid var(--border); border-radius: calc(4px * var(--inv)); background: var(--bg-active); color: var(--text); font: 600 calc(11px * var(--inv)) var(--font-code); }
+/* The presenter view's key list ("?", W13). */
+.pv-keys-backdrop { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--bg-app) 60%, transparent); }
+.pv-keys { max-width: min(640px, 92vw); max-height: 86vh; overflow-y: auto; padding: var(--sp-3) var(--sp-4); background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-pop); font-size: 15px; }
+.pv-keys-head { font-weight: 600; font-size: 16px; margin-bottom: var(--sp-2); }
+.pv-keys dl { margin: 0; }
+.pv-keys-row { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-4); padding: 5px 0; border-top: 1px solid var(--border); }
+.pv-keys-row dt { color: var(--text); }
+.pv-keys-row dd { margin: 0; color: var(--text-muted); text-align: right; }
+.pv-keys-foot { margin-top: var(--sp-2); color: var(--text-muted); font-size: 13px; }
 
 /* Narrow windows (W6): a thinner frame around the slide so it keeps 600 px at 900x600 (the step strip and timeline follow it). */
 @media (max-width: 1000px) { .canvas { --canvas-pad: var(--sp-3); } }

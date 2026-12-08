@@ -110,7 +110,7 @@ t.ok('right-click: Reset to default', !!sh)
 
 // ---------- Style tab; the tab is kept while it applies
 await pickTab('Style')
-t.ok('style: fill, outline and corners without scrolling', await win.locator('.props [role=tabpanel]').evaluate((el) => el.scrollHeight <= el.clientHeight) && (await rowsShown()).join() === 'Kind,Color,Color,Width,Dash,Radius', (await rowsShown()).join())
+t.ok('style: fill, outline and corners without scrolling', await win.locator('.props [role=tabpanel]').evaluate((el) => el.scrollHeight <= el.clientHeight) && (await rowsShown()).join() === 'Shape,Color,Color,Width,Dash,Radius', (await rowsShown()).join())
 await type('Width', '6')
 sh = await saved((c) => c.props.stroke.width === 6)
 t.ok('style: outline width', !!sh)

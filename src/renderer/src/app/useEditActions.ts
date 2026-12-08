@@ -1,8 +1,9 @@
-import { useCallback, useEffect } from 'react'
-import { serializeDeck, type Component, type Layout } from '@core/schema'
+import { useCallback, useEffect, useRef } from 'react'
+import { serializeDeck, type Component, type Deck, type Layout } from '@core/schema'
 import { slideTitle, type SlideLayout } from '@core/layouts'
-import { findObject, itemLength } from '@core/motion'
-import { redo, undo } from '@core/history'
+import { findObject, itemLength, lostAnimations } from '@core/motion'
+import { dropLastStep, foldLastStep, redo, redoLabel, undo, undoLabel } from '@core/history'
+import { viewAfterStep } from '@core/undoView'
 import { boundsOf, setBounds, turn } from '@core/geometry'
 import type { AlignMode } from '@core/arrange'
 import { Component as ComponentSchema } from '@core/schema'
@@ -16,17 +17,19 @@ import { type Drawn, type Tool } from '../components/Stage'
 import { rowLabel } from '../properties/panels/animation'
 import { kindOf } from '../properties/Properties'
 import type { MediaActions, PropsCtx } from '../properties/types'
-import { isOpen, triggersOf } from '@core/triggers'
+import { copiedMotion, isOpen, triggersOf } from '@core/triggers'
+import type { AppClip } from './useAppState'
 import { clipKind } from '@core/clips'
 import { playTrigger } from '../motion/play'
 import { captureVideoFrame, measureMedia } from '../mediaTools'
-import { commitActiveEditor } from '../components/RichEditor'
+import { commitActiveEditor, type Committed } from '../components/RichEditor'
 import { editedElement } from '../html/computed'
 import { nudgeBaseOf } from '../html/HtmlEditing'
 import { nudgeStyle } from '@core/html'
 import { flowParentOf } from '../properties/panels/flow'
 import { clearMark } from '@core/richtext'
 import type { FileCtx } from './useFileActions'
+import { withText } from './shared'
 
 /** Editing actions: slides, pictures and video, arrange, the Properties context, drawing, undo, the show, and clicks and triggers played as previews. */
 export function useEditActions(c: FileCtx) {
@@ -34,7 +37,7 @@ export function useEditActions(c: FileCtx) {
     changeItems, clipboard, commitText, croppingId, deck, dockTab, editStep, editingId, entered, execute, focusToken, index, items, live,
     missing, preview, previewId, realSlide, scope, selected, selectedIds, selectedItems, setCroppingId, setDockDot, setEdit, setEditingId,
     setEditingSeed, setEnteredGroupId, setFocusToken, setHist, setMissing, setPlayingClick, setPreviewId, setSelectedId, setSelectedIds,
-    setShow, setSkinOpen, setSlideIndex, setStatus, setToast, setTool, setUndoNote, setTrig, show, slide, toScope, toSlide, trigRun, trigView
+    setShow, setSkinOpen, setSlideIndex, setStatus, setToast, setTool, setUndoNote, setTrig, show, slide, toScope, toSlide, trigRun, trigView, pres, shownOpen
   } = c
   // ---- editing actions -----------------------------------------------------
 
@@ -52,9 +55,48 @@ export function useEditActions(c: FileCtx) {
     setPreviewId(null)
   }
 
+  /** A text box just made with the Text tool, and the deck right after it was made (W10.2). */
+  const freshText = useRef<{ id: string; deck: Deck } | null>(null)
+  /**
+   * The text editor closed. A box made with the Text tool whose first edit ends empty goes away and leaves no undo
+   * step; when its first edit has words, making it and the words are one step ("Add text"). Layout placeholders and
+   * boxes emptied later stay.
+   */
+  const finishTextEdit = (id: string, r: Committed): void => {
+    setEditingId(null)
+    setEditingSeed('')
+    const f = freshText.current
+    freshText.current = null
+    const fresh = f?.id === id && c.histRef.current.present === f.deck
+    const comp = items.find((x) => x.id === id)
+    if (!comp) return
+    if (fresh && r.content.length === 0) {
+      const h = c.histRef.current
+      const back = dropLastStep(h, h.past.at(-1)!, (a, b) => a === b)
+      if (back !== h) {
+        c.histRef.current = back
+        setHist(back)
+        setSelectedId(null)
+      }
+      return
+    }
+    const next = withText(comp, r)
+    if (JSON.stringify(next) === JSON.stringify(comp)) return
+    changeItems([next])
+    if (fresh) {
+      const folded = foldLastStep(c.histRef.current)
+      c.histRef.current = folded
+      setHist(folded)
+    }
+  }
+
   const insert = (type: 'text' | 'latex'): void => {
-    const r = execute('objects.add', { slideId: slide.id, objects: [starterObject(type)] }, { label: type === 'text' ? 'Add text' : 'Add equation' })
+    const s = starterObject(type)
+    // A box made with the Text tool follows its text (W10.1); Claude's and the layouts' boxes keep their own setting.
+    const made = s.type === 'text' ? { ...s, props: { ...s.props, autofit: 'grow' as const } } : s
+    const r = execute('objects.add', { slideId: slide.id, objects: [made] }, { label: type === 'text' ? 'Add text' : 'Add equation' })
     if (!r.ok) return
+    if (type === 'text') freshText.current = { id: r.result.ids[0]!, deck: c.histRef.current.present }
     setEnteredGroupId(null)
     setSelectedId(r.result.ids[0]!)
     setEditingSeed('')
@@ -279,26 +321,54 @@ export function useEditActions(c: FileCtx) {
   /** Delete the selection. Every delete says what went and offers Undo (W1); Cut says nothing, since Paste brings it back. */
   const deleteSelected = (opts: { quiet?: boolean } = {}): void => {
     if (selectedItems.length === 0) return
-    const free = unlocked()
-    if (free.length === 0) return
+    // Cut, or everything locked: the usual short message about locked objects.
+    if (opts.quiet || selectedItems.every((c) => c.locked)) {
+      if (unlocked().length === 0) return
+    }
+    const free = selectedItems.filter((c) => !c.locked)
+    const kept = selectedItems.length - free.length
     const r = execute('objects.delete', { ...scope, ids: free.map((c) => c.id) })
     if (!r.ok) return
     setSelectedIds(selectedIds.filter((id) => !free.some((c) => c.id === id)))
-    if (!opts.quiet) setUndoNote({ text: `Deleted ${free.length === 1 ? nameOf(free[0]!) : `${free.length} objects`}.`, deck: r.deck })
+    // One note says both what went and what stayed (the two used to race for the same place).
+    const keptText = kept === 0 ? '' : kept === 1 ? ' 1 locked object was kept.' : ` ${kept} locked objects were kept.`
+    if (!opts.quiet) setUndoNote({ text: `Deleted ${free.length === 1 ? nameOf(free[0]!) : `${free.length} objects`}.${keptText}`, deck: r.deck })
+  }
+  /**
+   * What a copy of these objects is, with their click animations (W12 A2). Objects of the slide itself are taken as
+   * stored, not as the click shown draws them: their animations make the rest. Inside a group, objects have none.
+   */
+  const clipOf = (list: Component[]): AppClip => {
+    if (entered || shownOpen) return { objects: toSlide(list), from: null, motion: [], left: null }
+    const stored = list.map((c) => realSlide.components.find((k) => k.id === c.id) ?? c)
+    const { items, left } = copiedMotion(realSlide, stored.map((c) => c.id))
+    return { objects: stored, from: { doc: pres?.folder ?? '', slideId: realSlide.id }, motion: items, left }
   }
   const copySelected = (list: Component[] = selectedItems): void => {
     if (list.length === 0) return
-    clipboard.current = toSlide(list)
+    clipboard.current = clipOf(list)
     // Otherwise an older screenshot still on the Windows clipboard would win at the next paste.
     window.scistage.clearClipboard()
   }
-  /** Add copies of objects given in slide coordinates. They get new ids and are shifted together. */
-  const paste = (sources: Component[] = clipboard.current): void => {
-    if (sources.length === 0) return
+  /** Add copies of objects given in slide coordinates. They get new ids and are shifted together; they keep their click animations. */
+  const paste = (clip: AppClip = clipboard.current, label = 'Paste'): void => {
+    if (clip.objects.length === 0) return
+    const sameSlide = clip.from !== null && clip.from.doc === (pres?.folder ?? '') && clip.from.slideId === realSlide.id
+    // Animations go only onto the slide's own objects, not into a group or an open trigger.
+    const carried = clip.motion.length > 0 && !entered && !shownOpen
+    // A copy that brings click animations goes onto the slide as stored (its animations make the rest), so it is placed
+    // next to its original as saved; the copies that bring none appear on the click shown, as any new object does.
+    const motion = carried ? { motion: { sameSlide, items: clip.motion }, ...(editStep > 0 ? { click: editStep } : {}) } : {}
     // A copy starts unlocked, like the copies PowerPoint makes.
-    const r = execute('objects.add', { ...scope, objects: sources.map((c) => ({ ...toScope(c), locked: false, hidden: false })) }, { label: sources === clipboard.current ? 'Paste' : 'Duplicate' })
-    if (r.ok) setSelectedIds(r.result.ids)
+    const r = execute('objects.add', { ...scope, objects: clip.objects.map((c) => ({ ...toScope(c), locked: false, hidden: false })), ...motion }, { label, stored: carried })
+    if (!r.ok) return
+    setSelectedIds(r.result.ids)
+    const what = label === 'Paste' ? 'Pasted' : 'Duplicated'
+    if (r.result.droppedMotion > 0 || clip.left === 'some') setStatus({ kind: 'info', text: `${what} without some of its animations.` })
+    else if (clip.left === 'whenClicked') setStatus({ kind: 'info', text: `${what} without its when-clicked animations.` })
   }
+  /** Ctrl+D and the mini toolbar: a copy on the same slide, the way a paste there makes one. */
+  const duplicateSelected = (): void => paste(clipOf(selectedItems), 'Duplicate')
   /** A picture or media file on the system clipboard comes first; otherwise the objects copied inside SciStage. */
   const pasteAny = async (): Promise<void> => {
     if (!(await insertFrom(window.scistage.pasteMedia()))) live.current.paste()
@@ -363,13 +433,23 @@ export function useEditActions(c: FileCtx) {
   const groupSelected = (): void => {
     if (!canGroup) return
     const r = execute('objects.group', { slideId: slide.id, ids: selectedItems.map((c) => c.id) })
-    if (r.ok) setSelectedId(r.result.id)
+    if (!r.ok) return
+    setSelectedId(r.result.id)
+    sayLost('Grouping', r.deck)
+  }
+  /** W12: grouping and ungrouping say how many click animations went, since only Undo brings them back. */
+  const sayLost = (what: string, after: typeof deck): void => {
+    const now = after.slides.find((s) => s.id === realSlide.id)
+    const n = now ? lostAnimations(realSlide, now) : 0
+    if (n > 0) setStatus({ kind: 'info', text: `${what} removed ${n === 1 ? '1 animation' : `${n} animations`}. Undo brings ${n === 1 ? 'it' : 'them'} back.` })
   }
   const ungroupSelected = (): void => {
     if (!canUngroup) return
     const groups = selectedItems.filter((c) => c.type === 'group').map((c) => c.id)
     const r = execute('objects.ungroup', { slideId: slide.id, ids: groups })
-    if (r.ok) setSelectedIds([...selectedIds.filter((id) => !groups.includes(id)), ...r.result.ids])
+    if (!r.ok) return
+    setSelectedIds([...selectedIds.filter((id) => !groups.includes(id)), ...r.result.ids])
+    sayLost('Ungrouping', r.deck)
   }
   /** Ctrl+A passes over locked and hidden objects, like the selection box. */
   const selectAll = (): void => setSelectedIds(items.filter((c) => !c.locked && !c.hidden).map((c) => c.id))
@@ -415,7 +495,7 @@ export function useEditActions(c: FileCtx) {
       distribute: distributeSelected,
       group: groupSelected,
       ungroup: ungroupSelected,
-      duplicate: () => paste(toSlide(selectedItems)),
+      duplicate: duplicateSelected,
       remove: () => deleteSelected(),
       openNotes: () => document.querySelector<HTMLTextAreaElement>('.notes-pane textarea')?.focus(),
       // present is declared further down; this runs only on a click, long after.
@@ -440,7 +520,8 @@ export function useEditActions(c: FileCtx) {
     // The id here is only a stand-in so that the drawing can be checked and moved; the command gives the real one.
     const base = d.kind === 'shape' ? { id: 'new', type: 'shape', layout: d.box, props: { shape: d.shape, fill: themeRef('accent1'), color: themeRef('onAccent'), stroke: { color: themeRef('text'), width: 0 } } } : { id: 'new', type: 'line', props: { points: d.points, endCap: d.arrow ? 'arrow' : 'none', stroke: { color: themeRef('text') } } }
     const comp = toScope(ComponentSchema.parse(base))
-    const r = execute('objects.add', { ...scope, objects: [comp], avoidOverlap: false }, { label: d.kind === 'shape' ? 'Draw shape' : d.arrow ? 'Draw arrow' : 'Draw line' })
+    // A drawn box goes where it was drawn; a shape placed by a click moves off one already there (W10.3).
+    const r = execute('objects.add', { ...scope, objects: [comp], avoidOverlap: d.kind === 'shape' && d.click === true }, { label: d.kind === 'shape' ? 'Draw shape' : d.arrow ? 'Draw arrow' : 'Draw line' })
     if (r.ok) setSelectedId(r.result.ids[0]!)
   }
   const startEdit = (id: string, seed = ''): void => {
@@ -453,16 +534,47 @@ export function useEditActions(c: FileCtx) {
     else setFocusToken((t) => t + 1)
   }
 
-  const doUndo = (): void => {
-    setHist(undo)
+  /**
+   * The person's own Undo and Redo (W8): the editor follows the change. It goes to the slide that changed (unless the
+   * current one did, or none), keeps the current slide by id otherwise, selects what changed or came back, and the
+   * status bar says what was undone. Claude's undo and an undo inside an open text box do not come here.
+   */
+  // Many presses can arrive before React renders (a held Ctrl+Z sends one menu message per repeat; the closure here
+  // is the last render's). So each press starts from histRef, which every change keeps current at once (as commands
+  // do), and from the slide and group the previous press went to, kept in a ref that each render resets.
+  const rendered = { slideId: realSlide.id, entered }
+  const view = useRef({ rendered, latest: rendered })
+  if (view.current.rendered.slideId !== rendered.slideId || view.current.rendered.entered !== rendered.entered) view.current = { rendered, latest: rendered }
+  const historyStep = (back: boolean): void => {
+    const from = view.current.latest
+    const before = c.histRef.current
+    const next = back ? undo(before) : redo(before)
+    if (next === before) return
+    const label = back ? undoLabel(before) : redoLabel(before)
+    c.histRef.current = next
+    setHist(next)
     setEditingId(null)
     setCroppingId(null)
+    const v = viewAfterStep(before.present, next.present, from.slideId, from.entered)
+    view.current.latest = v ? { slideId: v.slideId, entered: v.groupId } : from
+    if (v) {
+      const i = next.present.slides.findIndex((s) => s.id === v.slideId)
+      if (v.jump) {
+        goToSlide(i)
+        // The list shows the slide it went to.
+        requestAnimationFrame(() => document.querySelector('.slides .thumb.active')?.scrollIntoView({ block: 'nearest' }))
+      } else {
+        setSlideIndex(i)
+        if (v.groupId !== from.entered) setEnteredGroupId(v.groupId)
+      }
+      if (v.select) setSelectedIds(v.select)
+    }
+    const text = `${back ? 'Undid' : 'Redid'}: ${label ?? 'the last change'}`
+    setStatus({ kind: 'info', text })
+    setTimeout(() => setStatus((st) => (st?.text === text ? null : st)), 4000)
   }
-  const doRedo = (): void => {
-    setHist(redo)
-    setEditingId(null)
-    setCroppingId(null)
-  }
+  const doUndo = (): void => historyStep(true)
+  const doRedo = (): void => historyStep(false)
 
   const slideDuplicate = (i: number): void => {
     const s = deck.slides[i]
@@ -582,9 +694,9 @@ export function useEditActions(c: FileCtx) {
     setPlayingClick({ slideId: realSlide.id, click, token: Date.now() })
   }
   return {
-    goToSlide, insert, placeMedia, insertFrom, relink, showMissing, pickBackgroundImage, replaceMedia, resetCrop, resetSize, applyCrop,
+    finishTextEdit, goToSlide, insert, placeMedia, insertFrom, relink, showMissing, pickBackgroundImage, replaceMedia, resetCrop, resetSize, applyCrop,
     setPoster, mediaActions, setLayout, insertSlide, unlocked, setFlag, toggleLock, toggleHidden, hiddenHere, showAll, allLocked,
-    deleteSelected, copySelected, paste, pasteAny, pasteFromEvent, reorder, nudge, toggleText, alignSelected, distributeSelected, canGroup,
+    deleteSelected, copySelected, paste, duplicateSelected, pasteAny, pasteFromEvent, reorder, nudge, toggleText, alignSelected, distributeSelected, canGroup,
     canUngroup, groupSelected, ungroupSelected, selectAll, selectionKey, propsCtx, pickTool, draw, startEdit, doUndo, doRedo,
     slideDuplicate, slideDelete, slideMove, present, sendIntent, stopPresenting, presentDigits, showCode, showTrigger, pickClick,
     triggerName, pickOpens, stopTrigger, playTriggerNow, playClickNow

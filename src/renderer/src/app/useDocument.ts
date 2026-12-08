@@ -4,7 +4,7 @@ import { beatLength, changedBy, changedPaths, clickCount, isVisibleAt, appearsOn
 import { STUDIO_IN_EDITOR } from '../features'
 import { commit, dropLastStep } from '@core/history'
 import { intoGroup, outOfGroup } from '@core/geometry'
-import { runCommandAt, runCommandInTrigger, type CommandId, type CommandOutcome, type ParamsOf, type ResultOf } from '@core/commands'
+import { runCommand, runCommandAt, runCommandInTrigger, type CommandId, type CommandOutcome, type ParamsOf, type ResultOf } from '@core/commands'
 import { groupPath, scopeItems } from '@core/edit'
 import type { TriggerView } from '../properties/types'
 import { clickTrigger, dropEmptyClickTriggers, openTrigger, triggerEnds, viewWithTrigger } from '@core/triggers'
@@ -170,10 +170,10 @@ export function useDocument(c: AppState) {
    * If anything is wrong nothing changes, and the status bar says why.
    * `key`: commands with the same key within a second (typing, nudging, dragging a number) are one undo step.
    */
-  const execute = useCallback(<K extends CommandId>(id: K, params: ParamsOf<K>, opts: { source?: 'user' | 'ai' | 'script'; label?: string; key?: string | null } = {}): CommandOutcome<ResultOf<K>> => {
+  const execute = useCallback(<K extends CommandId>(id: K, params: ParamsOf<K>, opts: { source?: 'user' | 'ai' | 'script'; label?: string; key?: string | null; stored?: boolean } = {}): CommandOutcome<ResultOf<K>> => {
     // A version that is only being looked at cannot be changed.
     const viewing = previewRef.current
-    const r: CommandOutcome<ResultOf<K>> = viewing ? { ok: false, error: `Viewing ${viewing.entry.kind === 'manual' ? `V${viewing.entry.n}` : 'an automatic version'}. Restore it to edit.` } : ((editAt.current.triggerId ? runCommandInTrigger(histRef.current.present, { ...editAt.current, triggerId: editAt.current.triggerId }, id, params) : runCommandAt(histRef.current.present, editAt.current, id, params)) as CommandOutcome<ResultOf<K>>)
+    const r: CommandOutcome<ResultOf<K>> = viewing ? { ok: false, error: `Viewing ${viewing.entry.kind === 'manual' ? `V${viewing.entry.n}` : 'an automatic version'}. Restore it to edit.` } : ((opts.stored ? runCommand(histRef.current.present, id, params) : editAt.current.triggerId ? runCommandInTrigger(histRef.current.present, { ...editAt.current, triggerId: editAt.current.triggerId }, id, params) : runCommandAt(histRef.current.present, editAt.current, id, params)) as CommandOutcome<ResultOf<K>>)
     if (!r.ok) {
       setStatus({ kind: viewing ? 'info' : 'error', text: r.error })
       return r

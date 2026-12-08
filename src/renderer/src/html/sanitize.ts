@@ -36,12 +36,18 @@ function clean(root: ParentNode, assetUrl: (src: string) => string): void {
   }
 }
 
+/**
+ * Markup with every inline handler attribute (onclick=, onerror=…) renamed, as text, before anything parses it.
+ * Even an inert parse (DOMParser, a template) makes Chromium check such attributes against the page's Content
+ * Security Policy and log a refusal; renamed first, nothing is ever offered.
+ */
+export const quietHandlers = (html: string): string => html.replace(/<[a-zA-Z][^>]*>/g, (tag) => tag.replace(/([\s/"'])(on[a-zA-Z0-9_-]+\s*=)/gi, '$1data-ss-removed-$2'))
+
 /** Inner HTML of an html object, ready to draw: same markup, minus its code. */
 export function drawableHtml(html: string, assetUrl: (src: string) => string): string {
   // Handlers are renamed before parsing too, so a page with a Content Security Policy does not report them.
-  const quiet = html.replace(/<[a-zA-Z][^>]*>/g, (tag) => tag.replace(/([\s/"'])(on[a-zA-Z0-9_-]+\s*=)/gi, '$1data-ss-removed-$2'))
   const tpl = document.createElement('template')
-  tpl.innerHTML = quiet
+  tpl.innerHTML = quietHandlers(html)
   clean(tpl.content, assetUrl)
   const box = document.createElement('div')
   box.append(tpl.content)
@@ -51,7 +57,7 @@ export function drawableHtml(html: string, assetUrl: (src: string) => string): s
 /** An <svg> element's markup, cleaned, as its root's attributes and its inner markup. Null when it is not an SVG. */
 export function drawableSvg(svg: string, assetUrl: (src: string) => string): { attrs: [string, string][]; inner: string } | null {
   const tpl = document.createElement('template')
-  tpl.innerHTML = svg.replace(/<[a-zA-Z][^>]*>/g, (tag) => tag.replace(/([\s/"'])(on[a-zA-Z0-9_-]+\s*=)/gi, '$1data-ss-removed-$2'))
+  tpl.innerHTML = quietHandlers(svg)
   const root = tpl.content.querySelector('svg')
   if (!root) return null
   const holder = document.createElement('div')

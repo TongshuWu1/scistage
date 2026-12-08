@@ -39,7 +39,7 @@ function setClip(ctx: PropsCtx, item: ClipUse, clip: string): void {
   patchItem(ctx, item, { clip, params: null, ms: null, ease: null }, 'clip')
 }
 
-/** The knobs of a clip (direction, distance, colour, times) and how long it takes. `prefix` keeps the labels of two effects apart. */
+/** The knobs of a clip (direction, distance, color, times) and how long it takes. `prefix` keeps the labels of two effects apart. */
 function Knobs({ ctx, item, prefix = '', of = '', onPatch = (i, patch, field) => patchItem(ctx, i, patch, field) }: { ctx: PropsCtx; item: ClipUse; prefix?: string; /** Whose knobs these are, for screen readers, when several effects are on screen: " of Reward". */ of?: string; /** How a change is made: a click step's command by default, a trigger's in its list. */ onPatch?: ListOps['patch'] }): React.JSX.Element | null {
   const def = clipDef(item.clip, ctx.deck)
   if (!def) return null
@@ -133,8 +133,8 @@ export const objectMotionPanel: PanelDef = {
         </Row>
         {enter && (
           <>
-            <Row label="Effect" keywords="enter animation fade fly zoom wipe draw how it appears">
-              <SelectField label="Effect" value={enter.clip} options={effectsOf('enter', ctx.deck)} onChange={(v) => setClip(ctx, enter, v)} />
+            <Row label="With" keywords="effect enter animation fade fly zoom wipe draw how it appears">
+              <SelectField label="Appears with" value={enter.clip} options={effectsOf('enter', ctx.deck)} onChange={(v) => setClip(ctx, enter, v)} />
             </Row>
             <Knobs ctx={ctx} item={enter} />
           </>
@@ -149,20 +149,25 @@ export const objectMotionPanel: PanelDef = {
         </Row>
         {exit && (
           <>
-            <Row label="Leaves with" keywords="exit animation fade fly zoom how it leaves effect">
+            <Row label="With" keywords="leaves with exit animation fade fly zoom how it leaves effect">
               <SelectField label="Leaves with" value={exit.clip} options={effectsOf('exit', ctx.deck)} onChange={(v) => setClip(ctx, exit, v)} />
             </Row>
             <Knobs ctx={ctx} item={exit} prefix="Leaving: " />
           </>
         )}
         {click === 0 ? (
-          <Hint>To make it move, change colour or draw attention on a click, pick that click under the slide first.</Hint>
+          <div className="prop-hint-row">
+            <Hint>To animate it on a click, pick the click first.</Hint>
+            <RowButton title="Point out the clicks under the slide" onClick={flashClickStrip}>
+              Show me
+            </RowButton>
+          </div>
         ) : !there ? (
           <Hint>{ctx.items.length === 1 ? 'It is' : 'They are'} not on the slide on click {click}, so nothing else can happen to {ctx.items.length === 1 ? 'it' : 'them'} then.</Hint>
         ) : (
           <>
             <Row label={`On click ${click}`} keywords="emphasis pulse flash spin shake attention add animation">
-              <SelectField label={`Emphasis on click ${click}`} value={emphasis} options={[{ value: 'none', label: 'No emphasis' }, ...effectsOf('emphasis', ctx.deck)]} onChange={setEmphasis} />
+              <SelectField label={`Emphasis on click ${click}`} value={emphasis} options={[{ value: 'none', label: 'Nothing extra' }, ...effectsOf('emphasis', ctx.deck)]} onChange={setEmphasis} />
             </Row>
             {!imported && <Hint>To change it on click {click}, move, resize or recolor it now. It will animate there on this click.</Hint>}
             {imported && !inFlow && <Hint>To change it on click {click}, move or resize it now. It will animate there on this click.</Hint>}
@@ -190,14 +195,14 @@ function WhenClicked({ ctx, one }: { ctx: PropsCtx; one: Component }): React.JSX
   const slideId = ctx.slide.id
   return (
     <>
-      <Row label="If clicked" keywords="when clicked trigger click in the show interactive open close toggle replay reveal">
+      <Row label="When clicked" keywords="if clicked trigger click in the show interactive open close toggle replay reveal">
         <SelectField
           label="When clicked in the show"
           value={t?.mode ?? 'none'}
           options={[
             { value: 'none', label: 'Nothing' },
-            { value: 'toggle', label: 'Opens and closes' },
-            { value: 'replay', label: 'Plays each time' }
+            { value: 'toggle', label: 'Changes, and changes back on the next click' },
+            { value: 'replay', label: 'Plays again on each click' }
           ]}
           onChange={(v) => {
             const r = ctx.execute('triggers.setClick', { slideId, objectId: one.id, mode: v === 'none' ? null : (v as 'toggle' | 'replay') }, { label: v === 'none' ? 'Remove what a click does' : 'Make it clickable' })
@@ -311,7 +316,7 @@ export const clickTriggerPanel: PanelDef = {
       <TriggerList
         ctx={ctx}
         t={t}
-        after={<Hint>{t.items.length === 0 ? `Nothing plays yet. Select an object and choose “Add to: When ${name} is clicked”.` : `To add another object, select it and choose “Add to: When ${name} is clicked”. Edits made while “Open” is shown are part of opening.`}</Hint>}
+        after={<Hint>{t.items.length === 0 ? `Nothing plays yet. Select an object and choose “Add to: When ${name} is clicked”.` : `To add another object, select it and choose “Add to: When ${name} is clicked”. What you change while “Open” is shown is what a click does.`}</Hint>}
       >
         <Row label="Show as" keywords="preview open closed clicked">
           <div className={'show-as' + (open ? ' is-open' : '')}>
@@ -320,7 +325,7 @@ export const clickTriggerPanel: PanelDef = {
               value={open ? 'open' : 'closed'}
               options={[
                 { value: 'closed', label: 'Closed', title: 'The slide as it is before the click' },
-                { value: 'open', label: 'Open', title: `The slide once ${name} is clicked. Edits made now are part of opening.` }
+                { value: 'open', label: 'Open', title: `The slide once ${name} is clicked. What you change now is what a click does.` }
               ]}
               onChange={(v) => ctx.setTrigger({ kind: 'click', objectId: t.on.click, open: v === 'open' })}
             />
@@ -415,7 +420,35 @@ export function rowLabel(c: Component | undefined, id: string, kindLabel: (c: Co
 }
 
 /** The text at the right of a row: how long it takes, or when it starts after the click. */
-const timeOf = (item: ClipUse, lib: MotionLib): string => (item.at > 0 ? `+${seconds(item.at).toFixed(2)}` : item.clip === 'classes' ? '' : `${seconds(itemLength(item, lib)).toFixed(2)} s`)
+const secs = (ms: number): string => `${Number(seconds(ms).toFixed(2))} s`
+/** How long an item takes, in words: "0.5 s", or "instant" for one that takes no time ('' for the deck's own styles). */
+const takesOf = (item: ClipUse, lib: MotionLib): string => {
+  if (item.clip === 'classes') return ''
+  const ms = itemLength(item, lib)
+  return ms <= 0 ? 'instant' : secs(ms)
+}
+const timeOf = (item: ClipUse, lib: MotionLib): string => {
+  const takes = takesOf(item, lib)
+  if (item.at <= 0) return takes
+  return takes ? `${takes}, after ${secs(item.at)}` : `after ${secs(item.at)}`
+}
+/** The tooltip of a row's time: "Takes 0.5 s. Starts 1.2 s after the click.", or "Happens at once on the click." */
+const timeTip = (item: ClipUse, lib: MotionLib): string => {
+  const takes = takesOf(item, lib)
+  const when = item.at > 0 ? `${secs(item.at)} after the click` : 'on the click'
+  if (takes === 'instant') return item.at > 0 ? `Happens at once, ${when}.` : `Happens at once ${when}.`
+  return [takes ? `Takes ${takes}.` : '', item.at > 0 ? `Starts ${when}.` : 'Starts on the click.'].filter(Boolean).join(' ')
+}
+
+/** "Show me": the click strip under the slide lights up for a moment. */
+const flashClickStrip = (): void => {
+  const strip = document.querySelector('.step-strip')
+  if (!strip) return
+  strip.classList.remove('step-flash')
+  void (strip as HTMLElement).offsetWidth // restart the animation when pressed again
+  strip.classList.add('step-flash')
+  window.setTimeout(() => strip.classList.remove('step-flash'), 1300)
+}
 
 /** An imported object has no name of its own: its first words tell rows apart ("Q-table card"), else its kind. */
 export function wordsOfImported(c: Component): string {
@@ -522,7 +555,7 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
                   <span className="ord-clip">{clipName(item, ctx.deck)}</span>
                 </span>
               </button>
-              <span className="ord-time">{timeOf(item, ctx.deck)}</span>
+              <span className="ord-time" title={timeTip(item, ctx.deck)}>{timeOf(item, ctx.deck)}</span>
               <button type="button" className="ord-more" aria-expanded={isOpen} aria-label={`${isOpen ? 'Hide' : 'Show'} the details of ${name}, ${clipName(item, ctx.deck)}`} onClick={() => setOpen(isOpen ? null : item.id)}>
                 {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               </button>
@@ -539,13 +572,13 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
                   </Row>
                 )}
                 <Knobs ctx={ctx} item={item} of={` of ${name}`} onPatch={ops.patch} />
-                <Row label="Starts" keywords="delay with previous after previous timing when">
+                <Row label="Timing" keywords="starts delay with previous after previous timing when">
                   <SelectField
                     label={`Start of ${name}`}
                     value={starts}
                     options={[
-                      { value: 'with', label: index === 0 ? first : 'With previous' },
-                      ...(index > 0 ? [{ value: 'after', label: 'After previous' }] : []),
+                      { value: 'with', label: index === 0 ? first : 'With the one above' },
+                      ...(index > 0 ? [{ value: 'after', label: 'After the one above' }] : []),
                       { value: 'delay', label: 'After a delay' }
                     ]}
                     onChange={(v) => {
@@ -562,7 +595,7 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
                 )}
                 {timed && (
                   <div className="ord-stack">
-                    <span className="prop-label">Curve</span>
+                    <span className="prop-label">Speed curve</span>
                     <CurveField
                       label={`Curve of ${name}`}
                       value={item.ease ?? def.ease}
@@ -630,7 +663,7 @@ function BuildOrder({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
           disabled={staggered.length < 2}
           onClick={() => ctx.execute('motion.stagger', { slideId, itemIds: staggered.map((i) => i.id), gap: 100 })}
         >
-          Stagger 0.1 s
+          Space starts 0.1 s apart
         </RowButton>
         <RowButton icon={Play} title="Play this click on the slide" onClick={() => ctx.playClick(click)}>
           Play
@@ -648,7 +681,7 @@ export const buildOrderPanel: PanelDef = {
   when: (ctx) => ctx.click > 0,
   extra: (ctx) => {
     const n = ctx.slide.beats[ctx.click - 1]?.items.length ?? 0
-    return <span className="ord-count">{n === 0 ? 'build order' : `${n} animation${n === 1 ? '' : 's'}`}</span>
+    return <span className="ord-count">{n === 0 ? 'Order' : `${n} animation${n === 1 ? '' : 's'}`}</span>
   },
   render: (ctx) => <BuildOrder ctx={ctx} />
 }

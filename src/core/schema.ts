@@ -7,7 +7,14 @@ import { Arrange, HtmlIdentity } from './html'
 export { AssetRef }
 
 /** Current on-disk format version. Bump it and add a migration when the format changes. */
-export const SCHEMA_VERSION = 11
+export const SCHEMA_VERSION = 12
+/**
+ * The format in which a use may leave objects out of `$others` (ModuleUse.except) and a module's knob may show
+ * only for one choice of another knob (shownWhen), spec A4b. Nothing changes in an older file. The number went up
+ * so that an older SciStage refuses such a deck instead of dimming the objects the person ticked out, or dropping
+ * the list when it autosaves.
+ */
+export const EXCEPT_FORMAT = 12
 /**
  * The format in which animation modules came in (spec A4): deck.moduleDefs, slide.uses and `use` on an item.
  * Nothing changes in an older file. The number went up so that an older SciStage refuses a deck with uses
@@ -496,6 +503,11 @@ export const ModulePart = z.object({
   /** Milliseconds between the objects of a slot that takes several, in slot order. */
   stagger: z.number().min(0).max(60000).optional()
 })
+/** A knob of a module: like a clip's, and it may apply only while another (choice) knob has one value. */
+export const ModuleKnob = ClipParam.extend({
+  /** Shown (and used) only while this choice knob has this value: Direction only for a Wipe. Hidden otherwise. */
+  shownWhen: z.object({ knob: z.string(), is: z.string() }).optional()
+})
 /** What starts a module's animations. The person may change only what the module allows. */
 export const ModuleStart = z.union([
   z.object({ kind: z.literal('step') }),
@@ -513,7 +525,7 @@ export const ModuleDef = z.object({
   slots: z
     .array(z.object({ name: z.string().min(1).max(40), label: z.string().min(1).max(60), many: z.boolean(), optional: z.boolean(), hint: z.string().max(200).optional() }))
     .max(8),
-  knobs: z.array(ClipParam).max(20).default([]),
+  knobs: z.array(ModuleKnob).max(20).default([]),
   start: ModuleStart,
   parts: z.array(ModulePart).min(1).max(40),
   /** The module it was copied from, shown as "based on Reveal". */
@@ -531,6 +543,8 @@ export const ModuleUse = z.object({
   /** Slot name to object ids. */
   slots: z.record(z.string(), z.array(id)),
   knobs: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).default({}),
+  /** Objects the person took out of `$others` (format 12): they are not dimmed, faded or otherwise touched by it. */
+  except: z.array(id).max(500).optional(),
   /** The click (beat id) or the trigger (trigger id) whose items it wrote. */
   at: z.union([z.strictObject({ beat: id }), z.strictObject({ trigger: id })])
 })
@@ -681,6 +695,7 @@ export type ClickTrigger = z.infer<typeof ClickTrigger>
 export type ModulePart = z.infer<typeof ModulePart>
 export type ModuleStart = z.infer<typeof ModuleStart>
 export type ModuleDef = z.infer<typeof ModuleDef>
+export type ModuleKnob = z.infer<typeof ModuleKnob>
 export type ModuleUse = z.infer<typeof ModuleUse>
 export type Slide = z.infer<typeof Slide>
 export type Deck = z.infer<typeof Deck>
@@ -733,7 +748,7 @@ export function parseDeck(text: string): ParseResult {
     // Format 9 (clips and curves of your own, curved paths) only added fields that may be left out.
     // Format 5 (HTML decks) only added optional fields to 3 and still had `step` numbers, and 4 was never used,
     // so the step to clicks runs for every file below 6.
-    // Above 6 every format only adds optional fields or allows more (8: nested targets, spec I 8; 7: deck code, I3; triggers, spec A3, and 11: animation modules, spec A4, among them): the number
+    // Above 6 every format only adds optional fields or allows more (8: nested targets, spec I 8; 7: deck code, I3; triggers, spec A3; 11: animation modules, spec A4; 12: a use's except list and knob shownWhen, A4b, among them): the number
     // goes up so that an older SciStage refuses such a file instead of opening it and autosaving it without them.
     if (typeof v === 'number' && v >= 1 && v < SCHEMA_VERSION) {
       let r = raw as Record<string, unknown>

@@ -12,6 +12,7 @@ import { DataRows } from './rows'
 import { SHAPE_NAMES } from './panels/style'
 import type { PanelDef, PropsCtx, TabId } from './types'
 import { PropsUi } from './widgets'
+import { keepKeysOnPress } from '../app/shared'
 import './properties.css'
 
 const TAB_LABELS: Record<TabId, string> = { object: 'Object', style: 'Style', text: 'Text', media: 'Media', equation: 'Equation', animation: 'Animation', slide: 'Slide', theme: 'Theme', show: 'Slide show', deck: 'Presentation' }
@@ -238,7 +239,7 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show, rai
     )
   if (rail?.folded) return <>{railed}</>
   return (
-    <div className="props">
+    <div className="props" onMouseDown={keepKeysOnPress}>
       {railed || <TabRail label="Properties tabs" value={tab} onChange={pick} tabs={tabs.map((t) => ({ id: t, label: TAB_LABELS[t], icon: <Icon of={TAB_ICONS[t]} size={18} /> }))} />}
       <div className="props-main">
         <Header ctx={ctx} />
@@ -295,7 +296,7 @@ const RAIL_NAMES: Partial<Record<TabId, string>> = { animation: 'Animate', show:
  */
 function PropsRail({ tabs, value, onPress }: { tabs: TabId[]; value: TabId | null; onPress: (t: TabId) => void }): React.JSX.Element {
   return (
-    <div className="props-rail" role="tablist" aria-orientation="vertical" aria-label="Properties tabs">
+    <div className="props-rail" role="tablist" aria-orientation="vertical" aria-label="Properties tabs" onMouseDown={keepKeysOnPress}>
       {RAIL_GROUPS.map((g) => (
         <div key={g.title} className="props-rail-group" role="group" aria-label={g.title}>
           <div className="props-rail-title" aria-hidden="true">

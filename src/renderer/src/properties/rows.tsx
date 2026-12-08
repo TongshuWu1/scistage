@@ -32,7 +32,7 @@ export function DataRow({ row, ctx }: { row: RowDef; ctx: PropsCtx }): React.JSX
   if (targets.length === 0) return null
 
   if (row.widget === 'vec2') {
-    const rules = row.rules?.(targets) ?? {}
+    const rules = row.rules?.(targets, ctx.deck.canvas) ?? {}
     // Pictures and video keep their shape unless the lock is taken off.
     const lock = row.lockAspect ? (locked ?? targets.every(hasMedia)) : false
     const set = (i: 0 | 1, v: number): void => {
@@ -130,7 +130,7 @@ export function DataRow({ row, ctx }: { row: RowDef; ctx: PropsCtx }): React.JSX
     case 'toggle':
       return (
         <Row {...common}>
-          <SwitchField label={row.label} value={value as boolean | null} onChange={set} />
+          <SwitchField label={row.label} text={row.text} value={value as boolean | null} onChange={set} />
         </Row>
       )
     case 'text':
