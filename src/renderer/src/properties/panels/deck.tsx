@@ -68,7 +68,7 @@ function FooterRows({ ctx }: { ctx: PropsCtx }): React.JSX.Element {
         <TextField label="Footer text" placeholder="e.g. course name · date" value={f.text} onChange={(text) => ctx.execute('deck.set', { footer: { text } }, { key: 'deck:footer-text', label: 'Change footer' })} />
       </Row>
       <Row label="Numbers" keywords="footer slide numbers page">
-        <SwitchField label="Show slide numbers" value={f.number} on="On each slide" off="Hidden" onChange={(v) => ctx.execute('deck.set', { footer: { number: v } }, { label: v ? 'Show slide numbers' : 'Hide slide numbers' })} />
+        <SwitchField label="Show slide numbers" text="Show on each slide" value={f.number} onChange={(v) => ctx.execute('deck.set', { footer: { number: v } }, { label: v ? 'Show slide numbers' : 'Hide slide numbers' })} />
       </Row>
       <Row label="Color" keywords="footer color">
         <ColorField label="Footer color" value={f.color} onChange={(color) => ctx.execute('deck.set', { footer: { color } }, { key: 'deck:footer-color', label: 'Change footer color' })} />
@@ -169,10 +169,10 @@ export const controlsPanel: PanelDef = {
         {fewSections && c.progress === 'sections' && <Hint>Progress by section needs at least 2 sections, so it counts slides for now. Add sections in the slide list.</Hint>}
         <Row label="Count" keywords="controls slide count number">
           {/* The real numbers of this deck, so the preview reads like the slide show will. */}
-          <SwitchField label="Show the slide count" value={c.count} on={`${ctx.slideIndex + 1} / ${ctx.deck.slides.length}`} off="Hidden" disabled={none || custom} onChange={(count) => set({ count }, count ? 'Show slide count' : 'Hide slide count')} />
+          <SwitchField label="Show the slide count" text="Show" example={`${ctx.slideIndex + 1} / ${ctx.deck.slides.length}`} value={c.count} disabled={none || custom} onChange={(count) => set({ count }, count ? 'Show slide count' : 'Hide slide count')} />
         </Row>
         <Row label="Section" keywords="controls section name">
-          <SwitchField label="Show the section name" value={c.sectionName} on="Shown" off="Hidden" disabled={none || custom} onChange={(sectionName) => set({ sectionName }, sectionName ? 'Show section name' : 'Hide section name')} />
+          <SwitchField label="Show the section name" text="Show the name" value={c.sectionName} disabled={none || custom} onChange={(sectionName) => set({ sectionName }, sectionName ? 'Show section name' : 'Hide section name')} />
         </Row>
         <Row label="Color" keywords="controls accent color">
           <ColorField label="Controls color" value={c.color} disabled={none} onChange={(color) => set({ color }, 'Change controls color', 'deck:controls-color')} />
@@ -200,10 +200,10 @@ export const exportButtonsPanel: PanelDef = {
     return (
       <>
         <Row label="Notes" keywords="controls speaker notes button export">
-          <SwitchField label="Notes button" value={c.buttons.notes} on="Shown" off="Hidden" disabled={none || custom} onChange={(notes) => set({ buttons: { notes } }, notes ? 'Show notes button' : 'Hide notes button')} />
+          <SwitchField label="Show the notes button" text="Show the button" value={c.buttons.notes} disabled={none || custom} onChange={(notes) => set({ buttons: { notes } }, notes ? 'Show notes button' : 'Hide notes button')} />
         </Row>
         <Row label="Full screen" keywords="controls full screen button export">
-          <SwitchField label="Full screen button" value={c.buttons.fullscreen} on="Shown" off="Hidden" disabled={none || custom} onChange={(fullscreen) => set({ buttons: { fullscreen } }, fullscreen ? 'Show full screen button' : 'Hide full screen button')} />
+          <SwitchField label="Show the full screen button" text="Show the button" value={c.buttons.fullscreen} disabled={none || custom} onChange={(fullscreen) => set({ buttons: { fullscreen } }, fullscreen ? 'Show full screen button' : 'Hide full screen button')} />
         </Row>
       </>
     )
@@ -240,11 +240,11 @@ export const themePanel: PanelDef = {
 export const deckColorsPanel: PanelDef = {
   id: 'deck.colors',
   tab: 'theme',
-  title: "The deck's colours",
+  title: "The deck's colors",
   when: (ctx) => (ctx.deck.theme.extra ?? []).length > 0,
   render: (ctx) => (
     <>
-      <Hint>The colours this deck's style sheet names. Everything that uses one follows.</Hint>
+      <Hint>The colors this deck's style sheet names. Everything that uses one follows.</Hint>
       {(ctx.deck.theme.extra ?? []).map((e) => (
         <Row key={e.cssVar} label={e.label} keywords={`theme color variable ${e.cssVar} ${e.name}`}>
           <ColorField plainOnly label={`${e.label} (${e.cssVar})`} value={e.value} onChange={(v) => ctx.execute('css.setVar', { name: e.cssVar, value: v }, { key: `deck-color:${e.cssVar}`, label: `Change ${e.label}` })} />

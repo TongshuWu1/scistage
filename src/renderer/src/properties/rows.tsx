@@ -130,7 +130,7 @@ export function DataRow({ row, ctx }: { row: RowDef; ctx: PropsCtx }): React.JSX
     case 'toggle':
       return (
         <Row {...common}>
-          <SwitchField label={row.label} value={value as boolean | null} onChange={set} />
+          <SwitchField label={row.label} text={row.text} value={value as boolean | null} onChange={set} />
         </Row>
       )
     case 'text':

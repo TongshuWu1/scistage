@@ -97,7 +97,7 @@ await pick('Animation')
 }
 await pick('Slide show')
 const slides = JSON.parse(readFileSync(join(library, readdirSync(library)[0], `${readdirSync(library)[0]}.scistage`), 'utf8')).slides.length
-t.equal('count preview: the real numbers of this deck', (await win.locator('.prop-row[data-row="Count"]').innerText()).replace(/\s+/g, ' ').trim().replace(/^Count /, ''), `1 / ${slides}`)
+t.equal('count preview: the real numbers of this deck', (await win.locator('.prop-row[data-row="Count"]').innerText()).replace(/\s+/g, ' ').trim().replace(/^Count Show /, ''), `1 / ${slides}`)
 await shot('rail-slide-show')
 await pick('Theme'); await wait(80)
 await shot('rail-theme')

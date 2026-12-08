@@ -144,6 +144,7 @@ select.prop-select option { font-style: normal; color: var(--text); background: 
 .prop-switch input:checked + .track { background: var(--accent); }
 .prop-switch input:checked + .track::after { translate: 12px 0; background: var(--on-accent); }
 .prop-switch input:focus-visible + .track { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.prop-switch-example { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .prop-switch.disabled { cursor: default; color: var(--text-disabled); }
 .prop-switch.disabled .track { background: var(--border); }
 .prop-switch.disabled input:checked + .track { background: var(--text-disabled); }

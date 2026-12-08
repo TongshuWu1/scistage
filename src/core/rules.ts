@@ -13,7 +13,7 @@ const nameOf = (slide: Slide, id: string): string => {
   const c: Component | null = findObject(slide.components, id)
   return c?.name ? `"${c.name}"` : `"${id}"`
 }
-const PLAIN: Record<string, string> = { left: 'position', top: 'position', translate: 'position', width: 'size', height: 'size', scale: 'scale', rotate: 'rotation', opacity: 'opacity', filter: 'opacity', fill: 'fill colour', color: 'text colour' }
+const PLAIN: Record<string, string> = { left: 'position', top: 'position', translate: 'position', width: 'size', height: 'size', scale: 'scale', rotate: 'rotation', opacity: 'opacity', filter: 'opacity', fill: 'fill color', color: 'text color' }
 const plainList = (props: string[]): string => {
   const words = [...new Set(props.map((p) => PLAIN[p] ?? p))]
   return words.length === 1 ? words[0]! : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]!}`
