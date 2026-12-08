@@ -111,13 +111,14 @@ export const sampleDeck: Deck = {
       showFooter: true,
       components: [
         text('text-7', 'How to use this deck', 120, 80, 1680, 110, { role: 'title', fontSize: 60, heading: true }),
+        // Shorter than its slot (700) on purpose: room for objects under the list. It stays put when the layout changes.
         text(
           'text-8',
           '- Drag objects to move them; drag a corner to resize\n- Double-click text to edit it. Use the toolbar for **bold**, bullets and more\n- Type $…$ in a text box for inline math\n- Set "Appear" to reveal an object on a click\n- Press **F5** to present',
           120,
           240,
           1680,
-          700,
+          520,
           { role: 'body' }
         )
       ],
