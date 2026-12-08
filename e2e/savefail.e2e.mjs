@@ -102,6 +102,20 @@ await win.getByRole('button', { name: 'OK' }).click()
 // The chip opens the same box.
 await win.locator('.topbar .chip-button').click()
 t.match('the chip opens the same box', await body(), /could not write/)
+// With the keyboard alone (audit of PR 90, N1): Tab reaches Details, Enter opens it, Space closes it, focus stays in the box.
+{
+  const at = () => win.evaluate(() => { const e = document.activeElement; return e ? (e.tagName === 'SUMMARY' ? 'Details' : e.textContent.trim()) : '' })
+  const walk = []
+  for (let i = 0; i < 4; i++) { walk.push(await at()); await win.keyboard.press('Tab') }
+  t.equal('keyboard: Tab walks OK, Details, Save a copy…, and round again', walk, ['OK', 'Details', 'Save a copy…', 'OK'])
+  t.equal('keyboard: on Details', await at(), 'Details')
+  t.ok('keyboard: closed to begin with', !(await win.locator('.save-details code').isVisible()))
+  await win.keyboard.press('Enter')
+  t.ok('keyboard: Enter opens Details', await win.locator('.save-details code').isVisible())
+  await win.keyboard.press('Space')
+  t.ok('keyboard: Space closes it again', await until(async () => !(await win.locator('.save-details code').isVisible())))
+  t.ok('keyboard: the box is still open', await win.locator('.ui-dialog').isVisible())
+}
 await win.getByRole('button', { name: 'OK' }).click()
 
 // ---------- through the retries the banner stays, the chip stays, and nothing under the banner moves
