@@ -13,6 +13,8 @@ import { SkinDialog } from '../components/SkinDialog'
 import { type StageEditing } from '../components/Stage'
 import { clickTrigger } from '@core/triggers'
 import { MiniToolbar } from '../components/MiniToolbar'
+import { wordsOf } from '../components/ObjectsList'
+import { kindOf } from '../properties/Properties'
 import { QuickWheel, type WheelColor, type WheelSlot } from '../components/QuickWheel'
 import { commitActiveEditor, RichEditor } from '../components/RichEditor'
 import { HtmlTextEditor } from '../html/HtmlTextEditor'
@@ -33,6 +35,9 @@ import { sharedDialogs } from '../app/dialogs'
 import { TopBar, type Workspace } from './editor/TopBar'
 import { SlidesWorkspace } from './editor/SlidesWorkspace'
 
+/** What the status bar says while the slide has keyboard focus (W5). */
+const STAGE_KEYS = 'Tab: next object. Enter: edit. Esc: deselect.'
+
 /** The editor of one presentation: top bar, toolbar, banners, the workspace, the status bar and what floats over them. */
 export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
   const {
@@ -44,7 +49,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     selectedIds, selectedItems, setCroppingId, setDockDot, setDockOpen, setDockTab, setEditingId, setEditingSeed, setEnteredGroupId,
     setFlag, setHoverHand, setLayout, setMenu, setMissingBar, setPreviewId, setSectionAsk, setSelectedId, setSelectedIds, setShowPage,
     setSkinOpen, setStageBusy, setUpdate, showMissing, showTrigger, shownOpen, skinOpen, slide, slideDelete, slideDuplicate, slideMove,
-    stageBusy, startEdit, status, toast, toggleHidden, toggleLock, tool, trigView, triggerGhostIds, ungroupSelected, update, version, wheel,
+    setStatus, stageBusy, startEdit, status, toast, toggleHidden, toggleLock, tool, trigView, triggerGhostIds, ungroupSelected, update, version, wheel,
     wheelUsed
   } = c
   // ---- editor --------------------------------------------------------------
@@ -284,7 +289,20 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     previewId,
     onPreviewEnd: () => setPreviewId(null),
     onRelink: preview ? undefined : (src) => void relink(src),
-    onCommand: (id, params, opts) => execute(id, params as never, opts ?? {}).ok
+    onCommand: (id, params, opts) => execute(id, params as never, opts ?? {}).ok,
+    // W5: how a screen reader names the stage and each object. Words are never hidden behind role=img.
+    slideLabel: `Slide ${index + 1}`,
+    nameOf: (c) => {
+      const kind = kindOf(c).label
+      const words = wordsOf(c)
+      const named = c.name ?? (words ? `${kind}: ${words}` : kind)
+      if (c.type === 'image') return { role: 'img', label: c.name ?? (c.props.alt.trim() || 'Picture') }
+      if (c.type === 'latex') return { role: 'img', label: `Equation ${c.props.latex}` }
+      if (c.type === 'video') return { role: 'group', label: c.name ?? 'Video' }
+      if (c.type === 'line' || c.type === 'vector' || (c.type === 'shape' && !words)) return { role: 'img', label: named }
+      return { role: 'group', label: named }
+    },
+    onKeyFocus: (on) => setStatus((s) => (on ? { kind: 'info', text: STAGE_KEYS } : s?.text === STAGE_KEYS ? null : s))
   }
 
   const { dialogs, sheets, aiDialogs, importDialog } = sharedDialogs(c)

@@ -42,6 +42,32 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
         : editStep > 0
         ? { kind: 'click', name: `Click ${editStep}`, says: 'changes you make here happen on this click', backLabel: 'Back to Start', backTip: 'Back to Start, where edits change the slide itself', back: () => pickClick(0) }
         : undefined
+  /**
+   * Keys on a slide thumbnail (W5): Up/Down/Home/End go to that slide like a click, and focus follows; Enter moves
+   * focus to the slide. They stop here, so the window does not also nudge objects or turn slides.
+   */
+  const slideListKey = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    const thumb = (e.target as HTMLElement).closest<HTMLElement>('.thumb')
+    if (!thumb || e.ctrlKey || e.altKey || e.metaKey) return
+    const list = e.currentTarget
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      e.stopPropagation()
+      document.querySelector<HTMLElement>('main.canvas .stage-outer')?.focus()
+      return
+    }
+    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return
+    e.preventDefault()
+    e.stopPropagation()
+    // Only the thumbnails shown: a folded section is passed over.
+    const shown = [...list.querySelectorAll<HTMLElement>('.thumb')].map((t) => Number(t.dataset['index']))
+    const at = Math.max(0, shown.indexOf(Number(thumb.dataset['index'])))
+    const to = e.key === 'Home' ? shown[0] : e.key === 'End' ? shown[shown.length - 1] : shown[Math.min(shown.length - 1, Math.max(0, at + (e.key === 'ArrowDown' ? 1 : -1)))]
+    if (to === undefined) return
+    if (to !== index) goToSlide(to)
+    requestAnimationFrame(() => list.querySelector<HTMLElement>(`.thumb[data-index="${to}"]`)?.focus())
+  }
+
   return (
     <div className="workspace">
       <aside className="left-panel">
@@ -74,7 +100,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
             onLeave={() => (document.activeElement as HTMLElement | null)?.blur()}
           />
         ) : (
-        <div className="slides" role="listbox" aria-label="Slides">
+        <div className="slides" role="listbox" aria-label="Slides" onKeyDown={slideListKey}>
         {deck.slides.map((s, i) => {
           const sec = sectionAt(deck, i)
           const isFolded = sec !== null && folded.has(deck.slides[sec.start]!.id)
@@ -103,6 +129,9 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
             number={i + 1}
             selected={i === index}
             className={'thumb' + (i === index ? ' active' : '')}
+            data-index={i}
+            // One Tab stop for the whole list (W5): the current slide's thumbnail; arrows move from there.
+            tabIndex={i === index ? 0 : -1}
             onClick={() => goToSlide(i)}
             onContextMenu={(e) => {
               e.preventDefault()
