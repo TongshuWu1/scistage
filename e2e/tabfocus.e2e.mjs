@@ -93,6 +93,28 @@ t.equal('Enter starts editing its text', await until(async () => (await focus())
 await key('Escape')
 t.equal('Esc ends editing: focus back on the slide, the text still selected', await until(async () => (await focus()) === 'stage' && (await picked()) === 'obj-text-5'), true)
 
+// ---------- the ring is whole: all four sides inside the visible area, at a large and a small window (design)
+/** The ring's box (an outline drawn just inside the slide's edge) against the area that is not clipped. */
+const ringFits = () => win.evaluate(() => {
+  const st = document.querySelector('main.canvas .stage')
+  const cs = getComputedStyle(st)
+  const w = parseFloat(cs.outlineWidth), off = parseFloat(cs.outlineOffset)
+  const r = st.getBoundingClientRect()
+  // The outline's outer edge, scaled with the slide.
+  const k = r.width / st.offsetWidth
+  const out = (w + off) * k
+  const ring = { l: r.left - out, t: r.top - out, r: r.right + out, b: r.bottom + out }
+  const clip = st.closest('.stage-outer').getBoundingClientRect()
+  const area = document.querySelector('main.canvas').getBoundingClientRect()
+  const vis = { l: Math.max(clip.left, area.left), t: Math.max(clip.top, area.top), r: Math.min(clip.right, area.right), b: Math.min(clip.bottom, area.bottom) }
+  return cs.outlineStyle === 'solid' && w > 0 && ring.l >= vis.l - 0.5 && ring.t >= vis.t - 0.5 && ring.r <= vis.r + 0.5 && ring.b <= vis.b + 0.5
+})
+for (const [w, h] of [[1440, 900], [900, 600]]) {
+  await win.setViewportSize({ width: w, height: h }); await wait(400)
+  t.equal(`at ${w}x${h} the focus ring shows on all four sides, inside the visible area`, [await focus(), await ringFits()], ['stage', true])
+}
+await win.setViewportSize({ width: 1440, height: 880 }); await wait(300)
+
 // ---------- roles and names, as a screen reader gets them
 const snap = await stage.ariaSnapshot()
 writeFileSync(join(outputDir, 'tabfocus-slide2-aria.txt'), snap)
