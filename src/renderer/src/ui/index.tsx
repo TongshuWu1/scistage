@@ -153,16 +153,54 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
   )
 }
 
+/**
+ * A row of radio buttons (role="radio" anywhere inside) with the keys a radio group promises (W11): one Tab stop,
+ * on the chosen option or else the first one that can be chosen; the arrow keys move to the next or previous option
+ * and choose it, going round at the ends; Home and End go to the first and last. Options that are disabled are skipped.
+ * In a grid (columns > 1) Up and Down move a whole row.
+ */
+export function RadioGroup({ label, className, columns = 1, children }: { label: string; className?: string; columns?: number; children: ReactNode }): React.JSX.Element {
+  const root = useRef<HTMLDivElement>(null)
+  const radios = (): HTMLButtonElement[] => [...(root.current?.querySelectorAll<HTMLButtonElement>('[role=radio]') ?? [])].filter((b) => !b.disabled)
+  // After every render: the chosen option (or the first) is the group's one Tab stop.
+  useLayoutEffect(() => {
+    const all = [...(root.current?.querySelectorAll<HTMLButtonElement>('[role=radio]') ?? [])]
+    const usable = all.filter((b) => !b.disabled)
+    const stop = usable.find((b) => b.getAttribute('aria-checked') === 'true') ?? usable[0]
+    for (const b of all) b.tabIndex = b === stop ? 0 : -1
+  })
+  const onKeyDown = (e: React.KeyboardEvent): void => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+    const step = { ArrowRight: 1, ArrowDown: columns, ArrowLeft: -1, ArrowUp: -columns }[e.key]
+    const list = radios()
+    const at = list.indexOf(document.activeElement as HTMLButtonElement)
+    if (at < 0 || list.length === 0) return
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : step !== undefined ? (at + step + list.length) % list.length : -1
+    if (to < 0) return
+    e.preventDefault()
+    // The arrows would otherwise also move the selected object on the slide.
+    e.stopPropagation()
+    const next = list[to]!
+    next.focus()
+    if (next.getAttribute('aria-checked') !== 'true') next.click()
+  }
+  return (
+    <div ref={root} className={className} role="radiogroup" aria-label={label} onKeyDown={onKeyDown}>
+      {children}
+    </div>
+  )
+}
+
 /** A few choices side by side, one of them on. */
 export function Segmented<T extends string>({ value, options, onChange, label, disabled }: { value: T; options: { value: T; label: ReactNode; title?: string }[]; onChange: (v: T) => void; label: string; disabled?: boolean }): React.JSX.Element {
   return (
-    <div className="ui-segmented" role="radiogroup" aria-label={label}>
+    <RadioGroup className="ui-segmented" label={label}>
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={o.value === value} title={o.title} disabled={disabled} onClick={() => onChange(o.value)}>
           {o.label}
         </button>
       ))}
-    </div>
+    </RadioGroup>
   )
 }
 

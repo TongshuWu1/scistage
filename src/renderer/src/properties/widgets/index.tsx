@@ -7,7 +7,7 @@ import { matchesQuery } from '@core/library'
 import { colorLabel, resolveColor } from '@core/theme'
 import { ColorPicker } from '../../components/ColorPicker'
 import { useTheme } from '../../components/Theme'
-import { ContextMenu, Icon, Tooltip, type MenuItem } from '../../ui'
+import { ContextMenu, Icon, RadioGroup, Tooltip, type MenuItem } from '../../ui'
 import { beginGesture, endGesture } from '../../gesture'
 
 /**
@@ -200,7 +200,7 @@ export function SliderField({ value, onChange, label, disabled: off }: { value: 
 export function SegmentedField<T extends string>({ value, options, onChange, label, disabled: off }: { value: T | null; options: { value: T; icon: LucideIcon; title: string }[]; onChange: (v: T) => void; label: string; disabled?: boolean }): React.JSX.Element {
   const disabled = useDisabled(off)
   return (
-    <div className="prop-seg" role="radiogroup" aria-label={label}>
+    <RadioGroup className="prop-seg" label={label}>
       {options.map((o) => (
         <Tooltip key={o.value} text={o.title}>
           <button type="button" role="radio" aria-label={o.title} aria-checked={o.value === value} disabled={disabled} onClick={() => o.value !== value && onChange(o.value)}>
@@ -208,7 +208,7 @@ export function SegmentedField<T extends string>({ value, options, onChange, lab
           </button>
         </Tooltip>
       ))}
-    </div>
+    </RadioGroup>
   )
 }
 
@@ -340,13 +340,13 @@ export function IconToggle({ icon, on, title, shortcut, onClick, disabled }: { i
 export function ChoiceField<T extends string>({ value, options, onChange, label, disabled: off }: { value: T | null; options: { value: T; label: string; title?: string; disabled?: boolean }[]; onChange: (v: T) => void; label: string; disabled?: boolean }): React.JSX.Element {
   const disabled = useDisabled(off)
   return (
-    <div className="prop-seg words" role="radiogroup" aria-label={label}>
+    <RadioGroup className="prop-seg words" label={label}>
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={o.value === value} title={o.title} disabled={disabled || o.disabled} onClick={() => o.value !== value && onChange(o.value)}>
           {o.label}
         </button>
       ))}
-    </div>
+    </RadioGroup>
   )
 }
 
@@ -427,7 +427,7 @@ export function CurveField({ value, onChange, label, lib, mine, disabled: off }:
   const taken = naming !== null && lib.eases.some((e) => e.id !== naming.id && e.name === naming.name.trim())
   return (
     <div className="prop-curves">
-      <div className="prop-curve-row" role="radiogroup" aria-label={label}>
+      <RadioGroup className="prop-curve-row" label={label}>
         {(Object.keys(EASES) as EaseId[]).map((id) => one(id, EASES[id].name, CURVE_PATHS[id], false))}
         {lib.eases.map((e) => one(e.id, e.name, drawn(e.bezier), true))}
         {loose && one(value, 'Custom curve', drawn(loose), true)}
@@ -452,7 +452,7 @@ export function CurveField({ value, onChange, label, lib, mine, disabled: off }:
             {editing ? 'Close' : 'Edit curve…'}
           </button>
         )}
-      </div>
+      </RadioGroup>
       {naming && mine && (
         <form
           className="curve-actions"

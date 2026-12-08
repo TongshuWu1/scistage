@@ -9,6 +9,17 @@ export const isTextField = (el: Element | null): boolean =>
   (el instanceof HTMLInputElement && !['checkbox', 'color', 'button'].includes(el.type)) ||
   (el instanceof HTMLElement && el.isContentEditable)
 
+/** Anything that takes keys of its own: Space and Enter press it, letters type into it. */
+const CONTROL = 'button, input, select, textarea, a[href], summary, [contenteditable="true"], [role=button], [role=switch], [role=checkbox], [role=radio], [role=tab], [role=menuitem], [role=option], [role=slider], [role=spinbutton], [role=combobox], [role=textbox]'
+
+/**
+ * Whether keys that act on the selection itself (typing starts a shape's text, Enter or F2 opens a text box) may act:
+ * only when the focus is on the slide area or on nothing (the page body), never on a control such as a switch or
+ * button in Properties, which then gets its own Space and Enter (W11).
+ */
+export const keysReachSelection = (el: Element | null): boolean =>
+  !el || el === document.body || el === document.documentElement || (el.closest('main.canvas') !== null && el.closest(CONTROL) === null)
+
 /** What the breadcrumb calls a group: its name, or "Group 2" for the id group-2. */
 export const groupLabel = (g: Component): string => g.name ?? (/^group-(\d+)$/.test(g.id) ? `Group ${g.id.slice(6)}` : 'Group')
 

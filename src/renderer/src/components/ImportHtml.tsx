@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom'
 import { Check, ChevronDown, ChevronRight, Info } from 'lucide-react'
 import { DESIGN_SIZES, IMPORT_STEPS, IMPORT_STEP_NAMES, importFraction, importSecondsFor, type ImportEvent, type ImportStep, type ImportSummary } from '@core/htmlCapture'
 import type { ImportPicked, ImportProbe } from '../env'
-import { Button, Icon } from '../ui'
+import { Button, Icon, RadioGroup } from '../ui'
 import './import-html.css'
 
 type Phase = 'look' | 'choose' | 'running' | 'canceling' | 'report' | 'failed'
@@ -222,7 +222,7 @@ function Choose({ job, probe, size, onSize, onCancel, onImport }: { job: ImportP
             {probe.responsive && probe.previews.length > 0 && (
               <>
                 <div className="imp-label">Design size</div>
-                <div className="imp-sizes" role="radiogroup" aria-label="Design size">
+                <RadioGroup className="imp-sizes" label="Design size">
                   {probe.previews.map((p) => {
                     const on = size?.width === p.width && size.height === p.height
                     const label = DESIGN_SIZES.find((d) => d.width === p.width)?.label ?? ''
@@ -241,7 +241,7 @@ function Choose({ job, probe, size, onSize, onCancel, onImport }: { job: ImportP
                       </button>
                     )
                   })}
-                </div>
+                </RadioGroup>
               </>
             )}
             <div className="imp-note">
