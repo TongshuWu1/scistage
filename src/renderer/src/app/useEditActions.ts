@@ -27,7 +27,7 @@ import { editedElement } from '../html/computed'
 import { nudgeBaseOf } from '../html/HtmlEditing'
 import { nudgeStyle } from '@core/html'
 import { flowParentOf } from '../properties/panels/flow'
-import { clearMark } from '@core/richtext'
+import { clearMark, isEmpty } from '@core/richtext'
 import type { FileCtx } from './useFileActions'
 import { withText } from './shared'
 
@@ -70,7 +70,8 @@ export function useEditActions(c: FileCtx) {
     const fresh = f?.id === id && c.histRef.current.present === f.deck
     const comp = items.find((x) => x.id === id)
     if (!comp) return
-    if (fresh && r.content.length === 0) {
+    // Empty also when its one paragraph is an empty bullet (Bullets pressed, nothing typed).
+    if (fresh && isEmpty(r.content)) {
       const h = c.histRef.current
       const back = dropLastStep(h, h.past.at(-1)!, (a, b) => a === b)
       if (back !== h) {
@@ -94,8 +95,18 @@ export function useEditActions(c: FileCtx) {
     const s = starterObject(type)
     // A box made with the Text tool follows its text (W10.1); Claude's and the layouts' boxes keep their own setting.
     const made = s.type === 'text' ? { ...s, props: { ...s.props, autofit: 'grow' as const } } : s
-    const r = execute('objects.add', { slideId: slide.id, objects: [made] }, { label: type === 'text' ? 'Add text' : 'Add equation' })
+    // An equation takes the slide's empty body part, as a picture does (W18 S3): its own size, centred in the part's
+    // box, and the part goes in the same undo step. Only at the slide's top level; Claude's commands are unchanged.
+    const place = type === 'latex' && !entered ? mediaPlaces(slide, [{ width: made.layout.w, height: made.layout.h }], deck.canvas)[0] : undefined
+    const takes = place?.takes ?? null
+    const label = type === 'text' ? 'Add text' : 'Add equation'
+    const r = execute('objects.add', { slideId: slide.id, objects: [takes && place ? { ...made, layout: place.box } : made], ...(takes ? { avoidOverlap: false } : {}) }, { label })
     if (!r.ok) return
+    if (takes && execute('objects.delete', { slideId: slide.id, ids: [takes] }, { label }).ok) {
+      const folded = foldLastStep(c.histRef.current)
+      c.histRef.current = folded
+      setHist(folded)
+    }
     if (type === 'text') freshText.current = { id: r.result.ids[0]!, deck: c.histRef.current.present }
     setEnteredGroupId(null)
     setSelectedId(r.result.ids[0]!)

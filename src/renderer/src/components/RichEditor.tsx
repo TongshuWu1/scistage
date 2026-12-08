@@ -121,6 +121,16 @@ const Paragraph = Node.create({
     // Numbers of numbered lists are worked out the same way as in the display, and shown through data-n.
     return [
       new Plugin({
+        // Select all, then Delete or Backspace, in a list keeps the first line's list, as PowerPoint does (W18 S1):
+        // ProseMirror would leave a plain paragraph. Backspace on the one empty bullet still makes it plain.
+        appendTransaction(trs, before, after) {
+          if (!trs.some((t) => t.docChanged)) return null
+          const now = after.doc.firstChild
+          const was = before.doc.firstChild
+          if (after.doc.childCount !== 1 || !now || now.content.size !== 0 || now.attrs['list']) return null
+          if (!was?.attrs['list'] || (before.doc.childCount === 1 && was.content.size === 0)) return null
+          return after.tr.setNodeMarkup(0, undefined, { ...now.attrs, list: was.attrs['list'], level: 0 })
+        },
         props: {
           decorations(state) {
             const paras: { list: P['list']; level: number; pos: number; size: number }[] = []

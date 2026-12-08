@@ -107,6 +107,73 @@ t.ok(`W18.4: the hint says LaTeX in plain words, not KaTeX (${hint})`, /LaTeX/.t
 await win.locator('.props .prop-example').click(); await wait(400)
 t.ok('W18.4: clicking the example puts it in the equation', await until(() => slideComps(two).some((c) => c.type === 'latex' && c.props.latex === '\\frac{a}{b}')))
 
+// ---------- W18 follow-ups (design, after the audit of PR 106)
+// A new Text-tool box whose first edit ends as one empty bullet goes away and leaves no undo step.
+await clear()
+await win.mouse.click(...(await at(960, 1050))); await wait(100)
+const three = await newSlide()
+const tipBefore = await undoTip()
+const n3 = slideComps(three).length
+await s.menu('addText'); await wait(300)
+await win.keyboard.press('Control+Shift+8'); await wait(150)
+await win.keyboard.press('Escape'); await wait(1500)
+t.equal('follow-up: a Text-tool box left as one empty bullet goes away', [slideComps(three).length, await win.locator('main.canvas .comp.type-text').count()], [n3, 2])
+t.equal('follow-up: …and leaves no undo step', await undoTip(), tipBefore)
+
+// S1: Select all, then Backspace, in a bulleted box keeps the bullet.
+await clear()
+await win.mouse.click(...(await at(960, 590))); await wait(200)
+await win.keyboard.type('one', { delay: 30 }); await win.keyboard.press('Enter'); await win.keyboard.type('two', { delay: 30 })
+await win.keyboard.press('Control+a'); await win.keyboard.press('Backspace'); await wait(150)
+await clear()
+t.ok('S1: Select all + Backspace in a bulleted box of two lines keeps one empty bullet', await until(() => JSON.stringify(part(three, 'body')?.props.content) === JSON.stringify([{ type: 'p', list: 'bullet', level: 0, runs: [] }])), JSON.stringify(part(three, 'body')?.props.content))
+
+await win.mouse.click(...(await at(960, 590))); await wait(200)
+await win.keyboard.type('only', { delay: 30 })
+await win.keyboard.press('Control+a'); await win.keyboard.press('Backspace'); await wait(150)
+await clear()
+t.ok('S1: …and of one line', await until(() => JSON.stringify(part(three, 'body')?.props.content) === JSON.stringify([{ type: 'p', list: 'bullet', level: 0, runs: [] }])), JSON.stringify(part(three, 'body')?.props.content))
+await win.mouse.click(...(await at(960, 590))); await wait(200)
+await win.keyboard.type('x', { delay: 30 }); await win.keyboard.press('Backspace'); await win.keyboard.press('Backspace'); await wait(150)
+await clear()
+t.ok('S1: Backspace on the empty bullet still makes it plain', await until(() => JSON.stringify(part(three, 'body')?.props.content) === '[]'), JSON.stringify(part(three, 'body')?.props.content))
+// The empty part goes back to a bulleted one for the next check, as a new slide's is.
+await win.mouse.click(...(await at(960, 590))); await wait(200)
+await pickTab('Text')
+await win.locator('.props [role=radiogroup][aria-label="List"]').getByRole('radio', { name: 'Bullets' }).click(); await wait(300)
+await clear()
+
+// S3: Insert > Equation takes the empty body part: its own size, centred in the part's box, in one undo step.
+await clear()
+const body3 = part(three, 'body').layout
+await s.menu('addEquation'); await wait(400)
+const eq3 = () => slideComps(three).find((c) => c.type === 'latex')
+t.ok('S3: the equation is added and the empty body part goes', await until(() => !!eq3() && !part(three, 'body')), JSON.stringify(slideComps(three).map((c) => [c.type, c.role])))
+const e3 = eq3()?.layout
+t.ok(`S3: …at its own size (1000 x 200), centred in the part's box (${JSON.stringify(e3)})`, !!e3 && e3.w === 1000 && e3.h === 200 && Math.abs(e3.x + e3.w / 2 - (body3.x + body3.w / 2)) <= 1 && Math.abs(e3.y + e3.h / 2 - (body3.y + body3.h / 2)) <= 1)
+t.equal('S3: one undo step, "Add equation"', await undoTip(), 'Undo: Add equation')
+await clear(); await win.mouse.click(...(await at(1800, 1000))); await wait(150)
+await win.keyboard.press('Control+z'); await wait(400)
+t.ok('S3: one undo brings the empty part back and takes the equation away', await until(() => !eq3() && JSON.stringify(part(three, 'body')?.layout) === JSON.stringify(body3)))
+
+// A double-click on a LOCKED text box edits its words (Lock guards place and size); a drag on it still never moves it.
+await clear()
+await win.mouse.click(...(await at(600, 135))); await wait(200)
+await win.keyboard.type('Locked', { delay: 30 }); await clear()
+await until(() => words(part(three, 'title')) === 'Locked')
+await win.mouse.click(...(await at(1500, 135))); await wait(200)
+await win.keyboard.press('Control+Shift+L')
+t.ok('locked: the title is locked', await until(() => part(three, 'title')?.locked === true))
+await clear()
+const tb = part(three, 'title').layout
+await win.mouse.dblclick(...(await at(1500, 135))); await wait(300)
+t.equal('locked: a double-click opens it for typing', await win.locator('main.canvas [contenteditable=true]').count(), 1)
+await win.keyboard.press('Control+End'); await win.keyboard.type(' title', { delay: 30 }); await clear()
+t.ok('locked: …and the words typed land', await until(() => words(part(three, 'title')) === 'Locked title'), words(part(three, 'title')))
+const [fx, fy] = await at(1500, 135); const [gx, gy] = await at(1700, 400)
+await win.mouse.move(fx, fy); await win.mouse.down(); await win.mouse.move(gx, gy, { steps: 6 }); await win.mouse.up(); await wait(300)
+t.equal('locked: a drag on it still does not move it', part(three, 'title').layout, tb)
+
 t.equal('no errors in the console', s.errors, [])
 await s.close()
 t.finish()
