@@ -90,8 +90,25 @@ async function store(hashHex: string, originalName: string, write: (dest: string
   const ext = extensionOf(originalName)
   const existing = (await fs.readdir(dir)).find((n) => n.startsWith(prefix) && extensionOf(n) === ext)
   const name = existing ?? assetFileName(hashHex, originalName)
-  if (!existing) await write(join(dir, name))
+  if (!existing) {
+    await write(join(dir, name))
+    justStored.add(join(dir, name))
+  }
   return { src: `assets/${name}`, kind }
+}
+
+/** Files that an insert of this session wrote, and that no deck can point at yet if the insert is refused. */
+const justStored = new Set<string>()
+
+/**
+ * Take back a file that an insert just copied in and that turned out not to be a picture (W9.5). Only a file this
+ * session itself wrote for that insert is removed: one that was already in assets/ stays, whatever it holds, because a
+ * saved version may point at it (see the rule above).
+ */
+export async function discardStored(src: string): Promise<void> {
+  const file = assetFile(src)
+  if (!file || !justStored.delete(file)) return
+  await fs.rm(file, { force: true }).catch(() => undefined)
 }
 
 /** Copy a file the user chose (dialog or drag-in) into the asset store. */

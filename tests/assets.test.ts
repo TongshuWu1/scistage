@@ -7,6 +7,7 @@ import {
   extensionForMime,
   fitInsideSlide,
   kindOf,
+  mediaBarText,
   parseRange,
   uncroppedFrame
 } from '@core/assets'
@@ -136,5 +137,29 @@ describe('filePathsFromUriList', () => {
     const { filePathsFromUriList } = await import('../src/core/assets')
     const list = ['# copied files', 'file:///home/me/My%20Talk/a.png', 'file:///C:/Users/Me/b%20c.mp4', 'file://server/share/d.png', 'https://example.org/x.png', ''].join('\r\n')
     expect(filePathsFromUriList(list)).toEqual(['/home/me/My Talk/a.png', 'C:\\Users\\Me\\b c.mp4', '\\\\server\\share\\d.png'])
+  })
+})
+
+describe('the bar about media that cannot be shown (W9.5)', () => {
+  it('nothing wrong: no text', () => {
+    expect(mediaBarText([], [])).toBe('')
+    expect(mediaBarText([], ['assets/a.png'])).toBe('')
+  })
+  it('missing files keep the words they had', () => {
+    expect(mediaBarText(['assets/a.png'], [])).toBe('1 media file is missing. Use Relink… on each one to find it again.')
+    expect(mediaBarText(['assets/a.png', 'assets/b.mp4'], [])).toBe('2 media files are missing. Use Relink… on each one to find it again.')
+  })
+  it('a file that is there but is not a picture cannot be read, it is not missing', () => {
+    expect(mediaBarText(['assets/a.png'], ['assets/a.png'])).toBe('1 picture cannot be read. Use Relink… on each one to choose another file.')
+    expect(mediaBarText(['assets/a.png', 'assets/b.svg'], ['assets/b.svg', 'assets/a.png'])).toBe('2 pictures cannot be read. Use Relink… on each one to choose another file.')
+    expect(mediaBarText(['assets/v.mp4'], ['assets/v.mp4'])).toBe('1 video cannot be read. Use Relink… on each one to choose another file.')
+    expect(mediaBarText(['assets/v.mp4', 'assets/a.png'], ['assets/v.mp4', 'assets/a.png'])).toBe('2 media files cannot be read. Use Relink… on each one to choose another file.')
+  })
+  it('both kinds of trouble at once', () => {
+    expect(mediaBarText(['assets/a.png', 'assets/b.png', 'assets/c.png'], ['assets/b.png'])).toBe('2 media files are missing and 1 picture cannot be read. Use Relink… on each one.')
+    expect(mediaBarText(['assets/a.png', 'assets/b.png'], ['assets/b.png'])).toBe('1 media file is missing and 1 picture cannot be read. Use Relink… on each one.')
+  })
+  it('a file that was relinked no longer counts, even if it was once unreadable', () => {
+    expect(mediaBarText(['assets/a.png'], ['assets/gone-from-the-list.png'])).toBe('1 media file is missing. Use Relink… on each one to find it again.')
   })
 })

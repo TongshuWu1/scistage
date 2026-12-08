@@ -157,3 +157,20 @@ export function filePathsFromUriList(text: string): string[] {
   }
   return out
 }
+
+/**
+ * The bar over the slide about pictures and video that cannot be shown. `missing` holds every file that did not
+ * load; `unreadable` those of them that are on disk all the same, so their contents are the problem (W9.5).
+ */
+export function mediaBarText(missing: readonly string[], unreadable: readonly string[]): string {
+  const bad = missing.filter((src) => unreadable.includes(src))
+  const gone = missing.length - bad.length
+  if (missing.length === 0) return ''
+  const kinds = new Set(bad.map((src) => kindOf(src)))
+  const noun = kinds.size === 1 && kinds.has('image') ? 'picture' : kinds.size === 1 && kinds.has('video') ? 'video' : 'media file'
+  const goneText = gone === 1 ? '1 media file is missing' : `${gone} media files are missing`
+  const badText = `${bad.length} ${noun}${bad.length === 1 ? '' : 's'} cannot be read`
+  if (bad.length === 0) return `${goneText}. Use Relink… on each one to find it again.`
+  if (gone === 0) return `${badText}. Use Relink… on each one to choose another file.`
+  return `${goneText} and ${badText}. Use Relink… on each one.`
+}

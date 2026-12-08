@@ -1,4 +1,5 @@
 import { type Component } from '@core/schema'
+import { mediaBarText } from '@core/assets'
 import { LAYOUTS } from '@core/layouts'
 import { LayoutPopover } from '../components/LayoutGrid'
 import { redoLabel, undoLabel } from '@core/history'
@@ -44,7 +45,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     selectedIds, selectedItems, setAsk, setCroppingId, setDockDot, setDockOpen, setDockTab, setEditingId, setEditingSeed, setEnteredGroupId,
     setFlag, setHoverHand, setLayout, setMenu, setMissingBar, setPreviewId, setSectionAsk, setSelectedId, setSelectedIds, setShowPage,
     setSkinOpen, setStageBusy, setUndoNote, setUpdate, showMissing, showTrigger, shownOpen, skinOpen, slide, slideDelete, slideDuplicate, slideMove,
-    stageBusy, startEdit, status, toast, toggleHidden, undoNote, toggleLock, tool, trigView, triggerGhostIds, ungroupSelected, update, version, wheel,
+    stageBusy, startEdit, status, toast, toggleHidden, undoNote, toggleLock, tool, trigView, triggerGhostIds, ungroupSelected, unreadable, update, version, wheel,
     wheelUsed
   } = c
   // ---- editor --------------------------------------------------------------
@@ -437,7 +438,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
 
       {missing.length > 0 && missingBar && !preview && (
         <Banner tone="warning" actions={<><Button onClick={showMissing}>Show</Button><Button onClick={() => setMissingBar(false)}>Dismiss</Button></>}>
-          {missing.length === 1 ? '1 media file is missing.' : `${missing.length} media files are missing.`} Use Relink… on each one to find it again.
+          {mediaBarText(missing, unreadable)}
         </Banner>
       )}
 
