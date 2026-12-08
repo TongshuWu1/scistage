@@ -49,26 +49,35 @@ export function layoutLimitProblem(before: Deck, after: Deck): string | null {
   const lim = layoutLimits(after.canvas)
   const tooBig = (b: { w: number; h: number }): boolean => b.w > lim.maxSize || b.h > lim.maxSize
   const tooFar = (b: { x: number; y: number }): boolean => [b.x, b.y].some((v) => v < lim.minPos || v > lim.maxPos)
-  const old = new Map<string, Map<string, { c: Component; b: Layout }>>()
-  /** Objects already in the deck, by what they are apart from id and place: what a new object may be a copy of. */
-  const originals = new Map<string, Layout[]>()
-  for (const s of before.slides) {
-    const l = leaves(s.components)
-    old.set(s.id, l)
-    for (const { c, b } of l.values()) {
-      const k = copyKey(c)
-      originals.set(k, [...(originals.get(k) ?? []), b])
+  const prior = new Map(before.slides.map((s) => [s.id, s]))
+  /** Objects already in the deck, by what they are apart from id and place: what a new object may be a copy of. Built only when needed. */
+  let originals: Map<string, Layout[]> | null = null
+  const copiesOf = (c: Component): Layout[] => {
+    if (!originals) {
+      originals = new Map()
+      for (const s of before.slides)
+        for (const { c: o, b } of leaves(s.components).values()) {
+          const k = copyKey(o)
+          originals.set(k, [...(originals.get(k) ?? []), b])
+        }
     }
+    return originals.get(copyKey(c)) ?? []
   }
   const named = (c: Component): string => (c.name ? `"${c.name}"` : 'An object')
   for (const s of after.slides) {
-    const was = old.get(s.id)
+    const was = prior.get(s.id)
+    // A slide the command did not touch is the same object as before.
+    if (was === s || (was && was.components === s.components)) continue
+    const old = was ? leaves(was.components) : null
     for (const { c, b } of leaves(s.components).values()) {
-      const o = was?.get(c.id)?.b
+      const big = tooBig(b)
+      const far = tooFar(b)
+      if (!big && !far) continue
+      const o = old?.get(c.id)?.b
       if (o && o.x === b.x && o.y === b.y && o.w === b.w && o.h === b.h) continue
-      const of = o ? [o] : (originals.get(copyKey(c)) ?? [])
-      if (tooBig(b) && !of.some(tooBig)) return `${named(c)} would be ${Math.round(Math.max(b.w, b.h))} px; the largest width or height is ${lim.maxSize} px (5 times the slide's longer side). Nothing was changed.`
-      if (tooFar(b) && !of.some(tooFar)) return `${named(c)} would be at x ${Math.round(b.x)}, y ${Math.round(b.y)}; positions go from ${lim.minPos} to ${lim.maxPos} (within 5 slide widths of the slide). Nothing was changed.`
+      const of = o ? [o] : copiesOf(c)
+      if (big && !of.some(tooBig)) return `${named(c)} would be ${Math.round(Math.max(b.w, b.h))} px; the largest width or height is ${lim.maxSize} px (5 times the slide's longer side). Nothing was changed.`
+      if (far && !of.some(tooFar)) return `${named(c)} would be at x ${Math.round(b.x)}, y ${Math.round(b.y)}; positions go from ${lim.minPos} to ${lim.maxPos} (within 5 slide widths of the slide). Nothing was changed.`
     }
   }
   return null
