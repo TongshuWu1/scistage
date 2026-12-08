@@ -299,16 +299,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
       </main>
 
       {/* The Properties rail, in its own column (W6): there while the panel is folded. */}
-      <div
-        className="rail-col"
-        ref={setRailHost}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && dockOpen) {
-            e.stopPropagation()
-            setDockOpen(false)
-          }
-        }}
-      />
+      <div className="rail-col" ref={setRailHost} />
       <Dock
         tab={dockTab}
         folded={!dockOpen}

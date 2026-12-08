@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react'
 
 const KEY = 'scistage.notesHeight'
 const OPEN_KEY = 'scistage.notesOpen'
+const PLACEHOLDER = 'Click to write speaker notes. Only you see them.'
 const MIN = 44
 const startHeight = (): number => {
   const n = Number(localStorage.getItem(KEY))
@@ -79,16 +80,24 @@ export function NotesPane({ value, onChange, doc }: { value: string; onChange: (
         <span className="notes-label" aria-hidden="true" onClick={() => box.current?.focus()}>
           Notes
         </span>
-        <textarea
-          ref={box}
-          aria-label="Speaker notes"
-          placeholder="Click to write speaker notes. Only you see them."
-          spellCheck
-          value={value}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          onChange={(e) => onChange(e.target.value)}
-        />
+        <div className="notes-field">
+          {/* Folded, the line is drawn by a span: a textarea cannot end its line with an ellipsis. */}
+          {!open && (
+            <span className={'notes-line' + (value.trim() === '' ? ' empty' : '')} aria-hidden="true">
+              {value.trim() === '' ? PLACEHOLDER : value.trim().split('\n')[0]}
+            </span>
+          )}
+          <textarea
+            ref={box}
+            aria-label="Speaker notes"
+            placeholder={PLACEHOLDER}
+            spellCheck
+            value={value}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        </div>
         <button type="button" className="notes-toggle" aria-label={open ? 'Fold the notes to one line' : 'Open the notes'} aria-expanded={open} title={open ? 'Fold the notes to one line' : 'Open the notes'} onMouseDown={(e) => e.preventDefault()} onClick={toggle}>
           {open ? <ChevronDown size={14} aria-hidden /> : <ChevronUp size={14} aria-hidden />}
         </button>

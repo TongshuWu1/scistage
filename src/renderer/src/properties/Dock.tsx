@@ -49,13 +49,6 @@ export function Dock(props: {
       hidden={props.folded}
       style={{ width }}
       aria-label={tab === 'properties' ? 'Properties' : 'Versions'}
-      onKeyDown={(e) => {
-        // Esc folds the panel to the rail, unless a field or a menu inside takes it.
-        const t = e.target as HTMLElement
-        if (e.key !== 'Escape' || e.defaultPrevented || t.closest('input, textarea, select, [contenteditable=true], [role=dialog], [role=menu]')) return
-        e.stopPropagation()
-        props.onClose()
-      }}
     >
       <div
         className="dock-grip"

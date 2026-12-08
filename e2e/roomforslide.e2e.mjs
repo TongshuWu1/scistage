@@ -4,7 +4,7 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launchApp, checker } from './helpers.mjs'
+import { launchApp, checker, fixture } from './helpers.mjs'
 
 const t = checker('roomforslide')
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -55,6 +55,32 @@ t.equal('rail: three groups in order', await win.locator('.props-rail .props-rai
 t.equal('rail: tabs keep their full names for screen readers', await win.locator('.props-rail [role=tab]').evaluateAll((b) => b.map((x) => x.getAttribute('aria-label'))), ['Object', 'Style', 'Text', 'Media', 'Equation', 'Animation', 'Slide', 'Theme', 'Slide show', 'Presentation'])
 t.equal('rail: with nothing selected the object tabs are there, disabled', await win.locator('.props-rail [role=tab]').evaluateAll((b) => b.filter((x) => x.disabled).map((x) => x.getAttribute('aria-label'))), ['Object', 'Style', 'Text', 'Media', 'Equation'])
 await toolbar('1280x680')
+// Tabs that do not apply are disabled in place, never removed, whatever is selected.
+{
+  const ALL = ['Object', 'Style', 'Text', 'Media', 'Equation', 'Animation', 'Slide', 'Theme', 'Slide show', 'Presentation']
+  const state = () => win.locator('.props-rail [role=tab]').evaluateAll((b) => ({ all: b.map((x) => x.getAttribute('aria-label')), on: b.filter((x) => !x.disabled).map((x) => x.getAttribute('aria-label')), sel: b.find((x) => x.getAttribute('aria-selected') === 'true')?.disabled ?? false }))
+  await win.locator('.thumb').nth(1).click(); await wait(200)
+  await s.stubOpen([fixture('photo.png')]); await s.menu('addImage'); await win.waitForSelector('main.canvas .comp img')
+  const kinds = { text: 'main.canvas .comp.type-text', picture: 'main.canvas .comp.type-image', equation: 'main.canvas .comp.type-latex' }
+  const want = { text: ['Object', 'Style', 'Text'], picture: ['Object', 'Style', 'Media'], equation: ['Object', 'Equation'] }
+  for (const [kind, sel] of Object.entries(kinds)) {
+    await win.locator(sel).first().click({ force: true, position: { x: 4, y: 4 } }); await wait(200)
+    const st = await state()
+    t.equal(`rail, ${kind} selected: all ten tabs are there`, st.all, ALL)
+    t.ok(`rail, ${kind} selected: its own tabs are on, the open one is not disabled`, want[kind].every((n) => st.on.includes(n)) && st.on.includes('Animation') && !st.sel, JSON.stringify(st.on))
+  }
+  await win.locator(kinds.text).first().click({ force: true, position: { x: 4, y: 4 } })
+  await win.locator(kinds.picture).first().click({ force: true, position: { x: 4, y: 4 }, modifiers: ['Shift'] })
+  await win.keyboard.press('Control+g'); await wait(300)
+  const g = await state()
+  t.equal('rail, group selected: all ten tabs are there', g.all, ALL)
+  t.ok('rail, group selected: Object is on, Equation and Media are disabled in place', g.on.includes('Object') && !g.on.includes('Equation') && !g.sel, JSON.stringify(g.on))
+  await s.menu('undo'); await s.menu('undo'); await wait(200)
+  await win.locator('.canvas-stage').click({ position: { x: 3, y: 3 } }); await wait(200)
+  const none = await state()
+  t.equal('rail, nothing selected: all ten tabs are there', none.all, ALL)
+  await win.locator('.thumb').first().click(); await wait(200)
+}
 
 // ---------- fold and open
 await win.locator('.dock').getByRole('button', { name: 'Close the panel' }).click()
@@ -78,13 +104,16 @@ await until(folded)
 await railTab('Animation').click()
 await until(async () => !(await folded()))
 t.equal('Animation with nothing selected: one line says what to do', await win.locator('.props-hint').innerText(), 'Select an object to animate it.')
+// Esc keeps its old meanings (leave a group, clear the selection): it never folds the panel.
 await win.locator('.dock .prop-panel-title').first().focus()
 await win.keyboard.press('Escape')
-t.ok('Esc in the panel folds it', await until(folded))
-await s.clickMenu(['View', 'Properties'])
-t.ok('View > Properties opens it', await until(async () => !(await folded())))
+t.ok('Esc in the panel leaves it open', !(await folded()))
 await s.clickMenu(['View', 'Properties'])
 t.ok('View > Properties folds it', await until(folded))
+await s.clickMenu(['View', 'Properties'])
+t.ok('View > Properties opens it', await until(async () => !(await folded())))
+await win.locator('.dock').getByRole('button', { name: 'Close the panel' }).click()
+await until(folded)
 await win.locator('.topbar .chip-button').click()
 t.ok('version chip: opens the panel on Versions', await until(async () => !(await folded()) && (await win.locator('.versions').isVisible())))
 t.equal('Versions has no rail tab', await win.locator('.props-rail [role=tab]', { hasText: 'Versions' }).count(), 0)
@@ -107,6 +136,9 @@ t.ok(`900x600: folded, the slide is at least 600 px wide (${await slideWidth()})
 await toolbar('900x600')
 const notes = win.locator('.notes-pane')
 t.ok('notes: one line when empty', (await notes.evaluate((e) => e.getBoundingClientRect().height)) <= 32)
+await railTab('Slide').click(); await until(async () => !(await folded())); await wait(300)
+t.ok('notes, panel open: the cut line ends with an ellipsis, 8 px clear of the arrow', await win.evaluate(() => { const l = document.querySelector('.notes-line'); const a = document.querySelector('.notes-toggle').getBoundingClientRect(); const cs = getComputedStyle(l); return cs.textOverflow === 'ellipsis' && l.scrollWidth > l.clientWidth && a.left - (l.getBoundingClientRect().right - parseFloat(cs.paddingRight)) >= 8 }))
+await win.locator('.dock').getByRole('button', { name: 'Close the panel' }).click(); await until(folded)
 await notes.locator('textarea').click()
 t.ok('notes: open while being written in', await until(async () => (await notes.evaluate((e) => e.getBoundingClientRect().height)) > 40))
 await win.locator('.canvas-stage').click({ position: { x: 3, y: 3 } })

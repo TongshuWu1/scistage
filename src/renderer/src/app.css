@@ -129,7 +129,12 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .notes-label { flex: none; padding: 6px 0 0 10px; font: 600 12px/18px var(--font-ui); color: var(--text); cursor: text; user-select: none; }
 .notes-pane textarea { flex: 1; min-width: 0; min-height: 0; resize: none; border: 0; outline: none; padding: 6px 10px; font: 400 13px/1.45 var(--font-ui); color: var(--text); background: transparent; }
 .notes-pane.folded { height: 30px; }
-.notes-pane.folded textarea { padding-top: 5px; padding-bottom: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: text; }
+.notes-field { position: relative; flex: 1; min-width: 0; display: flex; }
+.notes-pane.folded textarea { padding-top: 5px; padding-bottom: 0; overflow: hidden; white-space: nowrap; cursor: text; color: transparent; }
+.notes-pane.folded textarea::placeholder { color: transparent; }
+/* The folded line: the first line of the notes or the hint, cut with an ellipsis, 8 px clear of the ▴ button. */
+.notes-line { position: absolute; inset: 0; padding: 5px 8px 0 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 400 13px/1.45 var(--font-ui); color: var(--text); pointer-events: none; }
+.notes-line.empty { color: var(--text-muted); }
 .notes-toggle { position: relative; flex: none; align-self: flex-start; width: 24px; height: 24px; margin: 2px 3px 0 0; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); cursor: pointer; }
 .notes-toggle:hover { background: var(--bg-hover); color: var(--text); }
 .notes-pane textarea::placeholder, input::placeholder { color: var(--text-muted); }
