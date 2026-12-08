@@ -13,11 +13,14 @@ export type UpdateStatus =
 const { autoUpdater } = electronUpdater
 
 /**
- * Update flow: the app only *reminds*. It checks GitHub Releases, tells the
- * user a new version exists, and downloads/installs only when they click.
+ * Update flow: the app checks GitHub Releases and tells the user a new version exists.
+ * With "Download updates automatically" on (the default) it downloads it in the background,
+ * and the installer runs silently when SciStage quits (autoInstallOnAppQuit). With it off it
+ * only reminds: it downloads when the user clicks. Either way "Restart and install" stays.
  * Updates work for the installed (setup wizard) version, not the portable zip.
+ * `onReady` runs when a download finished that the person asked for (a check or a download by hand).
  */
-export function setupUpdater(getWindow: () => BrowserWindow | null, onReady: () => void = () => undefined): {
+export function setupUpdater(getWindow: () => BrowserWindow | null, onReady: () => void = () => undefined, autoDownload: () => boolean = () => false): {
   check: (manual: boolean) => void
   download: () => void
   install: () => void
@@ -34,12 +37,15 @@ export function setupUpdater(getWindow: () => BrowserWindow | null, onReady: () 
   autoUpdater.on('update-available', (info) => {
     version = info.version
     send({ state: 'available', version })
+    // In the background: the window shows the progress, and the update installs at the next quit.
+    if (autoDownload()) void autoUpdater.downloadUpdate().catch(() => undefined)
   })
   autoUpdater.on('download-progress', (p) => send({ state: 'downloading', version, percent: Math.round(p.percent) }))
   autoUpdater.on('update-downloaded', () => {
     send({ state: 'ready', version })
-    // "Restart to update" is in the window, so a window in the tray comes back for it (spec M4, R8).
-    onReady()
+    // "Restart to update" is in the window, so a window in the tray comes back for it (spec M4, R8), but only
+    // when the person asked for it: a download that started by itself never brings the window out of the tray.
+    if (manualCheck) onReady()
   })
   autoUpdater.on('error', (err) => {
     // A failed background check (offline, no release yet) should stay quiet.

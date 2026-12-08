@@ -26,6 +26,9 @@
 .about-head p { margin: 0 0 var(--sp-1); }
 .about-version { font: 600 15px/1.4 var(--font-ui); }
 .about-tech { color: var(--text-muted); font-size: 12px; }
+/* "Download updates automatically": the hint lines up with the switch's label. */
+.about-updates { display: flex; flex-direction: column; gap: 2px; margin: 0 0 var(--sp-4); }
+.about-updates .about-hint { margin: 0; padding-left: calc(30px + var(--sp-2)); color: var(--text-muted); font-size: 12px; }
 .about-sheet .ui-dialog-body { overflow-y: auto; }
 .about-list { list-style: none; margin: 0 0 var(--sp-4); padding: 0; }
 .about-list li { display: flex; gap: var(--sp-3); align-items: baseline; padding: 3px 0; border-bottom: 1px solid var(--border); }

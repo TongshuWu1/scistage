@@ -40,8 +40,10 @@ let editing = false
 
 const updater = setupUpdater(
   () => mainWindow,
-  // An update that is ready needs the person (spec M4, R8).
-  () => needPerson()
+  // An update the person asked for that is ready needs them (spec M4, R8).
+  () => needPerson(),
+  // "Download updates automatically" (About SciStage), on by default.
+  () => appearance?.autoUpdate() ?? true
 )
 let appearance: ReturnType<typeof setupAppearance> | null = null
 const presenting = setupPresenting(
@@ -661,6 +663,11 @@ ipcMain.on('app:reload', () => mainWindow?.webContents.reload())
 ipcMain.handle('app:version', () => app.getVersion())
 ipcMain.on('update:check', () => updater.check(true))
 ipcMain.on('update:download', () => updater.download())
+ipcMain.handle('update:getAuto', () => appearance?.autoUpdate() ?? true)
+ipcMain.handle('update:setAuto', (_e, on: unknown) => {
+  if (typeof on === 'boolean') appearance?.setAutoUpdate(on)
+  return appearance?.autoUpdate() ?? true
+})
 ipcMain.on('update:install', () => {
   // Write the last changes first, then let the installer take over.
   afterClose = () => updater.install()

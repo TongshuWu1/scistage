@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { searchShortcuts } from '@core/shortcuts'
-import { Button, Dialog } from '../ui'
+import { Button, Dialog, Toggle } from '../ui'
 import type { AboutInfo } from '../env'
 import { AppMark } from './Home'
 import './help-sheets.css'
@@ -62,6 +62,14 @@ export function AboutSheet({ onClose }: { onClose: () => void }): React.JSX.Elem
   useEffect(() => {
     void window.scistage.aboutInfo().then(setInfo)
   }, [])
+  /** "Download updates automatically", null until the main process has said. */
+  const [autoUpdate, setAutoUpdate] = useState<boolean | null>(null)
+  useEffect(() => {
+    void window.scistage.getAutoUpdate().then(setAutoUpdate)
+    // The Dialog puts the keyboard on the first input, which is now this switch: About keeps it on Close, as before.
+    // (This runs after the Dialog's own effect, since a child's effects run first.)
+    document.querySelector<HTMLElement>('.about-sheet .ui-dialog-actions button:last-child')?.focus()
+  }, [])
   const first = useRef(true)
   // A layout effect, so the keyboard is back in the dialog before anything can be pressed: with a plain effect
   // there was a moment after the text appeared when the keyboard was on the page, and Esc went to the editor.
@@ -102,6 +110,12 @@ export function AboutSheet({ onClose }: { onClose: () => void }): React.JSX.Elem
               <p>A desktop studio for interactive scientific presentations. Free and open source under the Apache 2.0 licence.</p>
               <p className="about-tech">{info ? `Electron ${info.electron} · Chromium ${info.chrome} · Node ${info.node}` : ''}</p>
             </div>
+          </div>
+          <div className="about-updates">
+            <Toggle checked={autoUpdate ?? true} disabled={autoUpdate === null} onChange={(v) => void window.scistage.setAutoUpdate(v).then(setAutoUpdate)}>
+              Download updates automatically
+            </Toggle>
+            <p className="about-hint">SciStage installs them when you quit.</p>
           </div>
           <h3>Fonts and icons</h3>
           <ul className="about-list">
