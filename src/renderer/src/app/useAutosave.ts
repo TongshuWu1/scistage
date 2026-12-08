@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { serializeDeck, type Deck } from '@core/schema'
 import { retryDelayMs } from '@core/library'
+import { fileErrorSentence } from '@core/fileErrors'
 import { replaceItems, setScopeItems } from '@core/edit'
 import { commitActiveEditor, onEditorChange, peekActiveEditor } from '../components/RichEditor'
 import { autosaveStopped, setBeforeClose } from '../session'
@@ -10,7 +11,7 @@ import type { DocCtx } from './useDocument'
 
 /** App wiring and autosave: every change is written a moment later; flush() writes now, settle() before leaving. */
 export function useAutosave(c: DocCtx) {
-  const { deck, live, pres, previewRef, setAsk, setPres, setSaveError, setSaveState, setToast, toast, view } = c
+  const { deck, live, pres, previewRef, setAsk, setPres, setSaveDetail, setSaveError, setSaveState, setSaveStuck, setStatus, setToast, toast, view } = c
   // ---- autosave --------------------------------------------------------------
   // Every change is written to the presentation's file a moment later: 0.8 s after the last
   // edit, and at least every 5 s while edits keep coming. There is no Save command.
@@ -24,6 +25,8 @@ export function useAutosave(c: DocCtx) {
     since: 0,
     attempt: 0,
     retrying: false,
+    /** The banner about a save that keeps failing is showing. */
+    stuck: false,
     /** Writing waits for the user's answer: the file changed outside SciStage. */
     blocked: false,
     writing: null as Promise<boolean> | null,
@@ -60,6 +63,21 @@ export function useAutosave(c: DocCtx) {
     if (next.base === a.saved && next.draft === a.draft) return true
     if (l.pres.readOnly || a.blocked) return false
     setSaveState('saving')
+    /** The write did not happen: keep the work in memory, say so, and try again after 1, 2, 5, then every 10 seconds. */
+    const failed = (error: string, detail: string): void => {
+      // A save problem needs the person: a window in the tray comes back (spec M4, R8). Once, not at every retry.
+      if (!a.retrying) window.scistage.needPerson()
+      setSaveState('failed')
+      setSaveError(error)
+      setSaveDetail(detail)
+      // The first retry failed too: the chip alone is easy to miss, so a banner says it (W9.1).
+      if (a.retrying && !a.stuck) {
+        a.stuck = true
+        setSaveStuck(true)
+      }
+      a.retrying = true
+      a.timer = setTimeout(() => void flush(), retryDelayMs(a.attempt++))
+    }
     a.writing = window.scistage.writePresentation(serializeDeck(next.deck)).then(
       (r) => {
         a.writing = null
@@ -69,6 +87,11 @@ export function useAutosave(c: DocCtx) {
           a.attempt = 0
           a.retrying = false
           a.since = 0
+          if (a.stuck) {
+            a.stuck = false
+            setSaveStuck(false)
+            setStatus({ kind: 'info', text: 'Saved again' })
+          }
           const now = deckToWrite()
           if (now.base !== a.saved || now.draft !== a.draft) scheduleRef.current()
           else setSaveState('saved')
@@ -81,18 +104,18 @@ export function useAutosave(c: DocCtx) {
           setPres((p) => (p ? { ...p, readOnly: true } : p))
           setSaveState('saved')
         } else {
-          // Keep the work in memory and try again after 1, 2, 5, then every 10 seconds.
-          // A save problem needs the person: a window in the tray comes back (spec M4, R8). Once, not at every retry.
-          if (!a.retrying) window.scistage.needPerson()
-          setSaveState('failed')
-          setSaveError(r.error)
-          a.retrying = true
-          a.timer = setTimeout(() => void flush(), retryDelayMs(a.attempt++))
+          failed(r.error, r.detail ?? '')
         }
         return false
       },
-      () => {
+      (err: unknown) => {
+        // The call itself failed (the main process threw, or was not there to answer). It is a failed write like
+        // any other: before W9.3 nothing was set here, and the chip said "Saving…" for ever.
         a.writing = null
+        const detail = err instanceof Error ? err.message : String(err)
+        // The main process could not log this one itself. Once per streak, as it does.
+        if (!a.retrying) console.error(`Saving the presentation failed: the save call did not answer: ${detail}`)
+        failed(fileErrorSentence('', 'write'), detail)
         return false
       }
     )

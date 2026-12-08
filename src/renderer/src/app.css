@@ -43,6 +43,10 @@ input[type=range], input[type=checkbox], input[type=radio], progress { accent-co
 .deck-folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-muted); }
 .chip-button { display: flex; height: auto; padding: 0; border: 0; border-radius: var(--r-pill); background: none; cursor: pointer; }
 .chip-button:hover .ui-chip { background: var(--bg-hover); }
+/* What the system said about a failed save, word for word, under "Details" in the Not saved dialog (W9.2). */
+.save-details { margin-top: var(--sp-2); }
+.save-details summary { width: fit-content; border-radius: var(--r-sm); color: var(--text); cursor: pointer; }
+.save-details code { display: block; margin-top: var(--sp-1); padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-app, transparent); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
 .topbar .center { flex: 1; display: flex; justify-content: center; min-width: 0; }
 .topbar .right { display: flex; align-items: center; gap: var(--sp-2); }
 
