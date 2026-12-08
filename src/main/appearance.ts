@@ -2,14 +2,14 @@ import { app, nativeTheme } from 'electron'
 import { readFileSync } from 'node:fs'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
-import { aiAccessSetting, aiFoldersSetting, autoUpdateSetting, parseSettings, WINDOW_BACKGROUND } from '../core/appearance'
+import { aiAccessSetting, aiFoldersSetting, autoUpdateSetting, parseSettings, uiSizeSetting, WINDOW_BACKGROUND } from '../core/appearance'
 import { keepInTraySetting, trayNoticeShownSetting } from '../core/tray'
 
 /**
  * The app's settings (settings.json in the app's data folder) and its look. The interface is
  * dark, always, so the native menus, dialogs, the title bar and scrollbars are told to be dark too.
  */
-export function setupAppearance(): { background: () => string; miniToolbar: () => boolean; setMiniToolbar: (on: boolean) => void; aiAccess: () => boolean; setAiAccess: (on: boolean) => void; aiFolders: () => string[]; setAiFolders: (folders: string[]) => void; keepInTray: () => boolean; setKeepInTray: (on: boolean) => void; trayNoticeShown: () => boolean; setTrayNoticeShown: () => void; autoUpdate: () => boolean; setAutoUpdate: (on: boolean) => void } {
+export function setupAppearance(): { background: () => string; miniToolbar: () => boolean; setMiniToolbar: (on: boolean) => void; aiAccess: () => boolean; setAiAccess: (on: boolean) => void; aiFolders: () => string[]; setAiFolders: (folders: string[]) => void; keepInTray: () => boolean; setKeepInTray: (on: boolean) => void; trayNoticeShown: () => boolean; setTrayNoticeShown: () => void; autoUpdate: () => boolean; setAutoUpdate: (on: boolean) => void; uiSize: () => number; setUiSize: (size: number) => void } {
   const file = join(app.getPath('userData'), 'settings.json')
   let text: string | null = null
   try {
@@ -23,6 +23,7 @@ export function setupAppearance(): { background: () => string; miniToolbar: () =
   let tray = keepInTraySetting(text)
   let notice = trayNoticeShownSetting(text)
   let auto = autoUpdateSetting(text)
+  let size = uiSizeSetting(text)
   /** Change some settings in the file, keeping whatever else it holds. */
   const save = (patch: Record<string, unknown>): void =>
     void (async () => {
@@ -73,6 +74,12 @@ export function setupAppearance(): { background: () => string; miniToolbar: () =
     setAutoUpdate: (on) => {
       auto = on
       save({ autoUpdate: on })
+    },
+    // View > Interface size: the zoom of the app's own window only (UI audit W3).
+    uiSize: () => size,
+    setUiSize: (s) => {
+      size = s
+      save({ uiSize: s })
     }
   }
 }

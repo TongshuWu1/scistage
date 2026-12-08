@@ -93,3 +93,7 @@
 .show-end { position: fixed; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: var(--show-black); color: var(--text-muted); font-size: 18px; cursor: default; }
 .show-end.in-preview { position: absolute; z-index: 2; inset: auto; left: 50%; top: 50%; translate: -50% -50%; width: min(100cqw, 100cqh * var(--ratio, 1.7778)); aspect-ratio: var(--ratio, 1.7778); font-size: 14px; }
 .show-end-hint { font-size: 13px; }
+/* W5: the slide takes keyboard focus. Only a keyboard focus shows a ring, just inside the slide's edge, since the slide
+   can fill the area edge to edge and a ring outside would be cut off (--inv undoes the zoom). */
+.stage-outer:focus { outline: none; }
+.stage-outer:focus-visible > .stage { outline: calc(2px * var(--inv)) solid var(--accent-text); outline-offset: calc(-2px * var(--inv)); }
