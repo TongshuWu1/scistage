@@ -7,7 +7,8 @@
 .dock-grip { position: absolute; left: -6px; top: 0; bottom: 0; z-index: 5; width: 6px; cursor: ew-resize; }
 .dock-grip:hover, .dock-grip:active { background: color-mix(in srgb, var(--accent) 40%, transparent); }
 /* The standard ring (UI audit K3), and 24 px to grab (K5): the grab area reaches out toward the slide only, never over
-   the rail. The timeline drawer sits above it (timeline.css), so its lanes keep their right edge. */
+   the rail. The click strip and the timeline drawer sit above it (step-strip.css,
+   timeline.css), so their buttons and lanes keep their right edge. */
 .dock-grip:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 0; background: var(--accent-text); }
 .dock-grip::before { content: ''; position: absolute; top: 0; bottom: 0; left: -18px; right: 0; }
 .dock-head { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 var(--sp-1) 0 6px; border-bottom: 1px solid var(--border); }

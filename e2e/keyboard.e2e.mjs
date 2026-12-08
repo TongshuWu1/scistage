@@ -48,6 +48,8 @@ async function dialogKeys(win, label, open, { opener, back = 'opener' } = {}) {
   }
   t.equal(`${label}: Tab stays inside`, outside, [])
   t.equal(`${label}: Tab reaches all ${stops} controls`, [...Array(stops).keys()].filter((i) => !seen.has(i)), [])
+  // In a code box (Custom controls), the first Esc only leaves the box, so typed code is not lost; the next one closes.
+  if (await win.evaluate(() => document.activeElement?.tagName === 'TEXTAREA')) await win.keyboard.press('Escape')
   await win.keyboard.press('Escape')
   t.ok(`${label}: Esc closes it`, await until(async () => (await win.locator('[role=dialog][aria-modal=true]').count()) === dialogs))
   await closeAll(win, dialogs)
@@ -110,6 +112,16 @@ async function target(win, label, locator) {
   await win.getByRole('tab', { name: 'Slide show', exact: true }).click()
   const custom = win.getByRole('button', { name: /^Custom(…|: edit)/ })
   await dialogKeys(win, 'Custom controls', () => custom.click(), { opener: custom })
+  // Custom controls: Esc while typing CSS keeps the dialog and the text; a second Esc closes it.
+  await custom.click()
+  const css = win.getByRole('dialog', { name: 'Custom controls' }).getByLabel('CSS', { exact: true })
+  await css.click(); await win.keyboard.press('Control+End'); await win.keyboard.type('.typed { color: red; }')
+  await win.keyboard.press('Escape'); await wait(200)
+  t.ok('Custom controls: Esc in the CSS box keeps the dialog open and the typed text', (await win.locator('.ui-dialog').count()) === 1 && (await css.inputValue()).includes('.typed { color: red; }'))
+  t.ok('Custom controls: …and puts the keyboard on the dialog', await win.evaluate(() => document.activeElement?.getAttribute('role') === 'dialog'))
+  await win.keyboard.press('Escape')
+  t.ok('Custom controls: a second Esc closes it', await until(async () => (await win.locator('.ui-dialog').count()) === 0))
+
   // About: a licence button hides the list it is in; the keyboard stays in the dialog (Esc still closes it).
   await s.menu('about')
   await win.locator('.about-licence').first().waitFor()
@@ -169,6 +181,15 @@ async function target(win, label, locator) {
   await target(win, 'K5: panel resize grip', win.locator('.dock-grip'))
   t.ok('K5: the grip\'s grab area stays off the rail (a press 2 px inside the panel lands on the rail)', await win.evaluate(() => { const d = document.querySelector('.dock').getBoundingClientRect(); const tab = document.querySelector('.dock [role=tablist] [role=tab]').getBoundingClientRect(); const top = document.elementFromPoint(d.left + 2, tab.top + tab.height / 2); return !!top && !top.closest('.dock-grip') }))
   await target(win, 'K5: notes resize grip', win.locator('.notes-grip'))
+  // The grip's grab area never covers a button: "Play click" runs up to the panel edge.
+  await win.locator('.thumb').nth(1).click(); await wait(200)
+  await win.locator('.step-chip[data-click="1"]').click(); await wait(200)
+  const play = await win.locator('.step-play').boundingBox()
+  const dockWidth = await win.locator('.dock').evaluate((el) => el.getBoundingClientRect().width)
+  t.ok('K5: the right edge of "Play click" is the button, not the panel grip', await win.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.step-play'), [play.x + play.width - 2, play.y + play.height / 2]))
+  await win.mouse.click(play.x + play.width - 2, play.y + play.height / 2)
+  t.ok('K5: a click there plays the click (and does not resize the panel)', await until(() => win.evaluate(() => document.querySelector('main.canvas').getAnimations({ subtree: true }).length > 0), 1500) && (await win.locator('.dock').evaluate((el) => el.getBoundingClientRect().width)) === dockWidth)
+  await wait(1500); await win.locator('.thumb').first().click(); await wait(200)
   await target(win, 'K5: Versions filter', win.locator('.versions .ui-segmented button'))
   await s.menu('versions') // back to Properties
   await until(() => win.getByRole('tab', { name: 'Slide show', exact: true }).isVisible())
