@@ -7,7 +7,13 @@ import { Arrange, HtmlIdentity } from './html'
 export { AssetRef }
 
 /** Current on-disk format version. Bump it and add a migration when the format changes. */
-export const SCHEMA_VERSION = 10
+export const SCHEMA_VERSION = 11
+/**
+ * The format in which animation modules came in (spec A4): deck.moduleDefs, slide.uses and `use` on an item.
+ * Nothing changes in an older file. The number went up so that an older SciStage refuses a deck with uses
+ * instead of opening it, letting hand edits drift from them, and autosaving it without them.
+ */
+export const MODULES_FORMAT = 11
 /**
  * The format in which clicks may animate objects of imported HTML slides inside groups, and the "classes"
  * clip came in (spec I 8). Nothing changes in a file below it, but an older SciStage must refuse such a
@@ -428,7 +434,12 @@ export const ClipUse = z.object({
       /** Turn the object to follow the path. */
       turn: z.boolean().optional()
     })
-    .optional()
+    .optional(),
+  /**
+   * The module use (slide.uses) that made this item, spec A4 2.3. Such items are written only by expanding
+   * their use: hand edits leave them alone (rule M10), and changing the use writes them again.
+   */
+  use: z.string().min(1).optional()
 })
 
 /** One click of a slide: everything that happens when the presenter clicks once. */
@@ -454,6 +465,65 @@ export const ClickTrigger = z.object({
   items: z.array(ClipUse)
 })
 export const Trigger = z.union([OpenTrigger, ClickTrigger])
+
+// ---- animation modules (spec A4): a few animations that belong together, with slots and knobs ----
+/** A knob's value, written where a module part takes a number, a choice or a colour: { "$knob": "duration" }. */
+const KnobRef = z.strictObject({ $knob: z.string().min(1) })
+/** One animation of a module: a clip played on every object of one slot. */
+export const ModulePart = z.object({
+  /** A slot name of the module, or "$others": every top-level object of the slide not in a slot (spec A4 2.1, M6). */
+  slot: z.string().min(1),
+  /** A built-in clip's id, or one of the deck's own. */
+  clip: z.string().min(1),
+  at: z.number().min(0).max(600000).default(0),
+  ms: z.union([z.number().min(0).max(600000), KnobRef]).optional(),
+  ease: EaseRef.optional(),
+  params: z.record(z.string(), z.union([z.number(), z.string(), z.boolean(), KnobRef])).optional(),
+  /** "change" clips only: the values the objects have afterwards, by path. A value may be a KnobRef. */
+  set: z.record(z.string(), z.unknown()).optional(),
+  /** The part exists only while this knob has this choice. */
+  when: z.object({ knob: z.string(), is: z.string() }).optional(),
+  /** Milliseconds between the objects of a slot that takes several, in slot order. */
+  stagger: z.number().min(0).max(60000).optional()
+})
+/** What starts a module's animations. The person may change only what the module allows. */
+export const ModuleStart = z.union([
+  z.object({ kind: z.literal('step') }),
+  z.object({ kind: z.literal('clicked'), slot: z.string().min(1), mode: z.enum(['toggle', 'replay']) }),
+  z.object({ kind: z.literal('open'), loop: z.union([z.boolean(), z.number().int().min(1).max(1000)]) })
+])
+/** A module of the presentation's own (the built-in ones live in modules.ts). Linked: changing it changes every use. */
+export const ModuleDef = z.object({
+  id: z.string().regex(/^m-[A-Za-z0-9_-]{1,40}$/),
+  name: z.string().min(1).max(80),
+  /** One or two plain sentences: shown in the library and given to Claude by get_blocks. */
+  description: z.string().max(400).default(''),
+  category: z.enum(['enter', 'exit', 'attention', 'change', 'text', 'interaction']),
+  /** May be empty: a module can work on `$others` alone, or on what an earlier use touched (the built-in Unfocus). */
+  slots: z
+    .array(z.object({ name: z.string().min(1).max(40), label: z.string().min(1).max(60), many: z.boolean(), optional: z.boolean(), hint: z.string().max(200).optional() }))
+    .max(8),
+  knobs: z.array(ClipParam).max(20).default([]),
+  start: ModuleStart,
+  parts: z.array(ModulePart).min(1).max(40),
+  /** The module it was copied from, shown as "based on Reveal". */
+  from: z.string().optional(),
+  custom: z.literal(true)
+})
+/**
+ * A module used on a slide: which objects fill its slots, its knob values, and the click or trigger that holds
+ * its animations. The animations themselves are ordinary items there, each with `use` set to this id (spec A4 2.3).
+ */
+export const ModuleUse = z.object({
+  id: z.string().regex(/^u-[A-Za-z0-9_-]{1,60}$/),
+  /** A built-in module's id ("reveal") or one of deck.moduleDefs. */
+  module: z.string().min(1),
+  /** Slot name to object ids. */
+  slots: z.record(z.string(), z.array(id)),
+  knobs: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).default({}),
+  /** The click (beat id) or the trigger (trigger id) whose items it wrote. */
+  at: z.union([z.strictObject({ beat: id }), z.strictObject({ trigger: id })])
+})
 
 /** The original slide element: its identity, how its children are placed, and where it sat in the frame, measured at import. */
 export const SlideRoot = z.object({
@@ -530,7 +600,9 @@ export const Slide = z.object({
   /** The clicks of the slide: beats[0] is click 1. What shows before the first click is the objects as they are, minus those that enter later. */
   beats: z.array(Beat).default([]),
   /** What plays when the slide opens, and when objects are clicked in the show (spec A3). */
-  triggers: z.array(Trigger).optional()
+  triggers: z.array(Trigger).optional(),
+  /** The animation modules used on this slide (spec A4). Their animations are items of its beats and triggers. */
+  uses: z.array(ModuleUse).optional()
 })
 
 export const Deck = z.object({
@@ -561,7 +633,12 @@ export const Deck = z.object({
   /** Clips people made themselves, used by id from any slide ("linked": changing one changes every use). */
   clips: z.array(CustomClip).default([]),
   /** Curves saved by name ("My curves"). */
-  eases: z.array(SavedEase).default([])
+  eases: z.array(SavedEase).default([]),
+  /**
+   * Animation modules of the presentation's own (spec A4), used by id from any slide. Not called `modules`:
+   * that name already holds the pieces of an imported deck's code (CodeModule).
+   */
+  moduleDefs: z.array(ModuleDef).optional()
 })
 
 export type Layout = z.infer<typeof Layout>
@@ -591,6 +668,10 @@ export type Beat = z.infer<typeof Beat>
 export type Trigger = z.infer<typeof Trigger>
 export type OpenTrigger = z.infer<typeof OpenTrigger>
 export type ClickTrigger = z.infer<typeof ClickTrigger>
+export type ModulePart = z.infer<typeof ModulePart>
+export type ModuleStart = z.infer<typeof ModuleStart>
+export type ModuleDef = z.infer<typeof ModuleDef>
+export type ModuleUse = z.infer<typeof ModuleUse>
 export type Slide = z.infer<typeof Slide>
 export type Deck = z.infer<typeof Deck>
 
@@ -642,7 +723,7 @@ export function parseDeck(text: string): ParseResult {
     // Format 9 (clips and curves of your own, curved paths) only added fields that may be left out.
     // Format 5 (HTML decks) only added optional fields to 3 and still had `step` numbers, and 4 was never used,
     // so the step to clicks runs for every file below 6.
-    // Above 6 every format only adds optional fields or allows more (8: nested targets, spec I 8; 7: deck code, I3; triggers, spec A3, among them): the number
+    // Above 6 every format only adds optional fields or allows more (8: nested targets, spec I 8; 7: deck code, I3; triggers, spec A3, and 11: animation modules, spec A4, among them): the number
     // goes up so that an older SciStage refuses such a file instead of opening it and autosaving it without them.
     if (typeof v === 'number' && v >= 1 && v < SCHEMA_VERSION) {
       let r = raw as Record<string, unknown>

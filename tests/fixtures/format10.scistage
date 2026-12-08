@@ -1,0 +1,770 @@
+{
+  "schemaVersion": 10,
+  "title": "Example presentation",
+  "canvas": {
+    "width": 1920,
+    "height": 1080
+  },
+  "footer": {
+    "text": "",
+    "number": true,
+    "color": "theme:muted"
+  },
+  "controls": {
+    "style": "minimal",
+    "show": "move",
+    "position": "bottom",
+    "progress": "none",
+    "count": true,
+    "sectionName": false,
+    "buttons": {
+      "notes": true,
+      "fullscreen": true
+    },
+    "color": "theme:accent1",
+    "custom": null
+  },
+  "theme": {
+    "name": "Clean Light",
+    "colors": {
+      "background": "#ffffff",
+      "surface": "#f2f4f7",
+      "text": "#1f2328",
+      "heading": "#1b1f24",
+      "muted": "#5b6672",
+      "link": "#1a5fb4",
+      "accent1": "#2563eb",
+      "accent2": "#d97706",
+      "accent3": "#0f8a6c",
+      "accent4": "#d1383d",
+      "accent5": "#7c4ddb",
+      "accent6": "#5b6672",
+      "onAccent": "#ffffff"
+    },
+    "fonts": {
+      "sans": "Source Sans 3",
+      "serif": "Source Serif 4",
+      "mono": "Source Code Pro"
+    },
+    "headingFont": "sans",
+    "background": {
+      "kind": "theme"
+    }
+  },
+  "slides": [
+    {
+      "id": "slide-1",
+      "background": {
+        "kind": "theme"
+      },
+      "notes": "",
+      "layout": "title",
+      "showFooter": false,
+      "components": [
+        {
+          "id": "text-1",
+          "type": "text",
+          "layout": {
+            "x": 160,
+            "y": 340,
+            "w": 1600,
+            "h": 150
+          },
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "role": "title",
+          "props": {
+            "padding": {
+              "t": 0,
+              "r": 0,
+              "b": 0,
+              "l": 0
+            },
+            "shadow": null,
+            "reveal": "all",
+            "content": [
+              {
+                "type": "p",
+                "list": null,
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "Dynamics of a drone–cable system"
+                  }
+                ]
+              }
+            ],
+            "valign": "top",
+            "autofit": "none",
+            "fontSize": 84,
+            "bold": true,
+            "italic": false,
+            "font": "heading",
+            "color": "theme:heading",
+            "align": "center"
+          }
+        },
+        {
+          "id": "text-2",
+          "type": "text",
+          "layout": {
+            "x": 160,
+            "y": 520,
+            "w": 1600,
+            "h": 80
+          },
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "role": "subtitle",
+          "props": {
+            "padding": {
+              "t": 0,
+              "r": 0,
+              "b": 0,
+              "l": 0
+            },
+            "shadow": null,
+            "reveal": "all",
+            "content": [
+              {
+                "type": "p",
+                "list": null,
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "Author Name · Institution"
+                  }
+                ]
+              }
+            ],
+            "valign": "top",
+            "autofit": "none",
+            "fontSize": 40,
+            "bold": false,
+            "italic": false,
+            "font": "sans",
+            "color": "theme:muted",
+            "align": "center"
+          }
+        },
+        {
+          "id": "text-3",
+          "type": "text",
+          "layout": {
+            "x": 160,
+            "y": 610,
+            "w": 1600,
+            "h": 70
+          },
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "props": {
+            "padding": {
+              "t": 0,
+              "r": 0,
+              "b": 0,
+              "l": 0
+            },
+            "shadow": null,
+            "reveal": "all",
+            "content": [
+              {
+                "type": "p",
+                "list": null,
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "Group meeting, 2026"
+                  }
+                ]
+              }
+            ],
+            "valign": "top",
+            "autofit": "none",
+            "fontSize": 32,
+            "bold": false,
+            "italic": false,
+            "font": "sans",
+            "color": "theme:muted",
+            "align": "center"
+          }
+        }
+      ],
+      "beats": []
+    },
+    {
+      "id": "slide-2",
+      "background": {
+        "kind": "theme"
+      },
+      "notes": "",
+      "layout": "content",
+      "showFooter": true,
+      "components": [
+        {
+          "id": "text-4",
+          "type": "text",
+          "layout": {
+            "x": 120,
+            "y": 80,
+            "w": 1680,
+            "h": 110
+          },
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "role": "title",
+          "props": {
+            "padding": {
+              "t": 0,
+              "r": 0,
+              "b": 0,
+              "l": 0
+            },
+            "shadow": null,
+            "reveal": "all",
+            "content": [
+              {
+                "type": "p",
+                "list": null,
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "Equation of motion"
+                  }
+                ]
+              }
+            ],
+            "valign": "top",
+            "autofit": "none",
+            "fontSize": 60,
+            "bold": true,
+            "italic": false,
+            "font": "heading",
+            "color": "theme:heading",
+            "align": "left"
+          }
+        },
+        {
+          "id": "text-5",
+          "type": "text",
+          "layout": {
+            "x": 120,
+            "y": 240,
+            "w": 1680,
+            "h": 70
+          },
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "role": "body",
+          "props": {
+            "padding": {
+              "t": 0,
+              "r": 0,
+              "b": 0,
+              "l": 0
+            },
+            "shadow": null,
+            "reveal": "all",
+            "content": [
+              {
+                "type": "p",
+                "list": null,
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "The system is modelled as a second-order mechanical system:"
+                  }
+                ]
+              }
+            ],
+            "valign": "top",
+            "autofit": "none",
+            "fontSize": 40,
+            "bold": false,
+            "italic": false,
+            "font": "sans",
+            "color": "theme:text",
+            "align": "left"
+          }
+        },
+        {
+          "id": "eq-1",
+          "type": "latex",
+          "layout": {
+            "x": 120,
+            "y": 360,
+            "w": 1680,
+            "h": 220
+          },
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "props": {
+            "latex": "M\\ddot{q} + C\\dot{q} + Kq = f",
+            "fontSize": 80,
+            "color": "theme:text"
+          }
+        },
+        {
+          "id": "text-6",
+          "type": "text",
+          "layout": {
+            "x": 120,
+            "y": 640,
+            "w": 1680,
+            "h": 260
+          },
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "props": {
+            "padding": {
+              "t": 0,
+              "r": 0,
+              "b": 0,
+              "l": 0
+            },
+            "shadow": null,
+            "reveal": "all",
+            "content": [
+              {
+                "type": "p",
+                "list": "bullet",
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "M, C, K",
+                    "bold": true
+                  },
+                  {
+                    "text": ": mass, damping and stiffness matrices"
+                  }
+                ]
+              },
+              {
+                "type": "p",
+                "list": "bullet",
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "q",
+                    "bold": true
+                  },
+                  {
+                    "text": ": generalised coordinates"
+                  }
+                ]
+              },
+              {
+                "type": "p",
+                "list": "bullet",
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "f",
+                    "bold": true
+                  },
+                  {
+                    "text": ": applied force"
+                  }
+                ]
+              }
+            ],
+            "valign": "top",
+            "autofit": "none",
+            "fontSize": 40,
+            "bold": false,
+            "italic": false,
+            "font": "sans",
+            "color": "theme:text",
+            "align": "left"
+          }
+        }
+      ],
+      "beats": [
+        {
+          "id": "click-1",
+          "items": [
+            {
+              "id": "eq-1-appear",
+              "target": "eq-1",
+              "clip": "appear",
+              "at": 0
+            },
+            {
+              "target": "text-5",
+              "clip": "c-enter-1",
+              "at": 0,
+              "id": "text-5-c-enter-1"
+            }
+          ]
+        },
+        {
+          "id": "click-2",
+          "items": [
+            {
+              "id": "text-6-appear",
+              "target": "text-6",
+              "clip": "appear",
+              "at": 0
+            },
+            {
+              "target": "text-4",
+              "clip": "change",
+              "at": 100,
+              "ms": 400,
+              "set": {
+                "layout.x": 300
+              },
+              "id": "text-4-change"
+            }
+          ]
+        }
+      ],
+      "triggers": [
+        {
+          "id": "text-4-clicked",
+          "on": {
+            "click": "text-4"
+          },
+          "mode": "toggle",
+          "items": [
+            {
+              "target": "text-5",
+              "clip": "pulse",
+              "at": 0,
+              "id": "text-5-pulse"
+            }
+          ]
+        },
+        {
+          "id": "slide-opens",
+          "on": {
+            "open": true
+          },
+          "loop": 2,
+          "items": [
+            {
+              "target": "text-4",
+              "clip": "spin",
+              "at": 0,
+              "id": "text-4-spin"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "slide-3",
+      "background": {
+        "kind": "theme"
+      },
+      "notes": "",
+      "layout": "content",
+      "showFooter": true,
+      "components": [
+        {
+          "id": "text-7",
+          "type": "text",
+          "layout": {
+            "x": 120,
+            "y": 80,
+            "w": 1680,
+            "h": 110
+          },
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "role": "title",
+          "props": {
+            "padding": {
+              "t": 0,
+              "r": 0,
+              "b": 0,
+              "l": 0
+            },
+            "shadow": null,
+            "reveal": "all",
+            "content": [
+              {
+                "type": "p",
+                "list": null,
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "How to use this deck"
+                  }
+                ]
+              }
+            ],
+            "valign": "top",
+            "autofit": "none",
+            "fontSize": 60,
+            "bold": true,
+            "italic": false,
+            "font": "heading",
+            "color": "theme:heading",
+            "align": "left"
+          }
+        },
+        {
+          "id": "text-8",
+          "type": "text",
+          "layout": {
+            "x": 120,
+            "y": 240,
+            "w": 1680,
+            "h": 520
+          },
+          "rotation": 0,
+          "locked": false,
+          "hidden": false,
+          "role": "body",
+          "props": {
+            "padding": {
+              "t": 0,
+              "r": 0,
+              "b": 0,
+              "l": 0
+            },
+            "shadow": null,
+            "reveal": "all",
+            "content": [
+              {
+                "type": "p",
+                "list": "bullet",
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "Drag objects to move them; drag a corner to resize"
+                  }
+                ]
+              },
+              {
+                "type": "p",
+                "list": "bullet",
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "Double-click text to edit it. Use the toolbar for "
+                  },
+                  {
+                    "text": "bold",
+                    "bold": true
+                  },
+                  {
+                    "text": ", bullets and more"
+                  }
+                ]
+              },
+              {
+                "type": "p",
+                "list": "bullet",
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "Type $…$ in a text box for inline math"
+                  }
+                ]
+              },
+              {
+                "type": "p",
+                "list": "bullet",
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "Set \"Appear\" to reveal an object on a click"
+                  }
+                ]
+              },
+              {
+                "type": "p",
+                "list": "bullet",
+                "level": 0,
+                "runs": [
+                  {
+                    "text": "Press "
+                  },
+                  {
+                    "text": "F5",
+                    "bold": true
+                  },
+                  {
+                    "text": " to present"
+                  }
+                ]
+              }
+            ],
+            "valign": "top",
+            "autofit": "none",
+            "fontSize": 40,
+            "bold": false,
+            "italic": false,
+            "font": "sans",
+            "color": "theme:text",
+            "align": "left"
+          }
+        }
+      ],
+      "beats": []
+    }
+  ],
+  "clips": [
+    {
+      "id": "c-enter-1",
+      "name": "My fly",
+      "kind": "enter",
+      "ms": 500,
+      "ease": "slowDown",
+      "params": [
+        {
+          "name": "direction",
+          "label": "Direction",
+          "type": "choice",
+          "default": "left",
+          "choices": [
+            {
+              "value": "left",
+              "label": "From the left"
+            },
+            {
+              "value": "right",
+              "label": "From the right"
+            },
+            {
+              "value": "top",
+              "label": "From the top"
+            },
+            {
+              "value": "bottom",
+              "label": "From the bottom"
+            }
+          ]
+        },
+        {
+          "name": "distance",
+          "label": "Distance",
+          "type": "number",
+          "default": 200,
+          "min": 0,
+          "max": 2000
+        }
+      ],
+      "tracks": [
+        {
+          "prop": "x",
+          "when": {
+            "param": "direction",
+            "is": "left"
+          },
+          "keys": [
+            {
+              "t": 0,
+              "v": {
+                "$to": true,
+                "add": {
+                  "$param": "distance"
+                },
+                "times": -1
+              }
+            },
+            {
+              "t": 1,
+              "v": "$to"
+            }
+          ]
+        },
+        {
+          "prop": "x",
+          "when": {
+            "param": "direction",
+            "is": "right"
+          },
+          "keys": [
+            {
+              "t": 0,
+              "v": {
+                "$to": true,
+                "add": {
+                  "$param": "distance"
+                },
+                "times": 1
+              }
+            },
+            {
+              "t": 1,
+              "v": "$to"
+            }
+          ]
+        },
+        {
+          "prop": "y",
+          "when": {
+            "param": "direction",
+            "is": "top"
+          },
+          "keys": [
+            {
+              "t": 0,
+              "v": {
+                "$to": true,
+                "add": {
+                  "$param": "distance"
+                },
+                "times": -1
+              }
+            },
+            {
+              "t": 1,
+              "v": "$to"
+            }
+          ]
+        },
+        {
+          "prop": "y",
+          "when": {
+            "param": "direction",
+            "is": "bottom"
+          },
+          "keys": [
+            {
+              "t": 0,
+              "v": {
+                "$to": true,
+                "add": {
+                  "$param": "distance"
+                },
+                "times": 1
+              }
+            },
+            {
+              "t": 1,
+              "v": "$to"
+            }
+          ]
+        },
+        {
+          "prop": "opacity",
+          "keys": [
+            {
+              "t": 0,
+              "v": 0
+            },
+            {
+              "t": 1,
+              "v": 1
+            }
+          ]
+        }
+      ],
+      "from": "fly-in",
+      "custom": true
+    }
+  ],
+  "eases": []
+}
