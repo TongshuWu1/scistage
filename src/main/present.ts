@@ -6,6 +6,7 @@ import { applyIntent, parseIntent, type PresentState } from '../core/present'
 import { closePlayerDocument, fixtureDocument, openPlayerDocument } from './player'
 import { parseCodeProblem, type CodeProblem } from '../core/deckRuntime'
 import { showPage, type SlideMarkup } from './exportHtml'
+import { isExternalLink } from '../core/links'
 
 /** What a window shows during a slide show: the slides for the audience, or the presenter's view with notes. */
 export type PresentRole = 'audience' | 'presenter'
@@ -94,7 +95,7 @@ export function setupPresenting(getMain: () => BrowserWindow | null, appBackgrou
     win.once('ready-to-show', () => win.show())
     win.webContents.on('will-navigate', (e) => e.preventDefault())
     win.webContents.setWindowOpenHandler(({ url }) => {
-      if (url.startsWith('https://')) void shell.openExternal(url)
+      if (isExternalLink(url)) void shell.openExternal(url)
       return { action: 'deny' }
     })
     if (process.env['ELECTRON_RENDERER_URL']) void win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}?mode=${role}`)
@@ -362,7 +363,7 @@ export function setupPresenting(getMain: () => BrowserWindow | null, appBackgrou
       broadcast()
       return
     }
-    session.state = applyIntent(session.deck, session.state, intent)
+    session.state = applyIntent(session.deck, session.state, intent, { endPage: true })
     broadcast()
   })
 
