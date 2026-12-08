@@ -986,7 +986,8 @@ export function recordEdits(slide: Slide, s: number, edited: Slide): Slide {
         beats: out.beats.map((beat, bi) => ({
           ...beat,
           items: beat.items.map((i) => {
-            if (i.target !== e.id || kindOf(i) !== 'change' || !i.set) return i
+            // A module's items are written by the module (spec A4 M10), which follows the group's new box itself.
+            if (i.target !== e.id || kindOf(i) !== 'change' || !i.set || i.use !== undefined) return i
             const then = boundsOf(changedAt(slide, b, bi + 1, true))
             const set = { ...i.set }
             if (typeof set['layout.w'] === 'number') set['layout.w'] = set['layout.w'] * fx
@@ -1007,7 +1008,8 @@ export function recordEdits(slide: Slide, s: number, edited: Slide): Slide {
     if (record.length > 0) {
       const set = Object.fromEntries(record.map((p) => [p, getPath(e, p)]))
       const beat = out.beats[s - 1]!
-      const mine = beat.items.find((i) => i.target === e.id && kindOf(i) === 'change')
+      // Never a module's item (spec A4 M10): the edit gets its own, and a second animation of the same property is refused (M1).
+      const mine = beat.items.find((i) => i.target === e.id && kindOf(i) === 'change' && i.use === undefined)
       const items = mine
         ? beat.items.map((i) => (i === mine ? { ...i, set: { ...i.set, ...set } } : i))
         : [...beat.items, { id: freeMotionId(out, `${e.id}-change`), target: e.id, clip: 'change', at: 0, set }]

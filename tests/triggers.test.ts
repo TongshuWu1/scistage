@@ -117,11 +117,12 @@ describe('trigger commands (spec A3 section 4)', () => {
     expect(slideOf(d).triggers?.[0]?.items.map((i) => i.id)).toEqual(['answer-fade-in'])
   })
   it('ids never clash with the clicks', () => {
-    const d = run(deckWith(), 'triggers.setClick', { objectId: 'late', mode: 'toggle', items: [{ target: 'late', clip: 'appear' }] })
-    expect(slideOf(d).triggers?.[0]?.items[0]?.id).toBe('late-appear')
+    // (A pulse, not an entrance: since spec A4 rule S3 a trigger cannot bring in what a click brings in.)
+    const d = run(deckWith(), 'triggers.setClick', { objectId: 'late', mode: 'toggle', items: [{ target: 'late', clip: 'pulse' }] })
+    expect(slideOf(d).triggers?.[0]?.items[0]?.id).toBe('late-pulse')
     expect(slideOf(d).beats[0]?.items[0]?.id).toBe('late-in')
-    const d2 = run(deckWith({ beats: [{ id: 'c1', items: [{ id: 'late-appear', target: 'late', clip: 'appear', at: 0 }] }] }), 'triggers.setClick', { objectId: 'card', mode: 'toggle', items: [{ target: 'late', clip: 'appear' }] })
-    expect(slideOf(d2).triggers?.[0]?.items[0]?.id).toBe('late-appear-2')
+    const d2 = run(deckWith({ beats: [{ id: 'c1', items: [{ id: 'late-in', target: 'late', clip: 'appear', at: 0 }, { id: 'late-pulse', target: 'late', clip: 'pulse', at: 0 }] }] }), 'triggers.setClick', { objectId: 'card', mode: 'toggle', items: [{ target: 'late', clip: 'pulse' }] })
+    expect(slideOf(d2).triggers?.[0]?.items[0]?.id).toBe('late-pulse-2')
   })
 })
 
@@ -155,7 +156,10 @@ describe('trigger rules (spec A3 1.2), with plain words', () => {
 })
 
 describe('what a trigger plays', () => {
-  const d = run(run(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'toggle', items: [{ target: 'card', clip: 'change', set: { 'layout.x': 600 } }, { target: 'answer', clip: 'disappear' }, { target: 'late', clip: 'fade-in' }] }), 'triggers.setClick', {
+  // A trigger that brings in an object that also comes in on click 1 (late). Since spec A4 rule S3 a command can no
+  // longer ADD that (see "S3 refusals" below), so the slide is loaded as a file that already has it, as older decks do.
+  const card = { id: 'card-clicked', on: { click: 'card' }, mode: 'toggle', items: [{ id: 'card-change', target: 'card', clip: 'change', at: 0, set: { 'layout.x': 600 } }, { id: 'answer-disappear', target: 'answer', clip: 'disappear', at: 0 }, { id: 'late-fade-in', target: 'late', clip: 'fade-in', at: 0 }] }
+  const d = run(deckWith({ triggers: [card] }), 'triggers.setClick', {
     objectId: 'arrow',
     mode: 'replay'
   })
@@ -290,8 +294,12 @@ describe('motion clashes (C3.2)', () => {
     const found = motionClashes(slideOf(d), d)
     expect(found.map((k) => [k.where, k.items.join()])).toEqual([['when the slide opens', 'p1,p2']])
   })
-  it('check_slide reports it as a problem, once per pair; the edit itself is allowed', () => {
-    const d = run(deckWith({ beats: [{ id: 'c1', items: [{ ...move('m1', 0, 300), set: { 'layout.x': 300, 'props.opacity': 0.5 } }] }] }), 'motion.add', { click: 1, item: { target: 'card', clip: 'change', at: 1000, ms: 500, set: { 'layout.x': 600, 'props.opacity': 0.2 } } })
+  it('check_slide reports it as a problem, once per pair; since spec A4 (rule M1) a command can no longer add one', () => {
+    const one = deckWith({ beats: [{ id: 'c1', items: [{ ...move('m1', 0, 300), set: { 'layout.x': 300, 'props.opacity': 0.5 } }] }] })
+    const second = { target: 'card', clip: 'change', at: 1000, ms: 500, set: { 'layout.x': 600, 'props.opacity': 0.2 } }
+    expect(error(one, 'motion.add', { click: 1, item: second })).toBe('On click 1, "Change" (m1) and "Change" (card-change) would both change the position and opacity of "card". One property has one animation per click or trigger: to change it in several stretches, use one change with keys.')
+    // A deck that already has such a pair (an older file) opens, and check_slide names it.
+    const d = deckWith({ beats: [{ id: 'c1', items: [{ ...move('m1', 0, 300), set: { 'layout.x': 300, 'props.opacity': 0.5 } }, { id: 'm2', ...second }] }] })
     const p = checkSlide(d, slideOf(d)).filter((x) => x.kind === 'motionClash')
     expect(p.map((x) => [x.id, x.advice ?? false])).toEqual([['card', false]])
     expect(p[0]!.message).toMatch(/^On click 1, two animations \(m1 and .+\) change the position and opacity of the rect shape; only the second plays, from where the click starts\. To change it in several stretches, use one change clip with keys/)

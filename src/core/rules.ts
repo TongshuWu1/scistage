@@ -1,0 +1,110 @@
+import { clipKind } from './clips'
+import { clipLabel, findObject } from './motion'
+import { moduleDef } from './modules'
+import type { ClipUse, Component, Deck, Slide } from './schema'
+import { motionClashes, ownerClashes, triggersOf, type MotionClash } from './triggers'
+
+// Spec A4's refusals (M1, M2, S3, and M10's side for items made by modules). Each looks only at what a command
+// ADDS: a clash that the slide already had before the command is left alone, so an older deck that breaks a rule
+// still opens and can be edited; check_slide reports it. Never part of deckProblem, which judges whole decks.
+
+/** An object as a person names it in a message. */
+const nameOf = (slide: Slide, id: string): string => {
+  const c: Component | null = findObject(slide.components, id)
+  return c?.name ? `"${c.name}"` : `"${id}"`
+}
+const PLAIN: Record<string, string> = { left: 'position', top: 'position', translate: 'position', width: 'size', height: 'size', scale: 'scale', rotate: 'rotation', opacity: 'opacity', filter: 'opacity', fill: 'fill colour', color: 'text colour' }
+const plainList = (props: string[]): string => {
+  const words = [...new Set(props.map((p) => PLAIN[p] ?? p))]
+  return words.length === 1 ? words[0]! : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]!}`
+}
+
+/** The items of a slide by id. */
+const itemsById = (slide: Slide): Map<string, ClipUse> => new Map([...slide.beats.flatMap((b) => b.items), ...triggersOf(slide).flatMap((t) => t.items)].map((i) => [i.id, i]))
+
+/** "This is part of Focus: …" when an item was made by a module, for every refusal that touches one. */
+export function partOfModule(slide: Slide, item: ClipUse | undefined, deck: Pick<Deck, 'moduleDefs'>): string | null {
+  if (!item?.use) return null
+  const use = (slide.uses ?? []).find((u) => u.id === item.use)
+  const def = use ? moduleDef(use.module, deck) : null
+  return `This is part of ${def?.name ?? 'a module'}: change its settings, or unlink it.`
+}
+
+const key = (k: MotionClash): string => `${k.where}|${[...k.items].sort().join('|')}`
+
+/** S3: an object a trigger brings in that a click step also brings in, or that one trigger brings in twice. Pairs of item ids. */
+function doubleEnters(slide: Slide): { target: string; items: [string, string]; where: string }[] {
+  const out: { target: string; items: [string, string]; where: string }[] = []
+  const clickEnter = new Map<string, ClipUse>()
+  slide.beats.forEach((b) => b.items.forEach((i) => { if (clipKind(i.clip) === 'enter' && !clickEnter.has(i.target)) clickEnter.set(i.target, i) }))
+  for (const t of triggersOf(slide)) {
+    const seen = new Map<string, ClipUse>()
+    for (const i of t.items) {
+      if (clipKind(i.clip) !== 'enter') continue
+      const before = seen.get(i.target)
+      if (before) out.push({ target: i.target, items: [before.id, i.id], where: 'trigger' })
+      else seen.set(i.target, i)
+      const click = clickEnter.get(i.target)
+      if (click) out.push({ target: i.target, items: [click.id, i.id], where: 'click' })
+    }
+  }
+  return out
+}
+
+/**
+ * What a command would add that spec A4 refuses, in plain words, or null. `before` and `after` are whole decks;
+ * only slides that changed are looked at.
+ */
+export function addedProblem(before: Deck, after: Deck): string | null {
+  const old = new Map(before.slides.map((s) => [s.id, s]))
+  for (const slide of after.slides) {
+    const was = old.get(slide.id)
+    if (was === slide) continue
+    const items = itemsById(slide)
+    const plainLabel = (id: string): string => {
+      const i = items.get(id)
+      return i ? `"${clipLabel(i, after)}"` : `"${id}"`
+    }
+    // Two animations with the same name are told apart by their ids.
+    let pairIds: readonly string[] = []
+    const label = (id: string): string => (pairIds.length === 2 && plainLabel(pairIds[0]!) === plainLabel(pairIds[1]!) ? `${plainLabel(id)} (${id})` : plainLabel(id))
+    const module = (ids: readonly string[]): string | null => ids.map((id) => partOfModule(slide, items.get(id), after)).find((m) => m !== null) ?? null
+    // S3: an object comes in once, by a click step or by one trigger.
+    const twice = new Set(was ? doubleEnters(was).map((d) => [...d.items].sort().join('|')) : [])
+    for (const d of doubleEnters(slide)) {
+      if (twice.has([...d.items].sort().join('|'))) continue
+      const why = d.where === 'click' ? `${nameOf(slide, d.target)} already comes in on a click, so a trigger cannot bring it in too.` : `${nameOf(slide, d.target)} would come in twice in one trigger.`
+      return `${why} ${module(d.items) ?? 'An object comes in once.'}`
+    }
+    // M1: one property of an object has one animation per click or trigger.
+    const had = new Set(was ? motionClashes(was, before).map(key) : [])
+    for (const k of motionClashes(slide, after)) {
+      if (had.has(key(k))) continue
+      pairIds = k.items
+      const both = `On ${k.where}, ${label(k.items[0])} and ${label(k.items[1])} would both change the ${plainList(k.properties)} of ${nameOf(slide, k.target)}.`
+      return `${both} ${module(k.items) ?? 'One property has one animation per click or trigger: to change it in several stretches, use one change with keys.'}`
+    }
+    // M2: a property is animated by the slide's opening or by its clicks, not both.
+    const owned = new Set(was ? ownerClashes(was, before).map(key) : [])
+    for (const k of ownerClashes(slide, after)) {
+      if (owned.has(key(k))) continue
+      pairIds = k.items
+      const click = k.where.replace(' and when the slide opens', '')
+      const both = `The ${plainList(k.properties)} of ${nameOf(slide, k.target)} would be animated both when the slide opens (${label(k.items[0])}) and on ${click} (${label(k.items[1])}).`
+      return `${both} ${module(k.items) ?? 'A property is animated by the slide\'s opening or by its clicks, not both: keep one.'}`
+    }
+  }
+  return null
+}
+
+/** M10: commands that change one animation by id refuse an item made by a module. */
+export function moduleItemRefusal(deck: Deck, slideId: unknown, itemIds: unknown[]): string | null {
+  const slide = deck.slides.find((s) => s.id === slideId)
+  if (!slide) return null
+  const items = itemsById(slide)
+  for (const id of itemIds) {
+    const why = typeof id === 'string' ? partOfModule(slide, items.get(id), deck) : null
+    if (why) return why
+  }
+  return null
+}

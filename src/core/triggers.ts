@@ -273,18 +273,22 @@ export interface MotionClash {
  * to where it ends, and the later one covers the earlier (e2e/sameprop pins that). This only reports it, for
  * check_slide; nothing is refused. Several stretches on one property are one change clip with keys.
  */
+/**
+ * What one item drives: "target part inside css" keys, each with its CSS name. The one key function for the
+ * check_slide line and the refusals of spec A4 (M1, M2, M10), so the two can never disagree.
+ */
+export function drivesOf(item: ClipUse, ends: { from: Component | null; to: Component | null }, lib: MotionLib): Map<string, string> {
+  const def = clipDef(item.clip, lib)
+  const keys = new Map<string, string>()
+  if (!def) return keys
+  for (const a of keyframesFor(item, def, ends.from, ends.to, lib)) if (a.duration > 0) keys.set(`${item.target} ${a.part} ${(a.inside ?? []).join('/')} ${a.css}`, a.css)
+  return keys
+}
+
 export function motionClashes(slide: Slide, lib: MotionLib): MotionClash[] {
   const out: MotionClash[] = []
   const look = (where: string, items: ClipUse[], ends: (item: ClipUse) => { from: Component | null; to: Component | null }): void => {
-    // What each item drives: "target part inside css" keys, and the CSS name of each.
-    const drives = items.map((item) => {
-      const def = clipDef(item.clip, lib)
-      const keys = new Map<string, string>()
-      if (!def) return keys
-      const { from, to } = ends(item)
-      for (const a of keyframesFor(item, def, from, to, lib)) if (a.duration > 0) keys.set(`${item.target} ${a.part} ${(a.inside ?? []).join('/')} ${a.css}`, a.css)
-      return keys
-    })
+    const drives = items.map((item) => drivesOf(item, ends(item), lib))
     for (let i = 0; i < items.length; i++) {
       for (let j = i + 1; j < items.length; j++) {
         if (items[i]!.target !== items[j]!.target) continue
@@ -295,5 +299,27 @@ export function motionClashes(slide: Slide, lib: MotionLib): MotionClash[] {
   }
   slide.beats.forEach((b, i) => look(`click ${i + 1}`, b.items, (item) => clickEnds(slide, i + 1, item)))
   for (const t of triggersOf(slide)) look(isOpen(t) ? 'when the slide opens' : `when ${t.on.click} is clicked`, t.items, (item) => triggerEnds(slide, 0, item))
+  return out
+}
+
+/**
+ * Spec A4 rule M2 (decisions after the builder's review, 3): a property of an object is driven by the slide's open
+ * trigger OR by click steps, never both (a held open trigger would keep overriding the clicks). Every pair of an
+ * open-trigger item and a click item on one property of one object.
+ */
+export function ownerClashes(slide: Slide, lib: MotionLib): MotionClash[] {
+  const open = triggersOf(slide).find(isOpen)
+  if (!open) return []
+  const out: MotionClash[] = []
+  const clicks = slide.beats.flatMap((b, i) => b.items.map((item) => ({ item, click: i + 1 })))
+  for (const o of open.items) {
+    const mine = drivesOf(o, triggerEnds(slide, 0, o), lib)
+    for (const { item, click } of clicks) {
+      if (item.target !== o.target) continue
+      const theirs = drivesOf(item, clickEnds(slide, click, item), lib)
+      const shared = [...mine].filter(([key]) => theirs.has(key)).map(([, css]) => css)
+      if (shared.length > 0) out.push({ where: `click ${click} and when the slide opens`, target: o.target, properties: [...new Set(shared)], items: [o.id, item.id] })
+    }
+  }
   return out
 }
