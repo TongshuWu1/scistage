@@ -345,6 +345,44 @@ export function useMismatches(slide: Slide, lib: ModuleLib): ModuleUse[] {
   })
 }
 
+/** A use that a command took away (spec A4 M3), in words a notice can show: "Focus on click 2". */
+export type RemovedUse = { slideId: string; useId: string; module: string; name: string; where: string }
+
+/**
+ * The uses that are in `before` and not in `after`, slide by slide: deleted with the last object of a required slot,
+ * with their click or trigger, by modules.remove or unlink, or left with nothing to animate. Slides that are gone
+ * count too. `where` is "on click N", "when <object> is clicked" or "when the slide opens", as it was before.
+ */
+export function removedUses(before: Pick<Deck, 'slides' | 'moduleDefs'>, after: Pick<Deck, 'slides'>): RemovedUse[] {
+  if (before.slides === after.slides) return []
+  const now = new Map(after.slides.map((s) => [s.id, s]))
+  const out: RemovedUse[] = []
+  for (const slide of before.slides) {
+    const uses = usesOf(slide)
+    if (uses.length === 0) continue
+    const next = now.get(slide.id)
+    if (next === slide) continue
+    const kept = new Set(next ? usesOf(next).map((u) => u.id) : [])
+    for (const use of uses) {
+      if (kept.has(use.id)) continue
+      const n = clickOfUse(slide, use)
+      let where = 'when the slide opens'
+      if ('beat' in use.at) where = n === null ? 'on a click' : `on click ${n}`
+      else {
+        const tid = use.at.trigger
+        const t = triggersOf(slide).find((x) => x.id === tid)
+        if (t && 'click' in t.on) {
+          const objectId = t.on.click
+          const o = slide.components.find((c) => c.id === objectId)
+          where = `when ${o?.name ?? 'its object'} is clicked`
+        }
+      }
+      out.push({ slideId: slide.id, useId: use.id, module: use.module, name: moduleDef(use.module, before)?.name ?? use.module, where })
+    }
+  }
+  return out
+}
+
 /** Every use of a module in the deck, with its slide. */
 export function usesOfModule(deck: Pick<Deck, 'slides'>, moduleId: string): { slideId: string; use: ModuleUse }[] {
   return deck.slides.flatMap((s) => usesOf(s).filter((u) => u.module === moduleId).map((use) => ({ slideId: s.id, use })))

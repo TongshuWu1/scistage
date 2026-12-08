@@ -35,7 +35,7 @@ describe('animation modules only with the Studio switch on (spec A4a)', () => {
   })
   it('the commands are modules.*', () => {
     const only = COMMAND_IDS.filter(studioOnlyCommand)
-    expect(only).toEqual(['modules.apply', 'modules.setKnobs', 'modules.setSlots', 'modules.remove', 'modules.unlink', 'modules.define', 'modules.updateDef', 'modules.deleteDef', 'modules.copyDef'])
+    expect(only).toEqual(['modules.apply', 'modules.setKnobs', 'modules.setSlots', 'modules.remove', 'modules.move', 'modules.unlink', 'modules.define', 'modules.updateDef', 'modules.deleteDef', 'modules.copyDef'])
     expect(COMMAND_IDS.filter((id) => id.includes('module') && !studioOnlyCommand(id))).toEqual([])
   })
 })
