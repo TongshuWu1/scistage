@@ -1,6 +1,7 @@
 import { forAgent } from '../core/htmlOut'
 import { changedPaths } from '../core/motion'
 import type { Component, Deck, Slide } from '../core/schema'
+import type { BatchStep } from './batch'
 
 /**
  * "Never overwrite what Claude has not seen" (AI trial 2, request f): a person's typing was lost when Claude rewrote
@@ -88,7 +89,11 @@ export function noteShown(seen: Seen, deck: Deck, stale: readonly Stale[]): void
  * seen as they are. An object it had never seen stays unseen, even when the change moved it: Claude still does not
  * know what it holds.
  */
-export function noteOwn(seen: Seen, before: Deck, after: Deck): void {
+export function noteOwn(seen: Seen, before: Deck, after: Deck, onlyIfCurrent = false): void {
+  // onlyIfCurrent (a step that worked on the deck as it is now, text.replace): an object Claude had seen counts as
+  // seen afterwards only if it was still the version Claude saw. Otherwise the person's edit in between would be
+  // laundered into "seen", and Claude could rewrite it from an old read.
+  const current = (k: string, prev: unknown): boolean => !onlyIfCurrent || same(seen.get(k), prev)
   const old = new Map(before.slides.map((s) => [s.id, s]))
   for (const slide of after.slides) {
     const was = old.get(slide.id)
@@ -100,13 +105,14 @@ export function noteOwn(seen: Seen, before: Deck, after: Deck): void {
       const prev = a.get(id)
       if (prev === c) continue
       const k = keyOf(slide.id, id)
-      if (!prev || seen.has(k)) seen.set(k, selfOf(c))
+      if (!prev || (seen.has(k) && current(k, selfOf(prev)))) seen.set(k, selfOf(c))
     }
     for (const id of a.keys()) if (!b.has(id)) seen.delete(keyOf(slide.id, id))
     const nk = keyOf(slide.id, NOTES)
-    if (!was || (was.notes !== slide.notes && seen.has(nk))) seen.set(nk, slide.notes)
+    // Notes and steps Claude wrote where there were none: it knows all of them.
+    if (!was || (was.notes !== slide.notes && ((seen.has(nk) && current(nk, was.notes)) || was.notes.trim() === ''))) seen.set(nk, slide.notes)
     const mk = keyOf(slide.id, MOTION)
-    if (!was || (!sameMotion(was, slide) && seen.has(mk))) seen.set(mk, motionOf(slide))
+    if (!was || (!sameMotion(was, slide) && ((seen.has(mk) && current(mk, motionOf(was))) || motionEmpty(was)))) seen.set(mk, motionOf(slide))
   }
   // Slides that are gone: nothing of them is left to see.
   for (const id of old.keys()) for (const k of [...seen.keys()]) if (k.startsWith(`${id}\u0000`)) seen.delete(k)
@@ -123,6 +129,8 @@ export interface Stale {
   notes: boolean
   /** The slide's click steps and triggers are among them. */
   motion: boolean
+  /** Of the notes and the steps, those Claude never read (rather than read and then changed by the person). */
+  unread?: ('notes' | 'motion')[]
 }
 
 /** What a batch from `before` to `after` would overwrite that Claude has not seen. Empty: the batch may go ahead. */
@@ -149,18 +157,21 @@ export function staleChanges(seen: Seen, before: Deck, after: Deck): Stale[] {
       } else if (!same(saw, selfOf(c))) ids.push(id)
     }
     let notes = false
+    const unread: ('notes' | 'motion')[] = []
     const notesAfter = now ? now.notes : ''
     if (notesAfter !== slide.notes || !now) {
       const saw = seen.get(keyOf(slide.id, NOTES))
       notes = saw === undefined ? slide.notes.trim() !== '' : saw !== slide.notes
+      if (notes && saw === undefined) unread.push('notes')
     }
     // Click steps and triggers: deleting the slide, or changing them, needs the version Claude saw (or none to lose).
     let motion = false
     if (!now || !sameMotion(slide, now)) {
       const saw = seen.get(keyOf(slide.id, MOTION))
       motion = saw === undefined ? !motionEmpty(slide) : !same(saw, motionOf(slide))
+      if (motion && saw === undefined) unread.push('motion')
     }
-    if (ids.length > 0 || notes || motion) out.push({ slideId: slide.id, ids, unseen, notes, motion })
+    if (ids.length > 0 || notes || motion) out.push({ slideId: slide.id, ids, unseen, notes, motion, ...(unread.length > 0 ? { unread } : {}) })
   }
   return out
 }
@@ -176,8 +187,8 @@ export function staleText(deck: Deck, stale: readonly Stale[]): string {
     const parts = [
       ...(changed.length > 0 ? [`${changed.join(', ')} changed since you read ${changed.length === 1 ? 'it' : 'them'}`] : []),
       ...(s.unseen.length > 0 ? [`${s.unseen.join(', ')} not read yet`] : []),
-      ...(s.notes ? ['the speaker notes changed since you read them'] : []),
-      ...(s.motion ? ['the click steps or triggers changed since you read them'] : [])
+      ...(s.notes ? [s.unread?.includes('notes') ? 'the speaker notes not read yet' : 'the speaker notes changed since you read them'] : []),
+      ...(s.motion ? [s.unread?.includes('motion') ? 'the click steps and triggers not read yet' : 'the click steps or triggers changed since you read them'] : [])
     ]
     return `- Slide ${n} (${s.slideId}): ${parts.join('; ')}.`
   })
@@ -193,4 +204,36 @@ export function staleText(deck: Deck, stale: readonly Stale[]): string {
     'This is how they are now. Build your change on it, so the person\'s edits are kept, and send the whole batch again.',
     JSON.stringify(now)
   ].join('\n')
+}
+
+/**
+ * Commands that work on the deck as it is now and keep everything they do not change (text.replace): they need no
+ * read first, so the guard lets them through. What they change stays as seen (or unseen) as it was.
+ */
+const WORKS_ON_NOW = new Set(['text.replace'])
+
+/**
+ * The guard for a whole batch, step by step: what its commands would overwrite unseen, and the seen map as it will be
+ * once the batch is applied (each step's own changes count as seen for the steps after it).
+ */
+export function guardBatch(seen: Seen, steps: readonly BatchStep[]): { stale: Stale[]; next: Seen } {
+  const next: Seen = new Map(seen)
+  const found = new Map<string, Stale>()
+  for (const step of steps) {
+    if (!WORKS_ON_NOW.has(step.id)) {
+      for (const s of staleChanges(next, step.before, step.after)) {
+        const had = found.get(s.slideId)
+        if (!had) found.set(s.slideId, { ...s, ids: [...s.ids], unseen: [...s.unseen] })
+        else {
+          for (const id of s.ids) if (!had.ids.includes(id)) had.ids.push(id)
+          for (const id of s.unseen) if (!had.unseen.includes(id)) had.unseen.push(id)
+          had.notes ||= s.notes
+          had.motion ||= s.motion
+          for (const u of s.unread ?? []) if (!(had.unread ??= []).includes(u)) had.unread.push(u)
+        }
+      }
+    }
+    noteOwn(next, step.before, step.after, WORKS_ON_NOW.has(step.id))
+  }
+  return { stale: [...found.values()], next }
 }
