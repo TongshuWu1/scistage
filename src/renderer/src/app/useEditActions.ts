@@ -696,7 +696,7 @@ export function useEditActions(c: FileCtx) {
     setPlayingClick({ slideId: realSlide.id, click, token: Date.now() })
   }
   return {
-    finishTextEdit, goToSlide, insert, placeMedia, insertFrom, relink, showMissing, pickBackgroundImage, replaceMedia, resetCrop, resetSize, applyCrop,
+    finishTextEdit, objectName: nameOf, goToSlide, insert, placeMedia, insertFrom, relink, showMissing, pickBackgroundImage, replaceMedia, resetCrop, resetSize, applyCrop,
     setPoster, mediaActions, setLayout, insertSlide, unlocked, setFlag, toggleLock, toggleHidden, hiddenHere, showAll, allLocked,
     deleteSelected, copySelected, paste, duplicateSelected, pasteAny, pasteFromEvent, reorder, nudge, toggleText, alignSelected, distributeSelected, canGroup,
     canUngroup, groupSelected, ungroupSelected, selectAll, selectionKey, propsCtx, pickTool, draw, startEdit, doUndo, doRedo,

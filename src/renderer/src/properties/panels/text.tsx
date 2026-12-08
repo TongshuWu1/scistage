@@ -140,31 +140,40 @@ export const paragraphPanel: PanelDef = {
           <Half />
         </Row>
         {written.length === 0 && <Hint>Line height, spacing and lists apply once the box has text.</Hint>}
-        {boxes.length > 0 && !ctx.inGroup && (
-          <>
-            <Row label="Appear" keywords="paragraphs appear one by one bullets paragraphs reveal build click by click animation appear all at once">
-              <ChoiceField
-                label="Paragraphs appear"
-                value={boxes.every((c) => c.props.reveal === boxes[0]!.props.reveal) ? boxes[0]!.props.reveal : null}
-                options={[
-                  { value: 'all', label: 'All at once' },
-                  { value: 'paragraphs', label: 'One by one', title: 'A click per paragraph' }
-                ]}
-                onChange={(v) => ctx.update(boxes, [{ path: 'props.reveal', value: v }], 'reveal', v === 'paragraphs' ? 'Show paragraphs one by one' : 'Show paragraphs all at once')}
-              />
-            </Row>
-            {boxes.length === 1 && boxes[0]!.props.reveal === 'paragraphs' && (
-              <Hint>
-                {boxes[0]!.props.content.length < 2
-                  ? 'With more than one paragraph, each comes on a click of its own.'
-                  : `The first paragraph comes on click ${appearsOn(ctx.slide, boxes[0]!.id)}, then one more on each click, the way the box comes in (Animation tab).`}
-              </Hint>
-            )}
-          </>
-        )}
+        {boxes.length > 0 && !ctx.inGroup && <ParagraphsAppear ctx={ctx} boxes={boxes} />}
       </>
     )
   }
+}
+
+type TextBox = Extract<Component, { type: 'text' }>
+/**
+ * "Appear: All at once / One by one" for text boxes. One control shown in two places, the Text tab and the
+ * Animation tab (W18.7), so it is found where a person looks for how text comes in.
+ */
+export function ParagraphsAppear({ ctx, boxes }: { ctx: PropsCtx; boxes: TextBox[] }): React.JSX.Element {
+  return (
+    <>
+      <Row label="Appear" keywords="paragraphs appear one by one bullets paragraphs reveal build click by click animation appear all at once">
+        <ChoiceField
+          label="Paragraphs appear"
+          value={boxes.every((c) => c.props.reveal === boxes[0]!.props.reveal) ? boxes[0]!.props.reveal : null}
+          options={[
+            { value: 'all', label: 'All at once' },
+            { value: 'paragraphs', label: 'One by one', title: 'A click per paragraph' }
+          ]}
+          onChange={(v) => ctx.update(boxes, [{ path: 'props.reveal', value: v }], 'reveal', v === 'paragraphs' ? 'Show paragraphs one by one' : 'Show paragraphs all at once')}
+        />
+      </Row>
+      {boxes.length === 1 && boxes[0]!.props.reveal === 'paragraphs' && (
+        <Hint>
+          {boxes[0]!.props.content.length < 2
+            ? 'With more than one paragraph, each comes on a click of its own.'
+            : `The first paragraph comes on click ${appearsOn(ctx.slide, boxes[0]!.id)}, then one more on each click, the way the box comes in (Animation tab).`}
+        </Hint>
+      )}
+    </>
+  )
 }
 
 export const textBoxPanel: PanelDef = {
