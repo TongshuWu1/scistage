@@ -184,7 +184,7 @@ export const TOOLS: ToolDef[] = [
     name: 'add_image',
     title: 'Add a picture',
     description:
-      'Put a picture on a slide, as one undo step. Either send it as "data" (base64, with "mime": PNG, JPEG, WebP, GIF or SVG, at most 10 MB), for pictures you made such as an SVG diagram, or give the full "path" of a picture file on this PC. For a path, SciStage asks the person the first time for each folder, so tell them in the chat first which file you want. The file is copied into the presentation. Without "box" it is placed like a dropped picture: its own shape, centred. SVG is cleaned: no scripts, no outside links.',
+      'Put a picture on a slide, as one undo step. Either send it as "data" (base64, with "mime": PNG, JPEG, WebP, GIF or SVG, at most 10 MB), for pictures you made such as an SVG diagram, or give the full "path" of a picture file on this PC. For a path, SciStage asks the person the first time for each folder, so tell them in the chat first which file you want. The file is copied into the presentation. Without "box" it is placed as Insert places it: with its own shape, inside the slide\'s empty body part if it has one (that empty part is then removed, in the same undo step), else at most 60% of the slide high, centred under the title. SVG is cleaned: no scripts, no outside links.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -202,7 +202,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'add_video',
     title: 'Add a video',
-    description: 'Put a video file from this PC on a slide (MP4 or WebM, at most 500 MB), as one undo step. SciStage asks the person the first time for each folder. The file is copied into the presentation.',
+    description: 'Put a video file from this PC on a slide (MP4 or WebM, at most 500 MB), as one undo step. SciStage asks the person the first time for each folder. The file is copied into the presentation. Without "box" it is placed as add_image places a picture.',
     inputSchema: {
       type: 'object',
       properties: { slideId, path: { type: 'string', description: 'Full path of a video file on this PC.' }, box, name: { type: 'string', maxLength: 60 } },
