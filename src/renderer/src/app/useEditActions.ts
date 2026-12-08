@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from 'react'
 import { serializeDeck, type Component, type Layout } from '@core/schema'
 import { type SlideLayout } from '@core/layouts'
-import { findObject, itemLength } from '@core/motion'
+import { findObject, itemLength, lostAnimations } from '@core/motion'
 import { redo, undo } from '@core/history'
 import { boundsOf, setBounds, turn } from '@core/geometry'
 import type { AlignMode } from '@core/arrange'
@@ -16,7 +16,8 @@ import { type Drawn, type Tool } from '../components/Stage'
 import { rowLabel } from '../properties/panels/animation'
 import { kindOf } from '../properties/Properties'
 import type { MediaActions, PropsCtx } from '../properties/types'
-import { isOpen, triggersOf } from '@core/triggers'
+import { copiedMotion, isOpen, triggersOf } from '@core/triggers'
+import type { AppClip } from './useAppState'
 import { clipKind } from '@core/clips'
 import { playTrigger } from '../motion/play'
 import { captureVideoFrame, measureMedia } from '../mediaTools'
@@ -34,7 +35,7 @@ export function useEditActions(c: FileCtx) {
     changeItems, clipboard, commitText, croppingId, deck, dockTab, editStep, editingId, entered, execute, focusToken, index, items, live,
     missing, preview, previewId, realSlide, scope, selected, selectedIds, selectedItems, setCroppingId, setDockDot, setEdit, setEditingId,
     setEditingSeed, setEnteredGroupId, setFocusToken, setHist, setMissing, setPlayingClick, setPreviewId, setSelectedId, setSelectedIds,
-    setShow, setSkinOpen, setSlideIndex, setStatus, setToast, setTool, setTrig, show, slide, toScope, toSlide, trigRun, trigView
+    setShow, setSkinOpen, setSlideIndex, setStatus, setToast, setTool, setTrig, show, slide, toScope, toSlide, trigRun, trigView, pres, shownOpen
   } = c
   // ---- editing actions -----------------------------------------------------
 
@@ -266,19 +267,41 @@ export function useEditActions(c: FileCtx) {
     const free = unlocked()
     if (free.length > 0 && execute('objects.delete', { ...scope, ids: free.map((c) => c.id) }).ok) setSelectedIds(selectedIds.filter((id) => !free.some((c) => c.id === id)))
   }
+  /**
+   * What a copy of these objects is, with their click animations (W12 A2). Objects of the slide itself are taken as
+   * stored, not as the click shown draws them: their animations make the rest. Inside a group, objects have none.
+   */
+  const clipOf = (list: Component[]): AppClip => {
+    if (entered || shownOpen) return { objects: toSlide(list), from: null, motion: [], left: null }
+    const stored = list.map((c) => realSlide.components.find((k) => k.id === c.id) ?? c)
+    const { items, left } = copiedMotion(realSlide, stored.map((c) => c.id))
+    return { objects: stored, from: { doc: pres?.folder ?? '', slideId: realSlide.id }, motion: items, left }
+  }
   const copySelected = (list: Component[] = selectedItems): void => {
     if (list.length === 0) return
-    clipboard.current = toSlide(list)
+    clipboard.current = clipOf(list)
     // Otherwise an older screenshot still on the Windows clipboard would win at the next paste.
     window.scistage.clearClipboard()
   }
-  /** Add copies of objects given in slide coordinates. They get new ids and are shifted together. */
-  const paste = (sources: Component[] = clipboard.current): void => {
-    if (sources.length === 0) return
+  /** Add copies of objects given in slide coordinates. They get new ids and are shifted together; they keep their click animations. */
+  const paste = (clip: AppClip = clipboard.current, label = 'Paste'): void => {
+    if (clip.objects.length === 0) return
+    const sameSlide = clip.from !== null && clip.from.doc === (pres?.folder ?? '') && clip.from.slideId === realSlide.id
+    // Animations go only onto the slide's own objects, not into a group or an open trigger.
+    const carried = clip.motion.length > 0 && !entered && !shownOpen
+    // A copy that brings click animations goes onto the slide as stored (its animations make the rest), so it is placed
+    // next to its original as saved; the copies that bring none appear on the click shown, as any new object does.
+    const motion = carried ? { motion: { sameSlide, items: clip.motion }, ...(editStep > 0 ? { click: editStep } : {}) } : {}
     // A copy starts unlocked, like the copies PowerPoint makes.
-    const r = execute('objects.add', { ...scope, objects: sources.map((c) => ({ ...toScope(c), locked: false, hidden: false })) }, { label: sources === clipboard.current ? 'Paste' : 'Duplicate' })
-    if (r.ok) setSelectedIds(r.result.ids)
+    const r = execute('objects.add', { ...scope, objects: clip.objects.map((c) => ({ ...toScope(c), locked: false, hidden: false })), ...motion }, { label, stored: carried })
+    if (!r.ok) return
+    setSelectedIds(r.result.ids)
+    const what = label === 'Paste' ? 'Pasted' : 'Duplicated'
+    if (r.result.droppedMotion > 0 || clip.left === 'some') setStatus({ kind: 'info', text: `${what} without some of its animations.` })
+    else if (clip.left === 'whenClicked') setStatus({ kind: 'info', text: `${what} without its when-clicked animations.` })
   }
+  /** Ctrl+D and the mini toolbar: a copy on the same slide, the way a paste there makes one. */
+  const duplicateSelected = (): void => paste(clipOf(selectedItems), 'Duplicate')
   /** A picture or media file on the system clipboard comes first; otherwise the objects copied inside SciStage. */
   const pasteAny = async (): Promise<void> => {
     if (!(await insertFrom(window.scistage.pasteMedia()))) live.current.paste()
@@ -343,13 +366,23 @@ export function useEditActions(c: FileCtx) {
   const groupSelected = (): void => {
     if (!canGroup) return
     const r = execute('objects.group', { slideId: slide.id, ids: selectedItems.map((c) => c.id) })
-    if (r.ok) setSelectedId(r.result.id)
+    if (!r.ok) return
+    setSelectedId(r.result.id)
+    sayLost('Grouping', r.deck)
+  }
+  /** W12: grouping and ungrouping say how many click animations went, since only Undo brings them back. */
+  const sayLost = (what: string, after: typeof deck): void => {
+    const now = after.slides.find((s) => s.id === realSlide.id)
+    const n = now ? lostAnimations(realSlide, now) : 0
+    if (n > 0) setStatus({ kind: 'info', text: `${what} removed ${n === 1 ? '1 animation' : `${n} animations`}. Undo brings ${n === 1 ? 'it' : 'them'} back.` })
   }
   const ungroupSelected = (): void => {
     if (!canUngroup) return
     const groups = selectedItems.filter((c) => c.type === 'group').map((c) => c.id)
     const r = execute('objects.ungroup', { slideId: slide.id, ids: groups })
-    if (r.ok) setSelectedIds([...selectedIds.filter((id) => !groups.includes(id)), ...r.result.ids])
+    if (!r.ok) return
+    setSelectedIds([...selectedIds.filter((id) => !groups.includes(id)), ...r.result.ids])
+    sayLost('Ungrouping', r.deck)
   }
   /** Ctrl+A passes over locked and hidden objects, like the selection box. */
   const selectAll = (): void => setSelectedIds(items.filter((c) => !c.locked && !c.hidden).map((c) => c.id))
@@ -395,7 +428,7 @@ export function useEditActions(c: FileCtx) {
       distribute: distributeSelected,
       group: groupSelected,
       ungroup: ungroupSelected,
-      duplicate: () => paste(toSlide(selectedItems)),
+      duplicate: duplicateSelected,
       remove: deleteSelected,
       openNotes: () => document.querySelector<HTMLTextAreaElement>('.notes-pane textarea')?.focus(),
       // present is declared further down; this runs only on a click, long after.
@@ -561,7 +594,7 @@ export function useEditActions(c: FileCtx) {
   return {
     goToSlide, insert, placeMedia, insertFrom, relink, showMissing, pickBackgroundImage, replaceMedia, resetCrop, resetSize, applyCrop,
     setPoster, mediaActions, setLayout, insertSlide, unlocked, setFlag, toggleLock, toggleHidden, hiddenHere, showAll, allLocked,
-    deleteSelected, copySelected, paste, pasteAny, pasteFromEvent, reorder, nudge, toggleText, alignSelected, distributeSelected, canGroup,
+    deleteSelected, copySelected, paste, duplicateSelected, pasteAny, pasteFromEvent, reorder, nudge, toggleText, alignSelected, distributeSelected, canGroup,
     canUngroup, groupSelected, ungroupSelected, selectAll, selectionKey, propsCtx, pickTool, draw, startEdit, doUndo, doRedo,
     slideDuplicate, slideDelete, slideMove, present, sendIntent, stopPresenting, presentDigits, showCode, showTrigger, pickClick,
     triggerName, pickOpens, stopTrigger, playTriggerNow, playClickNow

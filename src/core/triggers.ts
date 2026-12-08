@@ -2,6 +2,7 @@ import { clipDef, clipKind, type ClipKind, type MotionLib } from './clips'
 import { ANIMATABLE, appearsOn, changedPaths, clickEnds, drawnByPage, findObject, freeMotionId, isVisibleAt, keyframesFor, leavesOn, objectAt, PAGE_OWNED, parentOf, targetsOf, viewAt } from './motion'
 import { getPath, setPath } from './paths'
 import type { ClickTrigger, ClipUse, Component, OpenTrigger, Slide, Trigger } from './schema'
+import type { MotionCopy } from './motion'
 
 // Triggers (spec A3): what plays when the slide opens, and when an object is clicked in the show.
 // They never change what a slide looks like after a click (stateAt in motion.ts ignores them), so
@@ -323,4 +324,19 @@ export function ownerClashes(slide: Slide, lib: MotionLib): MotionClash[] {
     }
   }
   return out
+}
+
+/**
+ * W12 A2: what a copy of these objects takes along (paste, duplicate). Their click animations come with them; their
+ * "when clicked" animations, what plays when the slide opens, and the modules they fill a slot of (spec A4) stay behind in this version. A module's dimming of other objects
+ * ($others) is the slide's, not the object's: on the same slide the copy is dimmed again by the module itself.
+ * `left` says what stayed behind, for the one line the editor shows.
+ */
+export function copiedMotion(slide: Slide, ids: readonly string[]): { items: MotionCopy[]; left: 'whenClicked' | 'some' | null } {
+  const mine = new Set(ids)
+  const items = slide.beats.flatMap((b, index) => b.items.filter((i) => mine.has(i.target) && i.use === undefined).map((item) => ({ beatId: b.id, index, item })))
+  const clicked = triggersOf(slide).some((t) => isClick(t) && (mine.has(t.on.click) || t.items.some((i) => mine.has(i.target))))
+  const opened = triggersOf(slide).some((t) => isOpen(t) && t.items.some((i) => mine.has(i.target)))
+  const used = (slide.uses ?? []).some((u) => Object.values(u.slots).some((list) => list.some((id) => mine.has(id))))
+  return { items, left: opened || used ? 'some' : clicked ? 'whenClicked' : null }
 }

@@ -215,6 +215,13 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
   ]
 
 
+  /** W12 A3: when the objects that came in on the click are there from the start now, the status bar says so. */
+  const deleteClick = (click: number): void => {
+    const r = execute('beats.remove', { slideId: realSlide.id, click })
+    const n = r.ok ? r.result.fromStart.length : 0
+    if (n > 0) c.setStatus({ kind: 'info', text: `Click ${click} removed. ${n === 1 ? 'Its object now shows' : `Its ${n} objects now show`} from the start.` })
+  }
+
   const clickMenu = (click: number): MenuItem[] => [
     {
       label: 'Insert click before',
@@ -225,7 +232,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     },
     { label: 'Play this click', icon: <Play size={14} />, onClick: () => playClickNow(click) },
     // A click that only a "one by one" text box uses has nothing of its own to delete.
-    { label: 'Delete click', danger: true, separatorBefore: true, disabled: click > realSlide.beats.length, onClick: () => execute('beats.remove', { slideId: realSlide.id, click }) }
+    { label: 'Delete click', danger: true, separatorBefore: true, disabled: click > realSlide.beats.length, onClick: () => deleteClick(click) }
   ]
 
   const editing: StageEditing = {
