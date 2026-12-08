@@ -110,6 +110,29 @@ await win.keyboard.press('Escape'); await win.locator('.thumb').nth(3).click(); 
 await win.keyboard.press('Control+m')
 t.ok('Ctrl+M: a Title and content slide', await until(() => read().slides.length === 5 && read().slides[4].layout === 'content' && parts(read().slides[4]).map((p) => p[0]).join() === 'title,body'))
 
+// ---------- W17.1 (audit L1): trying layouts on the sample's filled slide 2 moves only boxes still on a layout's place
+{
+  const at = read().slides.findIndex((x) => x.id === 'slide-2')
+  await win.keyboard.press('Escape'); await win.locator('.thumb').nth(at).click(); await wait(200); await win.keyboard.press('Escape')
+  const slide2 = () => read().slides.find((x) => x.id === 'slide-2')
+  const places = (sl) => sl.components.filter((c) => !(c.type === 'text' && c.role && c.props.content.length === 0)).map((c) => [c.id, c.layout ?? c.props.points])
+  // Earlier checks left it on Two columns: start from Title and content, its own layout.
+  await panel().locator('button[data-layout="content"]').click(); await until(() => slide2().layout === 'content')
+  const start = places(slide2())
+  const steps = []
+  for (const l of ['two', 'section', 'blank', 'content']) {
+    await panel().locator(`button[data-layout="${l}"]`).click()
+    const changed = await until(() => slide2().layout === l)
+    steps.push(changed ? await undoTip() : `not changed to ${l}`)
+    const body = slide2().components.find((c) => c.id === 'text-5')
+    t.equal(`W17.1 ${l}: the one-line body sized by hand keeps its place and size`, body.layout, { x: 120, y: 240, w: 1680, h: 70 })
+  }
+  t.equal('W17.1: Two columns, Section header, Blank, Title and content: every object ends where it started', places(slide2()), start)
+  t.equal('W17.1: each change is one undo step, named', steps, ['Undo: Change layout', 'Undo: Change layout', 'Undo: Change layout', 'Undo: Change layout'])
+  await s.menu('undo'); await until(() => slide2().layout === 'blank')
+  t.equal('W17.1: one undo goes back one layout', slide2().layout, 'blank')
+}
+
 t.equal('no errors', s.errors, [])
 await s.close()
 t.finish()
