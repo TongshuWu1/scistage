@@ -421,14 +421,24 @@ export function rowLabel(c: Component | undefined, id: string, kindLabel: (c: Co
 
 /** The text at the right of a row: how long it takes, or when it starts after the click. */
 const secs = (ms: number): string => `${Number(seconds(ms).toFixed(2))} s`
+/** How long an item takes, in words: "0.5 s", or "instant" for one that takes no time ('' for the deck's own styles). */
+const takesOf = (item: ClipUse, lib: MotionLib): string => {
+  if (item.clip === 'classes') return ''
+  const ms = itemLength(item, lib)
+  return ms <= 0 ? 'instant' : secs(ms)
+}
 const timeOf = (item: ClipUse, lib: MotionLib): string => {
-  const takes = item.clip === 'classes' ? '' : secs(itemLength(item, lib))
+  const takes = takesOf(item, lib)
   if (item.at <= 0) return takes
   return takes ? `${takes}, after ${secs(item.at)}` : `after ${secs(item.at)}`
 }
-/** The tooltip of a row's time: "Takes 0.5 s. Starts 1.2 s after the click." */
-const timeTip = (item: ClipUse, lib: MotionLib): string =>
-  [item.clip === 'classes' ? '' : `Takes ${secs(itemLength(item, lib))}.`, item.at > 0 ? `Starts ${secs(item.at)} after the click.` : 'Starts on the click.'].filter(Boolean).join(' ')
+/** The tooltip of a row's time: "Takes 0.5 s. Starts 1.2 s after the click.", or "Happens at once on the click." */
+const timeTip = (item: ClipUse, lib: MotionLib): string => {
+  const takes = takesOf(item, lib)
+  const when = item.at > 0 ? `${secs(item.at)} after the click` : 'on the click'
+  if (takes === 'instant') return item.at > 0 ? `Happens at once, ${when}.` : `Happens at once ${when}.`
+  return [takes ? `Takes ${takes}.` : '', item.at > 0 ? `Starts ${when}.` : 'Starts on the click.'].filter(Boolean).join(' ')
+}
 
 /** "Show me": the click strip under the slide lights up for a moment. */
 const flashClickStrip = (): void => {

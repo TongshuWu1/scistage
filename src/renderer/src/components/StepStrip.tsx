@@ -1,8 +1,18 @@
-import { Eye, EyeOff, GanttChart, Play, Plus } from 'lucide-react'
+import { useLayoutEffect, useRef } from 'react'
+import { CirclePlay, Eye, EyeOff, GanttChart, Play, Plus } from 'lucide-react'
 import { clickCount } from '@core/motion'
 import type { Slide } from '@core/schema'
 import { Button, Tooltip } from '../ui'
 import './step-strip.css'
+
+/** The tooltip of the "Plays on open" chip: its own words first; "repeating" when it loops (the ⟳ sign). */
+function opensTip(o: { count: number; loop: boolean | number }): string {
+  if (o.count === 0) return 'Plays on open: nothing yet. Pick this, then add objects to it.'
+  const n = `${o.count} animation${o.count === 1 ? '' : 's'}`
+  if (o.loop === true) return `Plays on open, repeating: ${n}, while the slide is shown.`
+  if (o.loop === false || o.loop === 1) return `Plays on open: ${n}, once.`
+  return `Plays on open, repeating ${o.loop} times: ${n}.`
+}
 
 /**
  * The clicks of a slide, under it: Start, 1, 2, 3… Picking one shows the slide as it is after that
@@ -33,6 +43,32 @@ export function StepStrip(props: {
 }): React.JSX.Element {
   const { slide, step, disabled = false } = props
   const count = clickCount(slide)
+  // Chips scrolled out of sight on a side: that side of the chips fades (UI audit of W7).
+  const edges = (): void => {
+    const box = chips.current
+    if (!box) return
+    box.dataset.left = String(box.scrollLeft > 1)
+    box.dataset.right = String(box.scrollLeft + box.clientWidth < box.scrollWidth - 1)
+  }
+  useLayoutEffect(() => {
+    const box = chips.current
+    if (!box) return
+    edges()
+    const watch = new ResizeObserver(edges)
+    watch.observe(box)
+    return () => watch.disconnect()
+  })
+  // Only the chips give way when the strip is narrow: they scroll sideways, and the selected one is kept in view.
+  const chips = useRef<HTMLDivElement>(null)
+  const opensSelected = props.opens?.selected === true
+  useLayoutEffect(() => {
+    const box = chips.current
+    const on = box?.querySelector<HTMLElement>('.step-chip.selected')
+    if (!box || !on) return
+    const left = on.offsetLeft - box.offsetLeft
+    if (left < box.scrollLeft) box.scrollLeft = left
+    else if (left + on.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollLeft = left + on.offsetWidth - box.clientWidth
+  }, [step, opensSelected, count])
   const chip = (n: number): React.JSX.Element => {
     const items = n === 0 ? 0 : (slide.beats[n - 1]?.items.length ?? 0)
     const what = n === 0 ? 'Before the first click' : items === 0 ? `Click ${n}: nothing happens yet` : `Click ${n}: ${items} animation${items === 1 ? '' : 's'}`
@@ -69,36 +105,45 @@ export function StepStrip(props: {
   }
   return (
     <div className="step-strip" role="tablist" aria-label="Clicks of this slide">
-      <div className="step-chips">
-        {props.opens && (
-          <Tooltip text={props.opens.count === 0 ? 'Plays when the slide opens: nothing yet. Pick this, then add objects to it.' : `Plays when the slide opens: ${props.opens.count} animation${props.opens.count === 1 ? '' : 's'}. ${props.opens.loop === true ? 'Repeats while the slide is shown.' : props.opens.loop === false || props.opens.loop === 1 ? 'Plays once.' : `Repeats ${props.opens.loop} times.`}`}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={props.opens.selected}
-              aria-label="When the slide opens"
-              data-click="opens"
-              className={'step-chip opens' + (props.opens.selected ? ' selected' : '') + (props.opens.count === 0 ? ' empty' : '')}
-              onClick={props.onPickOpens}
-            >
-              {props.opens.loop !== false && props.opens.loop !== 1 && <span aria-hidden="true">⟳</span>}
-              Plays on open
-            </button>
-          </Tooltip>
-        )}
-        {props.opens && <span className="step-divider" aria-hidden="true" />}
-        <span className="step-label" aria-hidden="true">Clicks</span>
+      {props.opens && (
+        <Tooltip text={opensTip(props.opens)}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={props.opens.selected}
+            aria-label="Plays on open"
+            data-click="opens"
+            className={'step-chip opens' + (props.opens.selected ? ' selected' : '') + (props.opens.count === 0 ? ' empty' : '')}
+            onClick={props.onPickOpens}
+          >
+            {props.opens.loop !== false && props.opens.loop !== 1 ? <span aria-hidden="true">⟳</span> : <CirclePlay size={14} className="step-opens-icon" aria-hidden="true" />}
+            <span className="step-opens-text">Plays on open</span>
+          </button>
+        </Tooltip>
+      )}
+      {props.opens && <span className="step-divider" aria-hidden="true" />}
+      <span className="step-label" aria-hidden="true">Clicks</span>
+      <div
+        className="step-chips"
+        ref={chips}
+        onScroll={edges}
+        onWheel={(e) => {
+          // A plain mouse wheel scrolls the chips sideways when they do not all fit.
+          const box = e.currentTarget
+          if (box.scrollWidth > box.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) box.scrollLeft += e.deltaY
+        }}
+      >
         {Array.from({ length: count + 1 }, (_, n) => chip(n))}
-        <Button icon={<Plus size={14} />} aria-label="Add a click" tooltip="Add a click at the end" className="step-add" disabled={disabled} onClick={props.onAdd}>
-          Add click
-        </Button>
-        {count === 0 && <span className="step-empty">Add a click to make things appear one at a time.</span>}
       </div>
+      <Button icon={<Plus size={14} />} aria-label="Add click" tooltip="Add click: a new click at the end" className="step-add" disabled={disabled} onClick={props.onAdd}>
+        <span className="step-add-text">Add click</span>
+      </Button>
+      {count === 0 && <span className="step-empty">Add a click to make things appear one at a time.</span>}
       <span className="step-space" />
       {/* On (the default): what comes on a later click is drawn faintly, so that it can be placed. */}
       <Button aria-label="Show later clicks" tooltip="Show what comes on later clicks, faintly" icon={props.hideGhosts ? <EyeOff size={14} /> : <Eye size={14} />} selected={!props.hideGhosts} className="icon-only step-eye" disabled={step === 0} onClick={props.onToggleGhosts} />
-      <Button className="step-timeline" icon={<GanttChart size={13} />} selected={props.timeline} tooltip={props.timeline ? 'Close the timeline' : 'Show when each animation of the click starts and ends'} shortcut="T" onClick={props.onTimeline}>
-        Timeline
+      <Button className="step-timeline" icon={<GanttChart size={13} />} selected={props.timeline} tooltip={props.timeline ? 'Timeline: close it' : 'Timeline: when each animation of the click starts and ends'} shortcut="T" aria-label="Timeline" onClick={props.onTimeline}>
+        <span className="step-timeline-text">Timeline</span>
       </Button>
       {props.play ? (
         <Button className="step-play" icon={<Play size={13} />} tooltip="Play it on the slide" disabled={props.play.disabled} onClick={props.play.onPlay}>
