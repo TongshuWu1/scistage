@@ -155,6 +155,22 @@ try {
   lock(false)
   await win.getByRole('button', { name: 'Load their version' }).click()
   t.ok('load theirs: works once the folder can be written', await until(async () => (await chip()) === 'Saved' && /Loaded the changed presentation/.test(await s.status())), `chip ${await chip()} | status ${await s.status()} | banners ${await banners()}`)
+
+  // W9.7: their version is damaged: a plain sentence in both places, the decision stays open, our work is kept.
+  await win.waitForTimeout(1100)
+  writeFileSync(file, '{ half a file')
+  await edit()
+  t.ok('damaged theirs: the outside banner asks', await until(async () => /changed outside SciStage/.test(await banners())))
+  const eqShown = await win.locator('main.canvas .comp.type-latex').count()
+  await win.getByRole('button', { name: 'Load their version' }).click()
+  const SENTENCE = 'Their version cannot be opened. Its file is damaged. Keep yours instead.'
+  t.ok('damaged theirs: the note is a plain sentence', await until(async () => (await note.innerText().catch(() => '')) === SENTENCE), await note.innerText().catch(() => 'no note'))
+  t.equal('damaged theirs: same as the status line', await s.status(), SENTENCE)
+  t.ok('damaged theirs: no parser words on the page', !/JSON|property name|position \d/.test(await win.evaluate(() => document.body.innerText)))
+  t.ok('damaged theirs: the decision is still open and our work is on screen', /changed outside SciStage/.test(await banners()) && (await win.locator('main.canvas .comp.type-latex').count()) === eqShown)
+  t.ok('damaged theirs: the log has the parser\'s words', /Their version cannot be opened: Not valid JSON/.test(logText()))
+  await win.getByRole('button', { name: 'Keep mine' }).click()
+  t.ok('damaged theirs: Keep mine writes ours', await until(async () => (await chip()) === 'Saved' && equations(read()) > 0), `chip ${await chip()}`)
 } finally {
   lock(false)
 }
