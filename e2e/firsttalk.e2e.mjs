@@ -26,7 +26,7 @@ const wait = (ms) => win.waitForTimeout(ms)
 const stage = win.locator('main.canvas .stage').first()
 const at = async (x, y) => { const b = await stage.boundingBox(); return [b.x + (x / 1920) * b.width, b.y + (y / 1080) * b.height] }
 const undoTip = () => win.locator('.toolbar button[aria-label^="Undo"]').getAttribute('aria-label')
-const pickTab = async (name) => { await win.locator('.props [role=tablist]').getByRole('tab', { name, exact: true }).click(); await wait(200) }
+const pickTab = async (name) => { await win.locator('.props-rail').getByRole('tab', { name, exact: true }).click(); await wait(200) }
 const words = (c) => (c?.props.content ?? []).map((p) => p.runs.map((r) => r.text ?? '').join('')).join('\n')
 const lists = (c) => (c?.props.content ?? []).map((p) => p.list)
 const clear = async () => { await win.keyboard.press('Escape'); await win.keyboard.press('Escape'); await wait(100) }
