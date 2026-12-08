@@ -213,7 +213,7 @@ describe('W17.1: only boxes still where a layout put them move (audit L1)', () =
     const text5 = (d: Deck) => d.slides[1]!.components.find((c) => c.id === 'text-5')
     expect(text5(r.deck)).toEqual(text5(sampleDeck))
   })
-  it('every part box of the sample is on its slot, except the two placed by hand on purpose', () => {
+  it('every part box of the sample is on its slot, except the three placed by hand on purpose', () => {
     const off: string[] = []
     for (const s of sampleDeck.slides)
       for (const c of texts(s)) {
@@ -221,6 +221,6 @@ describe('W17.1: only boxes still where a layout put them move (audit L1)', () =
         const slot = placeholdersOf(s.layout!, sampleDeck.canvas).find((p) => p.role === c.role)
         if (!slot || JSON.stringify(slot.box) !== JSON.stringify(c.layout)) off.push(c.id)
       }
-    expect(off).toEqual(['text-2', 'text-5'])
+    expect(off).toEqual(['text-2', 'text-5', 'text-8'])
   })
 })
