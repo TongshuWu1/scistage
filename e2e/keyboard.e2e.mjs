@@ -3,6 +3,8 @@
 // the notes box and the panel's resize grip show where the keyboard is (K3); no faint text where the audit found
 // it (K4); small controls are at least 24 px to click (K5); the save state and messages are read out (K6); the
 // "Turn on the switch above first" line sits under its switch (U7).
+import { readdirSync, renameSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { launchApp, checker } from './helpers.mjs'
 
 const t = checker('keyboard')
@@ -173,10 +175,15 @@ async function target(win, label, locator) {
   await win.keyboard.press('Escape')
 
   // ---------- K6: the save state and messages are read out
-  t.equal('K6: the save state is in a status region', await win.locator('[data-save-live]').evaluate((el) => [el.getAttribute('role'), el.textContent]), ['status', 'Saved'])
+  // Routine autosaves are silent (the full rule is in tests/saveNews.test.ts); a failed save is said.
+  t.equal('K6: the save line is a status region, silent after routine saves', await win.locator('[data-save-live]').evaluate((el) => [el.getAttribute('role'), el.textContent]), ['status', ''])
   t.ok('K6: the message area is a status region that is there before any message', await win.locator('.ui-toasts[role=status]').count() === 1)
   await win.keyboard.press('Control+s') // no changes since V1: a message
   t.ok('K6: a message appears inside that region', await until(async () => /No changes/.test(await win.locator('.ui-toasts[role=status] .ui-toast').innerText())))
+  const deckDir = readdirSync(s.library).map((n) => join(s.library, n)).find((p) => statSync(p).isDirectory())
+  renameSync(deckDir, deckDir + ' moved')
+  await s.menu('addEquation'); await wait(200); await win.keyboard.press('Escape')
+  t.ok('K6: a save that fails is said: "Not saved"', await until(async () => (await win.locator('[data-save-live]').textContent()) === 'Not saved', 5000))
 
   await s.close()
 }

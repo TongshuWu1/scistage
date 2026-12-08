@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from 'react'
+import { saveNews, type SaveShown } from '@core/saveNews'
 import { UNTITLED } from '@core/library'
 import { AiChip } from '../../ai/Ai'
 import { Check, CircleDot, Lock, LoaderCircle } from 'lucide-react'
@@ -17,6 +19,15 @@ export function TopBar({ c, workspace }: { c: AppCtx; workspace: Workspace }): R
     ai, auto, commitTitle, deck, goHome, index, justSaved, latest, pres, present, preview, renaming, saveState, setAiDialog, setAsk,
     setJustSaved, setRenaming, toggleVersions, versionDeck, versionsOpen
   } = c
+  // What the screen reader was last told about saving, kept until there is something new to say.
+  const [saySave, setSaySave] = useState('')
+  const saveBad = useRef(false)
+  const shown: SaveShown = pres?.readOnly ? 'readOnly' : saveState
+  useEffect(() => {
+    const r = saveNews(shown, saveBad.current)
+    saveBad.current = r.bad
+    if (r.say !== null) setSaySave(r.say)
+  }, [shown])
   const unsaved = saveState === 'failed' || saveState === 'outside' || (!!pres?.readOnly && deck !== auto.current.saved)
   return (
     <div className="topbar">
@@ -54,9 +65,9 @@ export function TopBar({ c, workspace }: { c: AppCtx; workspace: Workspace }): R
       <div className="center" />
       <div className="right">
         <AiChip ai={ai} onActivity={() => setAiDialog('activity')} onSettings={() => setAiDialog('connect')} />
-        {/* Screen readers hear the save state change (UI audit K6); the chip below is what everyone else sees. */}
+        {/* Screen readers hear what needs the person about saving (UI audit K6, core/saveNews); the chip below is what everyone else sees. */}
         <span className="sr-only" role="status" data-save-live>
-          {pres?.readOnly ? 'Read-only' : saveState === 'failed' || saveState === 'outside' ? 'Not saved' : saveState === 'saving' ? 'Saving…' : 'Saved'}
+          {saySave}
         </span>
         {pres?.readOnly ? (
           <Chip tone="warning" icon={<Icon of={Lock} size={14} />} title={pres.folder}>
