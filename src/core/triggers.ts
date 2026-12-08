@@ -241,7 +241,8 @@ export function recordTriggerEdits(slide: Slide, s: number, triggerId: string, e
     }
     if (record.length > 0) {
       const set = Object.fromEntries(record.map((p) => [p, getPath(e, p)]))
-      const mine = items.find((i) => i.target === e.id && kindOf(i) === 'change')
+      // Spec A4 M10: an item a module made changes only through the module, so a hand edit makes its own item.
+      const mine = items.find((i) => i.target === e.id && kindOf(i) === 'change' && i.use === undefined)
       items = mine
         ? items.map((i) => (i === mine ? { ...i, set: { ...i.set, ...set } } : i))
         : [...items, { id: freeMotionId({ ...slide, triggers: [{ ...t, items }] }, `${e.id}-change`), target: e.id, clip: 'change', at: 0, ms: 300, set }]
