@@ -46,7 +46,7 @@ const stage = win.locator('main.canvas .stage').first()
 const at = async (x, y) => { const b = await stage.boundingBox(); return [b.x + (x / 1920) * b.width, b.y + (y / 1080) * b.height] }
 const undoTip = () => win.locator('.toolbar button[aria-label^="Undo"]').getAttribute('aria-label')
 const status = () => win.locator('footer.status').innerText()
-const pickTab = async (name) => { await win.locator('.props [role=tablist]').getByRole('tab', { name, exact: true }).click(); await wait(200) }
+const pickTab = async (name) => { await win.locator('.props-rail').getByRole('tab', { name, exact: true }).click(); await wait(200) }
 const select = async (x, y) => { await win.keyboard.press('Escape'); await win.keyboard.press('Escape'); await win.mouse.click(...(await at(x, y))); await wait(250) }
 const field = (label) => win.locator(`.props [aria-label="${label}"]`).first()
 const typeInto = async (label, text) => { await field(label).click(); await win.keyboard.press('Control+a'); await win.keyboard.type(text); await win.keyboard.press('Enter'); await wait(400) }
