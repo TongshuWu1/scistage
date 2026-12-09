@@ -13,7 +13,7 @@ import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
 import { BUILTIN_MODULES, expandUse, removedUses, type RemovedUse, freeUseId, knobValueProblem, moduleDef, moduleDefProblem, placeItems, settleUses, usesOf, usesOfModule, type AnyModule } from './modules'
 import { addedProblem, moduleItemRefusal, newSetProblem } from './rules'
-import { layoutLimitProblem } from './limits'
+import { layoutLimitProblem, valueLimitProblem } from './limits'
 import { placementShift } from './placement'
 import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, recordTriggerEdits, triggerEnds, triggerProblem, triggersOf, viewWithTrigger, withTrigger } from './triggers'
 
@@ -1369,6 +1369,8 @@ export function runCommand(deck: Deck, id: string, params: unknown): CommandOutc
   const parsed = def.params.safeParse(params)
   if (!parsed.success) {
     const issue = parsed.error.issues[0]
+    // A limit written as a plain sentence (it ends with a full stop) is said as it is: people meet it by hand too.
+    if (issue && /\.$/.test(issue.message)) return { ok: false, error: issue.message }
     return { ok: false, error: `${id}: ${issue ? `${issue.path.join('.') || 'parameters'}: ${issue.message}` : 'the parameters are not right'}` }
   }
   // Spec A4 M10: an animation made by a module changes only through the module.
@@ -1384,7 +1386,7 @@ export function runCommand(deck: Deck, id: string, params: unknown): CommandOutc
     if (problem) return { ok: false, error: /^(motion|beats|triggers|clips|eases)\./.test(id) ? problem : `${id} would break the presentation (${problem}), so nothing was changed.` }
     const added = addedProblem(deck, next) ?? (/^(motion|triggers)\./.test(id) ? newSetProblem(deck, next) : null)
     if (added) return { ok: false, error: added }
-    const tooFar = layoutLimitProblem(deck, next)
+    const tooFar = layoutLimitProblem(deck, next) ?? valueLimitProblem(deck, next)
     if (tooFar) return { ok: false, error: tooFar }
     const removed = removedUses(deck, next)
     return { ok: true, deck: next, result: out.result, title: def.title, ...(removed.length > 0 ? { removedUses: removed } : {}) }

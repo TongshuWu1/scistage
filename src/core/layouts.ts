@@ -125,7 +125,7 @@ export function layoutComponents(layout: SlideLayout, idFor: (prefix: string) =>
  *   layout put it (its box is that part's place in a layout). A box moved or resized by hand keeps its place. If its
  *   look is still one that a layout gives that part (size, bold, weight, font, colour, alignment all untouched), it
  *   takes the new layout's look for that part; once the person changed any of them, the box keeps its own look;
- * - parts the slide lacks are added as empty boxes;
+ * - parts the slide lacks are added as empty boxes, except over a part the person placed by hand (then the slide lacks it);
  * - boxes whose part the new layout lacks are removed when empty, and stay where they are when they hold text;
  * - objects that have no part are not touched. Parts are never guessed from where a box is or how it looks.
  * So A, then B, then A gives A's places back, and Blank moves nothing. When two boxes have the same part (after a
@@ -156,7 +156,12 @@ export function applyLayout(slide: Slide, layout: SlideLayout, idFor: (prefix: s
     }
     return isEmpty(c.props.content) ? [] : [c]
   })
-  const added = wanted.filter((p) => !owner.has(p.role)).map((p) => placeholderBox(idFor('text'), p))
+  // A missing part is not added over a part the person placed by hand (audit P1 on PR 104): the slide then lacks it.
+  const byHand = kept.filter((c) => c.type === 'text' && c.role && !slots.some((p) => p.role === c.role && atSlot(p.box, c.layout, c.props.autofit === 'grow')))
+  const overlaps = (a: Placeholder['box'], b: Placeholder['box']): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+  const added = wanted
+    .filter((p) => !owner.has(p.role) && !byHand.some((c) => 'layout' in c && overlaps(p.box, c.layout)))
+    .map((p) => placeholderBox(idFor('text'), p))
   return { ...slide, layout, components: [...kept, ...added] }
 }
 

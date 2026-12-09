@@ -476,7 +476,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
       if (c.type === 'line' || c.type === 'vector' || (c.type === 'shape' && !words)) return { role: 'img', label: named }
       return { role: 'group', label: named }
     },
-    onKeyFocus: (on) => setStatus((s) => (on ? { kind: 'info', text: STAGE_KEYS } : s?.text === STAGE_KEYS ? null : s))
+    onKeyFocus: (on) => setStatus((s) => (on ? { kind: 'info', text: STAGE_KEYS, lasting: true } : s?.text === STAGE_KEYS ? null : s))
   }
 
   const { dialogs, sheets, aiDialogs, importDialog } = sharedDialogs(c)
