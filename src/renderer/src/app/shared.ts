@@ -2,7 +2,15 @@ import { type Component } from '@core/schema'
 import { boundsOf, setBounds } from '@core/geometry'
 import { type Committed } from '../components/RichEditor'
 
-export type Status = { kind: 'info' | 'error'; text: string } | null
+/**
+ * A line in the status bar. One that reports a one-off result clears on the next change to the deck, of slide or
+ * of selection, or after STATUS_MS, whichever is first (useAppState). `lasting` marks a line that describes a state
+ * that lasts (a keyboard hint, a tool waiting for a drag, an export running, a version being viewed, read-only):
+ * it stays until its own code changes it.
+ */
+export type Status = { kind: 'info' | 'error'; text: string; lasting?: boolean } | null
+/** How long a one-off status line stays at most. */
+export const STATUS_MS = 10000
 
 /** A day and a time for a sentence: "Dec 8, 5:14 PM", with the year when it is not this year ("Dec 1, 2025, 10:15 AM"). */
 export const dateAndTime = (iso: string, now: Date = new Date()): string => {
@@ -96,3 +104,9 @@ export const wheelUses = (): number => Number(localStorage.getItem(WHEEL_KEY)) |
 /** How often the quick wheel has opened: its first three times bring a one-line hint (spec V8). */
 export const WHEEL_OPENS_KEY = 'scistage.wheel.opens'
 export const WHEEL_HINT = 'Let go, then pick'
+
+/**
+ * Full screen that the app itself is leaving at the end of a slide show. Leaving takes a moment; a show started in
+ * that moment must not be ended by the late "left full screen" event, and asks for full screen again once it is out.
+ */
+export const showFullscreen = { leaving: false }

@@ -197,27 +197,53 @@ t.equal('C5: following a link does not move the show', await at(), [2, 0])
 await pv.keyboard.press('End'); await until(async () => JSON.stringify(await at()) === '[3,0]')
 t.equal('C3: no end page before the last Next', await win.locator('.show-end').count(), 0)
 await pv.keyboard.press('ArrowRight')
-t.ok('C3: Next after the last click shows the end page to the audience', await until(async () => (await win.locator('.show-end').innerText()).trim() === 'End of slide show'))
-t.ok('C3: the presenter sees it in Now, with "Press Esc to leave"', await until(async () => (await pv.locator('.pv-current .show-end').innerText()).includes('Press Esc to leave')))
+t.ok('C3: Next after the last click shows the end page to the audience', await until(async () => (await win.locator('.show-end').innerText()).trim().startsWith('End of slide show')))
+t.ok('W18.9: the audience page says how to leave', (await win.locator('.show-end .show-end-hint').innerText()).trim() === 'Click or press Space to leave')
+t.ok('C3: the presenter sees it in Now, with "Next or Esc leaves the show"', await until(async () => (await pv.locator('.pv-current .show-end').innerText()).includes('Next or Esc leaves the show')))
 t.ok('C3: the audience page does not say Esc', !(await win.locator('.show-end').innerText()).includes('Esc'))
 t.ok('C3: the end page is black', await win.locator('.show-end').evaluate((e) => getComputedStyle(e).backgroundColor === 'rgb(0, 0, 0)'))
 await win.setViewportSize({ width: 1440, height: 880 })
 await win.screenshot({ path: join(outputDir, 'w13-end-audience.png') })
 await pv.screenshot({ path: join(outputDir, 'w13-end-presenter.png') })
-await pv.keyboard.press('ArrowRight'); await pv.waitForTimeout(150)
-t.equal('C3: Next again stays on the end page', await win.locator('.show-end').count(), 1)
-await audience.click({ position: { x: 300, y: 300 } }); await win.waitForTimeout(150)
-t.equal('C3: a click on it stays too', await win.locator('.show-end').count(), 1)
 await pv.keyboard.press('ArrowLeft')
 t.ok('C3: Back returns to the last slide', await until(async () => (await win.locator('.show-end').count()) === 0 && JSON.stringify(await at()) === '[3,0]'))
 await pv.keyboard.press('ArrowRight'); await until(async () => (await win.locator('.show-end').count()) === 1)
 await audience.click({ button: 'right', position: { x: 300, y: 300 } })
 t.ok('C3: right-click on the end page returns too', await until(async () => (await win.locator('.show-end').count()) === 0))
 
+await pv.keyboard.press('ArrowRight'); await until(async () => (await win.locator('.show-end').count()) === 1)
+await pv.keyboard.press('ArrowLeft'); await until(async () => (await win.locator('.show-end').count()) === 0)
+
 // ---------- C1: End show by keyboard ends the show
 t.ok('C1: Tab reaches End show', await tabTo('End show'))
 await pv.keyboard.press('Enter').catch(() => undefined)
 t.ok('C1: Enter on End show ends the show', await until(async () => (await win.locator('.presenter').count()) === 0 && pv.isClosed()))
 
+// ---------- W18.9: on the end page Next leaves the show (app only; the exported page stays, see showpage)
+for (const [how, go] of [['Space (the key the page names)', () => win.keyboard.press('Space')], ['click', () => win.locator('.presenter.audience').click({ position: { x: 300, y: 300 } })]]) {
+  // Right after the last show ended (its full screen still being left): one Present starts a show that stays.
+  await s.menu('present')
+  t.ok(`W18.9: right after a show ended, one Present starts the next (before the ${how} check)`, await win.locator('.presenter.audience .stage').waitFor({ timeout: 4000 }).then(() => true, () => false))
+  await win.waitForTimeout(800)
+  t.ok(`W18.9: …and that show stays, in full screen (before the ${how} check)`, (await win.locator('.presenter.audience').count()) === 1 && (await win.evaluate(() => !!document.fullscreenElement)))
+  await win.keyboard.press('End'); await win.waitForTimeout(200); await win.keyboard.press('ArrowRight')
+  await until(async () => (await win.locator('.show-end').count()) === 1)
+  await go()
+  t.ok(`W18.9: a ${how} on the end page ends the show`, await until(async () => (await win.locator('.presenter').count()) === 0))
+}
+// The race behind it (2 of 24 dropped before the fix): the last show's late "left full screen" ended the new one.
+{
+  let dropped = 0
+  for (let k = 0; k < 10; k++) {
+    if (!(await win.locator('.presenter.audience .stage').count())) { await s.menu('present'); await win.waitForSelector('.presenter.audience .stage') }
+    await win.keyboard.press('End'); await win.waitForTimeout(150); await win.keyboard.press('ArrowRight')
+    await win.waitForSelector('.show-end'); await win.keyboard.press('ArrowRight')
+    await win.waitForFunction(() => !document.querySelector('.presenter'))
+    await s.menu('present'); await win.waitForTimeout(1200)
+    if (!(await win.locator('.presenter.audience').count())) dropped++
+  }
+  t.equal('W18.9: ten times, a Present right after Next left the show starts a show that stays', dropped, 0)
+  if (await win.locator('.presenter').count()) { await win.keyboard.press('Escape'); await win.waitForFunction(() => !document.querySelector('.presenter')) }
+}
 await s.close()
 t.finish()

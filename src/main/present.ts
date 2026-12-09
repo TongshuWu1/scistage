@@ -363,6 +363,8 @@ export function setupPresenting(getMain: () => BrowserWindow | null, appBackgrou
       broadcast()
       return
     }
+    // On the end page Next leaves the show, as in PowerPoint (W18.9). Only in the app: the exported page stays on it.
+    if (session.state.end && intent.type === 'next') return end()
     session.state = applyIntent(session.deck, session.state, intent, { endPage: true })
     broadcast()
   })

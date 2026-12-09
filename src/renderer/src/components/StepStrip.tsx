@@ -1,9 +1,13 @@
-import { useLayoutEffect, useRef } from 'react'
-import { CirclePlay, Eye, EyeOff, GanttChart, Play, Plus } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { Circle, CirclePlay, Eye, EyeOff, Focus, GanttChart, Play, Plus, Shapes } from 'lucide-react'
 import { clickCount } from '@core/motion'
 import type { Slide } from '@core/schema'
 import { Button, Tooltip } from '../ui'
 import './step-strip.css'
+
+/** What a gallery card carries while dragged (studio/actions.ts BLOCK_MIME), and a module's chip. */
+const BLOCK_MIME = 'application/x-scistage-block'
+const USE_MIME = 'application/x-scistage-use'
 
 /** The boxes that the strip lays out in a row (a tooltip's wrapper has display: contents: its child is the box). */
 function rowBoxes(el: Element): HTMLElement[] {
@@ -83,6 +87,18 @@ export function StepStrip(props: {
   onPickOpens?: () => void
   /** What the Play button plays instead of the selected click (a trigger). */
   play?: { label: string; disabled: boolean; onPlay: () => void }
+  /**
+   * Modules that play on each click (spec A4b, behind the Studio switch): a chip after the click's own. It is picked
+   * like a click, dragged onto another click (or Add click) to move it there, or moved with Alt+Left / Alt+Right.
+   */
+  uses?: {
+    of: (click: number) => { id: string; name: string; module: string }[]
+    selected: string | null
+    onPick: (useId: string, click: number) => void
+    onMove: (useId: string, to: number | 'new') => void
+  }
+  /** Something from the Animations tab was dropped on a click (or on Add click: 'new'). */
+  onDropBlock?: (data: string, click: number | 'new') => void
 }): React.JSX.Element {
   const { slide, step, disabled = false } = props
   const count = clickCount(slide)
@@ -126,6 +142,60 @@ export function StepStrip(props: {
     next.focus()
     next.click()
   }
+  const [over, setOver] = useState<number | 'new' | null>(null)
+  /** A click chip (or Add click) takes a gallery card or a module's chip. */
+  const dropOn = (to: number | 'new'): Pick<React.HTMLAttributes<HTMLElement>, 'onDragOver' | 'onDragLeave' | 'onDrop'> => ({
+    onDragOver: (e) => {
+      const t = e.dataTransfer.types
+      if (disabled || !((props.onDropBlock && t.includes(BLOCK_MIME)) || (props.uses && t.includes(USE_MIME)))) return
+      if (to === 0 && !t.includes(BLOCK_MIME)) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = t.includes(USE_MIME) ? 'move' : 'copy'
+      setOver(to)
+    },
+    onDragLeave: () => setOver(null),
+    onDrop: (e) => {
+      setOver(null)
+      const use = e.dataTransfer.getData(USE_MIME)
+      const block = e.dataTransfer.getData(BLOCK_MIME)
+      if (!use && !block) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (use && props.uses && to !== 0) props.uses.onMove(use, to)
+      else if (block && props.onDropBlock) props.onDropBlock(block, to === 0 ? 'new' : to)
+    }
+  })
+  const useChips = (n: number): React.JSX.Element[] =>
+    n === 0 || !props.uses
+      ? []
+      : props.uses.of(n).map((u) => (
+          <Tooltip key={u.id} text={`${u.name} on click ${n}. Drag it to another click to move it (Alt+Left, Alt+Right).`}>
+            <button
+              type="button"
+              className={'use-chip' + (props.uses!.selected === u.id ? ' selected' : '')}
+              data-use={u.id}
+              aria-label={`${u.name}, module on click ${n}`}
+              aria-pressed={props.uses!.selected === u.id}
+              draggable={!disabled}
+              disabled={disabled}
+              onDragStart={(e) => {
+                e.dataTransfer.setData(USE_MIME, u.id)
+                e.dataTransfer.effectAllowed = 'move'
+              }}
+              onClick={() => props.uses!.onPick(u.id, n)}
+              onKeyDown={(e) => {
+                if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
+                e.preventDefault()
+                e.stopPropagation()
+                const to = e.key === 'ArrowLeft' ? n - 1 : n + 1
+                if (to >= 1) props.uses!.onMove(u.id, to > count ? 'new' : to)
+              }}
+            >
+              {u.module === 'focus' ? <Focus size={12} aria-hidden="true" /> : u.module === 'unfocus' ? <Circle size={12} aria-hidden="true" /> : <Shapes size={12} aria-hidden="true" />}
+              {u.name}
+            </button>
+          </Tooltip>
+        ))
   const chip = (n: number): React.JSX.Element => {
     const items = n === 0 ? 0 : (slide.beats[n - 1]?.items.length ?? 0)
     const what = n === 0 ? 'Before the first click' : items === 0 ? `Click ${n}: nothing happens yet` : `Click ${n}: ${items} animation${items === 1 ? '' : 's'}`
@@ -138,8 +208,9 @@ export function StepStrip(props: {
           tabIndex={step === n && !opensSelected ? 0 : -1}
           aria-label={n === 0 ? 'Start' : `Click ${n}`}
           data-click={n}
-          className={'step-chip' + (step === n && !props.opens?.selected ? ' selected' : '')}
+          className={'step-chip' + (step === n && !props.opens?.selected ? ' selected' : '') + (over === n ? ' drop-here' : '')}
           onClick={() => props.onPick(n)}
+          {...dropOn(n)}
           onPointerEnter={() => n > 0 && props.onHover(n)}
           onPointerLeave={() => props.onHover(null)}
           onContextMenu={(e) => {
@@ -192,9 +263,9 @@ export function StepStrip(props: {
           if (box.scrollWidth > box.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) box.scrollLeft += e.deltaY
         }}
       >
-        {Array.from({ length: count + 1 }, (_, n) => chip(n))}
+        {Array.from({ length: count + 1 }, (_, n) => [chip(n), ...useChips(n)])}
       </div>
-      <Button icon={<Plus size={14} />} aria-label="Add click" tooltip="Add click: a new click at the end" className="step-add" disabled={disabled} onClick={props.onAdd}>
+      <Button icon={<Plus size={14} />} aria-label="Add click" tooltip="Add click: a new click at the end" className={'step-add' + (over === 'new' ? ' drop-here' : '')} disabled={disabled} onClick={props.onAdd} {...dropOn('new')}>
         <span className="step-add-text">Add click</span>
       </Button>
       {count === 0 && <span className="step-empty">Add a click to make things appear one at a time.</span>}

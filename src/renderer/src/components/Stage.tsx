@@ -92,6 +92,8 @@ export interface StageEditing {
   statePill?: StatePillProps
   /** Ghosts that only the trigger shown closed brings in: drawn dashed as well as faint (C2.1). */
   triggerGhostIds?: string[]
+  /** Objects a Focus has dimmed on the click being edited: a "Dimmed" mark on them (spec A4b, editor only). */
+  dimmedIds?: string[]
   /** Imported objects whose hidden parts (shown when clicked) are drawn as dashed ghosts while closed (C2.1). */
   peekIds?: string[]
 }
@@ -379,6 +381,8 @@ export function Stage(props: {
   const [drawing, setDrawing] = useState<Rubber | null>(null)
   /** A locked object was pressed: a click selects it, a drag from it draws a selection box as if the slide were empty there. */
   const pressedLocked = useRef<string | null>(null)
+  /** The last plain click on a locked object, to tell a double-click (see finishMarquee). */
+  const lockedClick = useRef<{ id: string; at: number } | null>(null)
   const missingMedia = useContext(MissingMediaContext)
   /** Objects that left on the click being played and whose leaving is over. */
   const [left, setLeft] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] })
@@ -969,6 +973,11 @@ export function Stage(props: {
             <HandIcon />
           </span>
         )}
+        {!scope && editing.dimmedIds?.includes(orig.id) && (
+          <span className="dimmed-mark" title="Dimmed by a Focus on this click">
+            Dimmed
+          </span>
+        )}
         {badge && (
           <span className="step-badge" title={badge.title}>
             {badge.appears > 0 ? badge.appears : ''}
@@ -1070,6 +1079,19 @@ export function Stage(props: {
     const locked = pressedLocked.current
     pressedLocked.current = null
     if (Math.hypot(box.w, box.h) * scale < 4 && locked) {
+      // A second click on the same locked text box or shape soon after: a double-click, which edits its words (W18
+      // follow-up; Lock guards place and size, not the words, spec K section 3). The press went to the slide, so the
+      // browser's own double-click never reaches the object.
+      const now = performance.now()
+      const twice = lockedClick.current?.id === locked && now - lockedClick.current.at < 500 && !marquee.shift
+      lockedClick.current = twice ? null : { id: locked, at: now }
+      const target = items.find((x) => x.id === locked)
+      if (twice && (target?.type === 'text' || target?.type === 'shape')) {
+        const r = stageRef.current?.getBoundingClientRect()
+        if (r) noteEditPoint(r.left + marquee.x0 * scale, r.top + marquee.y0 * scale)
+        editing.onStartEdit(locked)
+        return
+      }
       // A plain click on a locked object selects it, so that its look can be changed and it can be unlocked.
       if (marquee.shift) editing.onSelect(selectedIds.includes(locked) ? selectedIds.filter((id) => id !== locked) : [...selectedIds, locked])
       else editing.onSelect([locked])

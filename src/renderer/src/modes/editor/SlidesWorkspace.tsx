@@ -1,4 +1,5 @@
-import { appearsOn, badgeOf, leavesOn } from '@core/motion'
+import { useEffect, useState } from 'react'
+import { appearsOn, badgeOf, clickCount, leavesOn } from '@core/motion'
 import { clipTitle } from '@core/timeline'
 import { StepStrip } from '../../components/StepStrip'
 import { Timeline } from '../../components/Timeline'
@@ -16,6 +17,11 @@ import { ChevronDown } from 'lucide-react'
 import { VersionsPanel } from '../../components/Versions'
 import { Button, Dialog, Thumbnail } from '../../ui'
 import type { AppCtx } from '../../app/useApp'
+import { STUDIO_IN_EDITOR } from '../../features'
+import { AnimationsTab } from '../../studio/AnimationsTab'
+import { DropCard } from '../../studio/DropCard'
+import { applyDraft, BLOCK_MIME, putBlock, usesOnClick } from '../../studio/actions'
+import { usesOf } from '@core/modules'
 
 /** The Slides workspace: the slide list, the slide with its click strip, timeline and notes, and the Properties dock. */
 export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditing }): React.JSX.Element {
@@ -27,8 +33,35 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
     restoreVersion, saveState, saveVersionAsNew, selectedIds, selectedItems, setCroppingId, setDockDot, setDockOpen, setDockTab,
     setDockWidth, setDropping, setEnteredGroupId, setFlag, setFolded, setHideGhosts, setHoverClick, setMenu, setMoment, setOpenClip,
     setOwnClip, setPlayingClick, setSelectedIds, setStatus, setTrig, showAll, showPage, showTrigger, shownOpen, slide, slideDelete, timelineOpen,
-    toggleTimeline, trigView, triggerName
+    toggleTimeline, trigView, triggerName, drop, setDrop
   } = c
+  /** The rail's column, where Properties draws its tabs (W6). */
+  const [railHost, setRailHost] = useState<HTMLDivElement | null>(null)
+  // The drop card belongs to its slide: going to another slide cancels it. So does its object going away
+  // (deleted from a menu, or by Claude), with a line that says why.
+  useEffect(() => {
+    if (!drop) return
+    if (drop.slideId !== realSlide.id) return setDrop(null)
+    const gone = [...new Set([...(drop.anchor ? [drop.anchor] : []), ...Object.values(drop.slots).flat()])].filter((id) => !realSlide.components.some((o) => o.id === id))
+    if (gone.length > 0) {
+      setDrop(null)
+      setStatus({ kind: 'info', text: `The card closed: ${gone.length === 1 ? 'its object was' : 'some of its objects were'} deleted.` })
+    }
+  }, [drop, realSlide, setDrop, setStatus])
+  /** A card of the Animations tab dropped at a point of the slide: on the object there, if any (spec A4b). */
+  const dropBlock = (data: string, at: { object: string | null; click: number | 'new' | null }): void => {
+    try {
+      const b = JSON.parse(data) as { kind: 'effect' | 'module'; id: string }
+      if (at.object && !selectedIds.includes(at.object)) setSelectedIds([at.object])
+      putBlock(c, b, at)
+    } catch {
+      // Not one of ours.
+    }
+  }
+  const objectAt = (x: number, y: number): string | null =>
+    document.elementsFromPoint(x, y).map((el) => el.closest<HTMLElement>('.canvas-stage .comp[data-id]')).find((el) => el && !el.classList.contains('ghost'))?.dataset.id ?? null
+  /** The module chip picked in the strip: the one holding the selected object on this click. */
+  const pickedUse = editStep > 0 && selectedIds.length > 0 ? (usesOnClick(realSlide, editStep, deck).find((u) => usesOf(realSlide).find((x) => x.id === u.id && Object.values(x.slots).some((l) => l.includes(selectedIds[0]!))))?.id ?? null) : null
   /**
    * The mode that changes what an edit means, for the banner over the slide (cleanup C1.3). Every one of them
    * is left with "Back to normal" or Esc. The playhead's held moment has its own, on the held stage.
@@ -87,8 +120,15 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
           <button type="button" role="tab" aria-selected={leftTab === 'objects'} onClick={() => pickLeftTab('objects')}>
             Objects
           </button>
+          {STUDIO_IN_EDITOR && (
+            <button type="button" role="tab" aria-selected={leftTab === 'animations'} onClick={() => pickLeftTab('animations')}>
+              Animations
+            </button>
+          )}
         </div>
-        {leftTab === 'objects' ? (
+        {leftTab === 'animations' && STUDIO_IN_EDITOR ? (
+          <AnimationsTab deck={deck} disabled={preview !== null} hasSelection={selectedIds.length > 0} onUse={(b) => putBlock(c, b, { object: null, click: null })} />
+        ) : leftTab === 'objects' ? (
           <ObjectsList
             items={slide.components}
             badgeOf={(id) => badgeOf(realSlide, id)}
@@ -159,6 +199,11 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
       <main
         className={'canvas' + (dropping ? ' drop-target' : '')}
         onDragOver={(e) => {
+          if (STUDIO_IN_EDITOR && e.dataTransfer.types.includes(BLOCK_MIME) && preview === null) {
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'copy'
+            return
+          }
           if (!e.dataTransfer.types.includes('Files')) return
           e.preventDefault()
           e.dataTransfer.dropEffect = 'copy'
@@ -167,6 +212,17 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
         onDragLeave={() => setDropping(false)}
         onDrop={(e) => {
           setDropping(false)
+          const block = STUDIO_IN_EDITOR ? e.dataTransfer.getData(BLOCK_MIME) : ''
+          if (block) {
+            e.preventDefault()
+            const object = objectAt(e.clientX, e.clientY)
+            if (!object) {
+              setStatus({ kind: 'info', text: 'Drop it on an object of the slide, or on a click under the slide.' })
+              return
+            }
+            dropBlock(block, { object, click: null })
+            return
+          }
           const files = [...e.dataTransfer.files]
           if (files.length === 0) return
           e.preventDefault()
@@ -236,7 +292,8 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
           }
           onAdd={() => {
             // W18.5: with objects selected that are there from the start, the new click is where they appear.
-            const n = realSlide.beats.length + 1
+            // After the last click the slide really has (a "one by one" list makes clicks of its own).
+            const n = clickCount(realSlide) + 1
             const top = entered === null && !shownOpen && !trigView ? selectedIds.map((id) => realSlide.components.find((o) => o.id === id)).filter((o) => o !== undefined) : []
             const fresh = top.filter((o) => appearsOn(realSlide, o.id) === 0 && leavesOn(realSlide, o.id) === null)
             const free = fresh.filter((o) => !o.locked)
@@ -258,6 +315,24 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
           onTimeline={toggleTimeline}
           onHover={setHoverClick}
           onMenu={(click, at) => setMenu({ x: at.x, y: at.y, kind: 'click', click })}
+          uses={
+            STUDIO_IN_EDITOR
+              ? {
+                  of: (n) => usesOnClick(realSlide, n, deck),
+                  selected: pickedUse,
+                  onPick: (useId, n) => {
+                    const u = usesOf(realSlide).find((x) => x.id === useId)
+                    pickClick(n)
+                    propsCtx.select(u ? [...new Set(Object.values(u.slots).flat())] : [])
+                  },
+                  onMove: (useId, to) => {
+                    const r = execute('modules.move', { slideId: realSlide.id, use: useId, toClick: to }, { label: 'Move animation module' })
+                    if (r.ok) pickClick(r.result.click)
+                  }
+                }
+              : undefined
+          }
+          onDropBlock={STUDIO_IN_EDITOR ? (data, click) => dropBlock(data, { object: null, click }) : undefined}
         />
         {timelineOpen && (
           <Timeline
@@ -340,39 +415,79 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
             <p>It is saved in this presentation, and this animation plays it from now on. The built-in one stays as it is for every other animation.</p>
           </Dialog>
         )}
+        {STUDIO_IN_EDITOR && drop && drop.slideId === realSlide.id && (
+          <DropCard
+            deck={deck}
+            slide={realSlide}
+            draft={drop}
+            selectedIds={selectedIds}
+            onChange={setDrop}
+            onCancel={() => setDrop(null)}
+            onPickStart={() => setSelectedIds([])}
+            onApply={() => {
+              const r = applyDraft(c, drop)
+              if (r.error === null) {
+                setDrop(null)
+                if (r.click !== undefined) pickClick(r.click)
+              }
+              return r.error
+            }}
+          />
+        )}
         <NotesPane
+          doc={pres ? `${pres.folder}/${pres.name}` : ''}
           value={slide.notes}
           onChange={(notes) => execute('slides.set', { slideId: slide.id, notes }, { key: `${slide.id}:notes`, label: 'Edit notes' })}
         />
       </main>
 
-      {dockOpen && (
-        <Dock
-          tab={dockTab}
-          width={dockWidth}
-          onWidth={setDockWidth}
-          propertiesDot={dockDot}
-          onClose={() => setDockOpen(false)}
-          onTab={(t) => {
-            setDockTab(t)
-            if (t === 'properties') setDockDot(false)
+      {/* The Properties rail, in its own column (W6): there while the panel is folded. */}
+      <div className="rail-col" ref={setRailHost} />
+      <Dock
+        tab={dockTab}
+        folded={!dockOpen}
+        width={dockWidth}
+        onWidth={setDockWidth}
+        propertiesDot={dockDot}
+        onClose={() => {
+          // Closed from the keyboard, the keyboard goes to the rail, where the panel can be opened again
+          // (a click leaves it alone, so no tooltip pops up on the rail).
+          const byKeys = document.activeElement?.matches(':focus-visible') ?? false
+          setDockOpen(false)
+          if (byKeys) requestAnimationFrame(() => railHost?.querySelector<HTMLElement>('button[role=tab]:not(:disabled)')?.focus())
+        }}
+        onTab={(t) => {
+          setDockTab(t)
+          if (t === 'properties') setDockDot(false)
+        }}
+      >
+        {dockTab === 'versions' && (
+          <VersionsPanel
+            tick={`${saveState}:${latest}:${preview?.entry.file ?? ''}`}
+            readOnly={!!pres?.readOnly}
+            previewing={preview?.entry.file ?? null}
+            onPreview={previewVersion}
+            onRestore={restoreVersion}
+            onSaveAsNew={saveVersionAsNew}
+            onBack={backToCurrent}
+          />
+        )}
+        <Properties
+          ctx={propsCtx}
+          show={showPage}
+          locked={preview ? { reason: `Viewing ${preview.entry.kind === 'manual' ? `V${preview.entry.n}` : 'an automatic version'}. Restore it to edit.` } : null}
+          rail={{
+            host: railHost,
+            open: dockOpen && dockTab === 'properties',
+            folded: !dockOpen || dockTab === 'versions',
+            onPress: () => {
+              setDockOpen(true)
+              setDockTab('properties')
+              setDockDot(false)
+            }
           }}
-        >
-          {dockTab === 'versions' ? (
-            <VersionsPanel
-              tick={`${saveState}:${latest}:${preview?.entry.file ?? ''}`}
-              readOnly={!!pres?.readOnly}
-              previewing={preview?.entry.file ?? null}
-              onPreview={previewVersion}
-              onRestore={restoreVersion}
-              onSaveAsNew={saveVersionAsNew}
-              onBack={backToCurrent}
-            />
-          ) : (
-            <Properties ctx={propsCtx} show={showPage} locked={preview ? { reason: `Viewing ${preview.entry.kind === 'manual' ? `V${preview.entry.n}` : 'an automatic version'}. Restore it to edit.` } : null} />
-          )}
-        </Dock>
-      )}
+        />
+      </Dock>
     </div>
   )
 }

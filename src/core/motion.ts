@@ -1051,6 +1051,38 @@ export function dropEmptiedClicks(before: Slide, after: Slide): Slide {
 }
 
 /**
+ * X1: a text box switched from "one by one" back to "all at once" no longer needs the clicks its paragraphs
+ * came on. The stored clicks in that range (after its appear click, up to its old last paragraph click) that are
+ * empty go, so what came after the list comes right after it. A click with animations stays, and so does an
+ * empty one that another one-by-one box still uses or that a module use names.
+ */
+export function dropListClicks(before: Slide, after: Slide): Slide {
+  if (before.components === after.components) return after
+  const now = new Map(after.components.map((c) => [c.id, c]))
+  const ranges: [number, number][] = []
+  for (const b of before.components) {
+    const a = now.get(b.id)
+    if (b.type !== 'text' || b.props.reveal !== 'paragraphs' || a?.type !== 'text' || a.props.reveal === 'paragraphs') continue
+    const first = appearsOn(before, b.id)
+    if (b.props.content.length > 1) ranges.push([first + 1, first + b.props.content.length - 1])
+  }
+  if (ranges.length === 0) return after
+  // Clicks another list still shows a paragraph on, and clicks a module use wrote to, keep their place.
+  const lists = after.components.filter((c) => c.type === 'text' && c.props.reveal === 'paragraphs' && c.props.content.length > 1)
+  const used = lists.map((c) => [appearsOn(after, c.id) + 1, appearsOn(after, c.id) + (c.type === 'text' ? c.props.content.length : 1) - 1] as const)
+  const named = new Set((after.uses ?? []).flatMap((u) => ('beat' in u.at ? [u.at.beat] : [])))
+  const inside = (n: number, r: readonly [number, number]): boolean => n >= r[0] && n <= r[1]
+  const beats = after.beats.filter((b, i) => b.items.length > 0 || named.has(b.id) || !ranges.some((r) => inside(i + 1, r)) || used.some((r) => inside(i + 1, r)))
+  return beats.length === after.beats.length ? after : withBeats(after, beats)
+}
+
+/** How many clicks that were empty before an edit are gone after it (for the X1 status line). */
+export function emptyClicksRemoved(before: Slide, after: Slide): number {
+  const now = new Set(after.beats.map((b) => b.id))
+  return before.beats.filter((b) => b.items.length === 0 && !now.has(b.id)).length
+}
+
+/**
  * Bring an edit made in the editor's view of click s (see viewAt) back to the real slide.
  * `edited` is that view after the edit. For every object that differs from the view, editTarget says
  * which differences belong to the object on every click and which are what it changes to on click s.

@@ -23,7 +23,7 @@ const until = async (fn, ms = 5000) => {
   }
 }
 const wait = (ms) => win.waitForTimeout(ms)
-const tab = async (name) => { await win.locator('.props [role=tablist]').getByRole('tab', { name, exact: true }).click(); await wait(250) }
+const tab = async (name) => { await win.locator('.props-rail').getByRole('tab', { name, exact: true }).click(); await wait(250) }
 const stage = win.locator('main.canvas .stage').first()
 const at = async (x, y) => { const b = await stage.boundingBox(); return [b.x + (x / 1920) * b.width, b.y + (y / 1080) * b.height] }
 const editing = () => win.locator('main.canvas [contenteditable=true]').count()
@@ -249,7 +249,7 @@ t.equal('K3: Undo in the note by mouse: the slide is back and the focus is still
 // ---------- J1 (audit on PR 94): a mouse click in Properties leaves the keys with the slide list
 const thumbAt = () => win.evaluate(() => [...document.querySelectorAll('.slides .thumb')].findIndex((x) => x.contains(document.activeElement)))
 await win.locator('.thumb').nth(0).click(); await wait(300)
-await win.mouse.click(...(await centre(win.locator('.props [role=tab]').first()))); await wait(300)
+await win.mouse.click(...(await centre(win.locator('.props-rail [role=tab]:not([disabled])').first()))); await wait(300)
 t.equal('J1: slide list focused, a mouse click on a Properties tab: the slide list keeps the keys', await focusOn(), 'thumb')
 await win.keyboard.press('ArrowDown'); await wait(300)
 t.equal('J1: …and Down moves to the next slide in the list', await thumbAt(), 1)

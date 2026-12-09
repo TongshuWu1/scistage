@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, screen, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
@@ -23,7 +23,7 @@ import { setupPresenting } from './present'
 import { setupHtmlExport } from './exportHtml'
 import { setupPrintExport } from './exportPrint'
 import { setupAppearance } from './appearance'
-import { UI_SIZES } from '../core/appearance'
+import { minContentSize, UI_SIZES } from '../core/appearance'
 import { deckArg } from '../core/library'
 import { setupPresentations } from './presentation'
 import { setupMcp } from './mcp'
@@ -235,6 +235,21 @@ function saveBounds(win: BrowserWindow): void {
   }
 }
 
+/**
+ * The window's smallest size follows the interface size (W6): the page never gets less than 720 x 480 px, and
+ * never less than the old 900 x 600 window, capped at the screen's work area. A smaller window grows to it.
+ * The limit is on the content (the page); the frame and menu bar come on top.
+ */
+function fitMinimumSize(win: BrowserWindow, factor: number): void {
+  const [ww = 0, wh = 0] = win.getSize()
+  const [cw = 0, ch = 0] = win.getContentSize()
+  const frame = { width: Math.max(0, ww - cw), height: Math.max(0, wh - ch) }
+  const work = screen.getDisplayMatching(win.getBounds()).workAreaSize
+  const min = minContentSize(factor, { width: work.width - frame.width, height: work.height - frame.height })
+  win.setMinimumSize(min.width + frame.width, min.height + frame.height)
+  if (!win.isMaximized() && !win.isFullScreen() && (cw < min.width || ch < min.height)) win.setContentSize(Math.max(cw, min.width), Math.max(ch, min.height))
+}
+
 function createWindow(): BrowserWindow {
   const b = loadBounds()
   const win = new BrowserWindow({
@@ -242,8 +257,7 @@ function createWindow(): BrowserWindow {
     height: b.height,
     x: b.x,
     y: b.y,
-    minWidth: 900,
-    minHeight: 600,
+    // The smallest size follows the interface size: fitMinimumSize, below.
     show: false,
     title: 'SciStage',
     icon: join(__dirname, '../../build/icon.png'),
@@ -259,6 +273,7 @@ function createWindow(): BrowserWindow {
     }
   })
   if (b.maximized) win.maximize()
+  fitMinimumSize(win, appearance?.uiSize() ?? 1)
   win.once('ready-to-show', () => win.show())
 
   // Alt+drag on the stage must not leave the menu bar focused on Windows (see altGuard).
@@ -496,6 +511,7 @@ function buildMenu(): void {
             click: () => {
               appearance?.setUiSize(f)
               mainWindow?.webContents.setZoomFactor(f)
+              if (mainWindow) fitMinimumSize(mainWindow, f)
             }
           }))
         },

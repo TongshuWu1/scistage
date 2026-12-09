@@ -126,7 +126,17 @@ async function target(win, label, locator) {
   t.ok('Custom controls: …with the keyboard inside the question', await win.evaluate(() => !!document.activeElement?.closest('[role=dialog]')?.textContent?.includes('Discarding them cannot be undone')))
   await win.keyboard.press('Escape')
   t.ok('Custom controls: Esc on the question keeps editing, text intact', await until(async () => (await discard.count()) === 0) && (await win.locator('.ui-dialog').count()) === 1 && (await css.inputValue()).includes('.typed { color: red; }'))
-  await win.keyboard.press('Escape')
+  // Every way of asking puts the keyboard on Keep editing (audit S4): Esc, Cancel, and a click beside the dialog.
+  const onKeep = () => win.evaluate(() => document.activeElement?.textContent?.trim() === 'Keep editing')
+  for (const [how, ask] of [
+    ['Esc', () => win.keyboard.press('Escape')],
+    ['Cancel', () => win.getByRole('dialog', { name: 'Custom controls' }).getByRole('button', { name: 'Cancel', exact: true }).click()],
+    ['a click beside the dialog', () => win.mouse.click(4, 300)]
+  ]) {
+    await ask()
+    t.ok(`Custom controls: the question asked by ${how} has the keyboard on Keep editing`, await until(async () => (await discard.count()) === 1 && (await onKeep())))
+    if (how !== 'a click beside the dialog') { await win.keyboard.press('Enter'); await until(async () => (await discard.count()) === 0) }
+  }
   await discard.getByRole('button', { name: 'Discard changes' }).click()
   t.ok('Custom controls: Discard changes closes it', await until(async () => (await win.locator('.ui-dialog').count()) === 0))
   // …and with the code unchanged, Esc in the box then Esc on the dialog closes at once.
@@ -191,8 +201,11 @@ async function target(win, label, locator) {
   // ---------- K5: 24 px targets
   await target(win, 'K5: layout arrow next to New slide', win.locator('.split-arrow'))
   await target(win, 'K5: panel resize grip', win.locator('.dock-grip'))
-  t.ok('K5: the grip\'s grab area stays off the rail (a press 2 px inside the panel lands on the rail)', await win.evaluate(() => { const d = document.querySelector('.dock').getBoundingClientRect(); const tab = document.querySelector('.dock [role=tablist] [role=tab]').getBoundingClientRect(); const top = document.elementFromPoint(d.left + 2, tab.top + tab.height / 2); return !!top && !top.closest('.dock-grip') }))
+  t.ok('K5: the grip\'s grab area stays off the rail (a press 2 px inside the rail lands on a rail tab)', await win.evaluate(() => { const tab = document.querySelector('.props-rail [role=tab]:not([disabled])').getBoundingClientRect(); const top = document.elementFromPoint(tab.left + 2, tab.top + tab.height / 2); return !!top && !top.closest('.dock-grip') }))
+  // The notes' grip is there while the notes are open (W6: one line while empty and not being written in).
+  await win.locator('.notes-pane textarea').focus()
   await target(win, 'K5: notes resize grip', win.locator('.notes-grip'))
+  await win.locator('.notes-pane textarea').blur()
   // The grip's grab area never covers a button: "Play click" runs up to the panel edge.
   await win.locator('.thumb').nth(1).click(); await wait(200)
   await win.locator('.step-chip[data-click="1"]').click(); await wait(200)
@@ -211,10 +224,10 @@ async function target(win, label, locator) {
   const box = win.locator('main.canvas .comp.type-text').first()
   await box.click()
   await target(win, 'K5: object name', win.locator('.props-name'))
-  await win.locator('.props [role=tablist]').getByRole('tab', { name: 'Object', exact: true }).click()
+  await win.locator('.props-rail').getByRole('tab', { name: 'Object', exact: true }).click()
   await target(win, 'K5: a button in a row of buttons (Align left)', win.locator('.prop-seg.actions button[aria-label="Align left"]'))
   for (const tab of ['Style', 'Text']) {
-    await win.locator('.props [role=tablist]').getByRole('tab', { name: tab, exact: true }).click().catch(() => {})
+    await win.locator('.props-rail').getByRole('tab', { name: tab, exact: true }).click().catch(() => {})
     if (await win.locator('.props .prop-color:visible').count()) { await win.locator('.props .prop-color:visible').first().click(); break }
   }
   if (await win.locator('.color-popover').count()) await target(win, 'K5: colour swatch', win.locator('.color-popover .swatch-btn').nth(1))
@@ -250,8 +263,9 @@ async function target(win, label, locator) {
   t.equal('K4: no faint text on Home', await faint(win, '.home'), [])
   // Import HTML is its own modal box; the same rules.
   await s.stubOpen([fixture(join('html', 'steps-deck.html'))])
-  const importButton = win.getByRole('button', { name: 'Import HTML…' }).first()
-  await dialogKeys(win, 'Import HTML', async () => { await importButton.click(); await win.locator('.imp').waitFor({ timeout: 10000 }); await until(() => win.locator('.imp-foot button').count().then((n) => n > 0), 30000) }, { opener: importButton })
+  // From File > Import HTML… (W18.10: no Import button in the Home header); the keyboard returns to where it was.
+  const importButton = win.getByRole('button', { name: 'New presentation', exact: true }).first()
+  await dialogKeys(win, 'Import HTML', async () => { await s.clickMenu(['File', 'Import HTML…']); await win.locator('.imp').waitFor({ timeout: 10000 }); await until(() => win.locator('.imp-foot button').count().then((n) => n > 0), 30000) }, { opener: importButton })
   await s.close()
 }
 

@@ -38,6 +38,8 @@ export interface PropsCtx {
   slideIndex: number
   /** The selected objects. Empty when nothing is selected. */
   items: Component[]
+  /** An equation whose LaTeX was emptied and then left: it goes, folded into the edit that emptied it, so one undo brings it back (audit E1). */
+  dropEmptied?: (id: string) => void
   /** The selection is inside a group the user has entered: positions are measured from the group's corner. */
   inGroup: boolean
   /** Nothing can be changed: an old version is being looked at, or the file is read-only. */
@@ -81,6 +83,8 @@ export interface PropsCtx {
   pickImage(): Promise<string | null>
   /** Changes when the user double-clicks an equation, to move the keyboard to the LaTeX box. */
   focusToken: number
+  /** Open the drop card on a module's use of this slide ("Change objects…", spec A4b). */
+  editUse?: (useId: string) => void
 }
 
 interface RowBase {

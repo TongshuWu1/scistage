@@ -103,7 +103,8 @@ function placeholderBox(id: string, p: Placeholder): TextBox {
     props: {
       padding: { t: 0, r: 0, b: 0, l: 0 },
       shadow: null,
-      content: [],
+      // A body part starts as a bulleted list (W18.2): what most first slides hold. Empty, so it still shows its hint.
+      content: p.role === 'body' || p.role === 'body2' ? [{ type: 'p', list: 'bullet', level: 0, runs: [] }] : [],
       // Placeholders shrink their text rather than let it run out of the box.
       autofit: 'shrink',
       reveal: 'all',
@@ -124,7 +125,7 @@ export function layoutComponents(layout: SlideLayout, idFor: (prefix: string) =>
  *   layout put it (its box is that part's place in a layout). A box moved or resized by hand keeps its place. If its
  *   look is still one that a layout gives that part (size, bold, weight, font, colour, alignment all untouched), it
  *   takes the new layout's look for that part; once the person changed any of them, the box keeps its own look;
- * - parts the slide lacks are added as empty boxes;
+ * - parts the slide lacks are added as empty boxes, except over a part the person placed by hand (then the slide lacks it);
  * - boxes whose part the new layout lacks are removed when empty, and stay where they are when they hold text;
  * - objects that have no part are not touched. Parts are never guessed from where a box is or how it looks.
  * So A, then B, then A gives A's places back, and Blank moves nothing. When two boxes have the same part (after a
@@ -155,7 +156,12 @@ export function applyLayout(slide: Slide, layout: SlideLayout, idFor: (prefix: s
     }
     return isEmpty(c.props.content) ? [] : [c]
   })
-  const added = wanted.filter((p) => !owner.has(p.role)).map((p) => placeholderBox(idFor('text'), p))
+  // A missing part is not added over a part the person placed by hand (audit P1 on PR 104): the slide then lacks it.
+  const byHand = kept.filter((c) => c.type === 'text' && c.role && !slots.some((p) => p.role === c.role && atSlot(p.box, c.layout, c.props.autofit === 'grow')))
+  const overlaps = (a: Placeholder['box'], b: Placeholder['box']): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+  const added = wanted
+    .filter((p) => !owner.has(p.role) && !byHand.some((c) => 'layout' in c && overlaps(p.box, c.layout)))
+    .map((p) => placeholderBox(idFor('text'), p))
   return { ...slide, layout, components: [...kept, ...added] }
 }
 
@@ -165,4 +171,40 @@ export function slideTitle(slide: Slide): string | null {
   if (!t || t.type !== 'text') return null
   const words = t.props.content.map((p) => p.runs.map((r) => ('math' in r ? r.math : r.text)).join('')).join(' ').trim()
   return words === '' ? null : words
+}
+
+type Box = { x: number; y: number; w: number; h: number }
+
+/** A picture or video of this natural size, as large as fits in `area` without growing past its own size, centred there. */
+function fitIn(natural: { width: number; height: number }, area: Box): Box {
+  const nw = natural.width > 0 ? natural.width : 16
+  const nh = natural.height > 0 ? natural.height : 9
+  const scale = Math.min(area.w / nw, area.h / nh, 1)
+  const w = Math.max(20, Math.round(nw * scale))
+  const h = Math.max(20, Math.round(nh * scale))
+  return { x: Math.round(area.x + (area.w - w) / 2), y: Math.round(area.y + (area.h - h) / 2), w, h }
+}
+
+/**
+ * Where inserted pictures and videos go on a slide (W18.3), shared by Insert and by Claude's add_image/add_video
+ * without a box. Each file in turn takes the next EMPTY body part of the slide (body, then body2): it is fitted
+ * inside that box with its own shape, centred, and the empty part goes (`takes` names it). The rest are at most
+ * 80 % of the slide's width and 60 % of its height, centred in the room under the title (or on the slide, without
+ * one). Only parts lying directly on the slide count, not ones inside groups, hidden or locked.
+ */
+export function mediaPlaces(slide: Slide, sizes: { width: number; height: number }[], canvas: Canvas): { box: Box; takes: string | null }[] {
+  const empty = (['body', 'body2'] as const).flatMap((role) => {
+    const c = slide.components.find((x) => x.type === 'text' && x.role === role)
+    return c?.type === 'text' && !c.hidden && !c.locked && isEmpty(c.props.content) ? [c] : []
+  })
+  const title = slide.components.find((x) => x.type === 'text' && x.role === 'title' && !x.hidden)
+  const top = title && 'layout' in title ? Math.min(canvas.height * 0.5, title.layout.y + title.layout.h) : 0
+  const maxW = canvas.width * 0.8
+  const maxH = canvas.height * 0.6
+  const room = canvas.height - top
+  const below: Box = { x: (canvas.width - maxW) / 2, y: top + Math.max(0, (room - maxH) / 2), w: maxW, h: Math.min(maxH, room) }
+  return sizes.map((size, i) => {
+    const part = empty[i]
+    return part ? { box: fitIn(size, part.layout), takes: part.id } : { box: fitIn(size, below), takes: null }
+  })
 }

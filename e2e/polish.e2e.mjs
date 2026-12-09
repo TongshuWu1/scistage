@@ -68,10 +68,10 @@ await shot('home-recents')
 // ---------- the editor: 8 tabs, each opens its own panels
 await win.locator('section[aria-label="Recent"] .home-card').first().click()
 await win.waitForSelector('.thumb')
-const railTabs = () => win.locator('.props [role=tablist] [role=tab]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
+const railTabs = () => win.locator('.props-rail [role=tab]:not([disabled])').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
 const panelOf = () => win.locator('.props [role=tabpanel]').getAttribute('aria-label')
 const panels = () => win.locator('.props .prop-panel').evaluateAll((els) => els.filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.dataset.panel))
-const pick = (name) => win.locator('.props [role=tablist]').getByRole('tab', { name, exact: true }).click()
+const pick = (name) => win.locator('.props-rail').getByRole('tab', { name, exact: true }).click()
 // Animation shows too: with nothing selected it holds the slide's "When the slide opens" (spec A3 3.2).
 t.equal('nothing selected: Animation and the four page tabs', await railTabs(), ['Animation', 'Slide', 'Theme', 'Slide show', 'Presentation'])
 await win.locator('main.canvas .comp.type-text').first().click(); await wait(150)
@@ -85,7 +85,7 @@ for (const name of tabs) {
   t.ok(`tab ${name}: has panels`, shown.length > 0, shown)
   if (expected[name]) t.equal(`tab ${name}: the right panels`, shown, expected[name])
 }
-t.equal('the selected tab has a 2 px accent bar', await win.locator('.ui-tabrail [aria-selected=true]').evaluate((e) => getComputedStyle(e, '::before').width), '2px')
+t.equal('the selected tab has a 2 px accent bar', await win.locator('.props-rail [aria-selected=true]').evaluate((e) => getComputedStyle(e, '::before').width), '2px')
 
 // ---------- wrong values, put right
 await pick('Animation')
@@ -150,10 +150,10 @@ t.equal('tooltip: name and shortcut', await win.locator('.ui-tooltip').evaluate(
 t.equal('tooltip: the shortcut in the code font', await win.locator('.ui-tooltip kbd').evaluate((e) => /Cascadia|Consolas|monospace/.test(getComputedStyle(e).fontFamily)), true)
 await wait(250); await shot('tooltip')
 await win.mouse.move(5, 5); await wait(100)
-await win.locator('.ui-tabrail [role=tab][aria-label="Slide show"]').hover()
+await win.locator('.props-rail [role=tab][aria-label="Slide show"]').hover()
 await win.waitForSelector('.ui-tooltip', { timeout: 2000 })
 {
-  const b = await box('.ui-tabrail [role=tab][aria-label="Slide show"]')
+  const b = await box('.props-rail [role=tab][aria-label="Slide show"]')
   const tip = await box('.ui-tooltip')
   // Left of the rail, over the stage's gutter: to the right it would cover the panel it names.
   t.ok('rail tooltip: to the left of the tab, 8 px away', Math.abs(b.x - (tip.x + tip.width) - 8) <= 1, { b, tip })

@@ -1,6 +1,6 @@
 /* The clicks of the slide, in a row under it. Look: design/look-mockups/timeline-a1-a2.html. */
 /* Above the panel grip's grab area (properties.css), so the buttons at its right end keep their edge. */
-.step-strip { position: relative; z-index: 6; flex: none; display: flex; align-items: center; gap: 6px; height: 40px; margin: var(--sp-2) calc(-1 * var(--sp-6)) 0; padding: 0 14px; background: var(--bg-surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); min-width: 0; }
+.step-strip { position: relative; z-index: 6; flex: none; display: flex; align-items: center; gap: 6px; height: 40px; margin: var(--sp-2) calc(-1 * var(--canvas-pad, var(--sp-6))) 0; padding: 0 14px; background: var(--bg-surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); min-width: 0; }
 /* Only the chips give way when the strip is narrow: they scroll sideways (wheel, keyboard, the selected one kept in view).
    Every other control keeps its size. At least two chips stay visible. */
 .step-chips { flex: 0 1 auto; display: flex; align-items: center; gap: 6px; min-width: 80px; overflow-x: auto; scrollbar-width: none; }
