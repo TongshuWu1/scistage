@@ -655,7 +655,7 @@ export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onS
         {on && (
           <div className="ai-tray">
             <Toggle
-              checked={info?.keepInTray ?? true}
+              checked={info?.keepInTray ?? !navigator.userAgent.includes('Linux')}
               onChange={(v) =>
                 void window.scistage.mcpSetKeepInTray(v).then((s) => {
                   onState(s)
@@ -665,7 +665,7 @@ export function AiConnectDialog({ onClose, onState }: { onClose: () => void; onS
             >
               Keep SciStage in the tray when I close the window
             </Toggle>
-            <p className="ai-hint">So Claude can keep working. Quit from the tray icon.</p>
+            <p className="ai-hint">So Claude can keep working. Quit from the tray icon.{navigator.userAgent.includes('Linux') ? ' Needs a desktop that shows tray icons.' : ''}</p>
           </div>
         )}
         <p className="ai-what">

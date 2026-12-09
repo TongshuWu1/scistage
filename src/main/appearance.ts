@@ -20,7 +20,7 @@ export function setupAppearance(): { background: () => string; miniToolbar: () =
   let mini = parseSettings(text).miniToolbar
   let ai = aiAccessSetting(text)
   let folders = aiFoldersSetting(text)
-  let tray = keepInTraySetting(text)
+  let tray = keepInTraySetting(text, process.platform)
   let notice = trayNoticeShownSetting(text)
   let auto = autoUpdateSetting(text)
   let size = uiSizeSetting(text)

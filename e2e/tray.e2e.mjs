@@ -23,8 +23,8 @@ const until = async (fn, ms = 6000) => {
   }
 }
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
-/** A fresh settings folder; AI access on unless told otherwise. */
-function settingsDir(settings = { aiAccess: true }) {
+/** A fresh settings folder; AI access and the tray setting on unless told otherwise (the tray default is off on Linux). */
+function settingsDir(settings = { aiAccess: true, keepInTray: true }) {
   const d = mkdtempSync(join(tmpdir(), 'scistage-userdata-'))
   mkdirSync(d, { recursive: true })
   writeFileSync(join(d, 'settings.json'), JSON.stringify(settings))
@@ -60,7 +60,7 @@ const tray = (app, fn) => app.evaluate((_e, f) => {
   await s.menu('aiConnect')
   await win.waitForSelector('.ai-connect')
   const sw = win.locator('.ai-tray input[role=switch]')
-  t.ok('the tray switch is in Connect an AI app, on by default', await until(() => sw.isChecked(), 4000))
+  t.ok('the tray switch is in Connect an AI app, on', await until(() => sw.isChecked(), 4000))
   await win.locator('.ai-connect').screenshot({ path: join(outputDir, 'm4-connect-tray-switch.png') })
   await win.screenshot({ path: join(outputDir, 'm4-connect-dialog.png') })
   await win.getByRole('button', { name: 'Done' }).click()
@@ -179,9 +179,27 @@ const tray = (app, fn) => app.evaluate((_e, f) => {
   t.ok('R1: AI access off, X quits', await Promise.race([gone, new Promise((r) => setTimeout(() => r(false), 10000))]))
 }
 
-// ---- 3. the tray setting off: X quits; R1 is live: switching AI access off removes the icon ----------------------
+// ---- 2b. no stored tray choice: on by default on Windows, off on Linux (many Linux desktops show no tray) ---------
 {
   const s = await launchApp({}, { userData: settingsDir({ aiAccess: true }) })
+  const linux = process.platform === 'linux'
+  t.equal(`default: tray mode ${linux ? 'off on Linux' : 'on'}`, (await s.app.evaluate(() => globalThis.__scistageTray.labels())) !== null, !linux)
+  if (linux) {
+    await s.menu('aiConnect')
+    const hint = s.win.locator('.ai-tray .ai-hint')
+    t.ok('Linux: Connect an AI app shows the tray switch', await until(() => hint.isVisible(), 6000))
+    t.equal('Linux: the tray switch is off', await s.win.locator('.ai-tray input[role=switch]').isChecked(), false)
+    t.ok('Linux: the switch says it needs a tray', (await hint.innerText()).includes('Needs a desktop that shows tray icons.'))
+    await s.win.getByRole('button', { name: 'Done' }).click()
+    const gone = exited(s.app)
+    await s.closeWindow()
+    t.ok('Linux default: X quits', await Promise.race([gone, new Promise((r) => setTimeout(() => r(false), 10000))]))
+  } else await s.app.close()
+}
+
+// ---- 3. the tray setting off: X quits; R1 is live: switching AI access off removes the icon ----------------------
+{
+  const s = await launchApp({}, { userData: settingsDir() })
   t.ok('tray mode: icon present', (await s.app.evaluate(() => globalThis.__scistageTray.labels())) !== null)
   await s.win.evaluate(() => window.scistage.mcpSetKeepInTray(false))
   t.ok('R1 live: the tray switch off removes the icon', await until(async () => (await s.app.evaluate(() => globalThis.__scistageTray.labels())) === null))
