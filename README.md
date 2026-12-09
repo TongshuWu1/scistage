@@ -1,6 +1,6 @@
 # SciStage
 
-A Windows desktop app for building interactive scientific presentations: editable LaTeX equations, click-by-click reveals and, later, experiment video and data plots that play on one shared clock.
+A desktop app for Windows and Linux for building interactive scientific presentations: editable LaTeX equations, click-by-click reveals and, later, experiment video and data plots that play on one shared clock.
 
 **Status: early preview (v0.1).** Expect breaking changes.
 
@@ -13,6 +13,15 @@ A Windows desktop app for building interactive scientific presentations: editabl
 When a newer version is released, the installed app shows a reminder bar with a **Download update** button. Nothing installs until you click it. You can also use **Help → Check for Updates…**.
 
 A portable **.zip** is attached to each release too. It runs without installing, but does not update itself.
+
+## Install (Linux, x64)
+
+Each release also has two Linux downloads. Both update themselves the same way as on Windows.
+
+- **SciStage-x.y.z-linux-amd64.deb** for Ubuntu, Debian and their relatives: `sudo apt install ./SciStage-x.y.z-linux-amd64.deb`. It adds SciStage to the app menu and opens `.scistage` files. Installing an update asks for your password.
+- **SciStage-x.y.z-linux-x86_64.AppImage** for any distribution: make it executable (`chmod +x SciStage-*.AppImage`) and run it. Keep it in one place: the Claude connection remembers where the file is. On Ubuntu 24.04 and later, AppImages of Chromium-based apps are blocked by the system's sandbox rules unless started with `--no-sandbox`, so the .deb is the better choice there.
+
+Claude Desktop has no official Linux version, so on Linux SciStage connects to Claude Code (**Help → Connect an AI app…** gives the command). The tray icon needs a desktop with a system tray (on GNOME, the AppIndicator extension); without one, start SciStage again to bring back a window you closed while AI access was on.
 
 ## What works today
 
@@ -88,6 +97,7 @@ npm run dev
 | `npm run e2e:decks` | Opt-in tests on real HTML decks that are not in the repository: the release gate on the RL deck, re-import round trip, import walks, import honesty. Set `SCISTAGE_RL_DECK` to the deck's .html and `SCISTAGE_SAMPLE_DECKS` to a folder of sample decks; a test whose deck is not set is skipped with a message. Takes about 15 minutes |
 | `npm run e2e:strict` | Opt-in, by hand before a release bundle (not on CI): every end-to-end test (or the ones named, as with `npm run e2e`) on React's development build, where StrictMode mounts the page twice and runs each effect twice. A test that fails only here points at an effect that does not clean up after itself. It builds first and rebuilds normally at the end, so `out/` never keeps the development build. On Linux without a screen: `xvfb-run -a npm run e2e:strict`. Takes about as long as `npm run e2e` |
 | `npm run dist:win` | Builds the installer and zip into `dist/` without publishing (run on Windows) |
+| `npm run dist:linux` | Builds the AppImage and .deb into `dist/` without publishing (run on Linux) |
 
 ### Before opening a pull request
 
@@ -97,7 +107,7 @@ CI runs only the smoke set on a pull request, so it does not cover every area. B
 
 Change `"version"` in `package.json` (for example to `0.2.2`), commit and push to `main`.
 
-The **Release Windows installer** workflow runs on every push to `main`. When the version in `package.json` has no GitHub Release yet, it builds the setup wizard, the zip and `latest.yml`, and publishes them. Installed copies see the new version the next time they start. Pushes that do not change the version publish nothing.
+The **Release installers** workflow runs on every push to `main`. When the version in `package.json` has no GitHub Release yet, it builds the setup wizard, the zip and `latest.yml`, and publishes them; then a Linux job adds the AppImage, the .deb and `latest-linux.yml` to the same release. Installed copies see the new version the next time they start. Pushes that do not change the version publish nothing.
 
 ## Presentation file format
 

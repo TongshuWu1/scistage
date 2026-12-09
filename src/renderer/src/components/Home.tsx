@@ -18,6 +18,11 @@ export function AppMark({ size = 22 }: { size?: number }): React.JSX.Element {
   )
 }
 
+/** The system's own names: Windows has Explorer and the Recycle Bin; Linux file managers and their Trash differ. */
+const ON_WINDOWS = navigator.userAgent.includes('Windows')
+const SHOW_IN = ON_WINDOWS ? 'Show in Explorer' : 'Show in folder'
+const BIN = ON_WINDOWS ? 'Recycle Bin' : 'Trash'
+
 /** What a dragged card carries, so a sidebar folder knows it is a presentation and not a file from Explorer. */
 const CARD_TYPE = 'application/x-scistage-card'
 const LAYOUT_KEY = 'scistage.homeLayout'
@@ -341,7 +346,7 @@ export function Home(props: {
     open: (item) => !props.busy && props.onOpenItem(item.path),
     remove: (item) => void window.scistage.homeRemove(item.path).then(refresh),
     locate: (item) => run(window.scistage.homeOp('locate', item.path)),
-    trash: (item) => run(window.scistage.homeOp('trash', item.path), () => setToast(`“${item.name}” was moved to the Recycle Bin.`)),
+    trash: (item) => run(window.scistage.homeOp('trash', item.path), () => setToast(`“${item.name}” was moved to the ${BIN}.`)),
     menu: (item, x, y) =>
       setMenu({
         x,
@@ -354,10 +359,10 @@ export function Home(props: {
           { label: 'Rename', separatorBefore: true, onClick: () => setAsk({ kind: 'rename', item }) },
           { label: 'Duplicate', onClick: () => run(window.scistage.homeOp('duplicate', item.path)) },
           { label: 'Move to folder…', onClick: () => setAsk({ kind: 'move', item }) },
-          { label: 'Show in Explorer', onClick: () => run(window.scistage.homeOp('show', item.path)) },
+          { label: SHOW_IN, onClick: () => run(window.scistage.homeOp('show', item.path)) },
           // Only what was opened before is in the recent list. Pinning needs it there too.
           ...(item.openedAt ? [{ label: 'Remove from Recent', separatorBefore: true, onClick: () => act.remove(item) }] : []),
-          { label: 'Move to Recycle Bin', danger: true, separatorBefore: !item.openedAt, onClick: () => act.trash(item) }
+          { label: `Move to ${BIN}`, danger: true, separatorBefore: !item.openedAt, onClick: () => act.trash(item) }
         ]
       })
   }
@@ -368,16 +373,16 @@ export function Home(props: {
       items: [
         { label: 'New folder', onClick: () => setAsk({ kind: 'newFolder', parent: node?.path ?? null }) },
         ...(node ? [{ label: 'Rename', onClick: () => setAsk({ kind: 'renameFolder', node }) }] : []),
-        { label: 'Show in Explorer', onClick: () => run(window.scistage.homeOp('show', node?.path ?? data?.libraryDir ?? '')) },
+        { label: SHOW_IN, onClick: () => run(window.scistage.homeOp('show', node?.path ?? data?.libraryDir ?? '')) },
         ...(node
           ? [
               {
-                label: 'Move to Recycle Bin',
+                label: `Move to ${BIN}`,
                 danger: true,
                 separatorBefore: true,
                 onClick: () =>
                   run(window.scistage.homeOp('trashFolder', node.path), () => {
-                    setToast(`The folder “${node.name}” was moved to the Recycle Bin.`)
+                    setToast(`The folder “${node.name}” was moved to the ${BIN}.`)
                     if (placeRef.current && placeRef.current.startsWith(node.path)) go(null)
                   })
               }
