@@ -105,7 +105,7 @@ function UndoNote({ text, onUndo }: { text: string; onUndo: () => void }): React
 export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
   const {
     actions, allLocked, finishTextEdit, applyCrop, backToCurrent, canGroup, canUngroup, changeItems, closeMenu, closeWheel, croppingId, deck,
-    deleteSelected, doRedo, doUndo, draw, editStep, failNote, editingId, editingSeed, entered, execute, ghostIds, groupSelected, hideGhosts, hist,
+    deleteSelected, doRedo, doUndo, draw, editStep, exportNote, failNote, setExportNoteHeld, editingId, editingSeed, entered, execute, ghostIds, groupSelected, hideGhosts, hist,
     holdRing, hoverClick, hoverHand, index, insert, insertSlide, items, leaveTo, mediaActions, menu, miniOn, missing, missingBar,
     missingSet, pasteAny, peekIds, pickClick, pickTool, playClickNow, pres, preview, previewId, propsCtx, realSlide, relink, reorder,
     reportMissing, resolveOutside, restoreVersion, saveCopy, saveState, saveStuck, saveVersionAsNew, scope, scopePath, sectionAsk, selectAll, selected,
@@ -594,6 +594,16 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
       <Toasts>
         {toast && <Toast>{toast}</Toast>}
         {failNote && <Toast tone="danger">{failNote}</Toast>}
+        {exportNote && (
+          <div className="toast-hold" onMouseEnter={() => setExportNoteHeld('pointer', true)} onMouseLeave={() => setExportNoteHeld('pointer', false)} onFocus={() => setExportNoteHeld('focus', true)} onBlur={() => setExportNoteHeld('focus', false)}>
+            <Toast>
+              {exportNote.text}{' '}
+              <Button variant="outline" className="toast-action" onClick={() => void window.scistage.showExported(exportNote.path)}>
+                Show in folder
+              </Button>
+            </Toast>
+          </div>
+        )}
         {undoNote && (
           <UndoNote
             text={undoNote.text}

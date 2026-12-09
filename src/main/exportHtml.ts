@@ -1,12 +1,16 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import log from 'electron-log/main'
 import { createWriteStream, promises as fs } from 'node:fs'
 import { basename, join } from 'node:path'
 import { once } from 'node:events'
+import { finished } from 'node:stream/promises'
+import type { Writable } from 'node:stream'
 import { parseDeck, type Deck } from '../core/schema'
 import { SINGLE_FILE_CSP, deckAssets, fontFaceCss, mimeOf, playerHtmlParts, selfContainedProblems, type FontFile } from '../core/exportHtml'
 import { ASSETS_MARK, assetDataUrl, buildPlayerDocument } from '../core/playerDoc'
 import { deckPageRuntimeScript, deckRuntimeScript } from '../core/deckRuntime'
 import { safeFileName } from '../core/print'
+import { describeFileError, fileErrorCode } from '../core/fileErrors'
 import { assetFile, codeAssetFile } from './assets'
 
 /** The built player and its fonts (see vite.player.config.ts and scripts/player-resources.mjs). */
@@ -21,7 +25,8 @@ const limitBytes = (): number => {
   return (Number.isFinite(mb) && mb > 0 ? mb : 100) * 1024 * 1024
 }
 
-export type ExportResult = { ok: true; path: string; kind: 'file' | 'folder'; bytes: number; missing: string[] } | { ok: false; error: string } | { ok: false; canceled: true }
+/** `notes`: speaker notes are inside the page (the deck has some, and its Speaker notes button is on). */
+export type ExportResult = { ok: true; path: string; kind: 'file' | 'folder'; bytes: number; missing: string[]; notes: boolean } | { ok: false; error: string } | { ok: false; canceled: true }
 
 interface Found {
   src: string
@@ -35,7 +40,7 @@ async function playerResources(): Promise<{ template: string; fonts: FontFile[];
 }
 
 /** The deck's pictures and videos on disk. Files that have gone missing are listed, not fatal. */
-async function findAssets(deck: Deck): Promise<{ found: Found[]; missing: string[] }> {
+export async function findAssets(deck: Deck): Promise<{ found: Found[]; missing: string[] }> {
   const found: Found[] = []
   const missing: string[] = []
   for (const src of deckAssets(deck)) {
@@ -51,8 +56,8 @@ async function findAssets(deck: Deck): Promise<{ found: Found[]; missing: string
   return { found, missing }
 }
 
-/** Append a file to the stream as base64 text, a piece at a time. */
-async function writeBase64(out: NodeJS.WritableStream, file: string): Promise<void> {
+/** Append a file to the stream as base64 text, a piece at a time. `closed` settles when the stream ends or fails. */
+async function writeBase64(out: Writable, file: string, closed: Promise<void>): Promise<void> {
   const handle = await fs.open(file, 'r')
   try {
     // A multiple of 3 bytes, so each piece encodes without padding in the middle.
@@ -60,10 +65,34 @@ async function writeBase64(out: NodeJS.WritableStream, file: string): Promise<vo
     for (;;) {
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, null)
       if (bytesRead === 0) break
-      if (!out.write(buffer.subarray(0, bytesRead).toString('base64'))) await once(out, 'drain')
+      // A stream that failed never drains: waiting for it alone would wait for ever (W14.1).
+      if (out.destroyed) return
+      if (!out.write(buffer.subarray(0, bytesRead).toString('base64'))) await Promise.race([once(out, 'drain'), closed])
     }
   } finally {
     await handle.close()
+  }
+}
+
+/**
+ * Write `target` through a temporary file as a stream, then rename. The stream is listened to from the moment it is
+ * opened: a place that cannot be written says so while the pictures are still being read, and before W14.1 nobody
+ * was listening then, so the export never ended and the error went to the log as an uncaught one.
+ */
+async function writeStreamed(target: string, body: (out: Writable, closed: Promise<void>) => Promise<void>): Promise<void> {
+  const tmp = `${target}.tmp-${process.pid}`
+  const out = createWriteStream(tmp, { encoding: 'utf8' })
+  const closed = finished(out)
+  // Its failure is reported below, by whichever await meets it first; this only keeps it from being "unhandled".
+  closed.catch(() => undefined)
+  try {
+    await Promise.race([body(out, closed), closed])
+    await closed
+    await fs.rename(tmp, target)
+  } catch (err) {
+    out.destroy()
+    await fs.rm(tmp, { force: true }).catch(() => undefined)
+    throw err
   }
 }
 
@@ -76,23 +105,15 @@ async function writeSingleFile(target: string, deck: Deck, found: Found[]): Prom
   const problems = selfContainedProblems(parts.before + parts.after, { singleFile: true })
   if (problems.length > 0) throw new Error(`The page would not be self-contained (${problems[0]}).`)
 
-  const tmp = `${target}.tmp-${process.pid}`
-  const out = createWriteStream(tmp, { encoding: 'utf8' })
-  try {
+  await writeStreamed(target, async (out, closed) => {
     out.write(parts.before)
     for (const a of found) {
       out.write(parts.assetOpen(a.src))
-      await writeBase64(out, a.file)
+      await writeBase64(out, a.file, closed)
       out.write(parts.assetClose)
     }
     out.end(parts.after)
-    await once(out, 'finish')
-    await fs.rename(tmp, target)
-  } catch (err) {
-    out.destroy()
-    await fs.rm(tmp, { force: true }).catch(() => undefined)
-    throw err
-  }
+  })
   return (await fs.stat(target)).size
 }
 
@@ -185,26 +206,18 @@ async function writeDocSingleFile(target: string, deck: Deck, found: Found[], sl
   dataUrls.clear()
   const rest = [...byName.values()].filter((a) => !inlined.has(a.src))
   const at = page.indexOf(ASSETS_MARK)
-  const tmp = `${target}.tmp-${process.pid}`
-  const out = createWriteStream(tmp, { encoding: 'utf8' })
-  try {
+  await writeStreamed(target, async (out, closed) => {
     out.write(page.slice(0, at))
     // The pictures and videos go in as base64 text; the player turns them into addresses at load.
     for (const a of rest) {
       out.write(`<script type="application/octet-stream" data-asset="${a.src}" data-mime="${mimeOf(a.src)}">`)
-      await writeBase64(out, a.file)
+      await writeBase64(out, a.file, closed)
       out.write('</script>')
     }
     // With no blocks the mark stays: the hash was taken with it in place, so the page reads as unchanged on re-import.
     if (rest.length === 0) out.write(ASSETS_MARK)
     out.end(page.slice(at + ASSETS_MARK.length))
-    await once(out, 'finish')
-    await fs.rename(tmp, target)
-  } catch (err) {
-    out.destroy()
-    await fs.rm(tmp, { force: true }).catch(() => undefined)
-    throw err
-  }
+  })
   return (await fs.stat(target)).size
 }
 
@@ -224,14 +237,39 @@ async function writeDocFolder(dir: string, deck: Deck, found: Found[], slides: S
   return bytes + Buffer.byteLength(page)
 }
 
+/**
+ * What the person reads when an export fails (W14.5): a plain sentence for what the file system said, the app's own
+ * reason as it is ("drawing the slides took too long"). What was thrown goes to the log word for word.
+ */
+export function exportFailure(what: string, err: unknown): string {
+  const d = describeFileError(err, 'write')
+  log.warn(`${what}: ${d.detail}`)
+  return fileErrorCode(err) ? `${what}. ${d.error}` : `${what}: ${d.detail}`
+}
+
+/**
+ * What was exported in this run of the app, by the path the result names, and the file to show for it. "Show in
+ * folder" on the note after an export (W18.8) opens only these: the page cannot ask for any other place.
+ */
+const exported = new Map<string, string>()
+export const noteExported = (path: string, item = path): void => void exported.set(path, item)
+
 /** File > Export > Single HTML File… */
 export function setupHtmlExport(): void {
+  ipcMain.handle('export:show', (_e, path: unknown): void => {
+    const item = typeof path === 'string' ? exported.get(path) : undefined
+    if (item) shell.showItemInFolder(item)
+  })
   ipcMain.handle('export:html', async (e, deckJson: unknown, slidesRaw?: unknown): Promise<ExportResult> => {
     const win = BrowserWindow.fromWebContents(e.sender)
     if (!win || typeof deckJson !== 'string') return { ok: false, error: 'Bad export request.' }
     const parsed = parseDeck(deckJson)
     if (!parsed.ok) return { ok: false, error: parsed.error }
-    const deck = parsed.deck
+    // Speaker notes switched off in the slide show controls: the notes are not in the page at all (W14.3). The page
+    // gets a copy of the deck without them; the presentation itself is not touched.
+    const notesOn = parsed.deck.controls.buttons.notes
+    const deck: Deck = notesOn ? parsed.deck : { ...parsed.deck, slides: parsed.deck.slides.map((sl) => (sl.notes ? { ...sl, notes: '' } : sl)) }
+    const notes = notesOn && deck.slides.some((sl) => sl.notes.trim() !== '')
     // An imported HTML deck comes with its slides drawn as markup: its page is the deck itself.
     // An imported deck is exported as its own readable page (spec I 9); without the slides' markup, the earlier player.
     const slides = isSlideMarkup(slidesRaw) && deck.styles ? slidesRaw : null
@@ -256,19 +294,40 @@ export function setupHtmlExport(): void {
       }
 
       if (asFolder) {
-        const r = await dialog.showOpenDialog(win, { title: 'Choose an empty folder for the exported presentation', properties: ['openDirectory', 'createDirectory'] })
+        const r = await dialog.showOpenDialog(win, { title: 'Choose a folder for the exported presentation', properties: ['openDirectory', 'createDirectory'] })
         if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true }
-        const dir = r.filePaths[0]
+        // Nothing is written among the person's other files (W14.2): a folder that holds anything gets a new folder
+        // inside it, named after the presentation. Only if that one is there already is replacing asked about.
+        let dir = r.filePaths[0]
+        if ((await fs.readdir(dir)).length > 0) {
+          dir = join(dir, safeFileName(deck.title))
+          const there = await fs.readdir(dir).catch(() => null)
+          if (there && there.length > 0) {
+            const choice = await dialog.showMessageBox(win, {
+              type: 'warning',
+              title: 'Replace the exported presentation?',
+              message: `This folder already has a folder "${basename(dir)}" with files in it.`,
+              detail: 'Replace writes the exported presentation over the files of the same names there. Other files in it are left alone.',
+              buttons: ['Replace', 'Cancel'],
+              defaultId: 1,
+              cancelId: 1
+            })
+            if (choice.response !== 0) return { ok: false, canceled: true }
+          }
+          await fs.mkdir(dir, { recursive: true })
+        }
         const bytes = slides ? await writeDocFolder(dir, deck, found, slides) : await writeFolder(dir, deck, found)
-        return { ok: true, path: join(dir, 'index.html'), kind: 'folder', bytes, missing }
+        noteExported(join(dir, 'index.html'))
+        return { ok: true, path: join(dir, 'index.html'), kind: 'folder', bytes, missing, notes }
       }
       const r = await dialog.showSaveDialog(win, { title: 'Export as a single HTML file', defaultPath: `${safeFileName(deck.title)}.html`, filters: [{ name: 'Web page', extensions: ['html'] }] })
       if (r.canceled || !r.filePath) return { ok: false, canceled: true }
       const target = /\.html?$/i.test(r.filePath) ? r.filePath : `${r.filePath}.html`
       const bytes = slides ? await writeDocSingleFile(target, deck, found, slides) : await writeSingleFile(target, deck, found)
-      return { ok: true, path: target, kind: 'file', bytes, missing }
+      noteExported(target)
+      return { ok: true, path: target, kind: 'file', bytes, missing, notes }
     } catch (err) {
-      return { ok: false, error: `Could not export: ${(err as Error).message}` }
+      return { ok: false, error: exportFailure('Could not export', err) }
     }
   })
 }
