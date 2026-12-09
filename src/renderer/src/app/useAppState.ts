@@ -46,6 +46,13 @@ export function useAppState() {
   /** Where the copy on disk stands: written, being written, or not written (with the reason). */
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'failed' | 'outside'>('saved')
   const [saveError, setSaveError] = useState('')
+  /** Something the person just asked for (Save a copy, Save version, Restore…) failed: a note in the danger tone says so, beside the status line (W9.6). */
+  const [failNote, setFailNote] = useState<string | null>(null)
+  useEffect(() => {
+    if (!failNote) return
+    const t = setTimeout(() => setFailNote(null), 10000)
+    return () => clearTimeout(t)
+  }, [failNote])
   /** What the system said about the failed save, word for word: shown under Details. */
   const [saveDetail, setSaveDetail] = useState('')
   /** Saving has failed twice in a row: the banner over the slide says so until a save succeeds (W9.1). */
@@ -245,7 +252,7 @@ export function useAppState() {
   /** What the long-lived listeners read: set further down (useMenus), each draw. Created here so that autosave and the file actions, which come first, can read it too. */
   const live = useRef<LiveNow>(null!)
   return {
-    view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, saveDetail, setSaveDetail, saveStuck, setSaveStuck, opening, setOpening, homeError, damaged, setDamaged,
+    view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, failNote, setFailNote, saveDetail, setSaveDetail, saveStuck, setSaveStuck, opening, setOpening, homeError, damaged, setDamaged,
     setHomeError, renaming, setRenaming, toast, setToast, undoNote, setUndoNote, leftTab, setLeftTab, pickLeftTab, drop, setDrop, starting, setStarting, latest, setLatest,
     versionDeck, setVersionDeck, dockOpen, setDockOpen, dockTab, setDockTab, dockWidth, setDockWidth, dockDot, setDockDot, versionsOpen,
     toggleVersions, justSaved, setJustSaved, preview, setPreview, previewRef, ask, setAsk, slideIndex, setSlideIndex, missing, setMissing, unreadable, unreadableSet, setUnreadable,

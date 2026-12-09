@@ -152,6 +152,7 @@
 .ui-toast { display: flex; align-items: center; gap: var(--sp-2); max-width: 420px; min-height: 36px; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); color: var(--text); font: 500 12px/1.4 var(--font-ui); box-shadow: var(--shadow-pop); pointer-events: auto; }
 .ui-toast.success svg { color: var(--success); }
 .ui-toast.danger svg { color: var(--danger); }
+.ui-toast.danger { border-color: color-mix(in srgb, var(--danger) 55%, var(--border)); color: var(--danger); }
 .ui-banner { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px var(--sp-3); border-bottom: 1px solid var(--border); background: var(--accent-soft); color: var(--on-accent-soft); font: 500 13px/1.4 var(--font-ui); }
 .ui-banner .ui-banner-text { flex: 1; }
 .ui-banner.danger { background: var(--danger-soft, var(--bg-surface)); color: var(--danger); }

@@ -136,6 +136,19 @@ t.equal('broken index: the chip still knows the latest version', await chip(), '
 await typeText('AFTER THE REBUILD'); await win.keyboard.press('Control+s'); await win.waitForSelector('.saved-version'); await win.keyboard.press('Escape')
 t.ok('broken index: the next version continues the numbers', await until(() => manual().map((v) => v.n).join() === [4, ...before].join()))
 
+// ---------- a version whose file is damaged (W9.7): a plain sentence, the parser's words go to the log
+const v1 = join(versions, manual().find((v) => v.n === 1).file)
+writeFileSync(v1, '{ x')
+const workingNow = readFileSync(file, 'utf8')
+await win.locator('.version-row[data-version="V1"]').click()
+t.ok('damaged version: a plain sentence', await until(async () => (await s.status()) === 'This version cannot be opened. Its file is damaged.'), await s.status())
+await win.locator('.version-row[data-version="V1"]').click({ button: 'right' }); await menuClick('Restore this version'); await win.waitForTimeout(500)
+const pageText = await win.evaluate(() => document.body.innerText)
+t.ok('damaged version: Restore says the same, and no parser words are on the page', pageText.includes('This version cannot be opened. Its file is damaged.') && !/JSON|property name|position \d/.test(pageText), await s.status())
+t.ok('damaged version: nothing was changed', readFileSync(file, 'utf8') === workingNow)
+const mainLog = join(userData, 'logs', 'main.log')
+t.ok('damaged version: the log has the parser\'s words', existsSync(mainLog) && /This version cannot be opened: Not valid JSON/.test(readFileSync(mainLog, 'utf8')))
+
 t.equal('no errors on the page', s.errors, [])
 await s.close()
 t.finish()

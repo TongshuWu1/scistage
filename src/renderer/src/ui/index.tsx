@@ -686,9 +686,9 @@ export function Toasts({ children }: { children: ReactNode }): React.JSX.Element
 }
 
 /** A bar under the toolbar for errors, updates and recovery. Buttons go in `actions`. */
-export function Banner({ tone = 'info', icon, children, actions }: { tone?: Tone; icon?: ReactNode; children: ReactNode; actions?: ReactNode }): React.JSX.Element {
+export function Banner({ tone = 'info', icon, children, actions, alert }: { tone?: Tone; icon?: ReactNode; children: ReactNode; actions?: ReactNode; /** Say it at once to a screen reader, whatever the tone: for what cannot wait (work that is not being saved). */ alert?: boolean }): React.JSX.Element {
   return (
-    <div className={cx('ui-banner', tone)} role={tone === 'danger' ? 'alert' : 'status'}>
+    <div className={cx('ui-banner', tone)} role={alert || tone === 'danger' ? 'alert' : 'status'}>
       {icon}
       <span className="ui-banner-text">{children}</span>
       {actions}

@@ -199,6 +199,11 @@ export type OpenResult =
   | Fail
 /** `error` is a sentence for the person; `detail` is what the system said word for word, for Details and the log. */
 export type WriteResult = { ok: true } | { ok: false; reason: 'outside' | 'readonly' | 'error'; error: string; detail?: string }
+/**
+ * The answer to "Load their version" / "Keep mine". `retry`: "Keep mine" could not be written now; the choice is
+ * remembered and the page goes on as after any failed save (`error` is the sentence, `detail` the raw text).
+ */
+export type OutsideResult = { ok: true; deck: Deck | null } | { ok: false; error: string; retry?: true; detail?: string }
 export type CopyResult = { ok: true; path: string; name: string } | Fail
 
 /** One card on the Home screen. */

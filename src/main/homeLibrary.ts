@@ -36,6 +36,16 @@ const unitOf = (file: string): string => (ownsFolder(file) ? dirname(file) : fil
 
 export { atomicWrite }
 
+/**
+ * What the person reads when a file was read but is not a presentation SciStage can open (W9.7): never the parser's
+ * own words ("Not valid JSON: Expected property name…"), which go to the log. A file from a newer SciStage keeps
+ * its sentence, which says what to do.
+ */
+export function damagedFailure(what: string, parsed: { kind: 'json' | 'newer' | 'format'; error: string }): string {
+  log.warn(`${what}: ${parsed.error}`)
+  return parsed.kind === 'newer' ? `${what}. ${parsed.error}` : `${what}. Its file is damaged.`
+}
+
 /** "<what>. <plain sentence>" for the person (W9.2); what the system said word for word goes to the log. */
 export function plainFailure(what: string, err: unknown, doing: FileDoing = 'write', name?: string): string {
   const d = describeFileError(err, doing, name)
@@ -250,7 +260,7 @@ export function setupHomeLibrary(ctx: LibraryContext): void {
       if (!file) return { ok: false, error: 'Bad request.' }
       try {
         const parsed = parseDeck(await fs.readFile(file, 'utf8'))
-        if (!parsed.ok) return { ok: false, error: parsed.error }
+        if (!parsed.ok) return { ok: false, error: damagedFailure('This presentation cannot be copied', parsed) }
         const copy = await copyPresentation(parsed.deck, join(dirname(file), 'assets'), dirname(unitOf(file)), `${basename(file, extname(file))} copy`)
         await fs.mkdir(join(dirname(copy.file), META_DIR), { recursive: true })
         await fs.copyFile(join(dirname(file), META_DIR, 'thumb.png'), join(dirname(copy.file), META_DIR, 'thumb.png')).catch(() => undefined)

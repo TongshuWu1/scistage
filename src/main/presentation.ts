@@ -29,12 +29,13 @@ import {
   type HomeData,
   type HomeItem,
   type OpenResult,
+  type OutsideResult,
   type PresInfo,
   type RecentEntry,
   type WriteResult
 } from '../core/library'
 import { resetAssets, useProjectAssets } from './assets'
-import { atomicWrite, copyPresentation, plainFailure, setupHomeLibrary } from './homeLibrary'
+import { atomicWrite, copyPresentation, damagedFailure, plainFailure, setupHomeLibrary } from './homeLibrary'
 import { writeNewFlushed } from './atomicWrite'
 import {
   addAuto,
@@ -74,6 +75,13 @@ interface Presentation {
   openedText: string | null
   /** When the last automatic version was made. */
   autoAt: number
+  /**
+   * The file was changed outside and the person chose "Keep mine", but that write has not happened yet (W9.6):
+   * `theirs` is the outside text they decided about (null: the file was gone). Until our write succeeds, a file that
+   * still holds exactly that text is not a new outside change, and it is kept as an automatic version before ours
+   * is written over it.
+   */
+  keepMine: { theirs: string | null; kept: boolean } | null
   /** How many writes in a row have failed. The log gets one line when such a streak starts and one when it ends. */
   failed: number
 }
@@ -280,8 +288,24 @@ export function setupPresentations(o: {
       if (!(await exists(p.dir))) return { ok: false, reason: 'error', error: fileErrorSentence('ENOENT', 'write'), detail: `The folder of this presentation is gone: ${p.dir}` }
       const now = await stampOf(p.file)
       // A deleted file with its folder still there is simply written again.
-      if (now && changedOutside(p.stamp, now) && (await fs.readFile(p.file, 'utf8')) !== p.text) return { ok: false, reason: 'outside', error: 'This presentation was changed outside SciStage.' }
-      if (text === p.text && now) return { ok: true }
+      if (now && changedOutside(p.stamp, now)) {
+        const onDisk = await fs.readFile(p.file, 'utf8')
+        if (onDisk !== p.text && !(p.keepMine && onDisk === p.keepMine.theirs)) {
+          // Changed again since the person chose: that is a new decision. What they had decided about is no longer
+          // on disk, so it is kept now if it was not yet (it would be lost otherwise).
+          const old = p.keepMine
+          p.keepMine = null
+          if (old && old.theirs !== null && !old.kept) await keepAutoVersion(p, old.theirs, 'changed outside SciStage').catch(() => undefined)
+          return { ok: false, reason: 'outside', error: 'This presentation was changed outside SciStage.' }
+        }
+      }
+      if (text === p.text && now && !p.keepMine) return { ok: true }
+      // "Keep mine" is still owed: their version is kept first, and ours is written only if that worked.
+      if (p.keepMine && p.keepMine.theirs !== null && !p.keepMine.kept) {
+        p.openedText = null
+        await keepAutoVersion(p, p.keepMine.theirs, 'changed outside SciStage')
+        p.keepMine.kept = true
+      }
       // The first change of a session: what was there when it was opened is kept as an automatic version.
       if (p.openedText !== null) {
         const opened = p.openedText
@@ -294,6 +318,7 @@ export function setupPresentations(o: {
         if (before.ok && hasContent(before.deck)) await keepAutoVersion(p, p.text, 'before everything was removed').catch(() => undefined)
       }
       await atomicWrite(p.file, text, { flush: true })
+      p.keepMine = null
       p.stamp = await stampOf(p.file)
       p.text = text
       p.title = deck.title
@@ -451,7 +476,7 @@ export function setupPresentations(o: {
       }
     }
 
-    const p: Presentation = { dir, file, readOnly, stamp: await stampOf(file), text, title: parsed.deck.title, syncedTitle: parsed.deck.title, thumbDirty: false, thumbAt: 0, thumbJob: null, openedText: readOnly ? null : text, autoAt: Date.now(), failed: 0 }
+    const p: Presentation = { dir, file, readOnly, stamp: await stampOf(file), text, title: parsed.deck.title, syncedTitle: parsed.deck.title, thumbDirty: false, thumbAt: 0, thumbJob: null, openedText: readOnly ? null : text, autoAt: Date.now(), failed: 0, keepMine: null }
     p.thumbDirty = !readOnly && !(await exists(join(metaDir(dir), 'thumb.png')))
     // A rename that Windows refused last time is done now, before anything in the folder is in use.
     if (!readOnly && (await fs.readFile(join(metaDir(dir), RENAME_NOTE), 'utf8').catch(() => null)) === p.title) await matchName(p, p.title)
@@ -747,7 +772,7 @@ export function setupPresentations(o: {
       const entry = p ? await versionNamed(p, file) : null
       if (!p || !entry) return { ok: false, error: 'This version is no longer there.' }
       const parsed = parseDeck(await fs.readFile(join(versionsDir(p), entry.file), 'utf8').catch(() => ''))
-      return parsed.ok ? { ok: true, deck: parsed.deck, entry } : { ok: false, error: `This version cannot be opened: ${parsed.error}` }
+      return parsed.ok ? { ok: true, deck: parsed.deck, entry } : { ok: false, error: damagedFailure('This version cannot be opened', parsed) }
     })
   )
 
@@ -766,7 +791,7 @@ export function setupPresentations(o: {
       try {
         const text = await fs.readFile(join(versionsDir(p), entry.file), 'utf8')
         const parsed = parseDeck(text)
-        if (!parsed.ok) return { ok: false, error: `This version cannot be opened: ${parsed.error}` }
+        if (!parsed.ok) return { ok: false, error: damagedFailure('This version cannot be opened', parsed) }
         const name = entry.kind === 'manual' ? `V${entry.n}` : 'an automatic version'
         p.openedText = null
         await keepAutoVersion(p, serializeDeck(mine.deck), `before restoring ${name}`)
@@ -811,7 +836,7 @@ export function setupPresentations(o: {
    * The file changed outside SciStage and the user chose a side. The other side is first kept as an
    * automatic version, so nothing is lost either way.
    */
-  ipcMain.handle('pres:resolveOutside', (_e, choice: unknown, deckJson: unknown): Promise<{ ok: true; deck: Deck | null } | { ok: false; error: string }> =>
+  ipcMain.handle('pres:resolveOutside', (_e, choice: unknown, deckJson: unknown): Promise<OutsideResult> =>
     serial(async () => {
       const p = current
       if (!p || typeof deckJson !== 'string') return { ok: false, error: 'No presentation is open.' }
@@ -821,8 +846,9 @@ export function setupPresentations(o: {
         const theirs = await fs.readFile(p.file, 'utf8').catch(() => null)
         if (choice === 'theirs') {
           const parsed = theirs === null ? null : parseDeck(theirs)
-          if (!parsed?.ok) return { ok: false, error: `Their version cannot be opened${parsed ? `: ${parsed.error}` : ''}. Keep yours instead.` }
+          if (!parsed?.ok) return { ok: false, error: `${parsed ? damagedFailure('Their version cannot be opened', parsed) : 'Their version cannot be opened. The file is no longer there.'} Keep yours instead.` }
           p.openedText = null
+          p.keepMine = null
           await keepAutoVersion(p, serializeDeck(mine.deck), 'before loading a change made outside SciStage')
           p.stamp = await stampOf(p.file)
           p.text = theirs!
@@ -830,15 +856,14 @@ export function setupPresentations(o: {
           p.thumbDirty = true
           return { ok: true, deck: parsed.deck }
         }
+        // "Keep mine" is an ordinary save from here on (W9.6): their version is kept first, then ours is written. If
+        // that cannot be done now, the choice is remembered and the page retries it as it retries any failed save.
         p.openedText = null
-        if (theirs !== null) await keepAutoVersion(p, theirs, 'changed outside SciStage')
-        const text = serializeDeck(mine.deck)
-        await atomicWrite(p.file, text, { flush: true })
-        p.stamp = await stampOf(p.file)
-        p.text = text
-        p.title = mine.deck.title
-        p.thumbDirty = true
-        return { ok: true, deck: null }
+        p.keepMine = { theirs, kept: false }
+        const w = await writeDeck(p, mine.deck)
+        if (w.ok) return { ok: true, deck: null }
+        if (w.reason === 'error') return { ok: false, retry: true, error: w.error, detail: w.detail ?? '' }
+        return { ok: false, error: w.error }
       } catch (err) {
         return { ok: false, error: plainFailure('Could not write the presentation', err) }
       }

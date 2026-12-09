@@ -13,7 +13,7 @@ import type { VersionsCtx } from './useVersions'
 export function useFileActions(c: VersionsCtx) {
   const {
     auto, deck, execute, histRef, live, previewVersion, setAsk, setCroppingId, setDockDot, setDockTab, setEditingId, setEnteredGroupId,
-    setDamaged, setHist, setHomeError, setJustSaved, setLatest, setMissing, setMissingBar, setOpening, setPres, setPreview, setPreviewId, setRenaming,
+    setDamaged, setFailNote, setHist, setHomeError, setJustSaved, setLatest, setMissing, setMissingBar, setOpening, setPres, setPreview, setPreviewId, setRenaming,
     setSaveState, setSaveStuck, setSelectedId, setUnreadable, setSlideIndex, setStarting, setStatus, setToast, setTool, setVersionDeck, setView, settle
   } = c
   // ---- file actions --------------------------------------------------------
@@ -70,6 +70,7 @@ export function useFileActions(c: VersionsCtx) {
     setView('editor')
     setSaveState('saved')
     setSaveStuck(false)
+    setFailNote(null)
     setHomeError(null)
     setRenaming(isNew ? r.deck.title : null)
     setLatest(r.latest)
