@@ -19,7 +19,7 @@ A portable **.zip** is attached to each release too. It runs without installing,
 Each release also has two Linux downloads. Both update themselves the same way as on Windows.
 
 - **SciStage-x.y.z-linux-amd64.deb** for Ubuntu, Debian and their relatives: `sudo apt install ./SciStage-x.y.z-linux-amd64.deb`. It adds SciStage to the app menu and opens `.scistage` files. Installing an update asks for your password.
-- **SciStage-x.y.z-linux-x86_64.AppImage** for any distribution: make it executable (`chmod +x SciStage-*.AppImage`) and run it. Keep it in one place: the Claude connection remembers where the file is. On Ubuntu 24.04 and later, AppImages of Chromium-based apps are blocked by the system's sandbox rules unless started with `--no-sandbox`, so the .deb is the better choice there.
+- **SciStage-x.y.z-linux-x86_64.AppImage** for any distribution: make it executable (`chmod +x SciStage-*.AppImage`) and run it. It needs the FUSE 2 library, which Ubuntu 22.04 and later leave out: without it the AppImage only prints a FUSE error. Install it with `sudo apt install libfuse2` (on Ubuntu 24.04 and later the package is `libfuse2t64`). Keep it in one place: the Claude connection remembers where the file is. On Ubuntu 24.04 and later, AppImages of Chromium-based apps are blocked by the system's sandbox rules unless started with `--no-sandbox`, so the .deb is the better choice there.
 
 Claude Desktop has no official Linux version, so on Linux SciStage connects to Claude Code (**Help → Connect an AI app…** gives the command). The tray icon needs a desktop with a system tray (on GNOME, the AppIndicator extension); without one, start SciStage again to bring back a window you closed while AI access was on.
 
