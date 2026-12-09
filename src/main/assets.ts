@@ -80,7 +80,7 @@ async function hashFile(path: string): Promise<string> {
  * JSON only, so an old version may still point at any file here. A future "clean up unused media"
  * command must keep every asset that any version refers to.
  */
-async function store(hashHex: string, originalName: string, write: (dest: string) => Promise<void>): Promise<ImportedAsset> {
+async function store(hashHex: string, originalName: string, write: (dest: string) => Promise<void>): Promise<ImportedAsset & { written: boolean }> {
   const kind = kindOf(originalName)
   if (!kind) throw new Error(`"${originalName}" is not a supported image or video (png, jpg, gif, svg, webp, mp4, webm).`)
   const dir = await ensureDir()
@@ -90,36 +90,36 @@ async function store(hashHex: string, originalName: string, write: (dest: string
   const ext = extensionOf(originalName)
   const existing = (await fs.readdir(dir)).find((n) => n.startsWith(prefix) && extensionOf(n) === ext)
   const name = existing ?? assetFileName(hashHex, originalName)
-  if (!existing) {
-    await write(join(dir, name))
-    justStored.add(join(dir, name))
-  }
-  return { src: `assets/${name}`, kind }
+  if (!existing) await write(join(dir, name))
+  return { src: `assets/${name}`, kind, written: !existing }
 }
 
-/** Files that an insert of this session wrote, and that no deck can point at yet if the insert is refused. */
-const justStored = new Set<string>()
-
 /**
- * Take back a file that an insert just copied in and that turned out not to be a picture (W9.5). Only a file this
- * session itself wrote for that insert is removed: one that was already in assets/ stays, whatever it holds, because a
- * saved version may point at it (see the rule above).
+ * Take back a file that an insert copied in itself and then refused (W9.5). The caller passes only files that this
+ * very insert wrote (`importFileForInsert` says so); a file that was already in assets/ is never given here, whatever
+ * it holds, because a slide or a saved version may point at it (see the rule above).
  */
-export async function discardStored(src: string): Promise<void> {
+export async function discardWritten(src: string): Promise<void> {
   const file = assetFile(src)
-  if (!file || !justStored.delete(file)) return
-  await fs.rm(file, { force: true }).catch(() => undefined)
+  if (file) await fs.rm(file, { force: true }).catch(() => undefined)
+}
+
+/** As `importFile`, and whether this call wrote the file (false: the same content was already in assets/). */
+export async function importFileForInsert(path: string): Promise<{ asset: ImportedAsset; written: boolean }> {
+  const { written, ...asset } = await store(await hashFile(path), basename(path), (dest) => fs.copyFile(path, dest))
+  return { asset, written }
 }
 
 /** Copy a file the user chose (dialog or drag-in) into the asset store. */
 export async function importFile(path: string): Promise<ImportedAsset> {
-  return store(await hashFile(path), basename(path), (dest) => fs.copyFile(path, dest))
+  return (await importFileForInsert(path)).asset
 }
 
 /** Store pasted bytes (e.g. a screenshot from the clipboard). */
 export async function importBytes(name: string, data: Uint8Array): Promise<ImportedAsset> {
   const hashHex = createHash('sha256').update(data).digest('hex')
-  return store(hashHex, name, (dest) => fs.writeFile(dest, data))
+  const { written: _written, ...asset } = await store(hashHex, name, (dest) => fs.writeFile(dest, data))
+  return asset
 }
 
 /** Must run before app 'ready'. */

@@ -1,18 +1,19 @@
 import { useEffect, useRef } from 'react'
 import { serializeDeck } from '@core/schema'
 import { blankDeck } from '@core/sample'
-import { nameNote, type OpenResult } from '@core/library'
+import { nameNote, type DamagedInfo, type OpenResult } from '@core/library'
 import { initHistory } from '@core/history'
 import { deckAssets } from '@core/exportHtml'
 import { commitActiveEditor } from '../components/RichEditor'
 import { staticSlide } from '../html/staticSlide'
+import { dateAndTime } from './shared'
 import type { VersionsCtx } from './useVersions'
 
 /** Export, open, new, Home and rename, and picking up the presentation that is open when the page starts. */
 export function useFileActions(c: VersionsCtx) {
   const {
     auto, deck, execute, histRef, live, previewVersion, setAsk, setCroppingId, setDockDot, setDockTab, setEditingId, setEnteredGroupId,
-    setHist, setHomeError, setJustSaved, setLatest, setMissing, setMissingBar, setOpening, setPres, setPreview, setPreviewId, setRenaming,
+    setDamaged, setHist, setHomeError, setJustSaved, setLatest, setMissing, setMissingBar, setOpening, setPres, setPreview, setPreviewId, setRenaming,
     setSaveState, setSaveStuck, setSelectedId, setUnreadable, setSlideIndex, setStarting, setStatus, setToast, setTool, setVersionDeck, setView, settle
   } = c
   // ---- file actions --------------------------------------------------------
@@ -83,7 +84,13 @@ export function useFileActions(c: VersionsCtx) {
     setEditingId(null)
     setCroppingId(null)
     setPreviewId(null)
-    setStatus(r.migrated ? { kind: 'info', text: `This older project now uses the file "${r.info.name}.scistage". The old project.json was kept as project.json.old.` } : null)
+    setStatus(
+      r.recovered
+        ? { kind: 'info', text: `Opened the version from ${dateAndTime(r.recovered.at)}. The damaged file was kept in this presentation's .scistage folder.` }
+        : r.migrated
+          ? { kind: 'info', text: `This older project now uses the file "${r.info.name}.scistage". The old project.json was kept as project.json.old.` }
+          : null
+    )
     // Pictures and videos that are not on disk any more: one bar says how many, and Relink… on each fixes it.
     setMissing([])
     setUnreadable([])
@@ -110,10 +117,26 @@ export function useFileActions(c: VersionsCtx) {
             load(r, isNew)
             then?.()
           }
+          else if ('damaged' in r) setDamaged(r.damaged)
           else if ('error' in r) {
             if (live.current.view === 'editor') setStatus({ kind: 'error', text: r.error })
             else setHomeError(r.error)
           }
+        })
+        .finally(() => setOpening(false))
+    })
+  /** "Open that version" in the dialog about a damaged file. If it cannot be done the dialog stays and says why. */
+  const recoverDamaged = (was: DamagedInfo): void =>
+    leaving(() => {
+      setOpening(true)
+      void window.scistage
+        .recoverPresentation(was.path)
+        .then((r) => {
+          if (r.ok) {
+            setDamaged(null)
+            load(r)
+          } else if ('damaged' in r) setDamaged(r.damaged)
+          else if ('error' in r) setDamaged({ ...was, error: r.error })
         })
         .finally(() => setOpening(false))
     })
@@ -168,7 +191,8 @@ export function useFileActions(c: VersionsCtx) {
       .then((r) => {
         if (r?.ok) {
           if (!gone) load(r)
-        } else if (r && 'error' in r) setHomeError(r.error)
+        } else if (r && 'damaged' in r) setDamaged(r.damaged)
+        else if (r && 'error' in r) setHomeError(r.error)
       })
       .finally(() => setStarting(false))
     const offOpen = window.scistage.onOpenRequest((path) => openListedRef.current(path))
@@ -180,7 +204,7 @@ export function useFileActions(c: VersionsCtx) {
   const openListedRef = useRef(openListed)
   openListedRef.current = openListed
 
-  return { exportHtml, exportPrint, load, leaving, openWith, open, newPresentation, openDropped, openListed, goHome, commitTitle, openListedRef }
+  return { exportHtml, exportPrint, load, leaving, openWith, open, newPresentation, openDropped, openListed, recoverDamaged, goHome, commitTitle, openListedRef }
 }
 
 export type FileCtx = VersionsCtx & ReturnType<typeof useFileActions>

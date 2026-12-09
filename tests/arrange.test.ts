@@ -225,7 +225,7 @@ describe('file format for shapes, lines and groups', () => {
 
   it('finds duplicate ids inside groups', () => {
     const r = parseDeck(wrap([{ id: 'shape-1', type: 'shape', layout: box, props: {} }, { id: 'group-1', type: 'group', layout: box, children: [{ id: 'shape-1', type: 'shape', layout: box, props: {} }] }]))
-    expect(r).toEqual({ ok: false, error: 'Duplicate id "shape-1"' })
+    expect(r).toEqual({ ok: false, kind: 'format', error: 'Duplicate id "shape-1"' })
   })
 
   it('says where the problem is when a child of a group is wrong', () => {

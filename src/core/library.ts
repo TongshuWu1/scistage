@@ -155,9 +155,36 @@ export interface PresInfo {
 }
 
 type Fail = { ok: false; error: string } | { ok: false; canceled: true }
+
+/**
+ * A presentation whose file cannot be read as one (W9.4): cut off, empty, or not in a form this version reads.
+ * The file itself is never changed by finding this out.
+ */
+export interface DamagedInfo {
+  /** The file, to name it again to the main process. Never shown. */
+  path: string
+  /** The presentation's name, for the dialog's title. */
+  name: string
+  /** 'json': the file is not JSON at all. 'format': it is, but it is not a presentation this version can read. */
+  kind: 'json' | 'format'
+  /** What the reader said, for Details. */
+  detail: string
+  /** The newest version in the presentation's own versions folder that opens, if there is one. */
+  version: { at: string; kind: 'manual' | 'auto'; n: number } | null
+  /** False when the folder cannot be written to: then that version cannot be brought back here. */
+  canWrite: boolean
+  /** When the damaged file itself was last written (ISO), so the gap after the version shows; null if it cannot be read. */
+  modified: string | null
+}
+
+/** The name of the file a damaged presentation file is kept under, inside .scistage/damaged. `n` tells two of the same second apart. */
+export const damagedFileName = (fileName: string, at: Date, n = 0): string => `${fileName}.${at.toISOString().replace(/[-:]/g, '').slice(0, 15)}${n ? `-${n}` : ''}.damaged`
+
 export type OpenResult =
   | {
       ok: true
+      /** It was opened from an earlier version, after its file was found damaged: when that version was made. */
+      recovered?: { at: string }
       deck: Deck
       info: PresInfo
       /** SciStage did not close properly last time. */
@@ -168,6 +195,7 @@ export type OpenResult =
       latest: number | null
       edited: boolean
     }
+  | { ok: false; damaged: DamagedInfo }
   | Fail
 /** `error` is a sentence for the person; `detail` is what the system said word for word, for Details and the log. */
 export type WriteResult = { ok: true } | { ok: false; reason: 'outside' | 'readonly' | 'error'; error: string; detail?: string }

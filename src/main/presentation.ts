@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import log from 'electron-log/main'
 import { execFile } from 'node:child_process'
 import { promises as fs } from 'node:fs'
@@ -10,6 +10,7 @@ import { deckAssets } from '../core/exportHtml'
 import {
   autoVersionName,
   changedOutside,
+  damagedFileName,
   DECK_EXT,
   isInside,
   LEGACY_FILE,
@@ -23,6 +24,7 @@ import {
   uniqueName,
   UNTITLED,
   type CopyResult,
+  type DamagedInfo,
   type FileStamp,
   type HomeData,
   type HomeItem,
@@ -189,10 +191,10 @@ export function setupPresentations(o: {
 
   // ---- versions (spec T5): whole copies of the deck file in .scistage/versions, with an index ----
 
-  const versionsDir = (p: Presentation): string => join(metaDir(p), 'versions')
+  const versionsDir = (p: Presentation | string): string => join(metaDir(p), 'versions')
 
   /** The index, checked against the files that are really there. A lost or broken index is made again from them. */
-  async function loadIndex(p: Presentation): Promise<VersionIndex> {
+  async function loadIndex(p: Presentation | string): Promise<VersionIndex> {
     const dir = versionsDir(p)
     const files: { name: string; mtime: string }[] = []
     for (const name of await fs.readdir(dir).catch(() => [] as string[])) {
@@ -407,7 +409,11 @@ export function setupPresentations(o: {
       return { ok: false, error: plainFailure('Could not open the presentation', err, 'read', basename(file)) }
     }
     const parsed = parseDeck(text)
-    if (!parsed.ok) return { ok: false, error: parsed.error }
+    if (!parsed.ok) {
+      // A file from a newer SciStage is whole: it keeps its own message. Anything else is a damaged file (W9.4).
+      if (parsed.kind === 'newer') return { ok: false, error: parsed.error }
+      return { ok: false, damaged: await damagedInfo(file, parsed.kind, parsed.error) }
+    }
     const dir = dirname(file)
 
     // An older project: the deck moves to "<folder name>.scistage" and project.json is kept as project.json.old.
@@ -460,6 +466,110 @@ export function setupPresentations(o: {
     const latest = latestManual(index)
     const edited = latest ? (await fs.readFile(join(versionsDir(p), latest.file), 'utf8').catch(() => null)) !== p.text : true
     return { ok: true, deck: parsed.deck, info, crashed, migrated, latest: latest?.n ?? null, edited }
+  }
+
+  // ---- a damaged presentation file (W9.4) ----
+
+  /** Files this session found damaged and told the page about: the only ones it may ask to bring back or to show. */
+  const damagedSeen = new Set<string>()
+
+  /**
+   * Are the versions in this folder surely this file's? The versions folder belongs to the folder, so a loose file
+   * that shares its folder with other presentations is not offered a version: it could be another one's.
+   */
+  async function versionsAreOf(file: string): Promise<boolean> {
+    if (basename(file) === LEGACY_FILE) return false
+    if (sameName(basename(dirname(file)), basename(file, extname(file)))) return true
+    const decks = (await fs.readdir(dirname(file)).catch(() => [] as string[])).filter((n) => extname(n).toLowerCase() === DECK_EXT)
+    return decks.length === 1
+  }
+
+  /** The newest version in the presentation's versions folder that opens the way any presentation does, or null. */
+  async function newestGoodVersion(file: string): Promise<{ entry: VersionEntry; text: string } | null> {
+    if (!(await versionsAreOf(file))) return null
+    const dir = dirname(file)
+    const index = await loadIndex(dir).catch(() => emptyIndex())
+    for (const entry of [...index.versions].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))) {
+      const text = await fs.readFile(join(versionsDir(dir), entry.file), 'utf8').catch(() => null)
+      // The same check as opening: older formats are brought up to date, then the format is checked.
+      if (text !== null && parseDeck(text).ok) return { entry, text }
+    }
+    return null
+  }
+
+  async function damagedInfo(file: string, kind: 'json' | 'format', detail: string): Promise<DamagedInfo> {
+    log.warn(`A presentation file could not be read (${kind}): ${detail.slice(0, 600)}`)
+    damagedSeen.add(file)
+    const good = await newestGoodVersion(file)
+    const dir = dirname(file)
+    // Windows only tells for sure when we try; this catches the plain cases, and a failed try says the rest.
+    const canWrite = await Promise.all([fs.access(dir, fs.constants.W_OK), fs.access(file, fs.constants.W_OK)]).then(() => true, () => false)
+    return {
+      path: file,
+      name: basename(file) === LEGACY_FILE ? basename(dir) : basename(file, extname(file)),
+      kind,
+      detail,
+      version: good ? { at: good.entry.at, kind: good.entry.kind, n: good.entry.n } : null,
+      canWrite,
+      modified: await fs.stat(file).then((st) => st.mtime.toISOString(), () => null)
+    }
+  }
+
+  /**
+   * "Open that version": the damaged file is first copied into the presentation's own .scistage/damaged folder and
+   * pushed to the disk; only then does the version take its place (temp file, then rename), so there is no moment
+   * without a working file. Nothing is deleted. If the copy cannot be made, nothing is changed.
+   */
+  async function recover(file: string): Promise<OpenResult> {
+    let bytes: Buffer
+    try {
+      bytes = await fs.readFile(file)
+    } catch (err) {
+      return { ok: false, error: plainFailure('Could not open the presentation', err, 'read', basename(file)) }
+    }
+    const now = parseDeck(bytes.toString('utf8'))
+    // Someone put a good file back meanwhile: it is simply opened.
+    if (now.ok || now.kind === 'newer') return openPath(file)
+    const good = await newestGoodVersion(file)
+    if (!good) return { ok: false, damaged: await damagedInfo(file, now.kind, now.error) }
+    const dir = dirname(file)
+    let kept = ''
+    try {
+      if (!(await ensureMeta(dir))) throw Object.assign(new Error(`The folder ${META_DIR} could not be made`), { code: 'EACCES' })
+      const aside = join(metaDir(dir), 'damaged')
+      await fs.mkdir(aside, { recursive: true })
+      const at = new Date()
+      for (let n = 0; ; n++) {
+        kept = join(aside, damagedFileName(basename(file), at, n))
+        const handle = await fs.open(kept, 'wx').catch((e: NodeJS.ErrnoException) => {
+          if (e.code === 'EEXIST' && n < 100) return null
+          throw e
+        })
+        if (!handle) continue
+        try {
+          await handle.writeFile(bytes)
+          await handle.sync()
+        } finally {
+          await handle.close()
+        }
+        break
+      }
+    } catch (err) {
+      const d = describeFileError(err, 'write')
+      log.error(`A damaged presentation file could not be set aside: ${d.detail}`)
+      return { ok: false, error: `The damaged file could not be set aside, so nothing was changed. ${d.error}` }
+    }
+    try {
+      await atomicWrite(file, good.text, { flush: true })
+    } catch (err) {
+      const d = describeFileError(err, 'write')
+      log.error(`The version could not take the place of a damaged presentation file: ${d.detail}`)
+      return { ok: false, error: `That version could not be written, so the presentation's file was not changed. ${d.error}` }
+    }
+    log.info(`A damaged presentation file was kept as ${META_DIR}/damaged/${basename(kept)} and the version of ${good.entry.at} was opened in its place`)
+    damagedSeen.delete(file)
+    const r = await openPath(file)
+    return r.ok ? { ...r, recovered: { at: good.entry.at } } : r
   }
 
   /** Make a new presentation folder next to the others and open it. */
@@ -543,6 +653,16 @@ export function setupPresentations(o: {
       return openPath(p.file)
     })
   )
+
+  /** "Open that version" in the dialog about a damaged file. Only for a file this session itself reported as damaged. */
+  ipcMain.handle('pres:recover', (_e, path: unknown): Promise<OpenResult> => {
+    if (typeof path !== 'string' || !damagedSeen.has(path)) return Promise.resolve({ ok: false, error: 'Bad open request.' })
+    return serial(() => recover(path))
+  })
+  /** "Show in folder" in that dialog. */
+  ipcMain.handle('pres:showDamaged', (_e, path: unknown): void => {
+    if (typeof path === 'string' && damagedSeen.has(path)) shell.showItemInFolder(path)
+  })
 
   ipcMain.handle('pres:write', (_e, deckJson: unknown): Promise<WriteResult> =>
     serial(async () => {

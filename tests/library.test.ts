@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { autoVersionName, deckArg, changedOutside, isInside, matchesQuery, rebase, MAX_RECENT, moveRecent, parseRecent, pinRecent, removeRecent, retryDelayMs, safeFileName, timeAgo, touchRecent, uniqueName, type RecentEntry } from '../src/core/library'
+import { autoVersionName, damagedFileName, DECK_EXT, deckArg, changedOutside, isInside, matchesQuery, rebase, MAX_RECENT, moveRecent, parseRecent, pinRecent, removeRecent, retryDelayMs, safeFileName, timeAgo, touchRecent, uniqueName, type RecentEntry } from '../src/core/library'
 
 describe('names on disk', () => {
   it('removes what Windows does not allow', () => {
@@ -112,5 +112,14 @@ describe('the library folder', () => {
     expect(deckArg(['SciStage.exe', '--flag', 'notes.txt', '.scistage'])).toBe(null)
     // The program itself is never taken for a file.
     expect(deckArg(['/apps/my.scistage'])).toBe(null)
+  })
+})
+
+describe('the name a damaged presentation file is kept under (W9.4)', () => {
+  it('says which file, when, and that it is damaged; it does not end in .scistage', () => {
+    const at = new Date('2026-12-08T17:15:00.123Z')
+    expect(damagedFileName('My talk.scistage', at)).toBe('My talk.scistage.20261208T171500.damaged')
+    expect(damagedFileName('My talk.scistage', at, 2)).toBe('My talk.scistage.20261208T171500-2.damaged')
+    expect(damagedFileName('My talk.scistage', at).toLowerCase().endsWith(DECK_EXT)).toBe(false)
   })
 })

@@ -83,6 +83,8 @@ declare global {
       openPresentation(): Promise<OpenResult>
       openListed(path: string): Promise<OpenResult>
       currentPresentation(): Promise<OpenResult | null>
+      recoverPresentation(path: string): Promise<OpenResult>
+      showDamaged(path: string): Promise<void>
       writePresentation(deckJson: string): Promise<WriteResult>
       resolveOutside(choice: 'theirs' | 'mine', deckJson: string): Promise<{ ok: true; deck: Deck | null } | { ok: false; error: string }>
       renamePresentation(title: string): Promise<PresInfo | null>
