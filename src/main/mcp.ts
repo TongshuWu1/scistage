@@ -250,7 +250,7 @@ export function setupMcp(o: {
     win?.flashFrame(false)
     if (answer === 'once' || answer === 'always') return answer
     if (answer === 'no') return 'The person said no to that folder.'
-    if (answer === 'presenting') return 'SciStage is presenting right now. Try again after the slide show.'
+    if (answer === 'presenting') return 'A slide show is running. Try again when it has ended.'
     if (answer === 'busy') return 'SciStage is already asking the person something. Try again in a moment.'
     return "The person didn't answer. Ask them in the chat first."
   }
@@ -511,6 +511,10 @@ export function setupMcp(o: {
         const theme = wanted === null ? undefined : BUILT_IN_THEMES.find((t) => t.name.toLowerCase() === wanted.toLowerCase())
         if (wanted !== null && !theme) return fail(`There is no theme "${wanted}". Use one of: ${BUILT_IN_THEMES.map((t) => t.name).join(', ')}.`)
         const deck: Deck = { ...blankDeck(), title, ...(theme ? { theme } : {}) }
+        // The page says whether the open presentation may be taken away now: never while the person types or drags,
+        // never during a slide show (W15.1, W15.2). No answer (the page is loading): as before.
+        const gate = await askPage<{ ok: true } | { ok: false; error: string }>('swap')
+        if (gate && !gate.ok) return fail(gate.error)
         const made = await o.presentations.createAndOpen(deck)
         if (!made.ok) return fail(made.error)
         // The page first writes what it had open, then opens the new one. Wait for that, briefly.

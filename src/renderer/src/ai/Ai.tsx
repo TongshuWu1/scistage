@@ -13,6 +13,7 @@ import { guardBatch, noteOwn, noteSeen, noteShown, type Seen } from '../../../mc
 import { trayChanges, trayToast, type TrayChanges } from '@core/tray'
 import { Button, Chip, ContextMenu, Dialog, Icon, Toggle, type MenuItem } from '../ui'
 import { activeEditor } from '../components/RichEditor'
+import { isTextField } from '../app/shared'
 import './ai.css'
 
 /**
@@ -61,6 +62,9 @@ export interface ActivityEntry {
 
 /** Writes wait this long for the user to finish typing or dragging, then give up (spec M1, section 3). */
 const BUSY_WAIT_MS = 2000
+const EDITING_NOW = 'The user is editing right now, try again in a moment.'
+/** Claude changes nothing while a slide show runs: with one screen the audience would watch it happen (W15.2). */
+const SHOW_RUNNING = 'A slide show is running. Try again when it has ended.'
 const FOLLOW_KEY = 'scistage.aiFollow'
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
@@ -149,13 +153,27 @@ export function useAi(host: AiHost) {
     []
   )
 
-  const run = useCallback(async (args: { label?: unknown; commands?: unknown }): Promise<unknown> => {
-    // Never fight the user: wait while they type or drag, then give up.
+  /**
+   * Never fight the user. Why Claude's change cannot happen now, or null when it can: never during a slide show
+   * (the audience would see it happen); while the person types or drags it waits a little, then gives up.
+   * `swap`: for a tool that puts another presentation on screen, typing in any field counts (notes, the title,
+   * a number in Properties), not only in a text box on the slide. Only while this window has the keyboard: a caret
+   * left in the notes while the person is in their AI app is not typing.
+   */
+  const quiet = useCallback(async (swap = false): Promise<string | null> => {
+    const typing = (): boolean => swap && hostRef.current.view === 'editor' && document.hasFocus() && isTextField(document.activeElement)
     const start = Date.now()
-    while (hostRef.current.busy || activeEditor()) {
-      if (Date.now() - start > BUSY_WAIT_MS) return { ok: false, error: 'The user is editing right now, try again in a moment.' }
+    for (;;) {
+      if (hostRef.current.presenting) return SHOW_RUNNING
+      if (!hostRef.current.busy && !activeEditor() && !typing()) return null
+      if (Date.now() - start > BUSY_WAIT_MS) return EDITING_NOW
       await sleep(100)
     }
+  }, [])
+
+  const run = useCallback(async (args: { label?: unknown; commands?: unknown }): Promise<unknown> => {
+    const refused = await quiet()
+    if (refused) return { ok: false, error: refused }
     const h = hostRef.current
     if (h.view !== 'editor') return { ok: false, error: 'No presentation is open in SciStage.' }
     if (h.viewingMessage) return { ok: false, error: `${h.viewingMessage} (The user is looking at an old version; ask them to go back to the current one.)` }
@@ -208,11 +226,8 @@ export function useAi(host: AiHost) {
 
   /** The `undo` tool: Claude's own latest change in this connection, through the history (claudeUndo). */
   const undoMine = useCallback(async (): Promise<unknown> => {
-    const start = Date.now()
-    while (hostRef.current.busy || activeEditor()) {
-      if (Date.now() - start > BUSY_WAIT_MS) return { ok: false, error: 'The user is editing right now, try again in a moment.' }
-      await sleep(100)
-    }
+    const refused = await quiet()
+    if (refused) return { ok: false, error: refused }
     const h = hostRef.current
     if (h.view !== 'editor') return { ok: false, error: 'No presentation is open in SciStage.' }
     if (h.viewingMessage) return { ok: false, error: `${h.viewingMessage} (The user is looking at an old version; ask them to go back to the current one.)` }
@@ -297,15 +312,14 @@ export function useAi(host: AiHost) {
           setConsent({ name, folder: String(a.folder ?? ''), total, deadline: Date.now() + total, answer: finish })
           return
         }
+        // create_presentation, before anything is made: it would take the open presentation away (W15.1, W15.2).
+        if (kind === 'swap') return void quiet(true).then((refused) => reply(refused ? { ok: false, error: refused } : { ok: true }))
         if (kind === 'run') return void run((args ?? {}) as { label?: unknown; commands?: unknown }).then(reply)
         // duplicate_presentation, before: the presentation as it is now, written to disk first.
         if (kind === 'duplicate') {
           return void (async () => {
-            const start = Date.now()
-            while (hostRef.current.busy || activeEditor()) {
-              if (Date.now() - start > BUSY_WAIT_MS) return { ok: false, error: 'The user is editing right now, try again in a moment.' }
-              await sleep(100)
-            }
+            const refused = await quiet(true)
+            if (refused) return { ok: false, error: refused }
             const host = hostRef.current
             if (host.view !== 'editor' || !host.folder) return { ok: false, error: 'No presentation is open in SciStage.' }
             if (host.viewingMessage) return { ok: false, error: `${host.viewingMessage} (The user is looking at an old version; ask them to go back to the current one.)` }
@@ -325,7 +339,8 @@ export function useAi(host: AiHost) {
         if (kind === 'select') {
           const a = (args ?? {}) as { slideId?: unknown; ids?: unknown }
           if (h.view !== 'editor') return reply({ ok: false, error: 'No presentation is open in SciStage.' })
-          if (h.busy || activeEditor()) return reply({ ok: false, error: 'The user is editing right now, try again in a moment.' })
+          if (h.presenting) return reply({ ok: false, error: SHOW_RUNNING })
+          if (h.busy || activeEditor()) return reply({ ok: false, error: EDITING_NOW })
           const deck = h.histRef.current.present
           const i = deck.slides.findIndex((s) => s.id === a.slideId)
           if (i < 0) return reply({ ok: false, error: `There is no slide with the id "${String(a.slideId)}".` })

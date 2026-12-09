@@ -1,5 +1,6 @@
 import { runCommand } from '../core/commands'
 import type { Deck } from '../core/schema'
+import { newRefusedLinks, refusedLinkText } from './links'
 
 /**
  * run_commands: a list of commands applied as one change. All or nothing: the deck only changes when
@@ -57,6 +58,9 @@ export function runBatch(deck: Deck, commands: BatchCommand[]): BatchOutcome {
     }
     const r = runCommand(now, c.id, params)
     if (!r.ok) return { ok: false, index: i + 1, error: r.error }
+    // Only links that can be followed safely are taken from Claude (W15.3); what the presentation held already is left alone.
+    const link = newRefusedLinks(deck, now, r.deck)[0]
+    if (link !== undefined) return { ok: false, index: i + 1, error: refusedLinkText(link) }
     steps.push({ id: c.id, before: now, after: r.deck })
     now = r.deck
     results.push(r.result)

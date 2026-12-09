@@ -241,6 +241,19 @@ async function writeDocFolder(dir: string, deck: Deck, found: Found[], slides: S
  * What the person reads when an export fails (W14.5): a plain sentence for what the file system said, the app's own
  * reason as it is ("drawing the slides took too long"). What was thrown goes to the log word for word.
  */
+/** True when DIR holds an index.html that SciStage wrote (the generator mark every exported page carries). */
+export async function isSciStageExport(dir: string): Promise<boolean> {
+  const fh = await fs.open(join(dir, 'index.html'), 'r').catch(() => null)
+  if (!fh) return false
+  try {
+    const buf = Buffer.alloc(65536)
+    const { bytesRead } = await fh.read(buf, 0, buf.length, 0)
+    return /<meta name="generator" content="SciStage"/.test(buf.toString('utf8', 0, bytesRead))
+  } finally {
+    await fh.close()
+  }
+}
+
 export function exportFailure(what: string, err: unknown): string {
   const d = describeFileError(err, 'write')
   log.warn(`${what}: ${d.detail}`)
@@ -298,23 +311,32 @@ export function setupHtmlExport(): void {
         if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true }
         // Nothing is written among the person's other files (W14.2): a folder that holds anything gets a new folder
         // inside it, named after the presentation. Only if that one is there already is replacing asked about.
+        // A folder that is itself an earlier SciStage export (its index.html carries the generator mark) is written
+        // into after the same question, never nested (audit N-115a).
         let dir = r.filePaths[0]
+        const askReplace = async (message: string): Promise<boolean> => {
+          const choice = await dialog.showMessageBox(win, {
+            type: 'warning',
+            title: 'Replace the exported presentation?',
+            message,
+            detail: 'Replace writes the exported presentation over the files of the same names there. Other files in it are left alone.',
+            buttons: ['Replace', 'Cancel'],
+            defaultId: 1,
+            cancelId: 1
+          })
+          return choice.response === 0
+        }
         if ((await fs.readdir(dir)).length > 0) {
-          dir = join(dir, safeFileName(deck.title))
-          const there = await fs.readdir(dir).catch(() => null)
-          if (there && there.length > 0) {
-            const choice = await dialog.showMessageBox(win, {
-              type: 'warning',
-              title: 'Replace the exported presentation?',
-              message: `This folder already has a folder "${basename(dir)}" with files in it.`,
-              detail: 'Replace writes the exported presentation over the files of the same names there. Other files in it are left alone.',
-              buttons: ['Replace', 'Cancel'],
-              defaultId: 1,
-              cancelId: 1
-            })
-            if (choice.response !== 0) return { ok: false, canceled: true }
+          if (await isSciStageExport(dir)) {
+            if (!(await askReplace(`The folder "${basename(dir)}" already has an exported presentation in it.`))) return { ok: false, canceled: true }
+          } else {
+            dir = join(dir, safeFileName(deck.title))
+            const there = await fs.readdir(dir).catch(() => null)
+            if (there && there.length > 0 && !(await askReplace(`This folder already has a folder "${basename(dir)}" with files in it.`))) {
+              return { ok: false, canceled: true }
+            }
+            await fs.mkdir(dir, { recursive: true })
           }
-          await fs.mkdir(dir, { recursive: true })
         }
         const bytes = slides ? await writeDocFolder(dir, deck, found, slides) : await writeFolder(dir, deck, found)
         noteExported(join(dir, 'index.html'))

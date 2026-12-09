@@ -130,6 +130,13 @@ try {
   t.ok('Replace: the page is written again', readFileSync(join(sub, 'index.html'), 'utf8').includes('<html'), r.status)
   t.equal('Replace: another file there is left alone', readFileSync(join(sub, 'other.txt'), 'utf8'), 'other')
 
+  // Picking the earlier export's own folder: it is recognised by its page, asked about by name, and written into (not nested).
+  await answers({ 'Large presentation': 0, 'Replace the exported presentation?': 0 }); await s.stubOpen([sub])
+  r = await run('exportHtml')
+  t.equal('earlier export picked itself: asks naming that folder', (await s.asked()).slice(1).map((a) => [a.message, a.buttons]), [['The folder "Example presentation" already has an exported presentation in it.', ['Replace', 'Cancel']]])
+  t.equal('earlier export picked itself: written into it, no nested folder', readdirSync(sub).sort(), ['assets', 'fonts', 'index.html', 'other.txt'])
+  t.ok('earlier export picked itself: status names its page', r.status.includes(`${join(sub, 'index.html')}.`), r.status)
+
   // ---------- 4. A missing picture: PDF and pictures say so, and still finish
   if (!(await win.locator('main.canvas .comp img').count())) { await s.stubOpen([fixture('photo.png')]); await s.menu('addImage'); await win.waitForSelector('main.canvas .comp img'); await wait(500) }
   await until(async () => (await win.locator('.topbar .ui-chip').innerText()) === 'Saved', 8000)
