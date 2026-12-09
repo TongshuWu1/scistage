@@ -28,7 +28,9 @@ const dragMouse = async (from, to) => { await win.mouse.move(...from); await win
 const tab = (name) => win.getByRole('tab', { name, exact: true }).click()
 
 /** What the page is animating right now: the object, the CSS properties, the delay and whether it still runs. */
-const animsOf = (page) => page.evaluate(() => document.getAnimations().map((a) => ({
+// Only what plays on the slide: the show's controls fade out on their own 2 s after the mouse last moved
+// (.sc-controls, a CSS opacity transition), which a document-wide list caught when a click landed then.
+const animsOf = (page) => page.evaluate(() => document.getAnimations().filter((a) => a.effect.target.closest('.presenter .stage')).map((a) => ({
   id: a.effect.target.closest('[data-id]')?.dataset.id ?? null,
   props: [...new Set(a.effect.getKeyframes().flatMap((k) => Object.keys(k)))].filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)).sort(),
   delay: a.effect.getTiming().delay,
@@ -312,7 +314,7 @@ const playLoop = async (page, name) => {
 
   await key('ArrowRight'); await stepIs(4)
   t.equal(`${name}, click 4: the label flashes`, await running(), [['label', 'color']])
-  t.equal(`${name}, click 4: from its own colour to amber and back`, await page.evaluate(() => document.getAnimations()[0].effect.getKeyframes().map((k) => k.color)), ['rgb(68, 85, 102)', 'rgb(255, 170, 0)', 'rgb(68, 85, 102)'])
+  t.equal(`${name}, click 4: from its own colour to amber and back`, await page.evaluate(() => document.getAnimations().find((a) => a.effect.target.closest('.presenter .stage')).effect.getKeyframes().map((k) => k.color)), ['rgb(68, 85, 102)', 'rgb(255, 170, 0)', 'rgb(68, 85, 102)'])
   await freeze(200)
   const flash = await page.locator('.presenter .stage > .comp[data-id="label"] .rt').evaluate((e) => getComputedStyle(e).color)
   t.ok(`${name}, click 4: on the way it is neither`, flash !== 'rgb(68, 85, 102)' && flash !== 'rgb(255, 170, 0)', flash)
