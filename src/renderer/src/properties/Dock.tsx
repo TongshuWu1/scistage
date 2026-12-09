@@ -3,23 +3,30 @@ import { X } from 'lucide-react'
 import { Icon, IconButton } from '../ui'
 
 export type DockTab = 'properties' | 'versions'
-export const DOCK_MIN = 280
-export const DOCK_MAX = 480
-export const DOCK_DEFAULT = 300
-const WIDTH_KEY = 'scistage.dock.width'
+// The panel beside the rail (W6): the rail has its own 60 px column, so these are the old widths without the old 44 px rail.
+export const DOCK_MIN = 236
+export const DOCK_MAX = 436
+export const DOCK_DEFAULT = 256
+const WIDTH_KEY = 'scistage.dock.panelWidth'
+/** The width kept before W6, rail included. */
+const OLD_WIDTH_KEY = 'scistage.dock.width'
 
 /** The width the dock had last time, inside its limits. */
 export function storedDockWidth(): number {
-  const n = Number(localStorage.getItem(WIDTH_KEY))
+  const kept = localStorage.getItem(WIDTH_KEY)
+  const old = localStorage.getItem(OLD_WIDTH_KEY)
+  const n = kept !== null ? Number(kept) : old !== null ? Number(old) - 44 : NaN
   return Number.isFinite(n) && n >= DOCK_MIN && n <= DOCK_MAX ? Math.round(n) : DOCK_DEFAULT
 }
 
 /**
  * The one dock on the right edge. It shows Properties or Versions, never both, so the slide keeps its room.
- * Drag its left edge to resize it (280 to 480 px); the width is remembered.
+ * Drag its left edge to resize it (236 to 436 px); the width is remembered.
  */
 export function Dock(props: {
   tab: DockTab
+  /** Folded to the rail (W6): kept on the page, unseen, so what it holds keeps its state. */
+  folded?: boolean
   onTab: (t: DockTab) => void
   onClose: () => void
   width: number
@@ -37,7 +44,12 @@ export function Dock(props: {
     localStorage.setItem(WIDTH_KEY, String(next))
   }
   return (
-    <aside className="dock" style={{ width }} aria-label={tab === 'properties' ? 'Properties' : 'Versions'}>
+    <aside
+      className="dock"
+      hidden={props.folded}
+      style={{ width }}
+      aria-label={tab === 'properties' ? 'Properties' : 'Versions'}
+    >
       <div
         className="dock-grip"
         role="separator"
@@ -55,7 +67,7 @@ export function Dock(props: {
         onPointerMove={(e) => drag.current && set(drag.current.w + (drag.current.x - e.clientX))}
         onPointerUp={() => (drag.current = null)}
         onPointerCancel={() => (drag.current = null)}
-        onDoubleClick={() => set(300)}
+        onDoubleClick={() => set(DOCK_DEFAULT)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowLeft') set(width + 20)
           if (e.key === 'ArrowRight') set(width - 20)

@@ -55,7 +55,7 @@ t.ok('after the drop, the card has moved 50, 20 screen pixels', Math.abs(r1.x - 
 const k = r0.w / local // screen pixels per pixel of the card's own space
 const [tx, ty] = node('card-b').html.style.translate.split(' ').map(parseFloat)
 t.ok('the value is in the card’s own space (screen distance / its scale)', Math.abs(tx - 50 / k) < 1 && Math.abs(ty - 20 / k) < 1, JSON.stringify({ tx, ty, k }))
-await win.locator('.props [role=tablist]').getByRole('tab', { name: 'Object', exact: true }).click()
+await win.locator('.props-rail').getByRole('tab', { name: 'Object', exact: true }).click()
 t.ok('Properties shows that local value', await until(async () => (await win.locator('.props [data-nudged]').innerText()) === `${Math.round(tx)}, ${Math.round(ty)}`))
 t.ok('the card is still the click trigger’s target, and still a button', read().slides[1].triggers?.[0]?.on.click === 'card-b' && node('card-b').html.attrs?.role === 'button')
 t.equal('no errors in the app', s.errors.filter((e) => !/Autofill|DevTools/.test(e)), [])

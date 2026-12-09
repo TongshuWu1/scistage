@@ -21,7 +21,7 @@ const until = async (fn, ms = 5000) => {
   }
 }
 const wait = (ms) => win.waitForTimeout(ms)
-const tab = (name) => win.locator('.props [role=tablist]').getByRole('tab', { name, exact: true }).click()
+const tab = (name) => win.locator('.props-rail').getByRole('tab', { name, exact: true }).click()
 const heads = () => win.locator('.props .prop-panel-head').allInnerTexts().then((l) => l.map((x) => x.trim()))
 const rowNames = () => win.locator('.props .prop-row').evaluateAll((els) => els.map((e) => e.dataset.row))
 const sw = (label) => win.locator(`.props input[role=switch][aria-label="${label}"]`)
