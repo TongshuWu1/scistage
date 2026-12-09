@@ -70,7 +70,31 @@ export function useAppState() {
   // The right dock shows Properties or Versions, never both.
   // Folded or open is remembered; a narrow window (page px, so it follows the interface size) starts folded (W6).
   const [dockOpen, setDockOpenState] = useState(() => window.innerWidth >= DOCK_FOLD_BELOW && localStorage.getItem(DOCK_OPEN_KEY) !== '0')
+  // Folded by the width rule, not by the person (audit W1): narrowing a running window past 1100 folds the panel once,
+  // and widening back reopens it, unless the person opened or closed it since. Never saved as the person's choice.
+  const autoFolded = useRef(window.innerWidth < DOCK_FOLD_BELOW && localStorage.getItem(DOCK_OPEN_KEY) !== '0')
+  const wide = useRef(window.innerWidth >= DOCK_FOLD_BELOW)
+  const dockOpenNow = useRef(dockOpen)
+  dockOpenNow.current = dockOpen
+  useEffect(() => {
+    const onResize = (): void => {
+      const now = window.innerWidth >= DOCK_FOLD_BELOW
+      if (now === wide.current) return
+      wide.current = now
+      if (!now && dockOpenNow.current) {
+        autoFolded.current = true
+        setDockOpenState(false)
+      } else if (now && autoFolded.current) {
+        autoFolded.current = false
+        setDockOpenState(true)
+      }
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  /** The person opens or folds the panel: remembered, and it ends any fold made by the width rule. */
   const setDockOpen = (open: boolean): void => {
+    autoFolded.current = false
     setDockOpenState(open)
     try {
       localStorage.setItem(DOCK_OPEN_KEY, open ? '1' : '0')

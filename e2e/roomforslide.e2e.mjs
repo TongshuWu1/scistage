@@ -82,6 +82,26 @@ await toolbar('1280x680')
   await win.locator('.thumb').first().click(); await wait(200)
 }
 
+// ---------- a running window narrowed past 1100 px folds the panel once; widened again, it reopens (audit W1)
+{
+  const stored = () => win.evaluate(() => localStorage.getItem('scistage.dock.open'))
+  const before = await stored()
+  await size(900, 600)
+  t.ok('W1: narrowed to 900x600 with the panel open, it folds', await until(folded))
+  t.equal('W1: …and that fold is not saved as the person\'s choice', await stored(), before)
+  await size(1280, 680)
+  t.ok('W1: widened again, it reopens', await until(async () => !(await folded())))
+  // The person's own choice wins: opened while narrow, it stays open when widened; folded while wide, it stays folded.
+  await size(900, 600); await until(folded)
+  await railTab('Slide').click(); await until(async () => !(await folded()))
+  await size(1280, 680); await wait(300)
+  t.ok('W1: opened by the person while narrow, it stays open when widened', !(await folded()))
+  await win.locator('.dock').getByRole('button', { name: 'Close the panel' }).click(); await until(folded)
+  await size(900, 600); await wait(300); await size(1280, 680); await wait(300)
+  t.ok('W1: folded by the person, narrowing and widening leave it folded', await folded())
+  await railTab('Slide').click(); await until(async () => !(await folded()))
+}
+
 // ---------- fold and open
 await win.locator('.dock').getByRole('button', { name: 'Close the panel' }).click()
 t.ok('X: the panel folds to the rail', await until(folded))

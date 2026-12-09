@@ -263,8 +263,9 @@ async function target(win, label, locator) {
   t.equal('K4: no faint text on Home', await faint(win, '.home'), [])
   // Import HTML is its own modal box; the same rules.
   await s.stubOpen([fixture(join('html', 'steps-deck.html'))])
-  const importButton = win.getByRole('button', { name: 'Import HTML…' }).first()
-  await dialogKeys(win, 'Import HTML', async () => { await importButton.click(); await win.locator('.imp').waitFor({ timeout: 10000 }); await until(() => win.locator('.imp-foot button').count().then((n) => n > 0), 30000) }, { opener: importButton })
+  // From File > Import HTML… (W18.10: no Import button in the Home header); the keyboard returns to where it was.
+  const importButton = win.getByRole('button', { name: 'New presentation', exact: true }).first()
+  await dialogKeys(win, 'Import HTML', async () => { await s.clickMenu(['File', 'Import HTML…']); await win.locator('.imp').waitFor({ timeout: 10000 }); await until(() => win.locator('.imp-foot button').count().then((n) => n > 0), 30000) }, { opener: importButton })
   await s.close()
 }
 
