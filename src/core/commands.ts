@@ -7,7 +7,7 @@ import { getPath, pathProblem, setPath } from './paths'
 import { allIds, ClipUse, Component, CustomClip, Deck, ModuleDef, normalizeRotation, SLIDE_LAYOUTS, type ClickTrigger, type ModuleUse, type OpenTrigger, type Slide, type Trigger } from './schema'
 import { bezierOf, clipDef, clipKind, type MotionLib, type TrackProp, type Value } from './clips'
 import { clipNameTaken, clipProblem, customClip, newClip, usesInWords, usesOfClip, usesOfEase, withKey, withoutKey } from './clipEdit'
-import { ANIMATABLE, appearsOn, clickCount, changeLanes, copyMotion, dropEmptiedClicks, type MotionCopy, findObject, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
+import { ANIMATABLE, appearsOn, clickCount, changeLanes, copyMotion, dropEmptiedClicks, dropListClicks, type MotionCopy, findObject, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
@@ -1343,7 +1343,7 @@ function deckProblem(deck: Deck): string | null {
 }
 
 /** After a command: the clicks of every slide whose objects changed follow them (see settleMotion and oneByOneFromClick). */
-function settled(before: Deck, after: Deck): Deck {
+function settled(before: Deck, after: Deck, lists = true): Deck {
   // The deck's own modules (or its size, which `$others` reads) changed: every use is written again (spec A4 M4).
   const allUses = before.moduleDefs !== after.moduleDefs || before.canvas !== after.canvas
   if (before.slides === after.slides && !allUses) return after
@@ -1353,20 +1353,25 @@ function settled(before: Deck, after: Deck): Deck {
     const b = old.get(s.id)
     if (b === s && !allUses) return s
     // Then the uses of animation modules follow (settleUses): slots, `$others`, knobs.
-    const next = b ? dropEmptiedClicks(b, settleUses(dropTriggerOrphans(oneByOneFromClick(b, settleMotion(b, s))), after)) : settleUses(s, after)
+    const kept = b ? dropEmptiedClicks(b, settleUses(dropTriggerOrphans(oneByOneFromClick(b, settleMotion(b, s))), after)) : settleUses(s, after)
+    // X1 on the real slide only: a click's view (runCommandAt) is padded back to its click afterwards.
+    const next = b && lists ? dropListClicks(b, kept) : kept
     if (next !== s) same = false
     return next
   })
   return same ? after : { ...after, slides }
 }
 
+/** Inside runCommandAt: `lists: false` leaves X1 (dropListClicks) to the run on the real slide. */
+type RunOpts = { lists?: boolean }
+
 /**
  * Run a command on a deck. Nothing is changed in place: the answer carries the new deck, or the
  * reason nothing was done. `id` and `params` may come from anywhere, so both are checked.
  */
 export function runCommand<K extends CommandId>(deck: Deck, id: K, params: ParamsOf<K>): CommandOutcome<ResultOf<K>>
-export function runCommand(deck: Deck, id: string, params: unknown): CommandOutcome<unknown>
-export function runCommand(deck: Deck, id: string, params: unknown): CommandOutcome<unknown> {
+export function runCommand(deck: Deck, id: string, params: unknown, opts?: RunOpts): CommandOutcome<unknown>
+export function runCommand(deck: Deck, id: string, params: unknown, opts: RunOpts = {}): CommandOutcome<unknown> {
   if (!isCommandId(id)) return { ok: false, error: `There is no command called "${id}".` }
   const def = commands[id] as CommandDef<z.ZodType, unknown>
   const parsed = def.params.safeParse(params)
@@ -1384,7 +1389,7 @@ export function runCommand(deck: Deck, id: string, params: unknown): CommandOutc
   }
   try {
     const out = def.run(deck, parsed.data)
-    const next = settled(deck, out.deck)
+    const next = settled(deck, out.deck, opts.lists !== false)
     const problem = deckProblem(next)
     if (problem) return { ok: false, error: /^(motion|beats|triggers|clips|eases)\./.test(id) ? problem : `${id} would break the presentation (${problem}), so nothing was changed.` }
     const added = addedProblem(deck, next) ?? (/^(motion|triggers)\./.test(id) ? newSetProblem(deck, next) : null)
@@ -1411,7 +1416,7 @@ export function runCommandAt(deck: Deck, at: { slideId: string; click: number },
   const p = params as { slideId?: unknown; groupId?: unknown } | null
   const slide = deck.slides.find((s) => s.id === at.slideId)
   if (at.click <= 0 || !slide || !id.startsWith('objects.') || p?.slideId !== at.slideId) return runCommand(deck, id, params)
-  const out = runCommand({ ...deck, slides: deck.slides.map((s) => (s === slide ? viewAt(slide, at.click) : s)) }, id, params)
+  const out = runCommand({ ...deck, slides: deck.slides.map((s) => (s === slide ? viewAt(slide, at.click) : s)) }, id, params, { lists: false })
   if (!out.ok) return out
   const edited = out.deck.slides.find((s) => s.id === at.slideId)
   if (!edited) return out
@@ -1434,7 +1439,7 @@ export function runCommandInTrigger(deck: Deck, at: { slideId: string; click: nu
   const slide = deck.slides.find((s) => s.id === at.slideId)
   const t = slide ? triggersOf(slide).find((x) => x.id === at.triggerId) : undefined
   if (!slide || !t || !id.startsWith('objects.') || p?.slideId !== at.slideId) return runCommandAt(deck, at, id, params)
-  const out = runCommand({ ...deck, slides: deck.slides.map((s) => (s === slide ? viewWithTrigger(slide, at.click, t) : s)) }, id, params)
+  const out = runCommand({ ...deck, slides: deck.slides.map((s) => (s === slide ? viewWithTrigger(slide, at.click, t) : s)) }, id, params, { lists: false })
   if (!out.ok) return out
   const edited = out.deck.slides.find((s) => s.id === at.slideId)
   if (!edited) return out

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { serializeDeck, type Component, type Deck, type Layout } from '@core/schema'
 import { mediaPlaces, slideTitle, type SlideLayout } from '@core/layouts'
-import { findObject, itemLength, lostAnimations } from '@core/motion'
+import { emptyClicksRemoved, findObject, itemLength, lostAnimations } from '@core/motion'
 import { dropLastStep, foldLastStep, redo, redoLabel, undo, undoLabel } from '@core/history'
 import { viewAfterStep } from '@core/undoView'
 import { boundsOf, setBounds, turn } from '@core/geometry'
@@ -30,6 +30,8 @@ import { flowParentOf } from '../properties/panels/flow'
 import { clearMark, isEmpty } from '@core/richtext'
 import type { FileCtx } from './useFileActions'
 import { showFullscreen, withText } from './shared'
+import { usesOf } from '@core/modules'
+import { editDraft } from '../studio/draft'
 
 /** Editing actions: slides, pictures and video, arrange, the Properties context, drawing, undo, the show, and clicks and triggers played as previews. */
 export function useEditActions(c: FileCtx) {
@@ -37,7 +39,7 @@ export function useEditActions(c: FileCtx) {
     changeItems, clipboard, commitText, croppingId, deck, dockTab, editStep, editingId, entered, execute, focusToken, index, items, live,
     missing, preview, previewId, realSlide, scope, selected, selectedIds, selectedItems, setCroppingId, setDockDot, setEdit, setEditingId,
     setEditingSeed, setEnteredGroupId, setFocusToken, setHist, setMissing, setPlayingClick, setPreviewId, setSelectedId, setSelectedIds,
-    setShow, setSkinOpen, setSlideIndex, setStatus, setToast, setTool, setUndoNote, setTrig, show, slide, toScope, toSlide, trigRun, trigView, pres, shownOpen
+    setDrop, setShow, setSkinOpen, setSlideIndex, setStatus, setToast, setTool, setUndoNote, setTrig, show, slide, toScope, toSlide, trigRun, trigView, pres, shownOpen
   } = c
   // ---- editing actions -----------------------------------------------------
 
@@ -520,7 +522,12 @@ export function useEditActions(c: FileCtx) {
     playTrigger: (id) => playTriggerNow(id),
     kind: kindOf,
     update: (targets, patch, key, label) => {
-      if (targets.length > 0) execute('objects.update', { ...scope, ids: targets.map((c) => c.id), patch }, label ? { key, label } : { key })
+      if (targets.length === 0) return
+      const r = execute('objects.update', { ...scope, ids: targets.map((c) => c.id), patch }, label ? { key, label } : { key })
+      // X1: back to "All at once", the empty clicks the list used are gone in the same step; say so.
+      const now = r.ok && patch.some((p) => p.path === 'props.reveal') ? r.deck.slides.find((s) => s.id === realSlide.id) : undefined
+      const n = now ? emptyClicksRemoved(realSlide, now) : 0
+      if (n > 0) setStatus({ kind: 'info', text: `Removed ${n === 1 ? '1 empty click' : `${n} empty clicks`} the list used.` })
     },
     replace: (changed, key) => changeItems(changed, key),
     execute,
@@ -539,7 +546,12 @@ export function useEditActions(c: FileCtx) {
     },
     media: mediaActions,
     pickImage: pickBackgroundImage,
-    focusToken
+    focusToken,
+    // Spec A4b "Change objects…": the drop card again, as a draft of the use, until its Apply.
+    editUse: (useId) => {
+      const u = usesOf(realSlide).find((x) => x.id === useId)
+      if (u) setDrop(editDraft(realSlide, u, selectedIds[0] ?? null))
+    }
   }
 
   /** Insert > Shape or Line: the next drag on the slide draws it. */

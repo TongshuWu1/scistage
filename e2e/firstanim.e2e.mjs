@@ -38,6 +38,16 @@ const deck = {
         { id: 'list', name: 'List', type: 'text', layout: { x: 200, y: 300, w: 900, h: 400 }, props: { reveal: 'paragraphs', content: [p('One'), p('Two'), p('Three')] } }
       ],
       beats: [{ id: 'k1', items: [{ id: 'list-in', target: 'list', clip: 'appear', at: 0 }] }]
+    },
+    {
+      id: 's3',
+      components: [
+        { id: 'g', name: 'Group', type: 'group', layout: { x: 200, y: 200, w: 1000, h: 500 }, children: [
+          { id: 'gl', name: 'Grouped list', type: 'text', layout: { x: 0, y: 0, w: 1000, h: 300 }, props: { content: [p('One'), p('Two')] } },
+          { id: 'gs', name: 'Grouped box', type: 'shape', layout: { x: 0, y: 350, w: 300, h: 150 }, props: { fill: '#336699' } }
+        ] }
+      ],
+      beats: []
     }
   ]
 }
@@ -115,6 +125,26 @@ t.ok('Appears offers "On a new click (5)"', opts2.includes('On click 4') && opts
 await add()
 t.ok('the heading selected: it appears on click 5', await until(async () => { const sl = slide(1); return sl.beats.length === 5 && sl.beats[4].items.map((i) => i.target).join() === 'head' }))
 t.match('and the status line says click 5', await s.status(), /Heading appears on click 5\./)
+
+// X1: the list back to All at once: the empty clicks 2 and 3 its bullets used go in one step; the click added by
+// hand (4) stays; the heading moves up to click 3.
+await win.getByRole('tab', { name: 'Objects' }).click()
+await win.locator('.object-row', { hasText: 'List' }).click()
+await win.getByRole('tab', { name: 'Animation', exact: true }).click()
+await win.getByRole('radio', { name: 'All at once' }).click()
+await win.getByRole('tab', { name: 'Slides' }).click()
+t.ok('All at once: the empty clicks of the list go, the heading is on click 3', await until(() => { const sl = slide(1); return sl.beats.length === 3 && sl.beats[2].items.map((i) => i.target).join() === 'head' && sl.beats[1].items.length === 0 }))
+t.match('the status line says so', await s.status(), /Removed 2 empty clicks the list used\./)
+await win.keyboard.press('Control+z')
+t.ok('one undo brings the list and its clicks back', await until(() => { const sl = slide(1); return sl.beats.length === 5 && sl.components.find((c) => c.id === 'list').props.reveal === 'paragraphs' }))
+
+// R2: inside a group a text box with two paragraphs is told how to show them one by one.
+await win.getByRole('tab', { name: 'Slides' }).click()
+await win.locator('.thumb').nth(2).click()
+await at(400, 300)
+await win.mouse.dblclick(st.x + 400 * k, st.y + 300 * k)
+await win.getByRole('tab', { name: 'Animation', exact: true }).click()
+t.match('inside a group: the hint says to ungroup for one by one', await win.locator('.prop-hint', { hasText: 'A group is animated as one' }).innerText(), /To show its paragraphs one by one, ungroup it first\./)
 
 t.equal('no errors', s.errors, [])
 await s.close()

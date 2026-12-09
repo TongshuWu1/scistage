@@ -83,6 +83,8 @@ export interface PropsCtx {
   pickImage(): Promise<string | null>
   /** Changes when the user double-clicks an equation, to move the keyboard to the LaTeX box. */
   focusToken: number
+  /** Open the drop card on a module's use of this slide ("Change objects…", spec A4b). */
+  editUse?: (useId: string) => void
 }
 
 interface RowBase {

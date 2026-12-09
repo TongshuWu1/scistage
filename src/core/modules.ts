@@ -481,3 +481,36 @@ export function blocksOf(deck: Pick<Deck, 'clips' | 'moduleDefs'>): { effects: u
   })
   return { effects, modules }
 }
+
+/**
+ * For the drop card (spec A4b): what a use's `$others` part would animate, and why every other object of the slide is
+ * left out. `dims` are the objects it would take ticked or not (an object ticked out goes to the use's `except`);
+ * `leftOut` names the rest of the slide's objects that are in no slot, each with the reason in plain words.
+ * Empty for a module without a `$others` part.
+ */
+export function othersReport(slide: Slide, use: ModuleUse, lib: ModuleLib): { dims: string[]; leftOut: { id: string; why: string }[] } {
+  const def = moduleDef(use.module, lib)
+  if (!def) return { dims: [], leftOut: [] }
+  const parts = def.parts.map((p, i) => (p.slot === OTHERS ? i : -1)).filter((i) => i >= 0)
+  if (parts.length === 0) return { dims: [], leftOut: [] }
+  const open: ModuleUse = { ...use, except: [] }
+  const candidates = othersOf(slide, open, lib)
+  // What the expansion keeps: an object a hand animation already drives on this click is left out (the hand item wins).
+  const kept = new Set(expandUse(def, open, slide, lib).filter((i) => parts.some((p) => i.id.startsWith(`${use.id}-${p}-`))).map((i) => i.target))
+  const dims = candidates.filter((id) => kept.has(id))
+  const inSlots = new Set(Object.values(use.slots).flat())
+  const click = clickOfUse(slide, use) ?? 0
+  const canvas = lib.canvas ?? { width: 1920, height: 1080 }
+  const why = (c: Component): string => {
+    if (c.type === 'text' && c.role === 'title') return "the slide's title"
+    if (c.locked) return 'locked'
+    if (drawnByPage(c)) return 'drawn by its imported page'
+    if (coversSlide(c, canvas)) return 'covers the slide'
+    if (!isVisibleAt(slide, c.id, click) && leavesOn(slide, c.id) !== click) return 'not on the slide on this click'
+    if (click > 0 && appearsOn(slide, c.id) === click) return 'comes in on this click'
+    if (click > 0 && leavesOn(slide, c.id) === click) return 'leaves on this click'
+    return 'animated by hand on this click'
+  }
+  const leftOut = slide.components.filter((c) => !inSlots.has(c.id) && !dims.includes(c.id)).map((c) => ({ id: c.id, why: why(c) }))
+  return { dims, leftOut }
+}
