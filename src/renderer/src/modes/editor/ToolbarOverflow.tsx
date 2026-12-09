@@ -55,11 +55,16 @@ export function ToolbarOverflow({ tools, order, onMore, onMoved }: { tools: Tool
     if (bar.current) w.observe(bar.current)
     return () => w.disconnect()
   }, [])
-  // When the tools or what is drawn change: measure again, and watch the tools now in the bar.
+  // When the tools or what is drawn change: measure again, and watch only the bar and the tools drawn now, so moved
+  // and unmounted tools are let go (the observer would otherwise keep them alive).
   const keys = tools.map((t) => t.key).join()
   useLayoutEffect(() => {
     fitNow.current()
-    for (const item of bar.current?.querySelectorAll<HTMLElement>(':scope > [data-tool]') ?? []) watch.current?.observe(item)
+    const w = watch.current
+    if (!w || !bar.current) return
+    w.disconnect()
+    w.observe(bar.current)
+    for (const item of bar.current.querySelectorAll<HTMLElement>(':scope > [data-tool]')) w.observe(item)
   }, [keys, moved.join()]) // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => onMoved(moved), [moved.join()]) // eslint-disable-line react-hooks/exhaustive-deps
   const gone = new Set(moved)
