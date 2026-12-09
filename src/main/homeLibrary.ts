@@ -26,6 +26,9 @@ import {
   type RecentEntry
 } from '../core/library'
 
+/** What the system calls its bin, for messages. */
+const BIN = process.platform === 'win32' ? 'Recycle Bin' : 'Trash'
+
 const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
 const isDeckFile = (name: string): boolean => extname(name).toLowerCase() === DECK_EXT
 const exists = (path: string): Promise<boolean> => fs.access(path).then(() => true, () => false)
@@ -212,7 +215,7 @@ export function setupHomeLibrary(ctx: LibraryContext): void {
         await ctx.setRecent((await ctx.loadRecent()).filter((r) => !isInside(dir, r.path, sep)))
         return { ok: true }
       } catch (err) {
-        return fail('Could not move the folder to the Recycle Bin', err)
+        return fail(`Could not move the folder to the ${BIN}`, err)
       }
     },
 
@@ -311,7 +314,7 @@ export function setupHomeLibrary(ctx: LibraryContext): void {
         await ctx.setRecent(removeRecent(await ctx.loadRecent(), file))
         return { ok: true }
       } catch (err) {
-        return fail('Could not move the presentation to the Recycle Bin', err)
+        return fail(`Could not move the presentation to the ${BIN}`, err)
       }
     },
 

@@ -80,13 +80,20 @@ export function trayToast(count: number, client: string): string {
 /** R10: the one-time Windows notification at the first hide. */
 export const FIRST_HIDE_NOTICE = 'SciStage is still running so Claude can keep working. Click the tray icon to open it, right-click to quit.'
 
-/** "Keep SciStage in the tray when I close the window": on unless it was switched off. */
-export function keepInTraySetting(text: string | null): boolean {
+/**
+ * Without a stored choice: on, except on Linux, where many desktops (GNOME without the AppIndicator extension)
+ * show no tray icons, so a hidden window would have no way back.
+ */
+export const keepInTrayDefault = (platform: string): boolean => platform !== 'linux'
+
+/** "Keep SciStage in the tray when I close the window": the stored choice, else the platform's default. */
+export function keepInTraySetting(text: string | null, platform: string): boolean {
   try {
     const raw: unknown = text ? JSON.parse(text) : null
-    return !(raw && typeof raw === 'object' && (raw as Record<string, unknown>)['keepInTray'] === false)
+    const v = raw && typeof raw === 'object' ? (raw as Record<string, unknown>)['keepInTray'] : undefined
+    return typeof v === 'boolean' ? v : keepInTrayDefault(platform)
   } catch {
-    return true
+    return keepInTrayDefault(platform)
   }
 }
 

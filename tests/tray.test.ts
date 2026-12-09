@@ -23,12 +23,19 @@ describe('what X does (R2, R6, R7)', () => {
 })
 
 describe('the setting', () => {
-  it('keepInTray is on by default and off only when switched off', () => {
-    expect(keepInTraySetting(null)).toBe(true)
-    expect(keepInTraySetting('{not json')).toBe(true)
-    expect(keepInTraySetting('{"aiAccess":true}')).toBe(true)
-    expect(keepInTraySetting('{"keepInTray":true}')).toBe(true)
-    expect(keepInTraySetting('{"keepInTray":false}')).toBe(false)
+  it('keepInTray is on by default on Windows and off only when switched off', () => {
+    expect(keepInTraySetting(null, 'win32')).toBe(true)
+    expect(keepInTraySetting('{not json', 'win32')).toBe(true)
+    expect(keepInTraySetting('{"aiAccess":true}', 'win32')).toBe(true)
+    expect(keepInTraySetting('{"keepInTray":true}', 'win32')).toBe(true)
+    expect(keepInTraySetting('{"keepInTray":false}', 'win32')).toBe(false)
+  })
+  it('keepInTray is off by default on Linux (many desktops show no tray), but a stored choice wins', () => {
+    expect(keepInTraySetting(null, 'linux')).toBe(false)
+    expect(keepInTraySetting('{not json', 'linux')).toBe(false)
+    expect(keepInTraySetting('{"aiAccess":true}', 'linux')).toBe(false)
+    expect(keepInTraySetting('{"keepInTray":true}', 'linux')).toBe(true)
+    expect(keepInTraySetting('{"keepInTray":false}', 'linux')).toBe(false)
   })
   it('the first-hide notice is remembered (R10)', () => {
     expect(trayNoticeShownSetting(null)).toBe(false)

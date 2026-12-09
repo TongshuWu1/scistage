@@ -1,8 +1,9 @@
-name: Release Windows installer
+name: Release installers
 # Publishes automatically: every push to main is checked, and if the "version"
 # in package.json has no GitHub Release yet, this builds the setup wizard (.exe),
 # a portable .zip and latest.yml (which installed apps read to find updates) and
-# publishes them as release v<version>.
+# publishes them as release v<version>. Then the Linux job adds an AppImage, a .deb
+# and latest-linux.yml (the Linux apps' update file) to the same release.
 #
 # So to ship an update: bump "version" in package.json and push to main.
 # It can also be started by hand from the Actions tab (Run workflow).
@@ -88,5 +89,23 @@ jobs:
             exit 1
           fi
       - run: npm run release:win
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Runs after the Windows job, so the release already exists and electron-builder only adds files to it
+  # (it uploads to a published release for two hours after publishing). It builds the commit the Windows job tagged.
+  linux:
+    needs: [check, windows]
+    if: needs.check.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run release:linux
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

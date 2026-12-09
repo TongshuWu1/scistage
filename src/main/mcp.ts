@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, ipcMain, nativeImage, shell } from 'electron'
 import log from 'electron-log/main'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, readdirSync, statSync, promises as fs } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, promises as fs } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
 import { userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -675,10 +675,31 @@ export function setupMcp(o: {
   const bridgeFile = (): string => (app.isPackaged ? join(process.resourcesPath, 'mcp', 'scistage-mcp.js') : join(app.getAppPath(), 'resources', 'mcp', 'scistage-mcp.js'))
   const bundleFile = (): string => join(bridgeFile(), '..', 'scistage.mcpb')
   /**
+   * The program and bridge file an AI app starts. A Linux AppImage runs from a folder mounted under /tmp that is
+   * gone once SciStage quits (and named anew at each start), so there the AI app starts the .AppImage file itself
+   * and a copy of the bridge kept in the data folder, refreshed at each call so an updated AppImage brings its own.
+   */
+  const launch = (): { exe: string; bridge: string } => {
+    const appImage = process.platform === 'linux' && app.isPackaged ? process.env['APPIMAGE'] : undefined
+    if (!appImage) return { exe: process.execPath, bridge: bridgeFile() }
+    const copy = join(dir, 'scistage-mcp.js')
+    try {
+      mkdirSync(dir, { recursive: true })
+      copyFileSync(bridgeFile(), copy)
+      return { exe: appImage, bridge: copy }
+    } catch (err) {
+      log.warn(`Could not copy the AI bridge out of the AppImage: ${(err as Error).message}`)
+      return { exe: appImage, bridge: bridgeFile() }
+    }
+  }
+  /**
    * Claude Code starts the bridge with SciStage's own program acting as Node (ELECTRON_RUN_AS_NODE), so the user
    * needs nothing else installed. --scope user makes it available in every folder, not only the current one.
    */
-  const claudeCode = (): string => `claude mcp add --scope user scistage -e ELECTRON_RUN_AS_NODE=1 -- "${process.execPath}" "${bridgeFile()}"`
+  const claudeCode = (): string => {
+    const { exe, bridge } = launch()
+    return `claude mcp add --scope user scistage -e ELECTRON_RUN_AS_NODE=1 -- "${exe}" "${bridge}"`
+  }
 
   ipcMain.handle('mcp:info', (): McpInfo => ({ ...state(), claudeCode: claudeCode(), bundle: existsSync(bundleFile()) }))
   ipcMain.handle('mcp:setEnabled', async (_e, on: unknown) => {
@@ -778,7 +799,8 @@ export function setupMcp(o: {
       log.info('Claude Desktop: the SciStage extension is installed, so no settings entry is added')
       return { ok: false, error: 'extension' }
     }
-    const r = await addToConfigs(found.targets, serverEntry(process.execPath, bridgeFile()), realFiles)
+    const run = launch()
+    const r = await addToConfigs(found.targets, serverEntry(run.exe, run.bridge), realFiles)
     for (const w of r.written) log.info(`Claude Desktop: added SciStage to ${w} (checked: the entry is there)`)
     if (!r.ok) log.warn(`Claude Desktop: did not change ${r.path}: ${r.error === 'invalid' ? 'it is not valid JSON, so SciStage left it alone' : r.message}`)
     // Claude Desktop seen using a folder whose file wasn't written: say so now rather than after a two-minute wait.

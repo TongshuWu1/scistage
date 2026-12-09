@@ -81,7 +81,7 @@ await win.locator('.home-card[data-name="Lecture one"]').click({ button: 'right'
 const copy = join(library, 'Teaching', 'Lecture one copy')
 t.ok('duplicate: next to the original', await until(() => existsSync(join(copy, 'Lecture one copy.scistage'))))
 t.ok('duplicate: no version history, no session mark', !existsSync(join(copy, '.scistage', 'versions')) && !existsSync(join(copy, '.scistage', 'session.lock')))
-await win.locator('.home-card[data-name="Lecture one"]').click({ button: 'right' }); await menuClick('Show in Explorer')
+await win.locator('.home-card[data-name="Lecture one"]').click({ button: 'right' }); await menuClick(process.platform === 'win32' ? 'Show in Explorer' : 'Show in folder')
 t.ok('show in Explorer: the file', await until(async () => (await s.app.evaluate(() => globalThis.__shown)).join() === one))
 
 // ---------- the folder view
@@ -120,8 +120,8 @@ const focused = await win.evaluate(() => document.activeElement?.dataset.name)
 t.ok('arrow keys move between cards', focused && focused !== 'Lecture one copy', String(focused))
 await win.locator('.home-card[data-name="Example presentation"]').focus(); await win.keyboard.press('Delete')
 t.ok('Delete: moved to the Recycle Bin, not deleted', await until(() => existsSync(join(bin, 'Example presentation', 'Example presentation.scistage')) && !existsSync(join(library, 'Example presentation'))))
-t.ok('Delete: gone from the list, and a message says where it went', await until(async () => !(await cards()).includes('Example presentation') && /Recycle Bin/.test(await win.locator('.ui-toast').innerText())))
-await win.locator('[data-folder="Courses"]').click({ button: 'right' }); await menuClick('Move to Recycle Bin')
+t.ok('Delete: gone from the list, and a message says where it went', await until(async () => !(await cards()).includes('Example presentation') && (process.platform === 'win32' ? /Recycle Bin/ : /Trash/).test(await win.locator('.ui-toast').innerText())))
+await win.locator('[data-folder="Courses"]').click({ button: 'right' }); await menuClick(process.platform === 'win32' ? 'Move to Recycle Bin' : 'Move to Trash')
 t.ok('folder to the Recycle Bin, with what is in it', await until(() => existsSync(join(bin, 'Courses', '2026')) && !existsSync(join(library, 'Courses'))))
 t.ok('its presentations leave Recent', await until(async () => (await cards()).join() === 'Lecture one'))
 

@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "private": true,
   "main": "./out/main/index.js",
+  "desktopName": "scistage.desktop",
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build && vite build -c vite.player.config.ts && vite build -c vite.playerdoc.config.ts && node scripts/player-resources.mjs && vite build -c vite.mcp.config.ts && node scripts/mcp-bundle.mjs",
@@ -17,7 +18,9 @@
     "e2e:smoke": "node e2e/run.mjs launch.e2e look.e2e skin.e2e library.e2e docexport.e2e htmlmotion.e2e showpage.e2e codeplayer.e2e polish.e2e htmlImport.e2e htmldeck.e2e print.e2e export.e2e triggers.e2e",
     "e2e:decks": "node e2e/run.mjs --decks",
     "e2e:strict": "node scripts/e2e-strict.mjs",
-    "check:colors": "node scripts/check-no-hex.mjs"
+    "check:colors": "node scripts/check-no-hex.mjs",
+    "dist:linux": "npm run build && electron-builder --linux --x64 --publish never",
+    "release:linux": "npm run build && electron-builder --linux --x64 --publish always"
   },
   "build": {
     "appId": "io.github.tongshuwu1.scistage",
@@ -49,18 +52,19 @@
       "output": "dist",
       "buildResources": "build"
     },
-    "artifactName": "SciStage-${version}-win-${arch}.${ext}",
     "fileAssociations": [
       {
         "ext": "scistage",
         "name": "SciStage presentation",
         "description": "SciStage presentation",
         "role": "Editor",
-        "icon": "build/file-icon.ico"
+        "icon": "build/file-icon.ico",
+        "mimeType": "application/x-scistage"
       }
     ],
     "win": {
       "icon": "build/icon.ico",
+      "artifactName": "SciStage-${version}-win-${arch}.${ext}",
       "target": [
         {
           "target": "nsis",
@@ -87,9 +91,26 @@
     },
     "linux": {
       "target": [
-        "dir"
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "category": "Office",
+      "synopsis": "Interactive scientific presentations",
+      "maintainer": "Tongshu Wu <98539886+TongshuWu1@users.noreply.github.com>",
+      "executableName": "scistage",
+      "artifactName": "SciStage-${version}-linux-${arch}.${ext}",
+      "syncDesktopName": true
     },
     "publish": [
       {
