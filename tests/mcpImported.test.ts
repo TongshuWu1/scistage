@@ -35,7 +35,7 @@ describe('animation modules only with the module library on (spec A4b, MODULES_O
   })
   it('the commands are modules.*', () => {
     const only = COMMAND_IDS.filter(moduleCommand)
-    expect(only).toEqual(['modules.apply', 'modules.setKnobs', 'modules.setSlots', 'modules.fromItems', 'modules.remove', 'modules.move', 'modules.unlink', 'modules.define', 'modules.updateDef', 'modules.deleteDef', 'modules.copyDef'])
+    expect(only).toEqual(['modules.apply', 'modules.setKnobs', 'modules.setSlots', 'modules.separatePart', 'modules.fromItems', 'modules.remove', 'modules.move', 'modules.unlink', 'modules.define', 'modules.updateDef', 'modules.deleteDef', 'modules.copyDef'])
     expect(COMMAND_IDS.filter((id) => id.includes('module') && !moduleCommand(id))).toEqual([])
   })
 })

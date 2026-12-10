@@ -142,3 +142,30 @@ describe('modules.fromItems', () => {
     expect(error(r.deck, 'modules.fromItems', { slideId: 's', itemIds: many.map((_, i) => `m${i}`) })).toBe('A module has room for 8 objects. These animations use 11.')
   })
 })
+
+describe('modules.separatePart (Make my own, inside a module)', () => {
+  it('copies the clip of one effect and points only that effect at the copy; every use plays it', () => {
+    const made = run(clicks(), 'modules.fromItems', { slideId: 's', itemIds: ['i1', 'i3', 'i4'] })
+    const id = made.result.moduleId as string
+    const before = made.deck
+    const { deck, result } = run(before, 'modules.separatePart', { id, part: 1 })
+    const def = deck.moduleDefs!.find((m) => m.id === id)!
+    expect(def.parts.map((p) => p.clip)).toEqual(['fade-in', result.clipId, 'change'])
+    expect(deck.clips.map((c) => [c.id, c.from])).toEqual([[result.clipId, 'pulse']])
+    // The copy plays as the built-in did, on the slide that uses the module.
+    expect(looks(slideOf(deck))).toEqual(looks(slideOf(before)))
+    expect(slideOf(deck).beats[0]!.items.filter((i) => i.use).map((i) => i.clip)).toEqual(['fade-in', result.clipId, 'change'])
+  })
+  it('gives a plain Change one lane per value it sets, from before to after', () => {
+    const made = run(clicks(), 'modules.fromItems', { slideId: 's', itemIds: ['i4'] })
+    const id = made.result.moduleId as string
+    const { deck, result } = run(made.deck, 'modules.separatePart', { id, part: 0 })
+    expect(deck.clips.find((c) => c.id === result.clipId)!.tracks).toEqual([{ prop: 'x', keys: [{ t: 0, v: '$from' }, { t: 1, v: '$to' }] }])
+    expect(looks(slideOf(deck))).toEqual(looks(slideOf(made.deck)))
+  })
+  it('refuses a built-in module and an effect that does not exist', () => {
+    const made = run(clicks(), 'modules.fromItems', { slideId: 's', itemIds: ['i1'] })
+    expect(error(made.deck, 'modules.separatePart', { id: 'reveal', part: 0 })).toContain('Reveal is built in and cannot be changed.')
+    expect(error(made.deck, 'modules.separatePart', { id: made.result.moduleId, part: 3 })).toBe('"New module" has no effect 3: its effects are numbered from 0 to 0.')
+  })
+})

@@ -278,6 +278,8 @@ function plainDefIssue(issue: { code: string; path: PropertyKey[]; maximum?: unk
   if (issue.path.length === 1 && top === 'parts' && issue.code === 'too_small') return 'A module needs at least one effect.'
   return null
 }
+/** The lane that shapes each value a change can set (motion.ts ANIMATABLE, all but a line's points). */
+const SET_LANES: Record<string, TrackProp> = { 'layout.x': 'x', 'layout.y': 'y', 'layout.w': 'w', 'layout.h': 'h', rotation: 'rotate', 'props.opacity': 'opacity', 'props.fill': 'fill', 'props.stroke.color': 'stroke', 'props.color': 'color' }
 /** A module of the deck's own, checked against the format and spec A4 2.1. */
 function checkedDef(deck: Deck, raw: unknown, except: string | null): ModuleDef {
   if (typeof (raw as { name?: unknown }).name === 'string' && (raw as { name: string }).name.trim() === '') fail('A module needs a name.')
@@ -1018,6 +1020,24 @@ export const commands = {
       const inSlots = new Set(Object.values(slots).flat())
       const except = p.except !== undefined ? checkedExcept(slide, slots, p.except) : use.except?.filter((o) => !inSlots.has(o))
       return { deck: onSlide(deck, p.slideId, (s) => withUse(s, withExcept({ ...use, slots }, except))), result: null }
+    }
+  }),
+
+  'modules.separatePart': define({
+    title: 'Make own clip for module effect',
+    params: z.object({ id: id.describe('The id of one of the presentation\'s own modules (m-…).'), part: z.number().int().min(0).describe('The effect: its index in the module\'s parts, from 0.') }).describe('Gives one effect of a module a clip of its own: a copy of the clip it plays (of a built-in one too), so its keys can be changed (clips.setKey). Other effects and animations keep the clip they had. Every use of the module plays the copy.'),
+    run(deck, p) {
+      const old = (deck.moduleDefs ?? []).find((m) => m.id === p.id) ?? fail(readOnly(deck, p.id))
+      const part = old.parts[p.part] ?? fail(`"${old.name}" has no effect ${p.part}: its effects are numbered from 0 to ${old.parts.length - 1}.`)
+      const from = clipDef(part.clip, deck) ?? fail(`There is no clip called "${part.clip}".`)
+      let clip = newClip(deck, from, from.kind, undefined)
+      // A plain Change has no lanes of its own. Its copy gets one for each value the effect sets, from before to after.
+      if (clip.tracks === 'auto') {
+        const lanes = Object.keys(part.set ?? {}).map((path) => SET_LANES[path] ?? fail(`This effect changes ${path === 'props.points' ? "a line's ends" : path}, which only a plain Change can do. It keeps its clip.`))
+        clip = { ...clip, tracks: [...new Set(lanes)].map((prop) => ({ prop, keys: [{ t: 0, v: '$from' as const }, { t: 1, v: '$to' as const }] })) }
+      }
+      const def = checkedDef({ ...deck, clips: [...deck.clips, clip] }, { ...old, parts: old.parts.map((x, i) => (i === p.part ? { ...x, clip: clip.id } : x)) }, old.id)
+      return { deck: { ...deck, clips: [...deck.clips, clip], moduleDefs: (deck.moduleDefs ?? []).map((m) => (m.id === old.id ? def : m)) }, result: { clipId: clip.id } }
     }
   }),
 
