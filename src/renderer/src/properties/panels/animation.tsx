@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, GripVertical, Play, Plus, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, GripVertical, Play, Plus, Shapes, Trash2 } from 'lucide-react'
 import { MODULES_ON } from '../../features'
 import { CLIPS, clipDef, paramOf, type ClipDef, type ClipKind, type EaseId, type MotionLib } from '@core/clips'
 import { appearsOn, clickCount, clipLabel, delayFor, drawnByPage, findObject, isVisibleAt, itemLength, leavesOn, startsOf } from '@core/motion'
@@ -7,6 +7,7 @@ import type { ClickTrigger, ClipUse, Component, OpenTrigger } from '@core/schema
 import { usesOfEase } from '@core/clipEdit'
 import { toPlain } from '@core/richtext'
 import { clickTrigger, openTrigger } from '@core/triggers'
+import { madeBy } from '@core/modules'
 import { Icon, Tooltip } from '../../ui'
 import { ParagraphsAppear } from './text'
 import type { PanelDef, PropsCtx } from '../types'
@@ -77,6 +78,32 @@ function Knobs({ ctx, item, prefix = '', of = '', onPatch = (i, patch, field) =>
   )
 }
 
+/**
+ * The entrance (or exit) of an object that a module makes, in a click or a trigger: the module, and the line that
+ * says when and how, in the same words as the use ("On click 1 with Fade in, 0.5 s"; "When Card is clicked, with
+ * Wipe in, 0.4 s"). Edit shows it read only (design, Dec 10): nothing is offered that would be refused.
+ */
+function madeMotion(ctx: PropsCtx, id: string, kind: 'enter' | 'exit'): { name: string; words: string } | null {
+  const isKind = (i: ClipUse): boolean => i.target === id && i.use !== undefined && clipDef(i.clip, ctx.deck)?.kind === kind
+  const how = (i: ClipUse): string => `with ${clipName(i, ctx.deck)}${itemLength(i, ctx.deck) > 0 ? `, ${secs(itemLength(i, ctx.deck))}` : ''}`
+  for (const [n, b] of ctx.slide.beats.entries()) {
+    const i = b.items.find(isKind)
+    const m = i && madeBy(ctx.slide, i, ctx.deck)
+    if (i && m) return { name: m.name, words: `On click ${n + 1} ${how(i)}` }
+  }
+  for (const t of ctx.slide.triggers ?? []) {
+    const i = t.items.find(isKind)
+    const m = i && madeBy(ctx.slide, i, ctx.deck)
+    if (i && m) return { name: m.name, words: `${'open' in t.on ? 'When the slide opens' : `When ${nameOf(ctx, t.on.click)} is clicked`}, ${how(i)}` }
+  }
+  return null
+}
+/** "Set by the module Reveal." for one module, "Set by modules: Reveal, Focus." for several. */
+const setByWords = (names: string[]): string => {
+  const all = [...new Set(names)]
+  return all.length === 1 ? `Set by the module ${all[0]}.` : `Set by modules: ${all.join(', ')}.`
+}
+
 /** When the selected objects appear and leave, how, and what they do on the selected click. */
 export const objectMotionPanel: PanelDef = {
   id: 'animation.object',
@@ -131,18 +158,33 @@ export const objectMotionPanel: PanelDef = {
       })
     }
     const emphasis = here.length > 0 && same(here.map((h) => h?.clip ?? 'none')) ? (here[0]?.clip ?? 'none') : null
+    // An emphasis a module plays on this click (Focus's pulse, say) is the module's.
+    const hereBy = here.flatMap((h) => { const m = h ? madeBy(ctx.slide, h, ctx.deck) : null; return m ? [m.name] : [] })
     const firstLeave = Math.max(...on) + 1
+    // Entrances and exits a module makes: read only, with the module named (design, Dec 10).
+    const madeIn = ids.map((id) => madeMotion(ctx, id, 'enter'))
+    const madeOut = ids.map((id) => madeMotion(ctx, id, 'exit'))
+    const inBy = madeIn.flatMap((m) => (m ? [m.name] : []))
+    const outBy = madeOut.flatMap((m) => (m ? [m.name] : []))
     return (
       <>
-        <Row label="Appears" keywords="appear on click step animation build enter">
-          <SelectField
-            label="Appears"
-            value={same(on) ? String(on[0]) : null}
-            options={[{ value: '0', label: 'With the slide' }, ...clicks.map((n) => ({ value: String(n), label: clickWords(n, count) }))]}
-            onChange={(v) => ctx.execute('motion.appearOn', { slideId, ids, click: Number(v) })}
-          />
-        </Row>
-        {enter && (
+        {one && madeIn[0] ? (
+          <Row label="Appears" keywords="appear on click step animation build enter module">
+            <span className="prop-readonly" data-made="enter">{madeIn[0].words}</span>
+          </Row>
+        ) : (
+          <Row label="Appears" keywords="appear on click step animation build enter">
+            <SelectField
+              label="Appears"
+              value={same(on) ? String(on[0]) : null}
+              options={[{ value: '0', label: 'With the slide' }, ...clicks.map((n) => ({ value: String(n), label: clickWords(n, count) }))]}
+              disabled={inBy.length > 0}
+              onChange={(v) => ctx.execute('motion.appearOn', { slideId, ids, click: Number(v) })}
+            />
+          </Row>
+        )}
+        {inBy.length > 0 && <Hint>{setByWords(inBy)}</Hint>}
+        {enter && !enter.use && (
           <>
             <Row label="With" keywords="effect enter animation fade fly zoom wipe draw how it appears">
               <SelectField label="Appears with" value={enter.clip} options={effectsOf('enter', ctx.deck)} onChange={(v) => setClip(ctx, enter, v)} />
@@ -152,15 +194,23 @@ export const objectMotionPanel: PanelDef = {
         )}
         {/* Text boxes: whether the paragraphs come in together or one per click, the same control as in the Text tab. */}
         {!imported && ctx.items.every((c) => c.type === 'text') && <ParagraphsAppear ctx={ctx} boxes={ctx.items.filter((c): c is Extract<Component, { type: 'text' }> => c.type === 'text')} />}
-        <Row label="Leaves" keywords="exit disappear leave on click animation">
-          <SelectField
-            label="Leaves"
-            value={same(off) ? String(off[0] ?? 'never') : null}
-            options={[{ value: 'never', label: 'Never' }, ...clicks.filter((n) => n >= firstLeave).map((n) => ({ value: String(n), label: clickWords(n, count) }))]}
-            onChange={(v) => ctx.execute('motion.leaveOn', { slideId, ids, click: v === 'never' ? null : Number(v) })}
-          />
-        </Row>
-        {exit && (
+        {one && madeOut[0] ? (
+          <Row label="Leaves" keywords="exit disappear leave on click animation module">
+            <span className="prop-readonly" data-made="exit">{madeOut[0].words}</span>
+          </Row>
+        ) : (
+          <Row label="Leaves" keywords="exit disappear leave on click animation">
+            <SelectField
+              label="Leaves"
+              value={same(off) ? String(off[0] ?? 'never') : null}
+              options={[{ value: 'never', label: 'Never' }, ...clicks.filter((n) => n >= firstLeave).map((n) => ({ value: String(n), label: clickWords(n, count) }))]}
+              disabled={outBy.length > 0}
+              onChange={(v) => ctx.execute('motion.leaveOn', { slideId, ids, click: v === 'never' ? null : Number(v) })}
+            />
+          </Row>
+        )}
+        {outBy.length > 0 && <Hint>{setByWords(outBy)}</Hint>}
+        {exit && !exit.use && (
           <>
             <Row label="With" keywords="leaves with exit animation fade fly zoom how it leaves effect">
               <SelectField label="Leaves with" value={exit.clip} options={effectsOf('exit', ctx.deck)} onChange={(v) => setClip(ctx, exit, v)} />
@@ -180,8 +230,9 @@ export const objectMotionPanel: PanelDef = {
         ) : (
           <>
             <Row label={`On click ${click}`} keywords="emphasis pulse flash spin shake attention add animation">
-              <SelectField label={`Emphasis on click ${click}`} value={emphasis} options={[{ value: 'none', label: 'Nothing extra' }, ...effectsOf('emphasis', ctx.deck)]} onChange={setEmphasis} />
+              <SelectField label={`Emphasis on click ${click}`} value={emphasis} options={[{ value: 'none', label: 'Nothing extra' }, ...effectsOf('emphasis', ctx.deck)]} disabled={hereBy.length > 0} onChange={setEmphasis} />
             </Row>
+            {hereBy.length > 0 && <Hint>{setByWords(hereBy)}</Hint>}
             {!imported && <Hint>To change it on click {click}, move, resize or recolor it now. It will animate there on this click.</Hint>}
             {imported && !inFlow && <Hint>To change it on click {click}, move or resize it now. It will animate there on this click.</Hint>}
             {imported && <Hint>Color and see-through changes don't animate on imported elements yet.</Hint>}
@@ -527,9 +578,29 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
         const isOpen = open === item.id
         const starts = startsOf(beat, index, ctx.deck)
         const timed = !!def && (def.tracks === 'auto' || def.tracks.length > 0)
+        const made = madeBy(ctx.slide, item, ctx.deck)
         return (
           <div key={item.id} className="ord-item" role="listitem">
-            <div className={'ord' + (selected.has(item.target) ? ' sel' : '') + (drag?.id === item.id ? ' dragging' : '') + (drag && drag.id !== item.id && drag.to === index ? ' drop' : '')} data-item={item.id}>
+            <div
+              className={'ord' + (selected.has(item.target) ? ' sel' : '') + (made ? ' made' : '') + (drag?.id === item.id ? ' dragging' : '') + (drag && drag.id !== item.id && drag.to === index ? ' drop' : '')}
+              data-item={item.id}
+              onKeyDown={(e) => {
+                // Delete or Backspace on the row's own buttons removes this animation, never its object (design, Dec 10).
+                // A module's row is refused in the module's words by the command.
+                if ((e.key !== 'Delete' && e.key !== 'Backspace') || ctx.disabled) return
+                e.preventDefault()
+                e.stopPropagation()
+                if (open === item.id) setOpen(null)
+                ops.remove(item)
+              }}
+            >
+              {made ? (
+                <Tooltip text={`Set by the module ${made.name}`}>
+                  <span className="ord-grip ord-made" aria-label={`Set by the module ${made.name}`}>
+                    <Shapes size={13} aria-hidden="true" />
+                  </span>
+                </Tooltip>
+              ) : (
               <Tooltip text="Drag to change the order. Arrow keys move it too.">
                 <button
                   type="button"
@@ -557,6 +628,7 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
                   <GripVertical size={13} />
                 </button>
               </Tooltip>
+              )}
               <span className="ord-n">{index + 1}</span>
               {/* Only the object's name shortens: the effect and the time are what the row is for. */}
               <button type="button" className="ord-name" title={`${name} · ${clipName(item, ctx.deck)}${timeOf(item, ctx.deck) ? `, ${timeOf(item, ctx.deck)}` : ''}. Click to select ${name}.`} onClick={() => ctx.select([item.target])}>
@@ -574,7 +646,28 @@ function BuildList({ ctx, items, label, ops, changeHint, first = 'On the click' 
                 {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               </button>
             </div>
-            {isOpen && def && (
+            {isOpen && def && made && (
+              <div className="ord-detail">
+                <Row label="Effect" keywords="clip animation kind">
+                  <span className="prop-readonly">{clipName(item, ctx.deck)}</span>
+                </Row>
+                <Row label="Time" keywords="duration timing starts delay">
+                  <span className="prop-readonly">{timeOf(item, ctx.deck) || 'At once'}</span>
+                </Row>
+                <Hint>Set by the module {made.name}.</Hint>
+                <div className="use-actions">
+                  {ctx.studioUse && (
+                    <RowButton title={`Open ${made.name} in the Animation Studio, previewed with this slide's objects`} onClick={() => ctx.studioUse?.(made.use.id)}>
+                      Edit in Studio
+                    </RowButton>
+                  )}
+                  <RowButton title="Keep its animations as plain ones that can be changed one by one. They stop following the module." onClick={() => ctx.execute('modules.unlink', { slideId: ctx.slide.id, use: made.use.id }, { label: `Unlink ${made.name}` })}>
+                    Unlink
+                  </RowButton>
+                </div>
+              </div>
+            )}
+            {isOpen && def && !made && (
               <div className="ord-detail">
                 {item.clip === 'classes' ? (
                   <Hint>The deck's own style changes here, and the deck's transition plays. Imported from the HTML file.</Hint>

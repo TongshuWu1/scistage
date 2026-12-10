@@ -96,6 +96,8 @@ input.props-name { width: 100%; background: var(--bg-sunken); outline: 2px solid
 /* "When clicked" is longer than the label column: two lines rather than cut. */
 .prop-row[data-row="When clicked"] > .prop-label { white-space: normal; line-height: 1.2; }
 .prop-static { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); }
+/* A value shown but not changed here (an animation a module sets): the look of a field, without its border. */
+.prop-readonly { flex: 1; min-width: 0; display: flex; align-items: center; min-height: var(--h-control); padding: 0 var(--sp-2); border-radius: var(--r-sm); background: var(--bg-sunken); font-size: 12px; color: var(--text); }
 .mixed, input.mixed::placeholder { font-style: italic; color: var(--text-muted); }
 
 /* ---- fields: one height, one corner; quiet until touched ---- */
@@ -220,6 +222,8 @@ button.prop-color { padding: 0 var(--sp-2) 0 6px; gap: var(--sp-2); text-align: 
 .ord button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 0; }
 .ord-grip { flex: none; width: 16px; display: flex; align-items: center; justify-content: center; color: var(--text-muted); cursor: grab; touch-action: none; }
 .ord-grip:active { cursor: grabbing; }
+/* A row a module makes (design, Dec 10): the module mark in place of the grip; it is not dragged. */
+.ord-grip.ord-made, .ord-grip.ord-made:active { cursor: default; color: var(--text-muted); }
 .ord-n { flex: none; width: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .ord .ord-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; text-align: left; }
 .ord-name svg { flex: none; color: var(--text-muted); }

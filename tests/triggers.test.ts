@@ -297,7 +297,7 @@ describe('motion clashes (C3.2)', () => {
   it('check_slide reports it as a problem, once per pair; since spec A4 (rule M1) a command can no longer add one', () => {
     const one = deckWith({ beats: [{ id: 'c1', items: [{ ...move('m1', 0, 300), set: { 'layout.x': 300, 'props.opacity': 0.5 } }] }] })
     const second = { target: 'card', clip: 'change', at: 1000, ms: 500, set: { 'layout.x': 600, 'props.opacity': 0.2 } }
-    expect(error(one, 'motion.add', { click: 1, item: second })).toBe('On click 1, "Change" (m1) and "Change" (card-change) would both change the position and opacity of "card". One property has one animation per click or trigger: to change it in several stretches, use one change with keys.')
+    expect(error(one, 'motion.add', { click: 1, item: second })).toBe('On click 1, "Change" (m1) and "Change" (card-change) would both change the position and opacity of Rectangle. One property has one animation per click or trigger: to change it in several stretches, use one change with keys.')
     // A deck that already has such a pair (an older file) opens, and check_slide names it.
     const d = deckWith({ beats: [{ id: 'c1', items: [{ ...move('m1', 0, 300), set: { 'layout.x': 300, 'props.opacity': 0.5 } }, { id: 'm2', ...second }] }] })
     const p = checkSlide(d, slideOf(d)).filter((x) => x.kind === 'motionClash')
