@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Crosshair, Focus, MousePointerClick, Shapes } from 'lucide-react'
 import { moduleDef, OTHERS } from '@core/modules'
+import { targetsOf } from '@core/motion'
 import type { Deck, Slide } from '@core/schema'
 import { Button, Checkbox } from '../ui'
 import { Row } from '../properties/widgets'
 import { nameOf } from './actions'
-import { preview, type DropDraft } from './draft'
+import { besideBox, preview, type DropDraft } from './draft'
 import { KnobRows } from './KnobRows'
 import { isTextField } from '../app/shared'
 
@@ -33,6 +34,7 @@ export function DropCard({ deck, slide, draft, selectedIds, onChange, onApply, o
   const card = useRef<HTMLDivElement>(null)
   const back = useRef<Element | null>(document.activeElement)
   const [at, setAt] = useState<{ left: number; top: number } | null>(null)
+  const placedFor = useRef<string | null>(null)
   const p = useMemo(() => preview(deck, draft), [deck, draft])
   const picking = draft.picking
   const slot = def?.slots.find((s) => s.name === picking)
@@ -46,8 +48,14 @@ export function DropCard({ deck, slide, draft, selectedIds, onChange, onApply, o
     lastSel.current = selectedIds
     const d = latest.current
     if (!d.picking || !slot || selectedIds.length === 0) return
+    // An object inside a group is animated with its group, so it cannot fill a slot by itself (audit, PR 102).
+    const inside = selectedIds.find((id) => !targetsOf(slide).has(id))
+    if (inside) {
+      onChange({ ...d, error: `${nameOf(slide, inside)} is inside a group, and a group is animated as one. Pick the group, or ungroup it first.` })
+      return
+    }
     onChange({ ...d, slots: { ...d.slots, [d.picking]: slot.many ? [...selectedIds] : [selectedIds[0]!] }, picking: slot.many ? d.picking : null, error: null })
-  }, [selectedIds, slot, onChange])
+  }, [selectedIds, slot, slide, onChange])
 
   // While the card is open it owns the keyboard (audit Q1 on PR 102): Delete, Backspace, the arrows, Cut and
   // Duplicate do nothing to the slide; in any text field they keep their own meaning. Esc stops picking
@@ -92,23 +100,25 @@ export function DropCard({ deck, slide, draft, selectedIds, onChange, onApply, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Beside the object, on the side with room; else at the top right of the slide. Kept inside the window.
+  // Beside the object, on the side with room, never over it (design, A4b polish): right, left, below, above,
+  // first within the slide's area, then within the window. Else at the top right of the slide, as before.
   useLayoutEffect(() => {
     const el = card.current
     if (!el) return
     const w = el.offsetWidth
     const h = el.offsetHeight
-    const box = boxOf(draft.anchor) ?? boxOf(draft.slots[def?.slots[0]?.name ?? '']?.[0] ?? null)
+    const own = boxOf(draft.anchor) ?? boxOf(draft.slots[def?.slots[0]?.name ?? '']?.[0] ?? null)
+    // Placed once for where its object is: a click on another object while it is open does not move it.
+    const key = own ? `${Math.round(own.left)},${Math.round(own.top)},${Math.round(own.width)},${Math.round(own.height)},${window.innerWidth},${window.innerHeight}` : 'none'
+    if (placedFor.current === key) return
+    placedFor.current = key
+    const box = own
     const stage = document.querySelector('.canvas-stage')?.getBoundingClientRect()
-    let left: number
-    let top: number
-    if (box) {
-      left = box.right + 16 + w <= window.innerWidth - 8 ? box.right + 16 : box.left - 16 - w
-      top = box.top - 24
-    } else {
-      left = (stage?.right ?? window.innerWidth) - w - 24
-      top = (stage?.top ?? 80) + 24
-    }
+    const area = document.querySelector('main.canvas')?.getBoundingClientRect()
+    const win = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
+    const spot = box ? besideBox(box, w, h, area ? [area, win] : [win]) : null
+    let left = spot?.left ?? (stage?.right ?? window.innerWidth) - w - 24
+    let top = spot?.top ?? (stage?.top ?? 80) + 24
     left = Math.max(8, Math.min(left, window.innerWidth - w - 8))
     top = Math.max(8, Math.min(top, window.innerHeight - h - 8))
     setAt((old) => (old && Math.abs(old.left - left) < 1 && Math.abs(old.top - top) < 1 ? old : { left, top }))

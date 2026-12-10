@@ -158,3 +158,73 @@ export function usesWith(slide: Slide, id: string): ModuleUse[] {
 
 /** The effect clip's definition, for the gallery's tooltips. */
 export const effectDef = (deck: Deck, id: string): ClipDef | null => clipDef(id, deck)
+
+// ---- where the drop card goes ----
+
+export type Bounds = { left: number; top: number; right: number; bottom: number }
+const GAP = 16
+const EDGE = 8
+/**
+ * Where a w x h card goes beside `box`: the first of right, left, below, above that fits inside one of `areas`
+ * (tried in order) without covering the box. Null when none does.
+ */
+export function besideBox(box: Bounds, w: number, h: number, areas: Bounds[]): { left: number; top: number; side: 'right' | 'left' | 'below' | 'above' } | null {
+  for (const a of areas) {
+    const clampTop = (t: number): number => Math.max(a.top + EDGE, Math.min(t, a.bottom - EDGE - h))
+    const clampLeft = (l: number): number => Math.max(a.left + EDGE, Math.min(l, a.right - EDGE - w))
+    const tries = [
+      { side: 'right' as const, left: box.right + GAP, top: clampTop(box.top - 24) },
+      { side: 'left' as const, left: box.left - GAP - w, top: clampTop(box.top - 24) },
+      { side: 'below' as const, left: clampLeft(box.left), top: box.bottom + GAP },
+      { side: 'above' as const, left: clampLeft(box.left), top: box.top - GAP - h }
+    ]
+    for (const t of tries) {
+      const inside = t.left >= a.left + EDGE && t.top >= a.top + EDGE && t.left + w <= a.right - EDGE && t.top + h <= a.bottom - EDGE
+      const covers = t.left < box.right && t.left + w > box.left && t.top < box.bottom && t.top + h > box.top
+      if (inside && !covers) return t
+    }
+  }
+  return null
+}
+
+// ---- the gallery's small drawings ----
+
+/** What a tile draws: the end state, with how it got there hinted. Read from the clip's tracks, so own clips get one too. */
+export type Figure =
+  | { motion: 'appear' | 'fade' | 'zoom' | 'pop' | 'draw' | 'pulse' | 'color' | 'spin' | 'shake'; exit: boolean }
+  | { motion: 'fly' | 'wipe'; exit: boolean; side: 'left' | 'right' | 'top' | 'bottom' }
+
+export function figureOf(def: ClipDef): Figure {
+  const exit = def.kind === 'exit'
+  const choice = (name: string): string | undefined => {
+    const p = def.params.find((x) => x.name === name)
+    return p && typeof p.default === 'string' ? p.default : undefined
+  }
+  const tracks = def.tracks === 'auto' ? [] : def.tracks.filter((t) => !t.when || choice(t.when.param) === t.when.is)
+  const has = (...props: string[]): boolean => tracks.some((t) => props.includes(t.prop))
+  if (has('draw')) return { motion: 'draw', exit }
+  if (has('clip')) {
+    const side = choice('direction')
+    return { motion: 'wipe', exit, side: side === 'right' || side === 'top' || side === 'bottom' ? side : 'left' }
+  }
+  if (has('rotate')) return { motion: 'spin', exit }
+  if (has('fill', 'color', 'stroke')) return { motion: 'color', exit }
+  const moved = tracks.find((t) => t.prop === 'x' || t.prop === 'y')
+  if (moved && def.kind === 'emphasis') return { motion: 'shake', exit }
+  if (moved) {
+    // The key away from the object's own place: the first one coming in, the last one going out.
+    const key = exit ? moved.keys[moved.keys.length - 1] : moved.keys[0]
+    const v = key?.v
+    const times = v && typeof v === 'object' && 'times' in v && typeof v.times === 'number' ? v.times : 1
+    const side = moved.prop === 'x' ? (times < 0 ? 'left' : 'right') : times < 0 ? 'top' : 'bottom'
+    return { motion: 'fly', exit, side }
+  }
+  const scale = tracks.find((t) => t.prop === 'scale' || t.prop === 'w' || t.prop === 'h')
+  if (scale) {
+    if (def.kind === 'emphasis') return { motion: 'pulse', exit }
+    const over = scale.keys.some((k) => (typeof k.v === 'number' && k.v > 1) || (typeof k.v === 'object' && k.v !== null && '$param' in k.v))
+    return { motion: over ? 'pop' : 'zoom', exit }
+  }
+  if (has('opacity')) return { motion: 'fade', exit }
+  return { motion: def.kind === 'emphasis' ? 'pulse' : 'appear', exit }
+}

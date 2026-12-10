@@ -30,7 +30,7 @@ import { flowParentOf } from '../properties/panels/flow'
 import { clearMark, isEmpty } from '@core/richtext'
 import type { FileCtx } from './useFileActions'
 import { showFullscreen, withText } from './shared'
-import { usesOf } from '@core/modules'
+import { removedUses, usesOf } from '@core/modules'
 import { editDraft } from '../studio/draft'
 
 /** Editing actions: slides, pictures and video, arrange, the Properties context, drawing, undo, the show, and clicks and triggers played as previews. */
@@ -356,7 +356,11 @@ export function useEditActions(c: FileCtx) {
     setSelectedIds(selectedIds.filter((id) => !free.some((c) => c.id === id)))
     // One note says both what went and what stayed (the two used to race for the same place).
     const keptText = kept === 0 ? '' : kept === 1 ? ' 1 locked object was kept.' : ` ${kept} locked objects were kept.`
-    if (!opts.quiet) setUndoNote({ text: `Deleted ${free.length === 1 ? nameOf(free[0]!) : `${free.length} objects`}.${keptText}`, deck: r.deck })
+    // Audit Q2 on PR 102: a module use that went with them is named too ("Deleted Card: boat and its Focus.").
+    const uses = removedUses(deck, r.deck).filter((u) => u.slideId === realSlide.id).map((u) => u.name)
+    const own = free.length === 1 ? 'its' : 'their'
+    const usesText = uses.length === 0 ? '' : uses.length <= 2 ? ` and ${own} ${uses.join(' and ')}` : ` and ${own} ${uses.length} animation modules`
+    if (!opts.quiet) setUndoNote({ text: `Deleted ${free.length === 1 ? nameOf(free[0]!) : `${free.length} objects`}${usesText}.${keptText}`, deck: r.deck })
   }
   /**
    * What a copy of these objects is, with their click animations (W12 A2). Objects of the slide itself are taken as
