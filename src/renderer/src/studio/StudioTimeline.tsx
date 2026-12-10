@@ -120,7 +120,7 @@ export function StudioTimeline(props: {
           </button>
         )}
         {own && props.clip && (
-          <button type="button" className="studio-tl-add studio-tl-keys" aria-pressed={openPart !== null} disabled={part === null} title="The keys of the selected effect's clip (Enter)" onClick={() => toggleOpen(part!)}>
+          <button type="button" className="studio-tl-keys" aria-pressed={openPart !== null} disabled={part === null} title="The keys of the selected effect's clip (Enter)" onClick={() => toggleOpen(part!)}>
             Keys
           </button>
         )}
