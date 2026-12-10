@@ -260,6 +260,9 @@ function studioCurves(c: AppCtx): MyCurves {
 }
 
 /** Where a clip plays, in words: "Used 4 times · on slides 3, 5, 9", and the modules that play it. */
+/** How many animations and modules play a clip. */
+const clipPlays = (deck: AppCtx['deck'], clipId: string): number => usesOfClip(deck, clipId).length + (deck.moduleDefs ?? []).filter((m) => m.parts.some((p) => p.clip === clipId)).length
+
 function clipWhere(deck: AppCtx['deck'], clipId: string): string {
   const modules = (deck.moduleDefs ?? []).filter((m) => m.parts.some((p) => p.clip === clipId)).length
   return `${usesInWords(usesOfClip(deck, clipId))}${modules > 0 ? ` · in ${modules} module${modules === 1 ? '' : 's'}` : ''}`
@@ -273,7 +276,7 @@ function clipWhere(deck: AppCtx['deck'], clipId: string): string {
 function clipViewClip(c: AppCtx, st: StudioState): ClipHandlers {
   const { execute, setStatus, setStudio } = c
   const v = st.clip!
-  const plays = (): number => usesOfClip(c.deck, v.id).length + (c.deck.moduleDefs ?? []).filter((m) => m.parts.some((p) => p.clip === v.id)).length
+  const plays = (): number => clipPlays(c.histRef.current.present, v.id)
   return {
     reach: () => {
       const clip = clipDef(v.id, c.deck)
@@ -661,7 +664,13 @@ function StudioDock({ c, st, values, sourceNumber, onShowOthers }: { c: AppCtx; 
             clipId={st.clip.id}
             where={clipWhere(deck, st.clip.id)}
             onRename={(name) => c.execute('clips.update', { clipId: st.clip!.id, patch: { name } }, { key: `clip-name:${st.clip!.id}`, label: 'Rename animation' }).ok}
-            onLength={(ms) => c.execute('clips.update', { clipId: st.clip!.id, patch: { ms } }, { key: `clip-ms:${st.clip!.id}`, label: 'Change animation length' }).ok}
+            onLength={(ms) => {
+              const r = c.execute('clips.update', { clipId: st.clip!.id, patch: { ms } }, { key: `clip-ms:${st.clip!.id}`, label: 'Change animation length' })
+              // Like a key changed in the clip view: when it plays elsewhere too, the status line says where.
+              const name = clipDef(st.clip!.id, r.ok ? r.deck : deck)?.name
+              if (r.ok && name && clipPlays(r.deck, st.clip!.id) > 1) c.setStatus({ kind: 'info', text: `Changed ${name}: ${clipWhere(r.deck, st.clip!.id).toLowerCase()}.` })
+              return r.ok
+            }}
           />
         ) : st.rail === 'effect' && st.part !== null ? (
           <EffectPanel deck={deck} def={def} part={st.part} values={values} onShowOthers={onShowOthers} onEdit={isBuiltIn(def) ? null : c.editModule} />
