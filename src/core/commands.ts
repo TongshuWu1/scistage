@@ -248,6 +248,15 @@ function freeModuleId(deck: Deck, name: string): string {
   return `${base}-${n}`
 }
 /** A module of the deck's own, checked against the format and spec A4 2.1. */
+/**
+ * The presentation's own modules that play a clip, in words, or null. A module may play a clip before any slide
+ * uses the module, so the clip's uses on slides do not show it: deleting the clip, or changing its kind (and with
+ * it its id), would leave the module pointing at nothing.
+ */
+function playedByModules(deck: Deck, clip: { id: string; name: string }): string | null {
+  const names = (deck.moduleDefs ?? []).filter((m) => m.parts.some((part) => part.clip === clip.id)).map((m) => `"${m.name}"`)
+  return names.length === 0 ? null : `"${clip.name}" is played by the module${names.length === 1 ? '' : 's'} ${names.join(', ')}.`
+}
 function checkedDef(deck: Deck, raw: unknown, except: string | null): ModuleDef {
   const r = ModuleDef.safeParse(raw)
   if (!r.success) {
@@ -1154,6 +1163,8 @@ export const commands = {
       if (merged['kind'] !== old.kind) {
         const uses = usesOfClip(deck, old.id)
         if (uses.length > 0) fail(`"${old.name}" is in use (${usesInWords(uses).toLowerCase()}), so its kind cannot change. Make a new clip instead.`)
+        const why = playedByModules(deck, old)
+        if (why) fail(`${why} So its kind cannot change. Make a new clip instead.`)
         // The kind is part of the id, so the clip moves to a new one. Nothing uses it, so nothing else changes.
         next = { ...deck, clips: deck.clips.filter((c) => c.id !== old.id) }
         merged['id'] = newClip(next, null, CustomClip.shape.kind.parse(merged['kind']), undefined).id
@@ -1220,6 +1231,8 @@ export const commands = {
       const old = customClip(deck, p.clipId) ?? fail(builtIn(deck, p.clipId))
       const uses = usesOfClip(deck, old.id)
       if (uses.length > 0) fail(`"${old.name}" is still in use (${usesInWords(uses).toLowerCase()}). Remove those animations first, or switch them to another clip with motion.update.`)
+      const why = playedByModules(deck, old)
+      if (why) fail(`${why} Take it out of the module first, or delete the module.`)
       return { deck: { ...deck, clips: deck.clips.filter((c) => c.id !== old.id) }, result: null }
     }
   }),

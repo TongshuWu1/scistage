@@ -281,6 +281,16 @@ describe('clips of one\'s own, through the commands', () => {
     const turned = result<{ clipId: string }>(made.deck, 'clips.update', { clipId: made.result.clipId, patch: { kind: 'exit' } })
     expect([turned.result.clipId, turned.deck.clips.map((c) => [c.id, c.kind])]).toEqual(['c-exit-1', [['c-exit-1', 'exit']]])
   })
+  it('a clip that a module plays cannot be deleted or change kind, even while no slide uses the module', () => {
+    const made = result<{ clipId: string }>(deckOf(), 'clips.create', { kind: 'emphasis', name: 'Hop' })
+    const clipId = made.result.clipId
+    const def = { name: 'Hopper', category: 'attention', slots: [{ name: 'object', label: 'Object', many: false, optional: false }], start: { kind: 'step' }, parts: [{ slot: 'object', clip: clipId }] }
+    const d = run(made.deck, 'modules.define', { def })
+    expect(error(d, 'clips.remove', { clipId })).toBe('"Hop" is played by the module "Hopper". Take it out of the module first, or delete the module.')
+    expect(error(d, 'clips.update', { clipId, patch: { kind: 'exit' } })).toContain('"Hop" is played by the module "Hopper". So its kind cannot change.')
+    // Other changes to the clip are fine: the module plays the changed clip.
+    expect(run(d, 'clips.update', { clipId, patch: { ms: 900 } }).clips[0]!.ms).toBe(900)
+  })
   it('a new name must be one no other animation has, built in or of one\'s own', () => {
     const a = result<{ clipId: string }>(deckOf(), 'clips.create', { kind: 'emphasis', name: 'Hop' })
     const b = result<{ clipId: string }>(a.deck, 'clips.create', { kind: 'emphasis', name: 'Skip' })

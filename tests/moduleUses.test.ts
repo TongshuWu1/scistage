@@ -159,6 +159,14 @@ describe('settling after commands (rule M3, M6, Q5)', () => {
     d = run(d, 'triggers.setClick', { slideId: 's', objectId: 'a', mode: null })
     expect(slideOf(d).uses).toEqual([])
   })
+  it('a built-in module\'s use keeps slot and knob keys it does not know (a newer SciStage may have written them)', () => {
+    const r: ModuleUse = { id: 'u-r', module: 'reveal', slots: { clicked: ['a'], shows: ['b'], later: ['c'] }, knobs: { someday: 3 }, at: { trigger: 'tr' } }
+    const d = withUses(deckWith({ triggers: [{ id: 'tr', on: { click: 'a' }, mode: 'toggle', items: [] }] }), [r])
+    expect(slideOf(d).uses![0]!.slots).toEqual({ clicked: ['a'], shows: ['b'], later: ['c'] })
+    expect(slideOf(d).uses![0]!.knobs).toEqual({ someday: 3 })
+    // The settled slide is stable: settling again changes nothing.
+    expect(settleUses(slideOf(d), d)).toBe(slideOf(d))
+  })
   it('a slide without uses is left exactly as it was', () => {
     const d = deckWith({})
     expect(settleUses(slideOf(d), d)).toBe(slideOf(d))
