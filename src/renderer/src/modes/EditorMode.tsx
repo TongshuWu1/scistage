@@ -105,7 +105,7 @@ function UndoNote({ text, onUndo }: { text: string; onUndo: () => void }): React
 export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
   const {
     actions, allLocked, finishTextEdit, applyCrop, backToCurrent, canGroup, canUngroup, changeItems, closeMenu, closeWheel, croppingId, deck,
-    deleteSelected, doRedo, doUndo, draw, editStep, exportNote, failNote, setExportNoteHeld, editingId, editingSeed, entered, execute, ghostIds, groupSelected, hideGhosts, hist,
+    deleteSelected, doRedo, doUndo, draw, drop, editStep, exportNote, failNote, setExportNoteHeld, editingId, editingSeed, entered, execute, ghostIds, groupSelected, hideGhosts, hist,
     holdRing, hoverClick, hoverHand, index, insert, insertSlide, items, leaveTo, mediaActions, menu, miniOn, missing, missingBar,
     missingSet, pasteAny, peekIds, pickClick, pickTool, playClickNow, pres, preview, previewId, propsCtx, realSlide, relink, reorder,
     reportMissing, resolveOutside, restoreVersion, saveCopy, saveState, saveStuck, saveVersionAsNew, scope, scopePath, sectionAsk, selectAll, selected,
@@ -619,7 +619,8 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
       {aiDialogs}
       {importDialog}
 
-      {miniOn && !wheel && selectedItems.length > 0 && !stageBusy && editingId === null && croppingId === null && tool === null && !preview && (
+      {/* The drop card open (Studio switch): no mini toolbar, it would sit beside the card's object too. */}
+      {miniOn && !wheel && !drop && selectedItems.length > 0 && !stageBusy && editingId === null && croppingId === null && tool === null && !preview && (
         <MiniToolbar
           ctx={propsCtx}
           onMore={(x, y) => setMenu({ x, y, kind: 'object' })}
