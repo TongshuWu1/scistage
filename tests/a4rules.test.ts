@@ -66,7 +66,7 @@ describe('triggers and states', () => {
 describe('modules', () => {
   it('M1: a command cannot add a second animation of one property of an object in one click; a loaded deck that has one opens and is reported', () => {
     const d = ok(deckWith(), 'motion.add', { click: 2, item: { target: 'card', clip: 'change', set: { 'layout.x': 300 } } })
-    expect(error(d, 'motion.add', { click: 2, item: { target: 'card', clip: 'change', at: 700, set: { 'layout.x': 500 } } })).toMatch(/^On click 2, "Change" \(card-change\) and "Change" \(card-change-2\) would both change the position of "card"\. One property has one animation per click or trigger/)
+    expect(error(d, 'motion.add', { click: 2, item: { target: 'card', clip: 'change', at: 700, set: { 'layout.x': 500 } } })).toMatch(/^On click 2, "Change" \(card-change\) and "Change" \(card-change-2\) would both change the position of Rectangle\. One property has one animation per click or trigger/)
     // Another property of the same object is fine (own set, decision 2).
     expect(error(d, 'motion.add', { click: 2, item: { target: 'card', clip: 'change', at: 700, set: { 'props.fill': '#ff0000' } } })).toBe('no error')
     const old = deckWith({ beats: [{ id: 'k1', items: [{ id: 'a', target: 'card', clip: 'pulse', at: 0 }, { id: 'b', target: 'card', clip: 'pulse', at: 900 }] }] })
@@ -76,15 +76,15 @@ describe('modules', () => {
   it('M1: an old clash stays editable on its own property, but the same pair cannot gain a clash on another one', () => {
     const old = deckWith({ beats: [{ id: 'k1', items: [{ id: 'a', target: 'card', clip: 'change', at: 0, set: { 'layout.x': 300, 'layout.w': 300 } }, { id: 'b', target: 'card', clip: 'change', at: 600, set: { 'layout.x': 500 } }] }] })
     expect(error(old, 'motion.update', { itemId: 'b', patch: { ms: 800, set: { 'layout.x': 600 } } })).toBe('no error')
-    expect(error(old, 'motion.update', { itemId: 'b', patch: { set: { 'layout.x': 500, 'layout.w': 400 } } })).toMatch(/^On click 1, "Change" \(a\) and "Change" \(b\) would both change the size of "card"\./)
+    expect(error(old, 'motion.update', { itemId: 'b', patch: { set: { 'layout.x': 500, 'layout.w': 400 } } })).toMatch(/^On click 1, "Change" \(a\) and "Change" \(b\) would both change the size of Rectangle\./)
   })
   it('M1 in a trigger too, and the message names the module when one side is a module item', () => {
     const d = withUses(deckWith({ triggers: [cardTrigger] }), [reveal])
-    expect(error(d, 'triggers.addItem', { trigger: 'tr', item: { target: 'detail', clip: 'fade-out', at: 600 } })).toMatch(/would both change the opacity of "detail"\. This is part of Reveal: change its settings, or unlink it\.$/)
+    expect(error(d, 'triggers.addItem', { trigger: 'tr', item: { target: 'detail', clip: 'fade-out', at: 600 } })).toMatch(/would both change the opacity of Rectangle\. The module Reveal sets this\. Change the module's settings, or unlink it\.$/)
   })
   it('M2: a property is animated by the open trigger or by click steps, never both', () => {
     const d = ok(deckWith(), 'motion.add', { click: 1, item: { target: 'card', clip: 'change', set: { 'layout.x': 300 } } })
-    expect(error(d, 'triggers.setOpen', { items: [{ target: 'card', clip: 'change', set: { 'layout.x': 900 } }] })).toMatch(/^The position of "card" would be animated both when the slide opens \("Change" \(card-change-2\)\) and on click 1 \("Change" \(card-change\)\)\. A property is animated by the slide's opening or by its clicks, not both: keep one\.$/)
+    expect(error(d, 'triggers.setOpen', { items: [{ target: 'card', clip: 'change', set: { 'layout.x': 900 } }] })).toMatch(/^The position of Rectangle would be animated both when the slide opens \("Change" \(card-change-2\)\) and on click 1 \("Change" \(card-change\)\)\. A property is animated by the slide's opening or by its clicks, not both: keep one\.$/)
     // Different properties are fine.
     expect(error(d, 'triggers.setOpen', { items: [{ target: 'card', clip: 'change', set: { 'props.fill': '#ff0000' } }] })).toBe('no error')
   })
@@ -105,7 +105,7 @@ describe('modules', () => {
       ['motion.remove', { itemId: item.id }],
       ['motion.move', { itemId: item.id, toClick: 1 }],
       ['clips.separate', { itemId: item.id }]
-    ] as const) expect(error(d, id, p), id).toBe('This is part of Focus: change its settings, or unlink it.')
+    ] as const) expect(error(d, id, p), id).toBe("The module Focus sets this. Change the module's settings, or unlink it.")
     // A move of the dimmed object on that click is its own animation (another property)…
     const moved = runCommandAt(d, { slideId: 's', click: 2 }, 'objects.move', { slideId: 's', ids: ['note'], dx: 50, dy: 0 })
     expect(moved.ok && slideOf(moved.deck).beats[1]!.items.filter((i) => i.target === 'note').map((i) => [i.use ?? 'hand', i.set])).toEqual([
@@ -116,7 +116,7 @@ describe('modules', () => {
     // that click, is refused (M1), naming Focus…
     const moving = withUses(deckWith(), [{ ...focus('k1', ['card']), id: 'u-a' }, focus('k2', ['note'])])
     const own = runCommandAt(moving, { slideId: 's', click: 2 }, 'objects.update', { slideId: 's', ids: ['note'], patch: [{ path: 'props.opacity', value: 0.9 }] })
-    expect(own.ok ? 'no error' : own.error).toMatch(/would both change the opacity of "note"\. This is part of Focus: change its settings, or unlink it\.$/)
+    expect(own.ok ? 'no error' : own.error).toMatch(/would both change the opacity of Rectangle\. The module Focus sets this\. Change the module's settings, or unlink it\.$/)
     // …while on an object Focus only dims as one of the others, the hand change wins and Focus leaves it out.
     const dimmed = runCommandAt(d, { slideId: 's', click: 2 }, 'objects.update', { slideId: 's', ids: ['note'], patch: [{ path: 'props.opacity', value: 0.9 }] })
     if (!dimmed.ok) throw new Error(dimmed.error)
@@ -158,12 +158,12 @@ describe('modules', () => {
 
 describe('starts', () => {
   it("S3: a trigger cannot bring in an object that a click brings in, nor bring one in twice", () => {
-    expect(error(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'toggle', items: [{ target: 'late', clip: 'fade-in' }] })).toBe('"late" already comes in on a click, so a trigger cannot bring it in too. An object comes in once.')
-    expect(error(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'toggle', items: [{ target: 'note', clip: 'fade-in' }, { target: 'note', clip: 'zoom-in', at: 500 }] })).toMatch(/^"note" would come in twice in one trigger\./)
+    expect(error(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'toggle', items: [{ target: 'late', clip: 'fade-in' }] })).toBe('Rectangle already comes in on a click, so a trigger cannot bring it in too. An object comes in once.')
+    expect(error(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'toggle', items: [{ target: 'note', clip: 'fade-in' }, { target: 'note', clip: 'zoom-in', at: 500 }] })).toMatch(/^Rectangle would come in twice in one trigger\./)
   })
   it("Reveal's trigger: its mode cannot be changed by hand; deleting it removes the use; a hand item may join it", () => {
     const d = withUses(deckWith({ triggers: [cardTrigger] }), [reveal])
-    expect(error(d, 'triggers.setClick', { objectId: 'card', mode: 'replay' })).toBe('This is part of Reveal: it decides how a click plays it. Change its settings, or unlink it.')
+    expect(error(d, 'triggers.setClick', { objectId: 'card', mode: 'replay' })).toBe("The module Reveal sets this. Change the module's settings, or unlink it.")
     const joined = ok(d, 'triggers.addItem', { trigger: 'tr', item: { target: 'note', clip: 'pulse' } })
     expect(slideOf(joined).triggers![0]!.items.map((i) => [i.target, i.use ?? 'hand'])).toEqual([['detail', 'u-r'], ['note', 'hand']])
     expect(slideOf(ok(d, 'triggers.setClick', { objectId: 'card', mode: null })).uses).toEqual([])

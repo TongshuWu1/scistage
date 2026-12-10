@@ -140,8 +140,23 @@ describe('changing a use', () => {
     expect(slideOf(u).uses).toEqual([])
     expect(slideOf(u).beats[1]!.items).toEqual(before.map(({ use: _u, ...plain }) => plain))
     expect(stateAt(slideOf(u), 2)).toEqual(stateAt(slideOf(d), 2))
-    refused(d, 'motion.remove', { slideId: 's', itemId: before[0]!.id }, /This is part of Focus/)
+    refused(d, 'motion.remove', { slideId: 's', itemId: before[0]!.id }, /^The module Focus sets this\./)
     run(u, 'motion.remove', { slideId: 's', itemId: before[0]!.id })
+  })
+  it('Appears and Leaves refuse an entrance or exit a module makes, in the module\'s words, and add no click', () => {
+    // A module without knobs, made from the hand Fade in of "late" on click 1: only Unlink leads out.
+    const made = run(deckWith(), 'modules.fromItems', { slideId: 's', itemIds: ['late-in'] }).deck
+    const plain = /^The module New module sets this\. Unlink it to change this animation by hand\.$/
+    refused(made, 'motion.appearOn', { slideId: 's', ids: ['late'], click: 2 }, plain)
+    refused(made, 'motion.appearOn', { slideId: 's', ids: ['a', 'late'], click: 5 }, plain)
+    // Reveal has knobs: its own words say so. It brings b in and takes c out when a is clicked.
+    const rev = run(deckWith(), 'modules.apply', { slideId: 's', module: 'reveal', slots: { clicked: ['a'], shows: ['b'], hides: ['c'] } }).deck
+    const knobs = /^The module Reveal sets this\. Change the module's settings, or unlink it\.$/
+    refused(rev, 'motion.appearOn', { slideId: 's', ids: ['b'], click: 3 }, knobs)
+    refused(rev, 'motion.leaveOn', { slideId: 's', ids: ['c'], click: 2 }, knobs)
+    // A hand object still changes, and a hand Leaves on an object a module brings in is fine.
+    expect(slideOf(run(made, 'motion.appearOn', { slideId: 's', ids: ['a'], click: 2 }).deck).beats[1]!.items.map((i) => i.target)).toEqual(['a'])
+    run(made, 'motion.leaveOn', { slideId: 's', ids: ['late'], click: 2 })
   })
   it('duplicating a slide gives the copy its own uses, on the copied objects', () => {
     const d = run(focused(), 'slides.duplicate', { slideId: 's' }).deck

@@ -12,7 +12,7 @@ import { ControlsPatch, FooterPatch, mergeControls } from './controls'
 import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
 import { BUILTIN_MODULES, expandUse, removedUses, type RemovedUse, freeUseId, knobValueProblem, moduleDef, moduleDefProblem, placeItems, settleUses, usesOf, usesOfModule, type AnyModule } from './modules'
-import { addedProblem, moduleItemRefusal, newSetProblem } from './rules'
+import { addedProblem, moduleItemRefusal, moduleSetsThis, newSetProblem, partOfModule } from './rules'
 import { moduleFromItems, newModuleName } from './moduleFrom'
 import { layoutLimitProblem, valueLimitProblem } from './limits'
 import { placementShift } from './placement'
@@ -248,6 +248,13 @@ function freeModuleId(deck: Deck, name: string): string {
   while (taken(`${base}-${n}`)) n++
   return `${base}-${n}`
 }
+/** The refusal when a module makes the entrance (or exit) of one of these objects, in a click or a trigger; else null. */
+function moduleMade(slide: Slide, ids: string[], kind: 'enter' | 'exit', deck: Deck): string | null {
+  const items = [...slide.beats.flatMap((b) => b.items), ...triggersOf(slide).flatMap((t) => t.items)]
+  const item = items.find((i) => i.use && ids.includes(i.target) && clipDef(i.clip, deck)?.kind === kind)
+  return item ? partOfModule(slide, item, deck) : null
+}
+
 /**
  * The presentation's own modules that play a clip, in words, or null. A module may play a clip before any slide
  * uses the module, so the clip's uses on slides do not show it: deleting the clip, or changing its kind (and with
@@ -745,6 +752,9 @@ export const commands = {
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
       pick(slide.components, p.ids)
+      // An entrance a module makes is the module's: refused before anything changes, so no empty click is added.
+      const made = moduleMade(slide, p.ids, 'enter', deck)
+      if (made) fail(made)
       return { deck: onSlide(deck, p.slideId, (s) => setAppears(s, p.ids, p.click)), result: null }
     }
   }),
@@ -760,6 +770,8 @@ export const commands = {
     run(deck, p) {
       const slide = slideOf(deck, p.slideId)
       pick(slide.components, p.ids)
+      const made = moduleMade(slide, p.ids, 'exit', deck)
+      if (made) fail(made)
       const clip = p.clip ?? 'disappear'
       if (clipDef(clip, deck)?.kind !== 'exit') fail(`"${clip}" is not a way of leaving. Use disappear, fade-out, fly-out or zoom-out.`)
       return { deck: onSlide(deck, p.slideId, (s) => setLeaves(s, p.ids, p.click, clip)), result: null }
@@ -843,7 +855,7 @@ export const commands = {
       const old = clickTrigger(slide, p.objectId)
       // Spec A4: a module that starts on a click owns how its trigger plays (deleting the trigger removes the use).
       const owner = old ? (slide.uses ?? []).find((u) => 'trigger' in u.at && u.at.trigger === old.id) : undefined
-      if (old && owner && p.mode !== old.mode) fail(`This is part of ${moduleDef(owner.module, deck)?.name ?? 'a module'}: it decides how a click plays it. Change its settings, or unlink it.`)
+      if (old && owner && p.mode !== old.mode) fail(moduleSetsThis(moduleDef(owner.module, deck)))
       const first: Omit<ClipUse, 'id'>[] = p.mode === 'replay' ? [{ target: p.objectId, clip: 'pulse', at: 0 }] : [{ target: p.objectId, clip: 'change', at: 0, ms: 300 }]
       const items = p.items ? namedItems(slide, p.items, [], deck) : old ? old.items : namedItems(slide, first, [], deck)
       const t: ClickTrigger = { id: old?.id ?? freeTriggerId(slide, `${p.objectId}-clicked`, items.map((i) => i.id)), on: { click: p.objectId }, mode: p.mode, items }

@@ -3,6 +3,7 @@ import { animatablePaths, clipLabel, drawnByPage, findObject, PAGE_OWNED } from 
 import { sameValue } from './paths'
 import { setLimitProblem } from './limits'
 import { moduleDef } from './modules'
+import { objectName } from './names'
 import type { ClipUse, Component, Deck, Slide } from './schema'
 import { motionClashes, ownerClashes, triggersOf, type MotionClash } from './triggers'
 
@@ -15,6 +16,17 @@ const nameOf = (slide: Slide, id: string): string => {
   const c: Component | null = findObject(slide.components, id)
   return c?.name ? `"${c.name}"` : `"${id}"`
 }
+/** Where a clash is, at the start of a sentence: "On click 1", "When the slide opens", "When Rectangle “Card” is clicked". */
+const whereWords = (slide: Slide, where: string): string => {
+  const clicked = /^when (.+) is clicked$/.exec(where)
+  if (clicked) return `When ${wordsFor(slide, clicked[1]!)} is clicked`
+  return where.startsWith('when ') ? `W${where.slice(1)}` : `On ${where}`
+}
+/** The same in the clash sentences: its name, else its kind and first words (core/names), never its id (design, Dec 10). */
+const wordsFor = (slide: Slide, id: string): string => {
+  const c: Component | null = findObject(slide.components, id)
+  return !c ? `"${id}"` : c.name ? `"${c.name}"` : objectName(c)
+}
 const PLAIN: Record<string, string> = { left: 'position', top: 'position', translate: 'position', width: 'size', height: 'size', scale: 'scale', rotate: 'rotation', opacity: 'opacity', filter: 'opacity', fill: 'fill color', color: 'text color' }
 const plainList = (props: string[]): string => {
   const words = [...new Set(props.map((p) => PLAIN[p] ?? p))]
@@ -24,12 +36,20 @@ const plainList = (props: string[]): string => {
 /** The items of a slide by id. */
 const itemsById = (slide: Slide): Map<string, ClipUse> => new Map([...slide.beats.flatMap((b) => b.items), ...triggersOf(slide).flatMap((t) => t.items)].map((i) => [i.id, i]))
 
-/** "This is part of Focus: …" when an item was made by a module, for every refusal that touches one. */
+/**
+ * "The module Focus sets this. …" for every refusal that touches an item a module made. A module with knobs can be
+ * changed through them; one without knobs only by unlinking it (design, Dec 10).
+ */
+export function moduleSetsThis(def: { name: string; knobs: readonly unknown[] } | null): string {
+  const name = def ? `The module ${def.name}` : 'A module'
+  return def && def.knobs.length > 0 ? `${name} sets this. Change the module's settings, or unlink it.` : `${name} sets this. Unlink it to change this animation by hand.`
+}
+
+/** The refusal for an item a module made, or null for a hand item. */
 export function partOfModule(slide: Slide, item: ClipUse | undefined, deck: Pick<Deck, 'moduleDefs'>): string | null {
   if (!item?.use) return null
   const use = (slide.uses ?? []).find((u) => u.id === item.use)
-  const def = use ? moduleDef(use.module, deck) : null
-  return `This is part of ${def?.name ?? 'a module'}: change its settings, or unlink it.`
+  return moduleSetsThis(use ? moduleDef(use.module, deck) : null)
 }
 
 /**
@@ -82,7 +102,7 @@ export function addedProblem(before: Deck, after: Deck): string | null {
     const twice = new Set(was ? doubleEnters(was).map((d) => [...d.items].sort().join('|')) : [])
     for (const d of doubleEnters(slide)) {
       if (twice.has([...d.items].sort().join('|'))) continue
-      const why = d.where === 'click' ? `${nameOf(slide, d.target)} already comes in on a click, so a trigger cannot bring it in too.` : `${nameOf(slide, d.target)} would come in twice in one trigger.`
+      const why = d.where === 'click' ? `${wordsFor(slide, d.target)} already comes in on a click, so a trigger cannot bring it in too.` : `${wordsFor(slide, d.target)} would come in twice in one trigger.`
       return `${why} ${module(d.items) ?? 'An object comes in once.'}`
     }
     // M1: one property of an object has one animation per click or trigger.
@@ -91,7 +111,7 @@ export function addedProblem(before: Deck, after: Deck): string | null {
       const props = newProperties(k, had)
       if (props.length === 0) continue
       pairIds = k.items
-      const both = `On ${k.where}, ${label(k.items[0])} and ${label(k.items[1])} would both change the ${plainList(props)} of ${nameOf(slide, k.target)}.`
+      const both = `${whereWords(slide, k.where)}, ${label(k.items[0])} and ${label(k.items[1])} would both change the ${plainList(props)} of ${wordsFor(slide, k.target)}.`
       return `${both} ${module(k.items) ?? 'One property has one animation per click or trigger: to change it in several stretches, use one change with keys.'}`
     }
     // M2: a property is animated by the slide's opening or by its clicks, not both.
@@ -101,7 +121,7 @@ export function addedProblem(before: Deck, after: Deck): string | null {
       if (props.length === 0) continue
       pairIds = k.items
       const click = k.where.replace(' and when the slide opens', '')
-      const both = `The ${plainList(props)} of ${nameOf(slide, k.target)} would be animated both when the slide opens (${label(k.items[0])}) and on ${click} (${label(k.items[1])}).`
+      const both = `The ${plainList(props)} of ${wordsFor(slide, k.target)} would be animated both when the slide opens (${label(k.items[0])}) and on ${click} (${label(k.items[1])}).`
       return `${both} ${module(k.items) ?? 'A property is animated by the slide\'s opening or by its clicks, not both: keep one.'}`
     }
   }
