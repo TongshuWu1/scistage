@@ -151,3 +151,25 @@ describe('bars say what a change sets (design note 5)', () => {
     expect(barWords(focus, 1, lib)).toEqual({ text: 'Opacity to', pill: 'Dim others to (%)' })
   })
 })
+
+describe('refusals in plain words (A4c PR 3, item 4)', () => {
+  const error = (d: Deck, id: string, p: unknown): string => {
+    const r = runCommand(d, id, p)
+    if (r.ok) throw new Error('expected a refusal')
+    return r.error
+  }
+  it('name the field and its limit, never the format', () => {
+    const { deck, id } = withCopy()
+    const def = own(deck, id)
+    expect(error(deck, 'modules.updateDef', { id, patch: { name: '' } })).toBe('A module needs a name.')
+    expect(error(deck, 'modules.updateDef', { id, patch: { name: '   ' } })).toBe('A module needs a name.')
+    expect(error(deck, 'modules.updateDef', { id, patch: { name: 'x'.repeat(81) } })).toBe('A module name can have 80 characters.')
+    expect(error(deck, 'modules.updateDef', { id, patch: { description: 'x'.repeat(401) } })).toBe('A description can have 400 characters.')
+    expect(error(deck, 'modules.updateDef', { id, patch: { slots: def.slots.map((s, i) => (i === 1 ? { ...s, label: '' } : s)) } })).toBe('A slot needs a name.')
+    expect(error(deck, 'modules.updateDef', { id, patch: { slots: def.slots.map((s, i) => (i === 1 ? { ...s, label: 'x'.repeat(61) } : s)) } })).toBe('A slot name can have 60 characters.')
+    expect(error(deck, 'modules.updateDef', { id, patch: { knobs: def.knobs.map((k, i) => (i === 0 ? { ...k, label: '' } : k)) } })).toBe('A knob needs a name.')
+    expect(error(deck, 'modules.updateDef', { id, patch: { parts: [] } })).toBe('A module needs at least one effect.')
+    // An 80-character name is fine.
+    expect(own(run(deck, 'modules.updateDef', { id, patch: { name: 'x'.repeat(80) } }).deck, id).name).toHaveLength(80)
+  })
+})

@@ -166,3 +166,7 @@
 .studio-modulebar > .spacer { flex-shrink: 1; min-width: 0; }
 /* Fields line up whether or not they have a … menu beside them. */
 .studio-panel:has(.studio-value-menu) .prop-row .prop-controls:not(:has(.studio-value-menu)) { padding-right: 30px; }
+/* A4c PR 3: a typed name that is empty or at its limit says so under the field. */
+.studio-name { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.studio-name > .prop-field { width: 100%; }
+.studio-field-note { display: block; font-size: 11px; line-height: 1.35; color: var(--warning); overflow-wrap: anywhere; }

@@ -257,11 +257,33 @@ function playedByModules(deck: Deck, clip: { id: string; name: string }): string
   const names = (deck.moduleDefs ?? []).filter((m) => m.parts.some((part) => part.clip === clip.id)).map((m) => `"${m.name}"`)
   return names.length === 0 ? null : `"${clip.name}" is played by the module${names.length === 1 ? '' : 's'} ${names.join(', ')}.`
 }
+/**
+ * A module that does not fit the format, in the words the Studio shows (A4c PR 3, item 4): what a person can
+ * meet by typing (an empty or too long name, label or description, too many slots, knobs or effects). null for
+ * anything else, which then keeps the format's own message (only Claude can meet those).
+ */
+function plainDefIssue(issue: { code: string; path: PropertyKey[]; maximum?: unknown; minimum?: unknown }): string | null {
+  const [top, , field] = issue.path
+  const empty = issue.code === 'too_small' && Number(issue.minimum) === 1
+  const max = issue.code === 'too_big' ? Number(issue.maximum) : null
+  const thing = top === 'name' && issue.path.length === 1 ? 'A module' : top === 'slots' && field === 'label' ? 'A slot' : top === 'knobs' && field === 'label' ? 'A knob' : null
+  if (thing && empty) return `${thing} needs a name.`
+  if (thing && max !== null) return `${thing === 'A module' ? 'A module name' : thing === 'A slot' ? 'A slot name' : 'A knob name'} can have ${max} characters.`
+  if (top === 'description' && max !== null) return `A description can have ${max} characters.`
+  if (issue.path.length === 1 && max !== null) {
+    if (top === 'slots') return `A module can have ${max} slots.`
+    if (top === 'knobs') return `A module can have ${max} knobs.`
+    if (top === 'parts') return `A module can have ${max} effects.`
+  }
+  if (issue.path.length === 1 && top === 'parts' && issue.code === 'too_small') return 'A module needs at least one effect.'
+  return null
+}
 function checkedDef(deck: Deck, raw: unknown, except: string | null): ModuleDef {
+  if (typeof (raw as { name?: unknown }).name === 'string' && (raw as { name: string }).name.trim() === '') fail('A module needs a name.')
   const r = ModuleDef.safeParse(raw)
   if (!r.success) {
     const issue = r.error.issues[0]
-    return fail(`The module would not fit the format: ${issue ? `${issue.path.join('.') || '(module)'}: ${issue.message}` : 'unknown problem'}`)
+    return fail((issue && plainDefIssue(issue)) ?? `The module would not fit the format: ${issue ? `${issue.path.join('.') || '(module)'}: ${issue.message}` : 'unknown problem'}`)
   }
   if ((deck.moduleDefs ?? []).some((m) => m.id === r.data.id && m.id !== except)) fail(`Another module already has the id "${r.data.id}".`)
   if (moduleNameTaken(deck, r.data.name, except)) fail(`Another module is already called "${r.data.name}".`)

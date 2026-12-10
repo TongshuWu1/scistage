@@ -61,6 +61,48 @@ function MenuButton({ label, items, disabled }: { label: string; items: MenuItem
 }
 
 /**
+ * A name typed into the module (its name, a slot's or a knob's, a choice's): each good change is saved at once,
+ * one undo step per field. An empty name is not saved: the field says what it needs and shows the stored name
+ * again when it is left. At the limit the field stops and says so (A4c PR 3, items 4 and 5).
+ */
+function NameText({ label, value, max, needs, onSave }: { label: string; value: string; max?: { n: number; words: string }; needs: string; onSave: (v: string) => boolean }): React.JSX.Element {
+  const [draft, setDraft] = useState<string | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+  const change = (v: string): void => {
+    setDraft(v)
+    if (v.trim() === '') return setNote(needs)
+    onSave(v)
+    // A refused name is explained in the status line; the field keeps what was typed until it is left.
+    setNote(max && v.length >= max.n ? `${max.words} can have ${max.n} characters.` : null)
+  }
+  return (
+    <span className="studio-name">
+      <label className="prop-field prop-text">
+        <input
+          type="text"
+          aria-label={label}
+          title={value}
+          maxLength={max?.n}
+          value={draft ?? value}
+          onChange={(e) => change(e.target.value)}
+          onFocus={() => setDraft(value)}
+          onBlur={() => (setDraft(null), setNote(null))}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
+          }}
+        />
+      </label>
+      {note && (
+        <span className="studio-field-note" role="status">
+          {note}
+        </span>
+      )}
+    </span>
+  )
+}
+
+/**
  * The Module panel (rail: Module, spec A4c 7): name, kind, description, slots, how it starts, knobs. A module of
  * one's own is changed here (A4c part 2); a built-in one stays read only.
  */
@@ -97,7 +139,11 @@ export function ModulePanel({ deck, def, values, slideNumber, onEdit, part }: { 
       <PropsUi.Provider value={{ query: '', disabled: !own }}>
         <PropPanel id="studio.module" title="Module">
           <Row label="Name">
-            <TextField label="Name" value={def.name} onChange={(v) => own && edit({ patch: { name: v.slice(0, 80) } }, 'Rename module', `name:${def.id}`)} />
+            {own ? (
+              <NameText label="Name" value={def.name} max={{ n: 80, words: 'A name' }} needs="A module needs a name." onSave={(v) => edit({ patch: { name: v } }, 'Rename module', `name:${def.id}`)} />
+            ) : (
+              <TextField label="Name" value={def.name} onChange={() => undefined} />
+            )}
           </Row>
           <Row label="Kind">
             <SelectField label="Kind" value={def.category} options={CATEGORIES} onChange={(v) => edit({ patch: { category: v as ModuleDef['category'] } }, 'Change kind')} />
@@ -113,6 +159,11 @@ export function ModulePanel({ deck, def, values, slideNumber, onEdit, part }: { 
               onChange={(e) => edit({ patch: { description: e.target.value } }, 'Change description', `desc:${def.id}`)}
               onKeyDown={(e) => e.stopPropagation()}
             />
+            {own && def.description.length >= 400 && (
+              <span className="studio-field-note" role="status">
+                A description can have 400 characters.
+              </span>
+            )}
           </div>
         </PropPanel>
         <PropPanel id="studio.slots" title="Slots">
@@ -123,7 +174,7 @@ export function ModulePanel({ deck, def, values, slideNumber, onEdit, part }: { 
                   <i className="studio-dot" style={{ ['--slot' as string]: slotColour(i) }} aria-hidden="true" />
                   {own ? (
                     <>
-                      <TextField label={`Slot ${i + 1} name`} value={s.label} onChange={(v) => edit(setSlot(own, s.name, { label: v }), 'Rename slot', `slot:${s.name}`)} />
+                      <NameText label={`Slot ${i + 1} name`} value={s.label} max={{ n: 60, words: 'A slot name' }} needs="A slot needs a name." onSave={(v) => edit(setSlot(own, s.name, { label: v }), 'Rename slot', `slot:${s.name}`)} />
                       <SelectField
                         label={`What ${s.label} takes`}
                         value={takesOf(s)}
@@ -255,7 +306,7 @@ function KnobSettings({ def, knob, edit }: { def: ModuleDef; knob: ModuleKnob; e
   return (
     <div className="studio-knob-settings">
       <Row label="Name">
-        <TextField label="Knob name" value={knob.label} onChange={(v) => edit(setKnob(def, knob.name, { label: v.slice(0, 60) }), 'Rename knob', key('label'))} />
+        <NameText label="Knob name" value={knob.label} max={{ n: 60, words: 'A knob name' }} needs="A knob needs a name." onSave={(v) => edit(setKnob(def, knob.name, { label: v }), 'Rename knob', key('label'))} />
       </Row>
       <Row label="Type">
         <span className="studio-plain">{knob.type === 'number' ? 'Number' : knob.type === 'choice' ? 'Choice' : 'Colour'}</span>
@@ -280,7 +331,7 @@ function KnobSettings({ def, knob, edit }: { def: ModuleDef; knob: ModuleKnob; e
           </Row>
           {(knob.choices ?? []).map((c, i) => (
             <Row key={c.value} label={i === 0 ? 'Choices' : ''}>
-              <TextField label={`Choice ${i + 1}`} value={c.label} onChange={(v) => v.trim() && edit(setKnob(def, knob.name, { choices: (knob.choices ?? []).map((x) => (x.value === c.value ? { ...x, label: v } : x)) }), 'Rename choice', key(`choice:${c.value}`))} />
+              <NameText label={`Choice ${i + 1}`} value={c.label} needs="A choice needs a name." onSave={(v) => edit(setKnob(def, knob.name, { choices: (knob.choices ?? []).map((x) => (x.value === c.value ? { ...x, label: v } : x)) }), 'Rename choice', key(`choice:${c.value}`))} />
             </Row>
           ))}
         </>
