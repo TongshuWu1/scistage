@@ -23,6 +23,11 @@ export function KeyPanel(props: {
   disabled: boolean
   curves: MyCurves
   onEdit: (edits: ClipEdit[], label: string) => void
+  /**
+   * The Studio (A4c PR 3): "Make it a knob" on a key that follows no knob gives the clip a knob that starts at
+   * the key's value and makes the key follow it, in one step. The Studio makes it a knob of the module too.
+   */
+  makeKnob?: boolean
 }): React.JSX.Element {
   const { item, def, track, index, lib, disabled } = props
   const k = track.keys[index]!
@@ -90,6 +95,21 @@ export function KeyPanel(props: {
                 }}
               />
             </div>
+          )}
+          {props.makeKnob && !knob && (form === 'fromAdd' || form === 'toAdd' || form === 'number' || (form === 'color' && typeof k.v === 'string')) && (
+            <button
+              type="button"
+              className="tl-kp-link"
+              disabled={disabled}
+              onClick={() => {
+                const made = newKnob(def, form === 'color' ? 'color' : 'number')
+                const times = form !== 'color' && amount !== null && amount < 0 ? -1 : 1
+                const start = form === 'color' ? (k.v as string) : Math.abs(amount ?? 0)
+                props.onEdit([{ op: 'params', params: [...def.params, { ...made, label: lane, default: start }] }, { op: 'set', ...where, value: knobValue({ name: made.name, form: form as 'fromAdd' | 'toAdd' | 'number' | 'color', times }) }], 'Make it a knob')
+              }}
+            >
+              Make it a knob
+            </button>
           )}
           {knob && (form === 'fromAdd' || form === 'toAdd') && (
             <div className="tl-kp-row">

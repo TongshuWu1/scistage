@@ -2,17 +2,19 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ChevronDown, Ellipsis, Pause, Play, Plus, Repeat, Search, SkipBack, Waypoints, Shapes } from 'lucide-react'
 import { clipDef, EASES, type EaseId } from '@core/clips'
 import type { ModuleDef } from '@core/schema'
-import { setPart } from './edit'
+import { makeKnob, setPart } from './edit'
+import { customClip, usesOfEase } from '@core/clipEdit'
+import type { ClipEdit } from '../components/Timeline'
 import { moduleDef, usesOfModule } from '@core/modules'
 import { newModuleName } from '@core/moduleFrom'
 import { findObject } from '@core/motion'
 import { Dock } from '../properties/Dock'
-import { CURVE_PATHS } from '../properties/widgets'
+import { CURVE_PATHS, type MyCurves } from '../properties/widgets'
 import { VersionsPanel } from '../components/Versions'
 import { Button, ContextMenu, Icon, Tooltip, type MenuItem } from '../ui'
 import { isTextField } from '../app/shared'
 import type { AppCtx } from '../app/useApp'
-import { isBuiltIn, knobValues, lanesOf, modulesList, moduleLine, previewOf, slidesUsing, useAt, type StudioState } from './model'
+import { clipReach, isBuiltIn, knobValues, lanesOf, modulesList, moduleLine, partName, previewOf, reachList, slidesUsing, useAt, type StudioState } from './model'
 import { EffectPanel, ModulePanel, moduleIcon } from './StudioPanels'
 import { StudioPreview } from './StudioPreview'
 import { StudioTimeline } from './StudioTimeline'
@@ -161,7 +163,7 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
             }}
             onOther={() => setStatus({ kind: 'info', text: 'Filled on each slide, in its Animation tab.' })}
           />
-          <StudioTimeline deck={deck} def={def} preview={preview} values={values} ms={ms} onMs={setMs} part={st.part} onPart={pickPart} unfold={st.unfold} onUnfold={() => set({ unfold: true })} onEdit={isBuiltIn(def) ? null : c.editModule} onStatus={(text) => setStatus({ kind: 'info', text })} />
+          <StudioTimeline deck={deck} def={def} preview={preview} values={values} ms={ms} onMs={setMs} part={st.part} onPart={pickPart} unfold={st.unfold} onUnfold={() => set({ unfold: true })} onEdit={isBuiltIn(def) ? null : c.editModule} onStatus={(text) => setStatus({ kind: 'info', text })} clip={isBuiltIn(def) ? null : partClip(c, def as ModuleDef)} />
         </main>
         <StudioDock c={c} st={st} values={values} sourceNumber={shown ? sourceNumber : null} onShowOthers={() => set({ unfold: true })} />
       </div>
@@ -174,6 +176,54 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
       </footer>
     </>
   )
+}
+
+/**
+ * Inside a clip (A4c PR 3): the keys of the clip one effect of an own module plays. A key value made into a knob
+ * of the clip becomes a knob of the module too, passed on by the effect, in the same undo step (design answer 4),
+ * so each slide can set it. After a change that reaches further than this effect, the status line names where.
+ */
+function partClip(c: AppCtx, def: ModuleDef): { onEdit: (part: number, edits: ClipEdit[], label: string) => void; onOwn: (part: number) => void; curves: MyCurves } {
+  const { execute, setStatus } = c
+  return {
+    onEdit: (part, edits, label) => {
+      const clip = customClip(c.deck, def.parts[part]?.clip ?? '')
+      if (!clip) return
+      const key = `clip:${def.id}:${part}:${Date.now()}`
+      const before = new Set(clip.params.map((x) => x.name))
+      // One undo step for the whole change, the knob of the clip included (the slide's drawer keeps knob edits apart).
+      for (const e of edits) {
+        if (e.op === 'params') {
+          if (!execute('clips.update', { clipId: clip.id, patch: { params: e.params } }, { key, label }).ok) return
+        } else c.editClip(clip.id, [e], label, key)
+      }
+      let now = c.histRef.current.present
+      for (const param of customClip(now, clip.id)?.params.filter((x) => !before.has(x.name)) ?? []) {
+        const mod = (now.moduleDefs ?? []).find((m) => m.id === def.id)
+        const e = mod ? makeKnob(mod, part, `param:${param.name}`, now) : null
+        if (!e || 'error' in e) break
+        const r = execute('modules.updateDef', { id: def.id, patch: e.patch }, { key, label, stored: true })
+        if (!r.ok) break
+        now = r.deck
+      }
+      const reach = reachList(clipReach(now, clip.id, def.id, part))
+      if (reach) setStatus({ kind: 'info', text: `Changed ${clip.name}: ${reach}.` })
+    },
+    onOwn: (part) => {
+      const name = partName(def, part, c.deck)
+      const r = execute('modules.separatePart', { id: def.id, part }, { label: 'Make own clip', stored: true })
+      if (r.ok) setStatus({ kind: 'info', text: `${name} now plays its own copy, ${customClip(r.deck, r.result.clipId)?.name ?? 'a copy'}. Its keys change only here.` })
+    },
+    curves: {
+      save: (name, bezier) => {
+        const r = execute('eases.save', { name, bezier }, { label: 'Save curve' })
+        return r.ok ? r.result.easeId : null
+      },
+      rename: (easeId, name) => execute('eases.rename', { easeId, name }).ok,
+      remove: (easeId) => void execute('eases.remove', { easeId }),
+      uses: (easeId) => usesOfEase(c.deck, easeId)
+    }
+  }
 }
 
 /** "Wipe in on Shows", for the status bar while a part is selected. */

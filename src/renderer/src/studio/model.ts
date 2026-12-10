@@ -338,3 +338,34 @@ export interface StudioState {
   /** Parts whose "plays when" does not match are shown, dashed, instead of folded into one line. */
   unfold: boolean
 }
+
+/**
+ * The animation one part plays on its first object, as the clip's lanes read it: its start, its length and its
+ * knob values on the previewed slide (A4c PR 3, inside a clip).
+ */
+export function partItem(def: AnyModule, i: number, preview: Preview, values: Record<string, unknown>): ClipUse {
+  const first = preview.items.find((it) => it.id.startsWith(`${preview.useId}-${i}-`))
+  if (first) return first
+  const p = def.parts[i]!
+  const value = (v: unknown): unknown => (v !== null && typeof v === 'object' && '$knob' in v ? values[(v as { $knob: string }).$knob] : v)
+  const ms = value(p.ms)
+  const params = Object.fromEntries(Object.entries(p.params ?? {}).map(([k, v]) => [k, value(v)]).filter(([, v]) => typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean')) as ClipUse['params']
+  return { id: `part-${i}`, target: '', clip: p.clip, at: p.at, ...(typeof ms === 'number' ? { ms } : {}), ...(params && Object.keys(params).length > 0 ? { params } : {}) }
+}
+
+/** Where else a clip of the presentation's own plays, besides this effect: other effects of this module, other modules, animations on slides made by hand. */
+export function clipReach(deck: Deck, clipId: string, moduleId: string, part: number): { effects: number; modules: number; items: number } {
+  const own = (deck.moduleDefs ?? []).find((m) => m.id === moduleId)
+  const effects = own ? own.parts.filter((p, j) => j !== part && p.clip === clipId).length : 0
+  const modules = (deck.moduleDefs ?? []).filter((m) => m.id !== moduleId && m.parts.some((p) => p.clip === clipId)).length
+  const items = deck.slides.flatMap((s) => [...s.beats.flatMap((b) => b.items), ...(s.triggers ?? []).flatMap((t) => t.items)]).filter((it) => it.clip === clipId && it.use === undefined).length
+  return { effects, modules, items }
+}
+
+const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+/** "2 modules and 3 slide animations", or null when the clip plays nowhere else. */
+export function reachList(r: { effects: number; modules: number; items: number }): string | null {
+  const parts = [r.effects > 0 ? count(r.effects, 'other effect of this module', 'other effects of this module') : null, r.modules > 0 ? count(r.modules, 'module', 'modules') : null, r.items > 0 ? count(r.items, 'slide animation', 'slide animations') : null].filter((x): x is string => x !== null)
+  if (parts.length === 0) return null
+  return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
+}

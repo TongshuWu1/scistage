@@ -170,3 +170,13 @@
 .studio-name { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
 .studio-name > .prop-field { width: 100%; }
 .studio-field-note { display: block; font-size: 11px; line-height: 1.35; color: var(--warning); overflow-wrap: anywhere; }
+/* A4c PR 3: the keys of the selected effect's clip, under its bar. */
+.studio-lane.studio-reach, .studio-lane.studio-keyrow, .studio-lane.studio-keylane-none { background: var(--bg-sunken); }
+.studio-keyrow > .tl-lane.keylane { position: absolute; inset: 0; height: auto; border: 0; background: transparent; }
+.studio-keyrow > .studio-tl-name { z-index: 1; padding-left: 26px; background: var(--bg-sunken); }
+.studio-reach > .studio-tl-name { padding-left: 26px; }
+.studio-reach-note { right: 8px; white-space: normal; line-height: 1.3; }
+.studio-tl-body { flex: 1; min-height: 0; display: flex; }
+.studio-tl-body > .studio-tl-rows { flex: 1; min-width: 0; }
+.studio-tl-keys { margin-left: 0; }
+.studio-tl-keys[aria-pressed='true'] { background: var(--accent-soft); color: var(--on-accent-soft); }
