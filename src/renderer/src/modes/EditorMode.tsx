@@ -40,6 +40,7 @@ import type { AppCtx } from '../app/useApp'
 import { sharedDialogs } from '../app/dialogs'
 import { TopBar, type Workspace } from './editor/TopBar'
 import { SlidesWorkspace } from './editor/SlidesWorkspace'
+import { StudioBody } from '../studio/Studio'
 
 /** Which toolbar tools move into More first when the window is narrow (W6): from the right. */
 const TOOL_MOVE_ORDER = ['arrange', 'design', 'arrow', 'line', 'shape', 'video', 'image', 'equation', 'text', 'open'] as const
@@ -113,7 +114,7 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
     setFlag, setHoverHand, setLayout, setMenu, setMissingBar, setPreviewId, setSectionAsk, setSelectedId, setSelectedIds, setShowPage,
     setSkinOpen, setStageBusy, setUndoNote, setUpdate, showMissing, showTrigger, shownOpen, skinOpen, slide, slideDelete, slideDuplicate, slideMove,
     setStatus, stageBusy, startEdit, status, toast, toggleHidden, undoNote, toggleLock, tool, trigView, triggerGhostIds, ungroupSelected, unreadable, unreadableSet, update, version, wheel,
-    wheelUsed
+    wheelUsed, studio
   } = c
   // ---- editor --------------------------------------------------------------
 
@@ -485,20 +486,10 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
   }
 
   const { dialogs, sheets, aiDialogs, importDialog } = sharedDialogs(c)
-  // The only workspace for now. The Animation Studio adds a second body here, picked by this value.
-  const workspace: Workspace = 'slides'
-  return (
-    <ThemeContext.Provider value={deck.theme}>
-    <MissingMediaContext.Provider value={missingSet}>
-    <UnreadableMediaContext.Provider value={unreadableSet}>
-    <ReportMissingContext.Provider value={reportMissing}>
-    <div className="app">
-      <TopBar c={c} workspace={workspace} />
-
-      <header className="toolbar">
-        <ToolbarOverflow tools={tools} order={TOOL_MOVE_ORDER} onMoved={setMovedTools} onMore={(x, y) => setMenu({ x, y, kind: 'more' })} />
-      </header>
-
+  // Edit or the Animation Studio (spec A4c): the Studio takes the toolbar's row, the workspace and the status bar.
+  const workspace: Workspace = studio ? 'studio' : 'slides'
+  const banners = (
+    <>
       <UpdateBanner status={update} onDismiss={() => setUpdate({ state: 'idle' })} />
       {preview && (
         <Banner
@@ -555,7 +546,25 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
           {mediaBarText(missing, unreadable)}
         </Banner>
       )}
+    </>
+  )
+  return (
+    <ThemeContext.Provider value={deck.theme}>
+    <MissingMediaContext.Provider value={missingSet}>
+    <UnreadableMediaContext.Provider value={unreadableSet}>
+    <ReportMissingContext.Provider value={reportMissing}>
+    <div className="app">
+      <TopBar c={c} workspace={workspace} />
 
+      {workspace === 'studio' ? (
+        <StudioBody c={c} banners={banners} />
+      ) : (
+      <>
+      <header className="toolbar">
+        <ToolbarOverflow tools={tools} order={TOOL_MOVE_ORDER} onMoved={setMovedTools} onMore={(x, y) => setMenu({ x, y, kind: 'more' })} />
+      </header>
+
+      {banners}
       <SlidesWorkspace c={c} editing={editing} />
 
       <footer className="status">
@@ -589,6 +598,8 @@ export function EditorMode({ c }: { c: AppCtx }): React.JSX.Element {
         <span className="spacer" />
         <span>v{version}</span>
       </footer>
+      </>
+      )}
 
       {/* One message region, always on the page, so screen readers read what is added to it (UI audit K6). */}
       <Toasts>

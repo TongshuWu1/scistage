@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
+import { STUDIO_IN_EDITOR } from '../features'
 import { serializeDeck, type Component, type Deck, type Layout } from '@core/schema'
 import { mediaPlaces, slideTitle, type SlideLayout } from '@core/layouts'
 import { emptyClicksRemoved, findObject, itemLength, lostAnimations } from '@core/motion'
@@ -555,7 +556,8 @@ export function useEditActions(c: FileCtx) {
     editUse: (useId) => {
       const u = usesOf(realSlide).find((x) => x.id === useId)
       if (u) setDrop(editDraft(realSlide, u, selectedIds[0] ?? null))
-    }
+    },
+    ...(STUDIO_IN_EDITOR ? { studioUse: (useId: string) => c.studioOnUse.current?.(realSlide.id, useId) } : {})
   }
 
   /** Insert > Shape or Line: the next drag on the slide draws it. */

@@ -85,6 +85,8 @@ export interface PropsCtx {
   focusToken: number
   /** Open the drop card on a module's use of this slide ("Change objects…", spec A4b). */
   editUse?: (useId: string) => void
+  /** Open a module's use in the Animation Studio ("Edit in Studio", spec A4c 2a). Left out while the Studio is switched off. */
+  studioUse?: (useId: string) => void
 }
 
 interface RowBase {

@@ -65,6 +65,7 @@ await bar.focus()
 await win.keyboard.press('Enter')
 await win.waitForTimeout(300)
 t.equal('defaults: a clip cannot be opened from the drawer (no key lanes, no clip crumb)', [await win.locator('.tl-lane.keylane').count(), await win.getByTestId('timeline-clip').count()], [0, 0])
+t.equal('defaults: no Animation Studio (no workspace switch, no Edit in Studio)', [await win.locator('.ws-switch').count(), await win.getByRole('button', { name: 'Edit in Studio' }).count()], [0, 0])
 t.equal('defaults: no errors', s.errors, [])
 await s.close()
 

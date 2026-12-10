@@ -74,6 +74,11 @@ function UseRows({ ctx, u }: { ctx: PropsCtx; u: ModuleUse }): React.JSX.Element
         </Row>
       )}
       <div className="use-actions">
+        {ctx.studioUse && (
+          <RowButton title={`Open ${def.name} in the Animation Studio, previewed with this slide's objects`} onClick={() => ctx.studioUse?.(u.id)}>
+            Edit in Studio
+          </RowButton>
+        )}
         {ctx.editUse && (
           <RowButton title="Pick its objects again, and what it leaves out" onClick={() => ctx.editUse?.(u.id)}>
             Change objects…

@@ -18,6 +18,11 @@ import { isTextField, keysActOnObjects, keysReachSelection, MINI_KEY, showFullsc
 import type { EditCtx } from './useEditActions'
 
 /** Shortcuts that delete, duplicate, group or move the selected objects. */
+/**
+ * What still works from the keyboard and the menu bar while the Animation Studio is open (spec A4c): nothing that
+ * acts on slides or objects, which the Studio does not show. Its own keys (Esc, Space, the timeline's) are its own.
+ */
+const STUDIO_ACTIONS = new Set(['new', 'open', 'home', 'saveCopy', 'saveVersion', 'versions', 'toggleProperties', 'exportHtml', 'exportPdf', 'exportPng', 'undo', 'redo', 'present', 'presentCurrent', 'shortcuts', 'about', 'importHtml', 'aiConnect', 'aiActivity', 'miniToolbarOn', 'miniToolbarOff'])
 const ON_OBJECTS = new Set(['delete', 'cut', 'duplicate', 'group', 'ungroup', 'nudgeLeft', 'nudgeRight', 'nudgeUp', 'nudgeDown', 'nudgeLeft1', 'nudgeRight1', 'nudgeUp1', 'nudgeDown1'])
 
 /** What the long-lived listeners (keyboard, menus, paste, autosave) read through the `live` ref: the latest values of each draw. */
@@ -52,6 +57,8 @@ export interface LiveNow {
   escape: () => void
   /** Autosave: write now (Claude's duplicate_presentation writes the original first). */
   flush: () => Promise<boolean>
+  /** The Animation Studio is open: only the keys and menu items of STUDIO_ACTIONS reach the window's handler. */
+  studio: boolean
 }
 
 /** Menus and keyboard: the action table the main process menu calls, timeline clip edits, Esc, and the live ref the listeners read. */
@@ -64,7 +71,7 @@ export function useMenus(c: EditCtx) {
     selectedIds, selectedItems, setAiDialog, setCroppingId, setDockDot, setDockOpen, setDockTab, setEdit, setEnteredGroupId, setMenu,
     setMiniOn, setMoment, setOpenClip, setOwnClip, setSelectedId, setSelectedIds, setSheet, setStatus, setTimelineOpen, setTool, setTrig,
     show, shownOpen, slide, slideDelete, slideDuplicate, slideMove, startEdit, stopPresenting, timelineOpen, toSlide, toggleLock,
-    toggleText, toggleVersions, tool, trigView, ungroupSelected, view
+    studio, toggleText, toggleVersions, tool, trigView, ungroupSelected, view
   } = c
   // ---- menus and keyboard --------------------------------------------------
 
@@ -266,13 +273,14 @@ export function useMenus(c: EditCtx) {
     else if (editStep > 0) setEdit({ slideId: realSlide.id, click: 0 })
     else if (trigView?.kind === 'open') setTrig(null)
   }
-  const liveNow = { savedItems: scopeItems(realSlide, entered), openShortcuts: () => setSheet('shortcuts'), pasteFromEvent, toggleLock, owner: hist.owner, view, pres, editingId, entered, slideId: slide.id, presenting, showRole: show?.role ?? null, timelineOpen, editStep, toggleTimeline, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape, flush }
+  const liveNow = { savedItems: scopeItems(realSlide, entered), openShortcuts: () => setSheet('shortcuts'), pasteFromEvent, toggleLock, owner: hist.owner, view, pres, editingId, entered, slideId: slide.id, presenting, showRole: show?.role ?? null, timelineOpen, editStep, toggleTimeline, items, deck, selected, selectedItems, nudge, toggleText, stopPresenting, goToSlide, index, startEdit, changeItems, paste, escape, flush, studio: studio !== null }
   live.current = liveNow
 
   useEffect(
     () =>
       window.scistage.onMenuAction((a) => {
         // On the Home screen only New and Open mean anything.
+        if (live.current.studio && !STUDIO_ACTIONS.has(a)) return
         if (!live.current.presenting && (live.current.view === 'editor' || a === 'new' || a === 'open' || a === 'importHtml' || a === 'shortcuts' || a === 'about' || a === 'aiConnect')) actionsRef.current[a]?.()
       }),
     []
@@ -297,6 +305,7 @@ export function useMenus(c: EditCtx) {
       const sc = matchShortcut(e, { slideshow: false, typing, selection: s.selectedItems.length > 0 })
       // Type-to-edit and Enter-to-edit only from the slide or the page, never from a focused control.
       const onSelection = keysReachSelection(document.activeElement)
+      if (s.studio && (!sc || !STUDIO_ACTIONS.has(sc.id))) return
 
       const handled = ((): boolean => {
         if (!sc) {
@@ -362,7 +371,7 @@ export function useMenus(c: EditCtx) {
     // Ctrl+V and Edit > Paste from the browser's own menu: see pasteFromEvent. In a text box the browser pastes the text itself.
     const onPaste = (e: ClipboardEvent): void => {
       const s = live.current
-      if (s.presenting || s.view !== 'editor' || isTextField(document.activeElement)) return
+      if (s.presenting || s.view !== 'editor' || s.studio || isTextField(document.activeElement)) return
       e.preventDefault()
       const files = Array.from(e.clipboardData?.files ?? [])
       void s.pasteFromEvent(files)

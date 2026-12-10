@@ -8,6 +8,7 @@ import { useFileActions } from './useFileActions'
 import { useEditActions } from './useEditActions'
 import { useMenus } from './useMenus'
 import { useRightPress } from './useRightPress'
+import { useStudio } from '../studio/useStudio'
 
 /** Every hook of the window, in the order they ran when they were all in App.tsx. */
 export function useApp() {
@@ -16,7 +17,8 @@ export function useApp() {
   const a = { ...d, ...useAutosave(d) }
   const v = { ...a, ...useVersions(a) }
   const f = { ...v, ...useFileActions(v) }
-  const e = { ...f, ...useEditActions(f) }
+  const e0 = { ...f, ...useEditActions(f) }
+  const e = { ...e0, ...useStudio(e0) }
   const m = { ...e, ...useMenus(e) }
   const c = { ...m, ...useRightPress(m) }
   const { deck, folded, index, setFolded } = c

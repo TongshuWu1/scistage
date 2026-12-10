@@ -108,6 +108,8 @@ type KnobValue = number | string | boolean
  * (Direction only for a Wipe); the drop card and the use's panel hide the others. Its stored value is kept.
  */
 export function knobShown(def: AnyModule, use: Pick<ModuleUse, 'knobs'>, k: Knob): boolean {
+  // A knob no part reads any more stays in the module but is hidden on slides (spec A4c, T6).
+  if (!knobUsed(def, k.name)) return false
   if (!k.shownWhen) return true
   return String(knobOf(def, use, k.shownWhen.knob)) === k.shownWhen.is
 }
@@ -185,6 +187,19 @@ function objectsOf(part: ModulePart, slide: Slide, use: ModuleUse, lib: ModuleLi
 
 const isKnobRef = (v: unknown): v is { $knob: string } => typeof v === 'object' && v !== null && '$knob' in v
 const isStored = (v: unknown): v is { $stored: true; percent?: unknown } => typeof v === 'object' && v !== null && '$stored' in v
+
+/**
+ * Does anything in the module read this knob (spec A4c, T6)? Some part's `ms`, `params`, `set` (a percent of a stored
+ * value included) or `when` names it, or another knob is shown only for one of its values (`shownWhen`). A knob that
+ * nothing reads stays in the module, marked "not used" in the Studio, and is hidden on slides.
+ */
+export function knobUsed(def: Pick<AnyModule, 'parts' | 'knobs'>, name: string): boolean {
+  const names = (v: unknown): boolean => (isKnobRef(v) ? v.$knob === name : isStored(v) ? isKnobRef(v.percent) && v.percent.$knob === name : false)
+  return (
+    def.parts.some((p) => names(p.ms) || p.when?.knob === name || Object.values(p.params ?? {}).some(names) || Object.values(p.set ?? {}).some(names)) ||
+    def.knobs.some((k) => k.name !== name && k.shownWhen?.knob === name)
+  )
+}
 
 /**
  * The items a use writes, in part order and slot order. Pure: the same use on the same slide gives the same items,
