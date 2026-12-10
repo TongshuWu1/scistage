@@ -216,3 +216,8 @@
 .studio-rec { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
 .studio-rec-off { color: var(--warning); white-space: normal; line-height: 1.3; }
 .studio-foot { height: auto; min-height: 28px; }
+/* PR 5: the Edit drawer's lane tools in the Studio. Lanes for another choice of a knob are dimmed; more than three fold. */
+.studio-keyrow.dim > .studio-tl-name { color: var(--text-muted); }
+.studio-fold-btn { border: 0; background: transparent; color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
+.studio-fold-btn:hover { color: var(--text); }
+.studio-tl-lane { margin-left: 0; }

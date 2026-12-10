@@ -149,7 +149,12 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
   const usedOn = slidesUsing(deck, def.id)
   const sourceNumber = cv ? cv.slideNumber : at ? at.index + 1 : null
   const target = at ? findObject(at.slide.components, Object.values(at.use.slots)[0]?.[0] ?? '') : viewFrom ? findObject(viewFrom.slide.components, viewFrom.use.slots.object?.[0] ?? '') : null
-  const clipHandlers = cv ? clipViewClip(c, st) : isBuiltIn(def) ? null : partClip(c, def as ModuleDef)
+  // The animation an effect makes on the previewed slide, so the clip view it opens shows that slide too.
+  const itemOf = (p: number): { slideId: string; itemId: string } | null => {
+    const it = shown ? partItem(def, p, preview, values) : null
+    return shown && it && it.id.startsWith(`${shown.use.id}-`) ? { slideId: shown.slide.id, itemId: it.id } : null
+  }
+  const clipHandlers = cv ? clipViewClip(c, st) : isBuiltIn(def) ? null : partClip(c, def as ModuleDef, itemOf)
   const rec = clipHandlers && openPart !== null && !playing ? recording(c, def, openPart, preview, values, ms, clipHandlers, sourceNumber) : null
   const caption = (shown || viewFrom) && sourceNumber !== null ? `Slide ${sourceNumber} · ${def.name}${target?.name ? ` on “${target.name}”` : ''}` : cv ? 'Stand-in: one box for the object' : 'Stand-ins: one labelled box per slot'
 
@@ -250,9 +255,15 @@ function recording(c: AppCtx, def: AnyModule, part: number, preview: Preview, va
  * of the clip becomes a knob of the module too, passed on by the effect, in the same undo step (design answer 4),
  * so each slide can set it. After a change that reaches further than this effect, the status line names where.
  */
-function partClip(c: AppCtx, def: ModuleDef): ClipHandlers {
+function partClip(c: AppCtx, def: ModuleDef, itemOf: (part: number) => { slideId: string; itemId: string } | null): ClipHandlers {
   const { execute, setStatus } = c
   return {
+    // "Open clip" (PR 5): the clip view of this effect's own clip, over this module; Back returns to the effect.
+    openClip: (part) => {
+      const id = def.parts[part]?.clip
+      if (!id || !customClip(c.deck, id)) return
+      c.setStudio((s) => (s ? { ...s, clip: { id, item: itemOf(part), back: { part } }, part: 0, rail: 'effect' } : s))
+    },
     reach: (part) => {
       const clip = clipDef(def.parts[part]?.clip ?? '', c.deck)
       if (!clip) return { text: '', action: null }
@@ -416,9 +427,15 @@ function ClipBar({ c, st, play, length, sourceNumber }: { c: AppCtx; st: StudioS
         {fold >= 2 ? null : 'Loop'}
       </Button>
       <span className="sep" />
-      <Button icon={<Icon of={ArrowLeft} size={16} />} onClick={c.leaveStudio}>
-        Back to slide {st.from.slide + 1}
-      </Button>
+      {st.clip?.back ? (
+        <Button icon={<Icon of={ArrowLeft} size={16} />} onClick={() => setStudio((s) => (s ? { ...s, clip: null, part: st.clip!.back!.part, rail: 'effect' } : s))}>
+          Back to {moduleDef(st.module, deck)?.name ?? 'the module'}
+        </Button>
+      ) : (
+        <Button icon={<Icon of={ArrowLeft} size={16} />} onClick={c.leaveStudio}>
+          Back to slide {st.from.slide + 1}
+        </Button>
+      )}
     </header>
   )
 }
@@ -744,6 +761,7 @@ function StudioDock({ c, st, values, sourceNumber, onShowOthers }: { c: AppCtx; 
             deck={deck}
             clipId={st.clip.id}
             where={clipWhere(deck, st.clip.id)}
+            onKnobs={(edits, label) => clipViewClip(c, st).onEdit(0, edits, label)}
             onRename={(name) => c.execute('clips.update', { clipId: st.clip!.id, patch: { name } }, { key: `clip-name:${st.clip!.id}`, label: 'Rename animation' }).ok}
             onLength={(ms) => {
               const r = c.execute('clips.update', { clipId: st.clip!.id, patch: { ms } }, { key: `clip-ms:${st.clip!.id}`, label: 'Change animation length' })
