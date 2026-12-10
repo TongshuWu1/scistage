@@ -94,7 +94,7 @@ t.ok('Make my own: a copy is saved in the presentation and this animation plays 
   t.equal('the key that was asked for is in it, as a copy of the key before it', xLane(mine).keys.map((k) => [k.t, JSON.stringify(k.v)]), [[0, '{"$to":true,"add":{"$param":"distance"},"times":-1}'], [0.5, '{"$to":true,"add":{"$param":"distance"},"times":-1}'], [1, '"$to"']])
   t.equal('the other animation still plays the built-in one', item('i2').clip, 'fly-in')
 }
-t.equal('the drawer shows the new key, selected, and the clip as one\'s own', [await keys('x'), await key('x', 0.5).getAttribute('aria-pressed'), await crumb()], [['0 free', '0.5 free', '1 fixed'], 'true', '› Fly in (mine) Used once · on slide 1 Knobs · 2 Lane'])
+t.equal('the drawer shows the new key, selected, and the clip as one\'s own', [await keys('x'), await key('x', 0.5).getAttribute('aria-pressed'), await crumb()], [['0 free', '0.5 free', '1 fixed'], 'true', '› Fly in (mine) Used once · on slide 1 Knobs · 2 Lane Open in Studio'])
 await undo()
 t.ok('the copy and the key are one undo step', await until(() => read().clips.length === 1 && item('i1').clip === 'fly-in'), JSON.stringify([read().clips.length, item('i1').clip]))
 await win.keyboard.press('Control+y')
@@ -202,7 +202,7 @@ t.equal('Enter on the block closes the clip', [await laneNames(), await win.getB
 // ============================================================ a clip used by several animations
 await chip(2).click(); await wait(200)
 await block('j1').focus(); await win.keyboard.press('Enter'); await wait(200)
-t.equal('Enter opens it too. A clip of one\'s own says how often it is used', [await laneNames(), await crumb()], [['Position Y'], '› Hop Used 2 times · on slide 1 Knobs Lane Make separate copy'])
+t.equal('Enter opens it too. A clip of one\'s own says how often it is used', [await laneNames(), await crumb()], [['Position Y'], '› Hop Used 2 times · on slide 1 Knobs Lane Make separate copy Open in Studio'])
 t.equal('an emphasis starts and ends as the object is: both ends are fixed', await keys('y'), ['0 fixed', '0.5 free', '1 fixed'])
 {
   const from = await key('y', 0.5).boundingBox()
@@ -212,7 +212,7 @@ t.equal('an emphasis starts and ends as the object is: both ends are fixed', awa
 }
 await win.getByRole('button', { name: 'Make separate copy' }).click()
 t.ok('Make separate copy: this animation gets a clip of its own, the other keeps the first', await until(() => item('j1').clip === 'c-emphasis-2' && item('j2').clip === 'c-emphasis-1'), JSON.stringify([item('j1').clip, item('j2').clip]))
-t.equal('the copy is used once, so the button is gone', await crumb(), '› Hop copy Used once · on slide 1 Knobs Lane')
+t.equal('the copy is used once, so the button is gone', await crumb(), '› Hop copy Used once · on slide 1 Knobs Lane Open in Studio')
 await block('j3').dblclick(); await wait(200)
 t.equal('a plain Change shows a lane for what it changes on this object (the World moves right), with both ends fixed', [await laneNames(), await keys('x'), await crumb()], [['Position X'], ['0 fixed', '1 fixed'], '› Change Built in Knobs Lane'])
 await block('j3').dblclick(); await wait(150)
@@ -416,7 +416,7 @@ await chip(2).click(); await wait(200)
   const mine = () => clip('c-change-1')
   t.ok('Make my own: the copy has the lane the drawer showed, with the new key part of the way', await until(() => item('j3').clip === 'c-change-1' && JSON.stringify(mine().tracks) === JSON.stringify([{ prop: 'x', keys: [{ t: 0, v: '$from' }, { t: 0.7, v: { $mix: 0.7 } }, { t: 1, v: '$to' }] }])), JSON.stringify([item('j3')?.clip, mine()?.tracks]))
   await wait(150)
-  t.equal('the drawer shows it as one\'s own', [await keys('x'), await crumb()], [['0 fixed', '0.7 free', '1 fixed'], '› Change (mine) Used once · on slide 1 Knobs Lane'])
+  t.equal('the drawer shows it as one\'s own', [await keys('x'), await crumb()], [['0 fixed', '0.7 free', '1 fixed'], '› Change (mine) Used once · on slide 1 Knobs Lane Open in Studio'])
   const panel = win.getByRole('complementary', { name: 'Selected key' })
   t.equal('the new key is "Part of the way"', await panel.getByLabel('Value of the Position X key').inputValue(), 'mix')
   const share = panel.getByLabel('Part of the Position X key')

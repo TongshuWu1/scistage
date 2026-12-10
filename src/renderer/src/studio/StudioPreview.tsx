@@ -106,7 +106,7 @@ export function StudioPreview(props: {
     <div className="studio-preview">
       <div className="studio-statebar" role="group" aria-label="How it starts">
         <span className="studio-swatch" aria-hidden="true" />
-        <b>{def.name}</b>
+        <b title={def.name}>{def.name}</b>
         {start.kind === 'toggle' ? (
           <>
             <span className="studio-muted">State</span>
@@ -144,7 +144,7 @@ export function StudioPreview(props: {
         </div>
       </div>
       <div className="studio-foot">
-        <span>{props.caption}</span>
+        <span title={props.caption}>{props.caption}</span>
         <span className="spacer" />
         <span>
           {!preview.standIns && lit.size < preview.slide.components.length ? 'Other objects dimmed · ' : ''}Fit {fit ?? '–'}%

@@ -216,7 +216,8 @@ export function barWords(def: AnyModule, i: number, lib: Pick<Deck, 'clips' | 'e
   if (k) return { text: `${what} to`, pill: k }
   if (typeof v === 'object' && v !== null && '$stored' in v) {
     const pct = knob((v as { percent?: unknown }).percent)
-    return pct ? { text: `${what} to`, pill: pct } : { text: `${what} to its own`, pill: null }
+    const n = (v as { percent?: unknown }).percent
+    return pct ? { text: `${what} to`, pill: pct } : { text: typeof n === 'number' && n !== 100 ? `${what} to ${n}% of its own` : `${what} to its own`, pill: null }
   }
   return { text: `${what} to ${path === 'props.opacity' && typeof v === 'number' ? `${Math.round(v * 100)}%` : String(v)}`, pill: null }
 }
@@ -337,4 +338,61 @@ export interface StudioState {
   rail: 'effect' | 'module'
   /** Parts whose "plays when" does not match are shown, dashed, instead of folded into one line. */
   unfold: boolean
+  /**
+   * The clip view (A4c PR 3, design answer 3): one clip of the presentation's own, opened from an animation in
+   * the Edit drawer (`item`) or on its own. Nothing is written to the modules; picking a module leaves it.
+   */
+  clip?: { id: string; item: { slideId: string; itemId: string } | null } | null
+}
+
+/**
+ * The animation one part plays on its first object, as the clip's lanes read it: its start, its length and its
+ * knob values on the previewed slide (A4c PR 3, inside a clip).
+ */
+export function partItem(def: AnyModule, i: number, preview: Preview, values: Record<string, unknown>): ClipUse {
+  const first = preview.items.find((it) => it.id.startsWith(`${preview.useId}-${i}-`))
+  if (first) return first
+  const p = def.parts[i]!
+  const value = (v: unknown): unknown => (v !== null && typeof v === 'object' && '$knob' in v ? values[(v as { $knob: string }).$knob] : v)
+  const ms = value(p.ms)
+  const params = Object.fromEntries(Object.entries(p.params ?? {}).map(([k, v]) => [k, value(v)]).filter(([, v]) => typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean')) as ClipUse['params']
+  return { id: `part-${i}`, target: '', clip: p.clip, at: p.at, ...(typeof ms === 'number' ? { ms } : {}), ...(params && Object.keys(params).length > 0 ? { params } : {}) }
+}
+
+/** Where else a clip of the presentation's own plays, besides this effect: other effects of this module, other modules, animations on slides made by hand. */
+export function clipReach(deck: Deck, clipId: string, moduleId: string, part: number): { effects: number; modules: number; items: number } {
+  const own = (deck.moduleDefs ?? []).find((m) => m.id === moduleId)
+  const effects = own ? own.parts.filter((p, j) => j !== part && p.clip === clipId).length : 0
+  const modules = (deck.moduleDefs ?? []).filter((m) => m.id !== moduleId && m.parts.some((p) => p.clip === clipId)).length
+  const items = deck.slides.flatMap((s) => [...s.beats.flatMap((b) => b.items), ...(s.triggers ?? []).flatMap((t) => t.items)]).filter((it) => it.clip === clipId && it.use === undefined).length
+  return { effects, modules, items }
+}
+
+const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+/** "2 modules and 3 slide animations", or null when the clip plays nowhere else. */
+export function reachList(r: { effects: number; modules: number; items: number }): string | null {
+  const parts = [r.effects > 0 ? count(r.effects, 'other effect of this module', 'other effects of this module') : null, r.modules > 0 ? count(r.modules, 'module', 'modules') : null, r.items > 0 ? count(r.items, 'slide animation', 'slide animations') : null].filter((x): x is string => x !== null)
+  if (parts.length === 0) return null
+  return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
+}
+
+/** The module id the clip view previews with: never a module of the presentation (ids there start with "m-"). */
+export const CLIP_VIEW = 'clip-view'
+const KIND_CATEGORY = { enter: 'enter', exit: 'exit', emphasis: 'attention', change: 'change' } as const
+
+/**
+ * The clip view as a one-slot module that exists only on screen (design answer 3): one effect, the clip, on one
+ * object: the animation's object on its slide when opened from one, else a stand-in "Object". It plays as that
+ * animation does (its length, curve and knob values).
+ */
+export function clipView(deck: Deck, v: NonNullable<StudioState['clip']>): { def: AnyModule; from: { slide: Slide; use: ModuleUse } | null; item: ClipUse | null; slideNumber: number | null } | null {
+  const clip = clipDef(v.id, deck)
+  if (!clip) return null
+  const at = v.item ? deck.slides.findIndex((s) => s.id === v.item!.slideId) : -1
+  const slide = at >= 0 ? deck.slides[at]! : null
+  const item = slide ? ([...slide.beats.flatMap((b) => b.items), ...(slide.triggers ?? []).flatMap((t) => t.items)].find((i) => i.id === v.item!.itemId && i.clip === clip.id) ?? null) : null
+  const part: ModulePart = { slot: 'object', clip: clip.id, at: 0, ...(item?.ms !== undefined ? { ms: item.ms } : {}), ...(item?.ease !== undefined ? { ease: item.ease } : {}), ...(item?.params ? { params: item.params } : {}), ...(item?.set ? { set: item.set } : {}) }
+  const def: AnyModule = { id: CLIP_VIEW, name: clip.name, description: '', category: KIND_CATEGORY[clip.kind], slots: [{ name: 'object', label: 'Object', many: false, optional: false }], knobs: [], start: { kind: 'step' }, parts: [part] }
+  const from = slide && item ? { slide, use: { id: 'u-clip-view', module: CLIP_VIEW, slots: { object: [item.target] }, knobs: {}, at: { beat: PREVIEW_BEAT } } } : null
+  return { def, from, item, slideNumber: slide && item ? at + 1 : null }
 }

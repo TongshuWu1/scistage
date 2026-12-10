@@ -13,6 +13,7 @@ import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
 import { BUILTIN_MODULES, expandUse, removedUses, type RemovedUse, freeUseId, knobValueProblem, moduleDef, moduleDefProblem, placeItems, settleUses, usesOf, usesOfModule, type AnyModule } from './modules'
 import { addedProblem, moduleItemRefusal, newSetProblem } from './rules'
+import { moduleFromItems, newModuleName } from './moduleFrom'
 import { layoutLimitProblem, valueLimitProblem } from './limits'
 import { placementShift } from './placement'
 import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, recordTriggerEdits, triggerEnds, triggerProblem, triggersOf, viewWithTrigger, withTrigger } from './triggers'
@@ -247,12 +248,45 @@ function freeModuleId(deck: Deck, name: string): string {
   while (taken(`${base}-${n}`)) n++
   return `${base}-${n}`
 }
+/**
+ * The presentation's own modules that play a clip, in words, or null. A module may play a clip before any slide
+ * uses the module, so the clip's uses on slides do not show it: deleting the clip, or changing its kind (and with
+ * it its id), would leave the module pointing at nothing.
+ */
+function playedByModules(deck: Deck, clip: { id: string; name: string }): string | null {
+  const names = (deck.moduleDefs ?? []).filter((m) => m.parts.some((part) => part.clip === clip.id)).map((m) => `"${m.name}"`)
+  return names.length === 0 ? null : `"${clip.name}" is played by the module${names.length === 1 ? '' : 's'} ${names.join(', ')}.`
+}
+/**
+ * A module that does not fit the format, in the words the Studio shows (A4c PR 3, item 4): what a person can
+ * meet by typing (an empty or too long name, label or description, too many slots, knobs or effects). null for
+ * anything else, which then keeps the format's own message (only Claude can meet those).
+ */
+function plainDefIssue(issue: { code: string; path: PropertyKey[]; maximum?: unknown; minimum?: unknown }): string | null {
+  const [top, , field] = issue.path
+  const empty = issue.code === 'too_small' && Number(issue.minimum) === 1
+  const max = issue.code === 'too_big' ? Number(issue.maximum) : null
+  const thing = top === 'name' && issue.path.length === 1 ? 'A module' : top === 'slots' && field === 'label' ? 'A slot' : top === 'knobs' && field === 'label' ? 'A knob' : null
+  if (thing && empty) return `${thing} needs a name.`
+  if (thing && max !== null) return `${thing === 'A module' ? 'A module name' : thing === 'A slot' ? 'A slot name' : 'A knob name'} can have ${max} characters.`
+  if (top === 'description' && max !== null) return `A description can have ${max} characters.`
+  if (issue.path.length === 1 && max !== null) {
+    if (top === 'slots') return `A module can have ${max} slots.`
+    if (top === 'knobs') return `A module can have ${max} knobs.`
+    if (top === 'parts') return `A module can have ${max} effects.`
+  }
+  if (issue.path.length === 1 && top === 'parts' && issue.code === 'too_small') return 'A module needs at least one effect.'
+  return null
+}
+/** The lane that shapes each value a change can set (motion.ts ANIMATABLE, all but a line's points). */
+const SET_LANES: Record<string, TrackProp> = { 'layout.x': 'x', 'layout.y': 'y', 'layout.w': 'w', 'layout.h': 'h', rotation: 'rotate', 'props.opacity': 'opacity', 'props.fill': 'fill', 'props.stroke.color': 'stroke', 'props.color': 'color' }
 /** A module of the deck's own, checked against the format and spec A4 2.1. */
 function checkedDef(deck: Deck, raw: unknown, except: string | null): ModuleDef {
+  if (typeof (raw as { name?: unknown }).name === 'string' && (raw as { name: string }).name.trim() === '') fail('A module needs a name.')
   const r = ModuleDef.safeParse(raw)
   if (!r.success) {
     const issue = r.error.issues[0]
-    return fail(`The module would not fit the format: ${issue ? `${issue.path.join('.') || '(module)'}: ${issue.message}` : 'unknown problem'}`)
+    return fail((issue && plainDefIssue(issue)) ?? `The module would not fit the format: ${issue ? `${issue.path.join('.') || '(module)'}: ${issue.message}` : 'unknown problem'}`)
   }
   if ((deck.moduleDefs ?? []).some((m) => m.id === r.data.id && m.id !== except)) fail(`Another module already has the id "${r.data.id}".`)
   if (moduleNameTaken(deck, r.data.name, except)) fail(`Another module is already called "${r.data.name}".`)
@@ -989,6 +1023,51 @@ export const commands = {
     }
   }),
 
+  'modules.separatePart': define({
+    title: 'Make own clip for module effect',
+    params: z.object({ id: id.describe('The id of one of the presentation\'s own modules (m-…).'), part: z.number().int().min(0).describe('The effect: its index in the module\'s parts, from 0.') }).describe('Gives one effect of a module a clip of its own: a copy of the clip it plays (of a built-in one too), so its keys can be changed (clips.setKey). Other effects and animations keep the clip they had. Every use of the module plays the copy.'),
+    run(deck, p) {
+      const old = (deck.moduleDefs ?? []).find((m) => m.id === p.id) ?? fail(readOnly(deck, p.id))
+      const part = old.parts[p.part] ?? fail(`"${old.name}" has no effect ${p.part}: its effects are numbered from 0 to ${old.parts.length - 1}.`)
+      const from = clipDef(part.clip, deck) ?? fail(`There is no clip called "${part.clip}".`)
+      let clip = newClip(deck, from, from.kind, undefined)
+      // A plain Change has no lanes of its own. Its copy gets one for each value the effect sets, from before to after.
+      if (clip.tracks === 'auto') {
+        const lanes = Object.keys(part.set ?? {}).map((path) => SET_LANES[path] ?? fail(`This effect changes ${path === 'props.points' ? "a line's ends" : path}, which only a plain Change can do. It keeps its clip.`))
+        clip = { ...clip, tracks: [...new Set(lanes)].map((prop) => ({ prop, keys: [{ t: 0, v: '$from' as const }, { t: 1, v: '$to' as const }] })) }
+      }
+      const def = checkedDef({ ...deck, clips: [...deck.clips, clip] }, { ...old, parts: old.parts.map((x, i) => (i === p.part ? { ...x, clip: clip.id } : x)) }, old.id)
+      return { deck: { ...deck, clips: [...deck.clips, clip], moduleDefs: (deck.moduleDefs ?? []).map((m) => (m.id === old.id ? def : m)) }, result: { clipId: clip.id } }
+    }
+  }),
+
+  'modules.fromItems': define({
+    title: 'Make module from animations',
+    params: z
+      .object({
+        slideId,
+        itemIds: z.array(id).min(1).describe('Animations of ONE click or ONE trigger of the slide, none of them made by a module.'),
+        name: z.string().max(80).optional().describe('The new module\'s name. Left out: "New module" (or "New module 2", …).')
+      })
+      .describe('Makes a module of the presentation\'s own from animations on a slide, and puts a use of it in their place: one slot per object, one effect per animation, the same timing, so the slide looks and plays as before.'),
+    run(deck, p) {
+      let slide = slideOf(deck, p.slideId)
+      const r = moduleFromItems(deck, slide, p.itemIds)
+      if ('error' in r) return fail(r.error)
+      const name = p.name?.trim() || newModuleName(deck)
+      const def = checkedDef(deck, { ...r.def, id: freeModuleId(deck, name), name, custom: true }, null)
+      const withDef: Deck = { ...deck, moduleDefs: [...(deck.moduleDefs ?? []), def] }
+      const use: ModuleUse = { id: freeUseId(slide, def.id), module: def.id, slots: r.slots, knobs: {}, at: r.at }
+      // The picked animations are tagged with the use first, so that its items take the place of the first of them.
+      const picked = new Set(r.items.map((i) => i.id))
+      const tag = (list: ClipUse[]): ClipUse[] => list.map((i) => (picked.has(i.id) ? { ...i, use: use.id } : i))
+      slide = { ...slide, beats: slide.beats.map((b) => ({ ...b, items: tag(b.items) })), ...(slide.triggers ? { triggers: slide.triggers.map((t) => ({ ...t, items: tag(t.items) })) } : {}), uses: [...(slide.uses ?? []), use] }
+      const items = expandUse(def, use, slide, withDef)
+      slide = placeItems(slide, use, items)
+      return { deck: onSlide(withDef, p.slideId, () => slide), result: { moduleId: def.id, useId: use.id, itemIds: items.map((i) => i.id) } }
+    }
+  }),
+
   'modules.remove': define({
     title: 'Remove animation module',
     params: z.object({ slideId, use: id }).describe('Removes the use and every animation it made. A click trigger that is left with nothing to play goes too.'),
@@ -1154,6 +1233,8 @@ export const commands = {
       if (merged['kind'] !== old.kind) {
         const uses = usesOfClip(deck, old.id)
         if (uses.length > 0) fail(`"${old.name}" is in use (${usesInWords(uses).toLowerCase()}), so its kind cannot change. Make a new clip instead.`)
+        const why = playedByModules(deck, old)
+        if (why) fail(`${why} So its kind cannot change. Make a new clip instead.`)
         // The kind is part of the id, so the clip moves to a new one. Nothing uses it, so nothing else changes.
         next = { ...deck, clips: deck.clips.filter((c) => c.id !== old.id) }
         merged['id'] = newClip(next, null, CustomClip.shape.kind.parse(merged['kind']), undefined).id
@@ -1220,6 +1301,8 @@ export const commands = {
       const old = customClip(deck, p.clipId) ?? fail(builtIn(deck, p.clipId))
       const uses = usesOfClip(deck, old.id)
       if (uses.length > 0) fail(`"${old.name}" is still in use (${usesInWords(uses).toLowerCase()}). Remove those animations first, or switch them to another clip with motion.update.`)
+      const why = playedByModules(deck, old)
+      if (why) fail(`${why} Take it out of the module first, or delete the module.`)
       return { deck: { ...deck, clips: deck.clips.filter((c) => c.id !== old.id) }, result: null }
     }
   }),

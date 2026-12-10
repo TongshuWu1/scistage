@@ -40,7 +40,7 @@ t.ok('get_blocks is offered', (await client.listTools()).tools.some((x) => x.nam
 const guide = textOf(await call('get_guide'))
 t.ok('the guide has its modules section', guide.includes('## Animation modules'))
 const known = json(await call('list_commands')).map((c) => c.id)
-t.equal('list_commands has the module commands', known.filter((id) => id.startsWith('modules.')), ['modules.apply', 'modules.setKnobs', 'modules.setSlots', 'modules.remove', 'modules.move', 'modules.unlink', 'modules.define', 'modules.updateDef', 'modules.deleteDef', 'modules.copyDef'])
+t.equal('list_commands has the module commands', known.filter((id) => id.startsWith('modules.')), ['modules.apply', 'modules.setKnobs', 'modules.setSlots', 'modules.separatePart', 'modules.fromItems', 'modules.remove', 'modules.move', 'modules.unlink', 'modules.define', 'modules.updateDef', 'modules.deleteDef', 'modules.copyDef'])
 const named = [...new Set([...guide.matchAll(/`(modules\.[A-Za-z]+)/g)].map((m) => m[1]))]
 t.equal('every module command the guide names exists', named.filter((n) => !known.includes(n)), [])
 

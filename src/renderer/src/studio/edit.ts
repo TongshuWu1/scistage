@@ -110,6 +110,25 @@ export function removeSlot(def: ModuleDef, name: string): Edit {
   return { patch: { slots: def.slots.filter((s) => s.name !== name), parts } }
 }
 
+// ---- values a change sets (A4c PR 3, design answers 7 and 11)
+
+/** What each value a change can set is called in the Effect panel. */
+export const SET_LABELS: Record<string, string> = { 'layout.x': 'X', 'layout.y': 'Y', 'layout.w': 'Width', 'layout.h': 'Height', rotation: 'Turn', 'props.opacity': 'Opacity', 'props.fill': 'Fill', 'props.color': 'Text color', 'props.stroke.color': 'Outline' }
+
+/** `{ $stored: true, percent? }`: the object's own opacity, times a percentage (Focus dims by it). */
+export const isStored = (v: unknown): v is { $stored: true; percent?: unknown } => typeof v === 'object' && v !== null && '$stored' in v
+
+/**
+ * A value of a change part's `set`: a number, a colour or a knob. For "its own opacity" the value is its percent,
+ * so the object's own opacity still counts.
+ */
+export function setValue(def: ModuleDef, i: number, path: string, value: unknown): Edit {
+  const p = def.parts[i]
+  const old = p?.set?.[path]
+  if (!p || old === undefined) return { error: 'That value is gone.' }
+  return setPart(def, i, { set: { ...p.set, [path]: isStored(old) ? { ...old, percent: value } : value } })
+}
+
 // ---- knobs
 
 const isRef = (v: unknown): v is { $knob: string } => typeof v === 'object' && v !== null && '$knob' in v
@@ -137,6 +156,22 @@ export function makeKnob(def: ModuleDef, i: number, field: string, lib: MotionLi
     const knob: ModuleKnob = { name, label: name === 'duration' ? 'Duration' : `Duration ${name.split('-').at(-1)}`, type: 'number', default: ms, min: 0, max: 10000 }
     return { knob: name, patch: { knobs: [...def.knobs, knob], parts: def.parts.map((x, j) => (j === i ? { ...x, ms: { $knob: name } } : x)) } }
   }
+  if (field.startsWith('set:')) {
+    const path = field.slice(4)
+    const v = p.set?.[path]
+    if (v === undefined) return { error: 'That value is gone.' }
+    const stored = isStored(v)
+    if (isRef(stored ? v.percent : v)) return { error: 'It is a knob already.' }
+    const label = SET_LABELS[path] ?? path
+    const name = freeKnobName(def, label)
+    const knob: ModuleKnob = stored
+      ? { name, label, type: 'number', default: typeof v.percent === 'number' ? v.percent : 100, min: 0, max: 100 }
+      : typeof v === 'string'
+        ? { name, label, type: 'color', default: v }
+        : { name, label, type: 'number', default: Number(v) }
+    const now = stored ? { ...v, percent: { $knob: name } } : { $knob: name }
+    return { knob: name, patch: { knobs: [...def.knobs, knob], parts: def.parts.map((x, j) => (j === i ? { ...x, set: { ...(x.set ?? {}), [path]: now } } : x)) } }
+  }
   const param = clip?.params.find((x) => `param:${x.name}` === field)
   if (!param) return { error: 'That value is gone.' }
   if (isRef(p.params?.[param.name])) return { error: 'It is a knob already.' }
@@ -151,6 +186,7 @@ export function fixValue(def: ModuleDef, i: number, field: string, value: number
   const p = def.parts[i]
   if (!p) return { error: 'That effect is gone.' }
   if (field === 'ms') return setPart(def, i, { ms: Number(value) })
+  if (field.startsWith('set:')) return setValue(def, i, field.slice(4), value)
   const name = field.replace(/^param:/, '')
   return setPart(def, i, { params: { ...(p.params ?? {}), [name]: value } })
 }
@@ -160,6 +196,7 @@ export function useKnob(def: ModuleDef, i: number, field: string, knob: string):
   const p = def.parts[i]
   if (!p) return { error: 'That effect is gone.' }
   if (field === 'ms') return setPart(def, i, { ms: { $knob: knob } })
+  if (field.startsWith('set:')) return setValue(def, i, field.slice(4), { $knob: knob })
   const name = field.replace(/^param:/, '')
   return setPart(def, i, { params: { ...(p.params ?? {}), [name]: { $knob: knob } } })
 }

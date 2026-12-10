@@ -1,13 +1,30 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
-import { CLIPS } from '@core/clips'
+import { clipDef, CLIPS } from '@core/clips'
+import { itemLength } from '@core/motion'
 import type { AnyModule } from '@core/modules'
 import type { Deck, ModuleDef } from '@core/schema'
 import { ContextMenu, type MenuItem } from '../ui'
 import { addPart, removePart, setPart } from './edit'
 import type { OnEdit } from './StudioPanels'
-import { inSeconds, tickLabel, tickStep } from '@core/timeline'
-import { barWords, emptyLaneWords, foldedLine, lanesOf, partKnobs, partName, partSpan, slotColour, timelineWords, type Preview } from './model'
+import { allLanes, clipMoment, inSeconds, LANE_NAMES, tickLabel, tickStep, timesOf, whenLabel } from '@core/timeline'
+import { barWords, emptyLaneWords, foldedLine, lanesOf, partItem, partKnobs, partName, partSpan, slotColour, timelineWords, type Preview } from './model'
+import { KeyLane, sameLane, type CopiedKey, type KeyAt } from '../components/KeyLane'
+import { KeyPanel } from '../components/KeyPanel'
+import type { ClipEdit } from '../components/Timeline'
+import type { MyCurves } from '../properties/widgets'
+import type { ClipUse } from '@core/schema'
+
+/**
+ * Inside a clip (A4c PR 3): the keys of the clip a part plays. onEdit changes the clip; reach says, over the lanes,
+ * how far a change goes, with an action (onOwn) that gives the part or animation a clip of its own first.
+ */
+export interface ClipHandlers {
+  onEdit: (part: number, edits: ClipEdit[], label: string) => void
+  onOwn: (part: number) => void
+  reach: (part: number) => { text: string; action: string | null }
+  curves: MyCurves
+}
 
 /** The names column. */
 const NAMES = 210
@@ -33,6 +50,13 @@ export function StudioTimeline(props: {
   /** A module of one's own: bars drag, keys move and delete them, "+ Effect" adds one (A4c part 2). */
   onEdit: OnEdit | null
   onStatus: (text: string) => void
+  /**
+   * Inside a clip (A4c PR 3), for a module of one's own: the keys of the clip a part plays. onEdit changes an own
+   * clip; onOwn gives the part a clip of its own first (a copy: of a built-in one, or of an own one that plays elsewhere).
+   */
+  clip: ClipHandlers | null
+  /** The clip view (design answer 3): its one effect is picked and its keys are open from the start. */
+  keysFirst?: boolean
 }): React.JSX.Element {
   const own = props.onEdit ? (props.def as ModuleDef) : null
   const edit: OnEdit = props.onEdit ?? (() => false)
@@ -43,6 +67,22 @@ export function StudioTimeline(props: {
   const drag = useRef<{ part: number; what: 'body' | 'end'; x: number; at: number; ms: number; key: string; moved: boolean } | null>(null)
   const { deck, def, preview, values, ms, part } = props
   const { lanes, folded } = lanesOf(def, values, props.unfold)
+  /** Keys shown: the clip of the selected part is open below its bar (it follows the selection), with the selected key. */
+  const [keysOn, setKeysOn] = useState(props.keysFirst === true)
+  const [keySel, setKeySel] = useState<KeyAt | null>(null)
+  const copied = useRef<CopiedKey>(null)
+  const openPart = props.clip && keysOn && part !== null && def.parts[part] ? part : null
+  const lastPart = useRef(part)
+  if (lastPart.current !== part) {
+    lastPart.current = part
+    if (keySel) setKeySel(null)
+  }
+  const toggleOpen = (p: number, on = !(keysOn && part === p)): void => {
+    if (!props.clip) return
+    setKeySel(null)
+    setKeysOn(on)
+    props.onPart(p)
+  }
   const fold = props.unfold ? null : foldedLine(def, folded)
   const area = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(600)
@@ -93,6 +133,11 @@ export function StudioTimeline(props: {
             Effect
           </button>
         )}
+        {props.clip && (
+          <button type="button" className="studio-tl-keys" aria-pressed={openPart !== null} disabled={part === null} title="The keys of the selected effect's clip (Enter)" onClick={() => toggleOpen(part!)}>
+            Keys
+          </button>
+        )}
       </div>
       {adding && own && (
         <ContextMenu
@@ -106,6 +151,7 @@ export function StudioTimeline(props: {
           onClose={() => setAdding(null)}
         />
       )}
+      <div className="studio-tl-body">
       <div
         ref={area}
         className={'studio-tl-rows' + (kb ? ' kb' : '')}
@@ -126,6 +172,8 @@ export function StudioTimeline(props: {
               props.onPart(null)
               props.onStatus(`Deleted ${name}. Ctrl+Z brings it back.`)
             }
+          } else if (props.clip && part !== null && e.key === 'Enter' && e.target === e.currentTarget) {
+            toggleOpen(part)
           } else if (e.altKey) return
           else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') moveSel(1)
           else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') moveSel(-1)
@@ -178,7 +226,8 @@ export function StudioTimeline(props: {
           const label = partName(def, p, deck)
           const bar = barWords(def, p, deck)
           return (
-            <div key={l.key} className="studio-lane">
+            <Fragment key={l.key}>
+            <div className="studio-lane">
               {name}
               <div
                 id={`studio-bar-${p}`}
@@ -214,6 +263,7 @@ export function StudioTimeline(props: {
                 }}
                 onPointerUp={() => (drag.current = null)}
                 onPointerCancel={() => (drag.current = null)}
+                onDoubleClick={() => toggleOpen(p, true)}
               >
                 {own && typeof def.parts[p]?.ms !== 'object' && <span className="studio-bar-end" aria-hidden="true" />}
                 <span className="studio-bar-name">{bar.text}</span>
@@ -224,12 +274,14 @@ export function StudioTimeline(props: {
                 ))}
               </div>
             </div>
+            {openPart === p && props.clip && <ClipLanes deck={deck} part={p} item={partItem(def, p, preview, values)} x={x} scale={scale} ms={ms} keySel={keySel} onKeySel={setKeySel} copied={copied} clip={props.clip} />}
+            </Fragment>
           )
         })}
         {fold && (
           <div className="studio-lane fold">
             <span className="studio-tl-name" />
-            <span className="studio-lane-note" style={{ left: x(0) }}>
+            <span className="studio-fold-note" style={{ marginLeft: x(0) }}>
               {fold}{' '}
               <button type="button" className="studio-link" onClick={props.onUnfold}>
                 Show them
@@ -239,7 +291,87 @@ export function StudioTimeline(props: {
         )}
         <div className="studio-ph" style={{ left: x(ms) }} aria-hidden="true" />
       </div>
+      {openPart !== null && props.clip && keySel && (() => {
+        const item = partItem(def, openPart, preview, values)
+        const cdef = clipDef(item.clip, deck)
+        const track = cdef && cdef.tracks !== 'auto' ? cdef.tracks.find((t) => sameLane(t, keySel)) : undefined
+        const index = track ? track.keys.findIndex((k) => k.t === keySel.t) : -1
+        if (!cdef || !track || index < 0) return null
+        const c = props.clip
+        return <KeyPanel item={item} def={cdef} track={track} index={index} lib={deck} disabled={!cdef.custom} curves={c.curves} makeKnob onEdit={(edits, label) => c.onEdit(openPart, edits, label)} />
+      })()}
+      </div>
     </section>
+  )
+}
+
+/**
+ * The lanes of the clip a part plays, under its bar (A4c PR 3): first one line that says how far a change reaches
+ * (the clip may play in other effects, modules and slide animations) or that a built-in clip needs a copy first.
+ */
+function ClipLanes(props: {
+  deck: Deck
+  part: number
+  item: ClipUse
+  x: (t: number) => number
+  scale: number
+  ms: number
+  keySel: KeyAt | null
+  onKeySel: (k: KeyAt | null) => void
+  copied: React.MutableRefObject<CopiedKey>
+  clip: ClipHandlers
+}): React.JSX.Element | null {
+  const { deck, part, item, x, scale } = props
+  const cdef = clipDef(item.clip, deck)
+  if (!cdef) return null
+  const mine = cdef.custom === true
+  const len = itemLength(item, deck) / timesOf(item, deck)
+  const lanes = allLanes(cdef, item)
+  const reach = props.clip.reach(part)
+  return (
+    <>
+      <div className="studio-lane studio-reach" data-testid="clip-reach">
+        <span className="studio-tl-name studio-muted">{cdef.name}</span>
+        <span className="studio-lane-note studio-reach-note" style={{ left: x(0) }}>
+          {reach.text}
+          {reach.action && (
+            <button type="button" className="studio-link" onClick={() => props.clip.onOwn(part)}>
+              {reach.action}
+            </button>
+          )}
+        </span>
+      </div>
+      {lanes === null ? (
+        <div className="studio-lane studio-keylane-none">
+          <span className="studio-tl-name" />
+          <span className="studio-lane-note" style={{ left: x(0) }}>
+            A plain Change works out by itself what changes, so it has no keys. Make my own to shape it with keys.
+          </span>
+        </div>
+      ) : (
+        lanes.map(({ track, plays }, n) => (
+          <div key={`${track.prop}:${track.when?.is ?? ''}:${n}`} className="studio-lane studio-keyrow">
+            <span className="studio-tl-name">
+              <span>{LANE_NAMES[track.prop]}</span>
+              {track.when && <span className="studio-cond">{whenLabel(cdef, track.when)}</span>}
+            </span>
+            <KeyLane
+              def={cdef}
+              track={track}
+              left={x(item.at)}
+              span={Math.max(10, len * scale)}
+              plays={plays}
+              disabled={!mine}
+              sel={props.keySel}
+              onSelect={props.onKeySel}
+              onEdit={(edits, label) => props.clip.onEdit(part, edits, label)}
+              copied={props.copied}
+              pasteAt={clipMoment(props.ms, item.at, len)}
+            />
+          </div>
+        ))
+      )}
+    </>
   )
 }
 

@@ -120,6 +120,16 @@
 @media (max-height: 760px) {
   .studio-timeline { height: 196px; }
 }
+/* A4c PR 3, small windows: the timeline gives way first (header, ruler and two lanes, then it scrolls), so the
+   preview keeps at least half the height. The ruler stays at the top while the lanes scroll. */
+@media (max-height: 640px) {
+  .studio-timeline { height: clamp(120px, 50%, 196px); }
+}
+.studio-tl-ruler { position: sticky; top: 0; z-index: 3; }
+/* The folded-parts line wraps instead of cutting "Show them". */
+.studio-lane.fold { height: auto; min-height: 30px; }
+.studio-fold-note { display: block; padding: 6px 8px 6px 0; font-size: 12px; line-height: 17px; color: var(--text-muted); }
+.studio-fold-note .studio-link, .prop-hint .studio-link { white-space: nowrap; }
 
 /* ---- A4c part 2: editing */
 /* Design note 1: the description grows with its text, no inner scrolling. */
@@ -135,7 +145,7 @@
 .studio-row.open { flex-direction: column; align-items: stretch; }
 .studio-row-head { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 2px var(--sp-2); min-width: 0; min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .studio-row-head:disabled { cursor: default; }
-.studio-row-head:focus-visible, .studio-x:focus-visible, .studio-value-menu:focus-visible, .studio-tl-add:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; border-radius: var(--r-sm); }
+.studio-row-head:focus-visible, .studio-x:focus-visible, .studio-value-menu:focus-visible, .studio-tl-add:focus-visible, .studio-tl-keys:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; border-radius: var(--r-sm); }
 .studio-row.unused .studio-row-head > span:first-child { color: var(--text-muted); }
 .studio-x, .studio-value-menu { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-muted); cursor: pointer; }
 .studio-x:hover, .studio-value-menu:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
@@ -148,8 +158,9 @@
 .studio-ask-buttons button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .studio-delete:not(:disabled) { cursor: pointer; }
 .studio-delete:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 10%, transparent); }
-.studio-tl-add { display: inline-flex; align-items: center; gap: 4px; height: 24px; margin-left: auto; padding: 0 8px; border: 1px solid var(--border-control); border-radius: var(--r-md); background: none; color: var(--text); font: 12px var(--font-ui); cursor: pointer; }
-.studio-tl-add:hover { background: var(--bg-hover); }
+.studio-tl-add, .studio-tl-keys { display: inline-flex; align-items: center; gap: 4px; height: 24px; margin-left: auto; padding: 0 8px; border: 1px solid var(--border-control); border-radius: var(--r-md); background: none; color: var(--text); font: 12px var(--font-ui); cursor: pointer; }
+.studio-tl-add:hover, .studio-tl-keys:hover:not(:disabled) { background: var(--bg-hover); }
+.studio-tl-keys:disabled { opacity: 0.45; cursor: default; }
 .studio-lane .studio-bar { touch-action: none; }
 .studio-bar-end { position: absolute; right: 0; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
 .studio-bar-end::after { content: ''; position: absolute; right: 2px; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: currentColor; opacity: .5; }
@@ -166,3 +177,26 @@
 .studio-modulebar > .spacer { flex-shrink: 1; min-width: 0; }
 /* Fields line up whether or not they have a … menu beside them. */
 .studio-panel:has(.studio-value-menu) .prop-row .prop-controls:not(:has(.studio-value-menu)) { padding-right: 30px; }
+/* A4c PR 3: a typed name that is empty or at its limit says so under the field. */
+.studio-name { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.studio-name > .prop-field { width: 100%; }
+.studio-field-note { display: block; font-size: 11px; line-height: 1.35; color: var(--warning); overflow-wrap: anywhere; }
+/* A4c PR 3: the keys of the selected effect's clip, under its bar. */
+.studio-lane.studio-reach, .studio-lane.studio-keyrow, .studio-lane.studio-keylane-none { background: var(--bg-sunken); }
+.studio-keyrow > .tl-lane.keylane { position: absolute; inset: 0; height: auto; border: 0; background: transparent; }
+.studio-keyrow > .studio-tl-name { z-index: 1; padding-left: 26px; background: var(--bg-sunken); }
+.studio-reach > .studio-tl-name { padding-left: 26px; }
+.studio-reach-note { right: 8px; white-space: normal; line-height: 1.3; }
+.studio-tl-body { flex: 1; min-height: 0; display: flex; }
+.studio-tl-body > .studio-tl-rows { flex: 1; min-width: 0; }
+.studio-tl-keys { margin-left: 0; }
+.studio-tl-keys[aria-pressed='true'] { background: var(--accent-soft); color: var(--on-accent-soft); }
+/* A long name (up to 80 characters, even one word) wraps in the panel's header; the dock never scrolls sideways. */
+.studio-who b, .studio-who .studio-muted { overflow-wrap: anywhere; }
+/* Elsewhere a long name is cut with an ellipsis (its whole name is in the header and the module list's title):
+   the bar over the preview and the line under it keep their other words. */
+.studio-statebar { max-width: calc(100% - 24px); }
+.studio-statebar > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.studio-foot > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.studio-foot > span:last-child { flex: none; padding-left: var(--sp-3); }
+.studio-statebar > :not(b) { flex: none; }

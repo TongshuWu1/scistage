@@ -51,7 +51,8 @@ function UseRows({ ctx, u }: { ctx: PropsCtx; u: ModuleUse }): React.JSX.Element
   const ends = focusEnds(ctx.slide, u)
   const builtIn = !('custom' in def)
   return (
-    <div className="use-section" data-use={u.id}>
+    // prop-free: a panel with no row is not drawn (properties.css), and an own module may have no knob (A4c PR 3).
+    <div className="use-section prop-free" data-use={u.id} data-row={`${def.name} module ${whereOf(ctx, u)}`}>
       <div className="use-head">
         <span className="use-head-where">{whereOf(ctx, u)}</span>
         <span className="use-head-kind">module</span>

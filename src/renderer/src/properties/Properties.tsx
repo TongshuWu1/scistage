@@ -9,7 +9,7 @@ import { ContextMenu, Icon, IconButton, TabRail, Tooltip, type MenuItem } from '
 import { PropPanel } from './Panel'
 import { PANELS, isPageTab, panelApplies, tabToShow, tabsFor } from './registry'
 import { DataRows } from './rows'
-import { SHAPE_NAMES } from './panels/style'
+import { kindLabel } from '@core/names'
 import type { PanelDef, PropsCtx, TabId } from './types'
 import { PropsUi } from './widgets'
 import { keepKeysOnPress } from '../app/shared'
@@ -21,29 +21,32 @@ const SHAPE_ICONS: Record<string, LucideIcon> = { rect: Square, roundRect: Squar
 
 /** What an object is called when it has no name of its own, and its icon. */
 export function kindOf(c: Component): { label: string; icon: LucideIcon } {
+  return { label: kindLabel(c), icon: iconOf(c) }
+}
+function iconOf(c: Component): LucideIcon {
   switch (c.type) {
     case 'shape':
-      return { label: SHAPE_NAMES[c.props.shape], icon: SHAPE_ICONS[c.props.shape] ?? Square }
+      return SHAPE_ICONS[c.props.shape] ?? Square
     case 'line':
-      return c.props.startCap === 'arrow' || c.props.endCap === 'arrow' ? { label: 'Arrow', icon: ArrowUpRight } : { label: 'Line', icon: Slash }
+      return c.props.startCap === 'arrow' || c.props.endCap === 'arrow' ? ArrowUpRight : Slash
     case 'text':
-      return { label: 'Text', icon: Type }
+      return Type
     case 'latex':
-      return { label: 'Equation', icon: Sigma }
+      return Sigma
     case 'image':
-      return { label: 'Picture', icon: Image }
+      return Image
     case 'video':
-      return { label: 'Video', icon: Video }
+      return Video
     case 'group':
-      return { label: c.props?.arrange === 'flow' ? 'Flow group' : 'Group', icon: Group }
+      return Group
     case 'html':
-      return { label: 'HTML block', icon: Code }
+      return Code
     case 'vector':
-      return { label: 'Vector graphic', icon: PenTool }
+      return PenTool
     case 'table':
-      return { label: 'Table', icon: Table }
+      return Table
     case 'canvas':
-      return { label: 'Live canvas', icon: MonitorPlay }
+      return MonitorPlay
   }
 }
 

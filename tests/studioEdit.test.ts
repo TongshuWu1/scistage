@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { runCommand } from '@core/commands'
 import { moduleDef, usesOf } from '@core/modules'
 import { parseDeck, SCHEMA_VERSION, type Deck, type ModuleDef } from '@core/schema'
-import { addPart, addSlot, changedWords, makeKnob, MAX_SLOTS, newlyUnused, removeKnob, removePart, removeSlot, setPart, setPartClip, setSlot, slotRemoval, slotRemovalWords, fixValue, type Edit } from '../src/renderer/src/studio/edit'
+import { addPart, addSlot, changedWords, makeKnob, MAX_SLOTS, newlyUnused, removeKnob, removePart, removeSlot, setPart, setPartClip, setSlot, setValue, slotRemoval, slotRemovalWords, fixValue, type Edit } from '../src/renderer/src/studio/edit'
 import { barWords } from '../src/renderer/src/studio/model'
 
 // Spec A4c part 2: the Studio's edits of a module of one's own, as patches for modules.updateDef, and the core
@@ -149,5 +149,58 @@ describe('bars say what a change sets (design note 5)', () => {
     const lib = { clips: [], eases: [] }
     expect(barWords(focus, 0, lib)).toEqual({ text: 'Opacity to its own', pill: null })
     expect(barWords(focus, 1, lib)).toEqual({ text: 'Opacity to', pill: 'Dim others to (%)' })
+  })
+})
+
+describe('refusals in plain words (A4c PR 3, item 4)', () => {
+  const error = (d: Deck, id: string, p: unknown): string => {
+    const r = runCommand(d, id, p)
+    if (r.ok) throw new Error('expected a refusal')
+    return r.error
+  }
+  it('name the field and its limit, never the format', () => {
+    const { deck, id } = withCopy()
+    const def = own(deck, id)
+    expect(error(deck, 'modules.updateDef', { id, patch: { name: '' } })).toBe('A module needs a name.')
+    expect(error(deck, 'modules.updateDef', { id, patch: { name: '   ' } })).toBe('A module needs a name.')
+    expect(error(deck, 'modules.updateDef', { id, patch: { name: 'x'.repeat(81) } })).toBe('A module name can have 80 characters.')
+    expect(error(deck, 'modules.updateDef', { id, patch: { description: 'x'.repeat(401) } })).toBe('A description can have 400 characters.')
+    expect(error(deck, 'modules.updateDef', { id, patch: { slots: def.slots.map((s, i) => (i === 1 ? { ...s, label: '' } : s)) } })).toBe('A slot needs a name.')
+    expect(error(deck, 'modules.updateDef', { id, patch: { slots: def.slots.map((s, i) => (i === 1 ? { ...s, label: 'x'.repeat(61) } : s)) } })).toBe('A slot name can have 60 characters.')
+    expect(error(deck, 'modules.updateDef', { id, patch: { knobs: def.knobs.map((k, i) => (i === 0 ? { ...k, label: '' } : k)) } })).toBe('A knob needs a name.')
+    expect(error(deck, 'modules.updateDef', { id, patch: { parts: [] } })).toBe('A module needs at least one effect.')
+    // An 80-character name is fine.
+    expect(own(run(deck, 'modules.updateDef', { id, patch: { name: 'x'.repeat(80) } }).deck, id).name).toHaveLength(80)
+  })
+})
+
+describe('values a change sets (A4c PR 3, design answers 7 and 11)', () => {
+  const focusCopy = (): { deck: Deck; id: string } => {
+    const d = deckWith()
+    const r = run(d, 'modules.copyDef', { module: 'focus' })
+    return { deck: r.deck, id: r.result.moduleId as string }
+  }
+  it('"its own opacity" keeps the object\'s opacity and changes only its percent', () => {
+    const { deck, id } = focusCopy()
+    const def = own(deck, id)
+    expect(makeKnob(def, 1, 'set:props.opacity', deck)).toEqual({ error: 'It is a knob already.' })
+    const fixed = apply(deck, id, fixValue(def, 1, 'set:props.opacity', 30))
+    expect(own(fixed, id).parts[1]!.set).toEqual({ 'props.opacity': { $stored: true, percent: 30 } })
+    const again = apply(fixed, id, makeKnob(own(fixed, id), 1, 'set:props.opacity', fixed))
+    const knob = own(again, id).knobs.at(-1)!
+    expect([knob.label, knob.type, knob.default, knob.min, knob.max]).toEqual(['Opacity', 'number', 30, 0, 100])
+    expect(own(again, id).parts[1]!.set).toEqual({ 'props.opacity': { $stored: true, percent: { $knob: knob.name } } })
+    // Part 0 has no percent yet: a value sets one.
+    expect(own(apply(deck, id, setValue(def, 0, 'props.opacity', 80)), id).parts[0]!.set).toEqual({ 'props.opacity': { $stored: true, percent: 80 } })
+  })
+  it('a fixed place becomes a knob, and a knob is fixed again', () => {
+    const d = run(deckWith(), 'modules.define', { def: { name: 'Park', category: 'change', slots: [{ name: 'o', label: 'Object', many: false, optional: false }], start: { kind: 'step' }, parts: [{ slot: 'o', clip: 'change', set: { 'layout.x': 900, 'props.fill': '#ff0000' } }] } }).deck
+    const id = d.moduleDefs![0]!.id
+    const x = apply(d, id, makeKnob(own(d, id), 0, 'set:layout.x', d))
+    expect(own(x, id).knobs.map((k) => [k.name, k.label, k.type, k.default])).toEqual([['x', 'X', 'number', 900]])
+    const fill = apply(x, id, makeKnob(own(x, id), 0, 'set:props.fill', x))
+    expect(own(fill, id).knobs.at(-1)).toMatchObject({ label: 'Fill', type: 'color', default: '#ff0000' })
+    expect(own(fill, id).parts[0]!.set).toEqual({ 'layout.x': { $knob: 'x' }, 'props.fill': { $knob: 'fill' } })
+    expect(own(apply(fill, id, fixValue(own(fill, id), 0, 'set:layout.x', 500)), id).parts[0]!.set!['layout.x']).toBe(500)
   })
 })
