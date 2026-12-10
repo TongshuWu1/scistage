@@ -37,6 +37,26 @@ const deck = {
         { id: 'b1', items: [{ id: 'v-in', target: 'vacuum', clip: 'fade-in', at: 0 }, { id: 'b-in', target: 'boat', clip: 'fade-in', at: 0 }, { id: 'g-in', target: 'game', clip: 'fade-in', at: 0 }] },
         { id: 'b2', items: [{ id: 't-in', target: 'take', clip: 'fade-in', at: 0 }] }
       ]
+    },
+    // Audit F1: objects with no name are named by their words, as in the Objects list, never by id.
+    {
+      id: 'u',
+      components: [
+        { id: 'text-1', type: 'text', role: 'title', layout: { x: 120, y: 60, w: 1400, h: 120 }, props: { content: p('Unnamed things') } },
+        { id: 'text-2', type: 'text', layout: { x: 120, y: 300, w: 700, h: 120 }, props: { content: p('Author Name · Institution') } },
+        { id: 'text-3', type: 'text', layout: { x: 120, y: 600, w: 700, h: 120 }, props: { content: p('Results') } },
+        { id: 'shape-1', type: 'shape', layout: { x: 1100, y: 500, w: 400, h: 300 }, props: { shape: 'ellipse', fill: '#d6e4ff' } }
+      ],
+      beats: []
+    },
+    // Audit F3: nothing else to dim.
+    {
+      id: 'lone',
+      components: [
+        { id: 'lt', type: 'text', role: 'title', layout: { x: 120, y: 60, w: 1400, h: 120 }, props: { content: p('Alone') } },
+        { id: 'lb', type: 'text', layout: { x: 120, y: 400, w: 1400, h: 200 }, props: { content: p('The only thing here') } }
+      ],
+      beats: []
     }
   ]
 }
@@ -45,7 +65,7 @@ mkdirSync(dir, { recursive: true })
 const file = join(dir, 'Gallery.scistage')
 writeFileSync(file, JSON.stringify(deck))
 const read = () => JSON.parse(readFileSync(file, 'utf8'))
-const slide = () => read().slides[0]
+const slide = (i = 0) => read().slides[i]
 
 const s = await launchApp({}, { library, home: true, args: [file] })
 const { win } = s
@@ -135,6 +155,10 @@ t.equal('a click on its name unticks it', await card$.getByRole('checkbox', { na
 await card$.getByRole('button', { name: 'Apply' }).click()
 t.ok('Apply writes one Focus on click 2 that leaves out the game card', await saved((sl) => sl.uses?.length === 1 && sl.uses[0].module === 'focus' && sl.uses[0].at.beat === 'b2' && JSON.stringify(sl.uses[0].except) === '["game"]'), JSON.stringify(slide().uses))
 t.ok('the card closed', !(await card$.isVisible()))
+// Audit F2: an add says what went where, and the Animate tab shows it.
+t.match('the status line says what was added and where', await s.status(), /^Focus added on click 2\.$/)
+const animateOn = () => win.getByRole('tab', { name: 'Animation', exact: true }).getAttribute('aria-selected')
+t.ok('the Animate tab shows it, on its object', (await until(async () => (await animateOn()) === 'true')) && (await win.locator('.use-section', { hasText: 'Focus' }).isVisible()))
 t.equal('a Focus chip on click 2', await win.locator('.use-chip').allInnerTexts(), ['Focus'])
 await win.locator('.step-chip[data-click="2"]').click()
 t.equal('click 2: Dimmed on what it dims, not on the ticked-out game card', await win.locator('main.canvas .comp .dimmed-mark').evaluateAll((l) => l.map((e) => e.closest('.comp').dataset.id).sort()), ['better', 'vacuum'])
@@ -186,6 +210,11 @@ await at(960, 760)
 t.ok('clicking an object while picking fills Shows', await until(async () => (await card$.getByRole('button', { name: /^Shows:/ }).innerText()).includes('Better reward')))
 await card$.getByRole('button', { name: 'Apply' }).click()
 t.ok('Reveal written: the boat card opens Better reward', await saved((sl) => sl.uses.some((u) => u.module === 'reveal' && u.slots.shows[0] === 'better') && sl.triggers?.some((x) => x.on.click === 'boat')))
+t.match('the status line says it plays on a click of the boat card', await s.status(), /^Reveal added to play when Card: boat race is clicked\.$/)
+// Audit F4: the use's heading says when it plays, never "On click 0".
+const revealHead = win.locator('.use-section', { hasText: 'Reveal' }).locator('.use-head-where')
+t.ok('the Animate tab shows the Reveal', await until(() => revealHead.isVisible()))
+t.equal('its heading: When Card: boat race is clicked', await revealHead.innerText(), 'When Card: boat race is clicked')
 
 // ---- Remove ----
 await at(960, 400)
@@ -194,6 +223,38 @@ const reveal = win.locator('.use-section', { hasText: 'Reveal' })
 await until(() => reveal.isVisible())
 await reveal.getByRole('button', { name: 'Remove' }).click()
 t.ok('Remove takes the Reveal and its trigger away', await saved((sl) => !sl.uses.some((u) => u.module === 'reveal') && !(sl.triggers ?? []).some((x) => x.on.click === 'boat')))
+
+// ---- objects with no name (audit F1), an effect tile click (F2) ----
+await win.getByRole('tab', { name: 'Slides', exact: true }).click()
+await win.locator('.thumb').nth(1).click()
+await win.getByRole('tab', { name: 'Animations' }).click()
+await win.locator('.anim-card[data-block="focus"]').dragTo(win.locator('main.canvas .comp[data-id="text-2"]'))
+t.ok('Focus on an object with no name opens its card', await until(() => card$.isVisible()))
+const cardWords = await card$.innerText()
+t.match('the title names it by its words', await card$.locator('.drop-card-title').innerText(), /^Focus on Text “Author Name · Institution” · new click$/)
+t.equal('Dims names them by kind and words', await card$.locator('ul[aria-label="Dims"] li').allInnerTexts(), ['Text “Results”', 'Ellipse'])
+t.match('Left out names the title by its words', (await card$.locator('ul[aria-label="Left out"] li').allInnerTexts()).join('|').replace(/\s+/g, ' '), /Text “Unnamed things” the slide's title/)
+t.match('the slot picker too', await card$.getByRole('button', { name: /^Focus on:/ }).getAttribute('aria-label'), /^Focus on: Text “Author Name · Institution”\./)
+t.ok('no id anywhere on the card', !/text-\d|shape-\d/.test(cardWords), cardWords)
+await win.keyboard.press('Escape')
+await until(async () => !(await card$.isVisible()))
+await at(400, 660)
+await win.getByRole('tab', { name: 'Object', exact: true }).click()
+await win.locator('.anim-card[data-block="fade-in"]').click()
+t.ok('a click on the Fade in tile adds it to the selected object on a new click', await until(async () => ((sl) => sl.beats.length === 1 && sl.beats[0].items.some((i) => i.target === 'text-3' && i.clip === 'fade-in'))(slide(1)), 4000))
+t.match('and says so', await s.status(), /^Fade in added to Text “Results” on a new click 1\.$/)
+t.ok('the Animate tab shows it', await until(async () => (await animateOn()) === 'true'))
+
+// ---- Focus with nothing to dim (audit F3) ----
+await win.getByRole('tab', { name: 'Slides', exact: true }).click()
+await win.locator('.thumb').nth(2).click()
+await win.getByRole('tab', { name: 'Animations' }).click()
+await win.locator('.anim-card[data-block="focus"]').dragTo(win.locator('main.canvas .comp[data-id="lb"]'))
+await until(() => card$.isVisible())
+await card$.getByRole('button', { name: 'Apply' }).click()
+t.match('Apply refuses a Focus that would dim nothing', await card$.locator('.drop-error').innerText(), /^Nothing else on this slide to dim, so a Focus would do nothing here\.$/)
+t.ok('and writes nothing', (slide(2).uses ?? []).length === 0 && slide(2).beats.length === 0)
+await win.keyboard.press('Escape')
 
 t.equal('no errors in the window', s.errors, [])
 await s.close()

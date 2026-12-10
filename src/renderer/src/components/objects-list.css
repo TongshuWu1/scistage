@@ -37,9 +37,9 @@ button.object-chevron:hover { color: var(--text); }
 
 /* The left panel: Slides or Objects. */
 .left-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-surface); border-right: 1px solid var(--border); }
-.left-head { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 var(--sp-1) 0 6px; border-bottom: 1px solid var(--border); }
-.left-head button[role=tab] { position: relative; display: flex; align-items: center; height: 26px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); font: 600 12px var(--font-ui); letter-spacing: .01em; cursor: pointer; }
+.left-head { flex: none; display: flex; align-items: center; gap: 0; height: 36px; padding: 0 var(--sp-1); border-bottom: 1px solid var(--border); }
+.left-head button[role=tab] { position: relative; display: flex; align-items: center; height: 26px; padding: 0 5px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted); font: 600 12px var(--font-ui); letter-spacing: .01em; cursor: pointer; }
 .left-head button[role=tab]:hover { color: var(--text); background: var(--bg-hover); }
 .left-head button[role=tab][aria-selected=true] { color: var(--text); }
-.left-head button[role=tab][aria-selected=true]::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: -5px; height: 2px; border-radius: 1px; background: var(--accent-text); }
+.left-head button[role=tab][aria-selected=true]::after { content: ''; position: absolute; left: 5px; right: 5px; bottom: -5px; height: 2px; border-radius: 1px; background: var(--accent-text); }
 .left-head button[role=tab]:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }

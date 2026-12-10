@@ -6,6 +6,7 @@ import type { ModuleUse } from '@core/schema'
 import type { PanelDef, PropsCtx } from '../types'
 import { Hint, Row, RowButton } from '../widgets'
 import { KnobRows } from '../../studio/KnobRows'
+import { objectName } from '../../components/ObjectsList'
 import { focusEnds, usesWith } from '../../studio/draft'
 
 // Spec A4b (behind the Studio switch): a module used on the slide, in the Animation tab. Its animations are not
@@ -22,12 +23,18 @@ function shownUses(ctx: PropsCtx): ModuleUse[] {
 
 /** Where the use plays, as the section's heading says it. */
 function whereOf(ctx: PropsCtx, u: ModuleUse): string {
-  const n = clickOfUse(ctx.slide, u)
-  if (n !== null) return `On click ${n}`
+  // A use on a trigger (Reveal on a click of its object) has no click number: clickOfUse gives 0 for it (audit F4).
+  if ('beat' in u.at) {
+    const n = clickOfUse(ctx.slide, u)
+    if (n !== null) return `On click ${n}`
+  }
   const def = moduleDef(u.module, ctx.deck)
-  if (def?.start.kind === 'clicked') {
-    const o = u.slots[def.start.slot]?.[0]
-    return `When ${(o && findObject(ctx.slide.components, o)?.name) || 'its object'} is clicked`
+  const trigger = 'trigger' in u.at ? (ctx.slide.triggers ?? []).find((t) => t.id === (u.at as { trigger: string }).trigger) : undefined
+  const o = trigger ? ('click' in trigger.on ? trigger.on.click : undefined) : def?.start.kind === 'clicked' ? u.slots[def.start.slot]?.[0] : undefined
+  if (trigger && 'open' in trigger.on) return 'When the slide opens'
+  if (o !== undefined || def?.start.kind === 'clicked') {
+    const c = o === undefined ? undefined : findObject(ctx.slide.components, o)
+    return `When ${c ? objectName(c, ctx.kind(c).label) : 'its object'} is clicked`
   }
   return 'When the slide opens'
 }

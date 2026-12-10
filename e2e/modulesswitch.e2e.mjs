@@ -39,6 +39,13 @@ let s = await launchApp({}, { library, home: true, args: [file] })
 let win = s.win
 await win.waitForSelector('.thumb')
 t.ok('defaults: the Animations tab is there', await win.getByRole('tab', { name: 'Animations' }).isVisible())
+// The left panel is 190 px wide at most and at least: its three tabs show their names whole, with room to spare.
+const tabsFit = await win.evaluate(() => {
+  const head = document.querySelector('.left-head').getBoundingClientRect()
+  const tabs = [...document.querySelectorAll('.left-head button[role=tab]')]
+  return { whole: tabs.every((b) => b.scrollWidth <= b.clientWidth + 0.5), spare: Math.round(head.right - tabs[tabs.length - 1].getBoundingClientRect().right), width: Math.round(head.width) }
+})
+t.ok('defaults: Slides, Objects and Animations fit the 190 px panel whole, with at least 6 px to spare', tabsFit.whole && tabsFit.spare >= 6 && tabsFit.width >= 189, JSON.stringify(tabsFit))
 await win.getByRole('tab', { name: 'Animations' }).click()
 t.ok('defaults: Rise in is offered', (await win.locator('.anim-card .anim-name').allInnerTexts()).includes('Rise in'))
 await win.locator('.step-chip[data-click="2"]').click()
