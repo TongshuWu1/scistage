@@ -135,6 +135,21 @@ describe('modules.fromItems', () => {
     const tagged = slideOf(made.deck).beats[0]!.items.find((i) => i.use !== undefined)!
     expect(error(made.deck, 'modules.fromItems', { slideId: 's', itemIds: [tagged.id, 'i2'] })).toBe('Title\'s Fade in is part of the module New module. Pick animations that are not in a module.')
   })
+  it('refuses first, naming both, where another module would reach a value the picked animation keeps it off', () => {
+    // A hand Change keeps Focus's dimming off Rectangle (the hand item wins). In a module of its own it would not.
+    const d = deckWith({ beats: [{ id: 'k1', items: [{ id: 'h', target: 'b', clip: 'change', at: 0, ms: 400, set: { 'props.opacity': 0.5 } }] }, { id: 'k2', items: [] }] })
+    const focused = run(d, 'modules.apply', { slideId: 's', module: 'focus', slots: { this: ['a'] }, click: 1 }).deck
+    expect(slideOf(focused).beats[0]!.items.some((i) => i.use && i.target === 'b')).toBe(false)
+    expect(error(focused, 'modules.fromItems', { slideId: 's', itemIds: ['h'] })).toBe("Rectangle's Change sets its opacity on click 1, and Focus dims it on the same click. Leave that animation out, or take Focus off this click.")
+    // Focus on another click reaches nothing the Change sets on click 1: no refusal.
+    const later = run(d, 'modules.apply', { slideId: 's', module: 'focus', slots: { this: ['a'] }, click: 2 }).deck
+    const made = run(later, 'modules.fromItems', { slideId: 's', itemIds: ['h'] }).deck
+    expect(looks(slideOf(made))).toEqual(looks(slideOf(later)))
+    // A Change that sets something Focus leaves alone stays allowed beside it.
+    const moved = deckWith({ beats: [{ id: 'k1', items: [{ id: 'h', target: 'b', clip: 'change', at: 0, ms: 400, set: { 'layout.x': 900 } }] }] })
+    const beside = run(moved, 'modules.apply', { slideId: 's', module: 'focus', slots: { this: ['a'] }, click: 1 }).deck
+    expect(runCommand(beside, 'modules.fromItems', { slideId: 's', itemIds: ['h'] }).ok).toBe(true)
+  })
   it('refuses more objects than a module has room for, with both numbers', () => {
     const many = Array.from({ length: 11 }, (_, i) => shape(`o${i}`, 50 * i))
     const r = parseDeck(JSON.stringify({ schemaVersion: SCHEMA_VERSION, title: 'Many', slides: [{ id: 's', components: many, beats: [{ id: 'k', items: many.map((o, i) => ({ id: `m${i}`, target: o.id, clip: 'fade-in', at: 0 })) }] }] }))
