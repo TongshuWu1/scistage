@@ -244,6 +244,11 @@ await win.locator('.anim-card[data-block="fade-in"]').click()
 t.ok('a click on the Fade in tile adds it to the selected object on a new click', await until(async () => ((sl) => sl.beats.length === 1 && sl.beats[0].items.some((i) => i.target === 'text-3' && i.clip === 'fade-in'))(slide(1)), 4000))
 t.match('and says so', await s.status(), /^Fade in added to Text “Results” on a new click 1\.$/)
 t.ok('the Animate tab shows it', await until(async () => (await animateOn()) === 'true'))
+// A second entrance tile on the same object swaps the first one: the note says what it does now (design).
+await win.getByRole('tab', { name: 'Object', exact: true }).click()
+await win.locator('.anim-card[data-block="zoom-in"]').click()
+t.ok('a Zoom in tile on it swaps its Fade in, on the same click', await until(async () => ((sl) => sl.beats.length === 1 && sl.beats[0].items.filter((i) => i.target === 'text-3').map((i) => i.clip).join() === 'zoom-in')(slide(1)), 4000), JSON.stringify(slide(1).beats))
+t.match('and says it now comes in with Zoom in', await s.status(), /^Text “Results” now comes in with Zoom in on click 1\.$/)
 
 // ---- Focus with nothing to dim (audit F3) ----
 await win.getByRole('tab', { name: 'Slides', exact: true }).click()

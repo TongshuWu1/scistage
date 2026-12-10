@@ -52,6 +52,7 @@ export function putBlock(c: AppCtx, block: Pick<Block, 'kind' | 'id'>, at: PutAt
   }
   const before = slide.beats.length
   const clicks: number[] = []
+  let swapped = 0
   for (const id of ids) {
     const mine = slide.beats.flatMap((b) => b.items).find((i) => i.target === id && i.use === undefined && clipDef(i.clip, deck)?.kind === def.kind)
     // One entrance and one exit per object: a second one changes the effect of the first.
@@ -59,6 +60,7 @@ export function putBlock(c: AppCtx, block: Pick<Block, 'kind' | 'id'>, at: PutAt
       const r = execute('motion.update', { slideId: slide.id, itemId: mine.id, patch: { clip: def.id, params: null, ms: null, ease: null } }, { key, label })
       if (!r.ok) return
       clicks.push(slide.beats.findIndex((b) => b.items.some((i) => i.id === mine.id)) + 1)
+      swapped++
     } else {
       const r = execute('motion.add', { slideId: slide.id, click: click(id), item: { target: id, clip: def.id } }, { key, label })
       if (!r.ok) return
@@ -67,7 +69,11 @@ export function putBlock(c: AppCtx, block: Pick<Block, 'kind' | 'id'>, at: PutAt
   }
   // Audit F2: every add says what went where, and the Animate tab shows it, ready to be changed.
   const name = ids.length === 1 ? nameOf(slide, ids[0]!) : `${ids.length} objects`
-  setStatus({ kind: 'info', text: `${def.name} added to ${name} ${clicksWords(clicks, before)}.` })
+  // A swap of an object's entrance or exit is not an add: say what it does now (design, after PR 120).
+  const one = ids.length === 1
+  const now = def.kind === 'enter' ? (one ? 'comes in' : 'come in') : one ? 'leaves' : 'leave'
+  const text = swapped === ids.length ? `${name} now ${now} with ${def.name} ${clicksWords(clicks, before)}.` : `${def.name} added to ${name} ${clicksWords(clicks, before)}.`
+  setStatus({ kind: 'info', text })
   showAnimateTab(c)
 }
 
