@@ -83,7 +83,6 @@ const CONSENT_MS = Number(process.env['SCISTAGE_AI_CONSENT_MS']) > 0 ? Number(pr
 
 const text = (t: string): Content => ({ type: 'text', text: t })
 const fail = (t: string): Omit<ToolAnswer, 'id'> => ({ isError: true, content: [text(t)] })
-/** The Studio switch (spec A4a): animation modules are offered to Claude only with it on, as to people. */
 /** The module library (spec A4b): on unless SCISTAGE_MODULES=0. Module commands and get_blocks follow it. */
 const modulesOn = (): boolean => process.env['SCISTAGE_MODULES'] !== '0'
 const NOT_YET = 'Animation modules are turned off in this SciStage. Use click animations (motion.*) and triggers instead.'
