@@ -378,6 +378,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
             onClipEdit={clipEdits}
             onSeparate={(itemId) => execute('clips.separate', { slideId: realSlide.id, itemId }, { label: 'Make separate copy' })}
             {...(STUDIO_IN_EDITOR && MODULES_ON ? { onMakeModule: (itemIds: string[]) => makeModule(c, realSlide.id, itemIds) } : {})}
+            {...(STUDIO_IN_EDITOR ? { onOpenStudio: (itemId: string, clipId: string) => c.openStudio({ clip: clipId, item: { slideId: realSlide.id, itemId } }) } : {})}
             curves={{
               save: (name, bezier) => {
                 const r = execute('eases.save', { name, bezier }, { label: 'Save curve' })

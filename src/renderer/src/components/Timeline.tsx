@@ -124,6 +124,8 @@ export function Timeline(props: {
   onSeparate: (itemId: string) => void
   /** New module "From the selected animations" (A4c PR 3, behind the Studio switch): absent where it is off. */
   onMakeModule?: (itemIds: string[]) => void
+  /** "Open in Studio" beside an own clip's lanes (A4c PR 3): the clip view. */
+  onOpenStudio?: (itemId: string, clipId: string) => void
   /** Saving, renaming and deleting the presentation's own curves, for the curve of a key. */
   curves: MyCurves
   onClose: () => void
@@ -573,6 +575,11 @@ export function Timeline(props: {
             {openDef.custom && usesOfClip(deck, open.clip).length > 1 && !disabled && (
               <Button className="tl-btn" tooltip="Give this animation its own copy, so that changes here leave the others as they are" onClick={() => props.onSeparate(open.id)}>
                 Make separate copy
+              </Button>
+            )}
+            {openDef.custom && props.onOpenStudio && (
+              <Button className="tl-btn" tooltip="Open this animation's clip in the Animation Studio" onClick={() => props.onOpenStudio!(open.id, open.clip)}>
+                Open in Studio
               </Button>
             )}
           </span>

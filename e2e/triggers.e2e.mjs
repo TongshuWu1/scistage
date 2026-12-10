@@ -254,7 +254,7 @@ t.equal('Start: picking another chip stops it', await win.evaluate(() => documen
   await win.getByRole('dialog').getByRole('button', { name: 'Make my own' }).click()
   t.ok('Make my own: the trigger\'s animation plays an own copy with that lane and the new key', await until(() => trigOf('open').items[0].clip === 'c-change-1' && JSON.stringify(read().clips[0].tracks) === JSON.stringify([{ prop: 'y', keys: [{ t: 0, v: '$from' }, { t: 0.5, v: { $mix: 0.5 } }, { t: 1, v: '$to' }] }])), JSON.stringify([trigOf('open').items[0], read().clips]))
   await win.waitForTimeout(150)
-  t.equal('the drawer still shows the trigger, with the clip open as one\'s own', [await summary(), (await win.getByTestId('timeline-clip').innerText()).replace(/\s+/g, ' ').trim()], ['When the slide opens · 1 animation · 0.60 s', '› Change (mine) Used once · on slide 1 Knobs Lane'])
+  t.equal('the drawer still shows the trigger, with the clip open as one\'s own', [await summary(), (await win.getByTestId('timeline-clip').innerText()).replace(/\s+/g, ' ').trim()], ['When the slide opens · 1 animation · 0.60 s', '› Change (mine) Used once · on slide 1 Knobs Lane Open in Studio'])
   await win.keyboard.press('Escape'); await win.waitForTimeout(100)
   // An object's "If clicked" trigger.
   await win.locator('.step-chip[data-click="0"]').click(); await win.waitForTimeout(100)

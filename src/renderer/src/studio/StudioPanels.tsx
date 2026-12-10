@@ -65,7 +65,7 @@ function MenuButton({ label, items, disabled }: { label: string; items: MenuItem
  * one undo step per field. An empty name is not saved: the field says what it needs and shows the stored name
  * again when it is left. At the limit the field stops and says so (A4c PR 3, items 4 and 5).
  */
-function NameText({ label, value, max, needs, onSave }: { label: string; value: string; max?: { n: number; words: string }; needs: string; onSave: (v: string) => boolean }): React.JSX.Element {
+export function NameText({ label, value, max, needs, onSave }: { label: string; value: string; max?: { n: number; words: string }; needs: string; onSave: (v: string) => boolean }): React.JSX.Element {
   const [draft, setDraft] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const change = (v: string): void => {
@@ -539,4 +539,60 @@ function valueWords(def: AnyModule, v: unknown): React.ReactNode {
     )
   }
   return String(v)
+}
+
+const CLIP_KINDS: Record<string, string> = { enter: 'Comes in', exit: 'Goes out', emphasis: 'Attention', change: 'Change' }
+const PARAM_TYPES: Record<string, string> = { number: 'Number', choice: 'Choice', color: 'Colour', text: 'Text' }
+
+/**
+ * The clip view's panel (A4c PR 3, design answer 3): the clip's name, kind, length and its values (the knobs each
+ * animation that plays it sets), and where it plays. Its keys are on the timeline.
+ */
+export function ClipPanel({ deck, clipId, where, onRename, onLength }: { deck: Deck; clipId: string; where: string; onRename: (name: string) => boolean; onLength: (ms: number) => boolean }): React.JSX.Element | null {
+  const clip = deck.clips.find((x) => x.id === clipId)
+  if (!clip) return null
+  return (
+    <div className="studio-panel">
+      <div className="studio-who">
+        <span className="studio-who-icon" aria-hidden="true">
+          <Waypoints size={16} />
+        </span>
+        <span>
+          <b>{clip.name}</b>
+          <span className="studio-muted">Clip · {where}</span>
+        </span>
+      </div>
+      <PropsUi.Provider value={{ query: '', disabled: false }}>
+        <PropPanel id="studio.clip" title="Clip">
+          <Row label="Name">
+            <NameText label="Name" value={clip.name} max={{ n: 80, words: 'A name' }} needs="A clip needs a name." onSave={onRename} />
+          </Row>
+          <Row label="Kind">
+            <span className="studio-plain">{CLIP_KINDS[clip.kind]}</span>
+          </Row>
+          <Row label="Length">
+            <NumberField label="Length" value={clip.ms / 1000} unit="s" rules={{ min: 0, max: 600, step: 0.1, decimals: 2 }} onChange={(v) => onLength(Math.round(Number(v) * 1000))} />
+          </Row>
+        </PropPanel>
+        <PropPanel id="studio.clipvalues" title="Values">
+          <div className="prop-free" data-row="Values">
+          {clip.params.length === 0 ? (
+            <Hint>No values yet. On a key, Make it a knob gives the clip one, which each animation that plays it sets.</Hint>
+          ) : (
+            <ul className="studio-rows" aria-label="Values">
+              {clip.params.map((p) => (
+                <li key={p.name} className="studio-row">
+                  <span>{p.label}</span>
+                  <span className="studio-row-end">
+                    {PARAM_TYPES[p.type]} · starts as {p.type === 'choice' ? (p.choices?.find((c) => c.value === p.default)?.label ?? String(p.default)) : String(p.default)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          </div>
+        </PropPanel>
+      </PropsUi.Provider>
+    </div>
+  )
 }

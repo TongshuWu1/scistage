@@ -17,6 +17,8 @@ export type OpenHow =
   | { module: string }
   /** The workspace switch: the module open last, else the first own module, else Reveal. */
   | 'switch'
+  /** "Open in Studio" beside an own clip's lanes in the Edit drawer: the clip view (A4c PR 3, design answer 3). */
+  | { clip: string; item?: { slideId: string; itemId: string } }
 
 /** Opening and leaving the Animation Studio, and its Make a copy (spec A4c). */
 export function useStudio(c: Ctx) {
@@ -32,6 +34,14 @@ export function useStudio(c: Ctx) {
     setStudio((s) => (s ? { ...s, module: moduleToOpen(deck, null), source: sourceFor(deck, moduleToOpen(deck, null), s.from.slide), part: null, rail: 'module' } : s))
     setStatus({ kind: 'info', text: 'That module is gone, so the Studio shows another one.' })
   }, [gone, deck, setStudio, setStatus])
+
+  // The clip of the clip view is gone (undone, deleted by Claude): the Studio shows the modules again.
+  const clipGone = studio?.clip ? !deck.clips.some((x) => x.id === studio.clip!.id) : false
+  useEffect(() => {
+    if (!clipGone) return
+    setStudio((s) => (s ? { ...s, clip: null, part: null, rail: 'module' } : s))
+    setStatus({ kind: 'info', text: 'That clip is gone, so the Studio shows the modules.' })
+  }, [clipGone, setStudio, setStatus])
 
   /** A fresh Studio state for a module, from where the person is now in Edit (or where the open Studio came from). */
   const stateFor = (module: string, source: Source, viaUse: boolean, from: StudioState['from']): StudioState => ({ module, from, source, viaUse, standIns: false, part: null, rail: 'module', unfold: false })
@@ -53,6 +63,10 @@ export function useStudio(c: Ctx) {
       const use = slide && usesOf(slide).find((u) => u.id === how.use.useId)
       if (!use) return
       next = stateFor(use.module, how.use, true, from)
+    } else if ('clip' in how) {
+      // The modules stay as they are: the clip view lies over the module open last, which picking any module shows.
+      const id = moduleToOpen(deck, lastModule.current)
+      next = { ...stateFor(id, sourceFor(deck, id, from.slide), false, from), part: 0, rail: 'effect', clip: { id: how.clip, item: how.item ?? null } }
     } else next = stateFor(how.module, sourceFor(deck, how.module, from.slide), false, from)
     lastModule.current = next.module
     // The selection of Edit comes back with "Back to slide N"; in the Studio nothing of the slide is selected.
