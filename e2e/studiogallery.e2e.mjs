@@ -71,6 +71,11 @@ t.equal('search "foc": Focus and Unfocus', await names(), ['Focus', 'Unfocus'])
 await win.getByRole('searchbox', { name: 'Search animations' }).fill('')
 const small = await win.evaluate(() => [...document.querySelectorAll('.anim-tab *, .step-strip *')].filter((e) => e.childNodes.length && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) < 11).map((e) => e.textContent))
 t.equal('nothing under 11 px in the gallery and strip', small, [])
+// Design (A4b polish): no tile name is ever cut; a long one wraps, two lines at most.
+const tileNames = () => win.locator('.anim-name').evaluateAll((els) => els.map((e) => ({ name: e.textContent, cut: e.scrollWidth > e.clientWidth + 0.5 || e.scrollHeight > e.clientHeight + 0.5, lines: Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight) - 0.4) })))
+const names0 = await tileNames()
+t.equal('every tile name shows whole', names0.filter((n) => n.cut).map((n) => n.name), [])
+t.equal('and in two lines at most', names0.filter((n) => n.lines > 2).map((n) => n.name), [])
 
 // ---- Focus on click 2 (frame C) ----
 await win.locator('.step-chip[data-click="2"]').click()
