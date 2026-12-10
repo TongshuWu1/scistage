@@ -17,7 +17,7 @@ import { ChevronDown } from 'lucide-react'
 import { VersionsPanel } from '../../components/Versions'
 import { Button, Dialog, Thumbnail } from '../../ui'
 import type { AppCtx } from '../../app/useApp'
-import { STUDIO_IN_EDITOR } from '../../features'
+import { MODULES_ON } from '../../features'
 import { AnimationsTab } from '../../studio/AnimationsTab'
 import { DropCard } from '../../studio/DropCard'
 import { applyDraft, BLOCK_MIME, putBlock, usesOnClick } from '../../studio/actions'
@@ -120,13 +120,13 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
           <button type="button" role="tab" aria-selected={leftTab === 'objects'} onClick={() => pickLeftTab('objects')}>
             Objects
           </button>
-          {STUDIO_IN_EDITOR && (
+          {MODULES_ON && (
             <button type="button" role="tab" aria-selected={leftTab === 'animations'} onClick={() => pickLeftTab('animations')}>
               Animations
             </button>
           )}
         </div>
-        {leftTab === 'animations' && STUDIO_IN_EDITOR ? (
+        {leftTab === 'animations' && MODULES_ON ? (
           <AnimationsTab deck={deck} disabled={preview !== null} hasSelection={selectedIds.length > 0} onUse={(b) => putBlock(c, b, { object: null, click: null })} />
         ) : leftTab === 'objects' ? (
           <ObjectsList
@@ -199,7 +199,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
       <main
         className={'canvas' + (dropping ? ' drop-target' : '')}
         onDragOver={(e) => {
-          if (STUDIO_IN_EDITOR && e.dataTransfer.types.includes(BLOCK_MIME) && preview === null) {
+          if (MODULES_ON && e.dataTransfer.types.includes(BLOCK_MIME) && preview === null) {
             e.preventDefault()
             e.dataTransfer.dropEffect = 'copy'
             return
@@ -212,7 +212,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
         onDragLeave={() => setDropping(false)}
         onDrop={(e) => {
           setDropping(false)
-          const block = STUDIO_IN_EDITOR ? e.dataTransfer.getData(BLOCK_MIME) : ''
+          const block = MODULES_ON ? e.dataTransfer.getData(BLOCK_MIME) : ''
           if (block) {
             e.preventDefault()
             const object = objectAt(e.clientX, e.clientY)
@@ -316,7 +316,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
           onHover={setHoverClick}
           onMenu={(click, at) => setMenu({ x: at.x, y: at.y, kind: 'click', click })}
           uses={
-            STUDIO_IN_EDITOR
+            MODULES_ON
               ? {
                   of: (n) => usesOnClick(realSlide, n, deck),
                   selected: pickedUse,
@@ -332,7 +332,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
                 }
               : undefined
           }
-          onDropBlock={STUDIO_IN_EDITOR ? (data, click) => dropBlock(data, { object: null, click }) : undefined}
+          onDropBlock={MODULES_ON ? (data, click) => dropBlock(data, { object: null, click }) : undefined}
         />
         {timelineOpen && (
           <Timeline
@@ -415,7 +415,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
             <p>It is saved in this presentation, and this animation plays it from now on. The built-in one stays as it is for every other animation.</p>
           </Dialog>
         )}
-        {STUDIO_IN_EDITOR && drop && drop.slideId === realSlide.id && (
+        {MODULES_ON && drop && drop.slideId === realSlide.id && (
           <DropCard
             deck={deck}
             slide={realSlide}

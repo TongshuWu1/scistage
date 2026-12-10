@@ -1,6 +1,6 @@
-// Spec A4a: Claude uses animation modules through the real bridge, with the Studio switch on. get_blocks gives
+// Spec A4a/A4b: Claude uses animation modules through the real bridge, with the module library on (the default). get_blocks gives
 // every module with one example run_commands entry; each example, with its placeholders filled in, works as given.
-// (With the switch off, mcp.e2e checks that none of this is offered.)
+// (With SCISTAGE_MODULES=0, mcp.e2e checks that none of this is offered.)
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -25,7 +25,8 @@ const until = async (fn, ms = 5000) => {
   }
 }
 
-const s = await launchApp({ SCISTAGE_STUDIO_IN_EDITOR: '1' }, { library, userData })
+// Defaults: the module library is on (SCISTAGE_MODULES=0 turns it off; mcp.e2e checks that).
+const s = await launchApp({}, { library, userData })
 const { win } = s
 await win.waitForSelector('.canvas-stage')
 const transport = new StdioClientTransport({ command: createRequire(import.meta.url)('electron'), args: [join(root, 'resources', 'mcp', 'scistage-mcp.js')], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SCISTAGE_MCP_DIR: join(userData, 'mcp') }, stderr: 'inherit' })

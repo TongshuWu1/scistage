@@ -48,6 +48,16 @@ interface RowInfo {
 /** The first words of a text box or of the text in a shape, for telling rows apart. */
 export const wordsOf = (c: Component): string => (c.type === 'text' || c.type === 'shape' ? toPlain(c.props.content).replace(/\s+/g, ' ').trim().slice(0, 60) : c.type === 'latex' ? c.props.latex.replace(/\s+/g, ' ').trim().slice(0, 60) : '')
 
+/**
+ * An object in a sentence, by the same words as its row here (audit F1): its name, else its kind and first words
+ * (Text “Author Name · Institution”), else its kind. Never its id.
+ */
+export function objectName(c: Component, kind: string): string {
+  if (c.name) return c.name
+  const words = wordsOf(c)
+  return words ? `${kind} “${words.length > 28 ? words.slice(0, 27).trimEnd() + '…' : words}”` : kind
+}
+
 export function ObjectsList(props: ObjectsListProps): React.JSX.Element {
   const { items, selectedIds, enteredGroupId, disabled = false, kindOf } = props
   /** Groups are folded until opened. The group being worked in is always open. */

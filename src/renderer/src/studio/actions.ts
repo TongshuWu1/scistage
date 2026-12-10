@@ -3,7 +3,9 @@ import { appearsOn, findObject } from '@core/motion'
 import { moduleDef, usesOf } from '@core/modules'
 import type { Deck, Slide } from '@core/schema'
 import type { AppCtx } from '../app/useApp'
-import { applyParams, emptySlots, newDraft, type Block, type DropDraft } from './draft'
+import { applyParams, emptySlots, newDraft, preview, type Block, type DropDraft } from './draft'
+import { objectName } from '../components/ObjectsList'
+import { kindOf } from '../properties/Properties'
 
 /** Where a gallery card was put: on an object of the slide (or the selection), and/or on a click chip. */
 export interface PutAt {
@@ -48,16 +50,39 @@ export function putBlock(c: AppCtx, block: Pick<Block, 'kind' | 'id'>, at: PutAt
     if (def.kind === 'enter' && appearsOn(slide, id) > 0) return appearsOn(slide, id)
     return 'new'
   }
+  const before = slide.beats.length
+  const clicks: number[] = []
   for (const id of ids) {
     const mine = slide.beats.flatMap((b) => b.items).find((i) => i.target === id && i.use === undefined && clipDef(i.clip, deck)?.kind === def.kind)
     // One entrance and one exit per object: a second one changes the effect of the first.
-    const r = mine && (def.kind === 'enter' || def.kind === 'exit') && at.click === null
-      ? execute('motion.update', { slideId: slide.id, itemId: mine.id, patch: { clip: def.id, params: null, ms: null, ease: null } }, { key, label })
-      : execute('motion.add', { slideId: slide.id, click: click(id), item: { target: id, clip: def.id } }, { key, label })
-    if (!r.ok) return
+    if (mine && (def.kind === 'enter' || def.kind === 'exit') && at.click === null) {
+      const r = execute('motion.update', { slideId: slide.id, itemId: mine.id, patch: { clip: def.id, params: null, ms: null, ease: null } }, { key, label })
+      if (!r.ok) return
+      clicks.push(slide.beats.findIndex((b) => b.items.some((i) => i.id === mine.id)) + 1)
+    } else {
+      const r = execute('motion.add', { slideId: slide.id, click: click(id), item: { target: id, clip: def.id } }, { key, label })
+      if (!r.ok) return
+      clicks.push(r.result.click)
+    }
   }
-  const name = ids.length === 1 ? (findObject(slide.components, ids[0]!)?.name ?? 'the object') : `${ids.length} objects`
-  setStatus({ kind: 'info', text: `${def.name} on ${name}.` })
+  // Audit F2: every add says what went where, and the Animate tab shows it, ready to be changed.
+  const name = ids.length === 1 ? nameOf(slide, ids[0]!) : `${ids.length} objects`
+  setStatus({ kind: 'info', text: `${def.name} added to ${name} ${clicksWords(clicks, before)}.` })
+  showAnimateTab(c)
+}
+
+/** "on click 2", "on a new click 3", "on clicks 2 and 3": where adds went (clicks above `before` are new). */
+function clicksWords(clicks: number[], before: number): string {
+  const set = [...new Set(clicks)].sort((a, b) => a - b)
+  if (set.length === 1) return `on ${set[0]! > before ? 'a new click' : 'click'} ${set[0]}`
+  return `on clicks ${set.slice(0, -1).join(', ')} and ${set.at(-1)}`
+}
+
+/** The Properties panel opens on the Animate tab (for the selected object, or the click). */
+function showAnimateTab(c: AppCtx): void {
+  c.setDockOpen(true)
+  c.setDockTab('properties')
+  c.setShowPage((p) => ({ tab: 'animation', token: p.token + 1 }))
 }
 
 /** Apply of the drop card: the refusal in words (null when it went in), and the click the module now plays on. */
@@ -67,8 +92,27 @@ export function applyDraft(c: AppCtx, d: DropDraft): { error: string | null; cli
   const missing = emptySlots(def, d)
   if (missing.length > 0) return { error: `Pick ${missing.join(' and ')} first.` }
   if (!d.editing) {
+    // Audit F3: a Focus that would dim nothing is refused, not added as a click that does nothing.
+    if (def.id === 'focus') {
+      const p = preview(c.deck, d)
+      if (p.use && p.dims.length === 0) return { error: `Nothing else on this slide to dim, so a Focus would do nothing here.` }
+    }
+    const slide = c.deck.slides.find((s) => s.id === d.slideId)
+    const before = slide?.beats.length ?? 0
     const r = c.execute('modules.apply', applyParams(d), { label: `Add ${def.name}` })
-    return r.ok ? { error: null, ...(r.result.click !== undefined ? { click: r.result.click } : {}) } : { error: r.error }
+    if (!r.ok) return { error: r.error }
+    // Audit F2: say what went where, and show it on the Animate tab of its object.
+    const n = r.result.click
+    const first = def.slots[0] ? d.slots[def.slots[0].name]?.[0] : undefined
+    const where = n !== undefined
+      ? `on ${n > before ? 'a new click' : 'click'} ${n}`
+      : def.start.kind === 'clicked'
+        ? `to play when ${slide && d.slots[def.start.slot]?.[0] ? nameOf(slide, d.slots[def.start.slot]![0]!) : 'its object'} is clicked`
+        : 'to play when the slide opens'
+    c.setStatus({ kind: 'info', text: `${def.name} added ${where}.` })
+    if (first) c.setSelectedIds([first])
+    showAnimateTab(c)
+    return { error: null, ...(n !== undefined ? { click: n } : {}) }
   }
   const key = `module:${d.editing}:${Date.now()}`
   const r = c.execute('modules.setSlots', { slideId: d.slideId, use: d.editing, slots: d.slots, except: d.except }, { key, label: `Change ${def.name}` })
@@ -77,9 +121,10 @@ export function applyDraft(c: AppCtx, d: DropDraft): { error: string | null; cli
   return k.ok ? { error: null, ...(typeof d.click === 'number' ? { click: d.click } : {}) } : { error: k.error }
 }
 
-/** The objects of a slide by name, for the card's lists. */
+/** An object of a slide in words, as the Objects list names it (audit F1), for the card and the notes. */
 export function nameOf(slide: Slide, id: string): string {
-  return findObject(slide.components, id)?.name ?? id
+  const c = findObject(slide.components, id)
+  return c ? objectName(c, kindOf(c).label) : 'an object that is gone'
 }
 
 /** The use chips of a click: modules that play on it, in the order they were put there. */

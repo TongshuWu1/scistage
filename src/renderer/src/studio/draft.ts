@@ -3,7 +3,7 @@ import { runCommand } from '@core/commands'
 import { appearsOn, leavesOn } from '@core/motion'
 import { BUILTIN_MODULES, clickOfUse, knobOf, knobShown, moduleDef, othersReport, usesOf, type AnyModule } from '@core/modules'
 import type { Deck, ModuleUse, Slide } from '@core/schema'
-import { STUDIO_IN_EDITOR } from '../features'
+import { MODULES_ON } from '../features'
 
 // Spec A4b part 4: the gallery of the Animations tab and the drop card's draft. Pure: the components call these.
 
@@ -28,7 +28,7 @@ const CLIP_GROUP: Record<ClipKind, Group> = { enter: 'enter', exit: 'exit', emph
  */
 export function blocks(deck: Pick<Deck, 'clips' | 'moduleDefs'>): Block[] {
   const effects = [...CLIPS, ...(deck.clips as readonly ClipDef[])]
-    .filter((c) => !c.importOnly && c.kind !== 'change' && (!c.studio || STUDIO_IN_EDITOR))
+    .filter((c) => !c.importOnly && c.kind !== 'change' && (!c.withModules || MODULES_ON))
     .map((c): Block => ({ kind: 'effect', id: c.id, name: c.name, group: CLIP_GROUP[c.kind], own: c.custom === true, clip: c.kind }))
   const modules = [...BUILTIN_MODULES, ...(deck.moduleDefs ?? [])].map(
     (m): Block => ({ kind: 'module', id: m.id, name: m.name, group: m.category === 'enter' || m.category === 'exit' || m.category === 'attention' || m.category === 'interaction' ? m.category : 'other', own: 'custom' in m && m.custom === true, description: m.description })

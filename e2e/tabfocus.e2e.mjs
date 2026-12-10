@@ -43,8 +43,9 @@ const hint = 'Tab: next object. Enter: edit. Esc: deselect.'
 // ---------- the slide list: one Tab stop, arrows move
 await win.locator('.thumb').nth(1).click(); await wait(300)
 await win.getByRole('button', { name: 'Design' }).focus()
-await key('Tab'); await key('Tab'); await key('Tab')
-t.equal('Tab from the toolbar: Slides, Objects, then the current thumbnail', await focus(), 'thumb 2')
+// With the module library on (the default since 0.24.0) the left panel has a third tab, Animations.
+await key('Tab'); await key('Tab'); await key('Tab'); await key('Tab')
+t.equal('Tab from the toolbar: Slides, Objects, Animations, then the current thumbnail', await focus(), 'thumb 2')
 t.equal('only the current thumbnail is a Tab stop', await win.locator('.thumb').evaluateAll((els) => els.map((e) => e.tabIndex)), [-1, 0, -1])
 await key('ArrowDown')
 t.equal('Down: slide 3, and focus follows', [await current(), await focus()], [3, 'thumb 3'])

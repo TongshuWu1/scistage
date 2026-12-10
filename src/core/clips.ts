@@ -83,8 +83,8 @@ export interface ClipDef {
   from?: string
   /** Made by the HTML importer only, not offered in the list of effects. */
   importOnly?: boolean
-  /** Offered in the list of effects only with the Studio switch on (spec A4a); plays everywhere. */
-  studio?: true
+  /** Offered in the lists of effects only with the module library on (MODULES_ON, spec A4a/A4b); plays everywhere. */
+  withModules?: true
 }
 
 /** What is needed to look up clips and curves by name: the presentation's own ones. A Deck is one. */
@@ -131,8 +131,8 @@ export const CLIPS: ClipDef[] = [
   { id: 'fly-in', name: 'Fly in', kind: 'enter', ms: 500, ease: 'slowDown', params: [direction(), distance(200)], tracks: [...DIRECTIONS.map((d) => fly(d.value, false)), fadeIn] },
   { id: 'zoom-in', name: 'Zoom in', kind: 'enter', ms: 500, ease: 'slowDown', params: [], tracks: [{ prop: 'scale', keys: [{ t: 0, v: 0.6 }, { t: 1, v: 1 }] }, fadeIn] },
   { id: 'wipe-in', name: 'Wipe in', kind: 'enter', ms: 500, ease: 'smooth', params: [direction()], tracks: DIRECTIONS.map((d) => wipe(d.value)) },
-  // Spec A4a: two enters in one clip each. Offered only with the Studio switch on (studio), played everywhere.
-  { id: 'rise-in', name: 'Rise in', kind: 'enter', ms: 500, ease: 'slowDown', params: [distance(40, 400)], tracks: [{ prop: 'y', keys: [{ t: 0, v: { $to: true, add: D } }, { t: 1, v: '$to' }] }, fadeIn], studio: true },
+  // Spec A4a: two enters in one clip each. Offered with the module library (withModules), played everywhere.
+  { id: 'rise-in', name: 'Rise in', kind: 'enter', ms: 500, ease: 'slowDown', params: [distance(40, 400)], tracks: [{ prop: 'y', keys: [{ t: 0, v: { $to: true, add: D } }, { t: 1, v: '$to' }] }, fadeIn], withModules: true },
   {
     id: 'pop-in',
     name: 'Pop in',
@@ -144,7 +144,7 @@ export const CLIPS: ClipDef[] = [
       { prop: 'scale', keys: [{ t: 0, v: 0.6 }, { t: 0.7, v: { $param: 'amount' } }, { t: 1, v: 1 }] },
       { prop: 'opacity', keys: [{ t: 0, v: 0 }, { t: 0.4, v: 1 }, { t: 1, v: 1 }] }
     ],
-    studio: true
+    withModules: true
   },
   // Lines and shape outlines are drawn along their length. Objects without an outline fade in.
   { id: 'draw', name: 'Draw', kind: 'enter', ms: 500, ease: 'smooth', params: [], tracks: [{ prop: 'draw', keys: [{ t: 0, v: 1 }, { t: 1, v: 0 }] }] },
