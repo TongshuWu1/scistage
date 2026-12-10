@@ -256,6 +256,23 @@ await win.locator('.studio-module', { hasText: 'Reveal' }).click()
 t.equal('another module shown: the one-off line is gone', await statusText(), '')
 await win.locator('.studio-module', { hasText: 'Card flip' }).click()
 await shot('module-editing-1600')
+// The same at 1280 x 720 (pictures for design, against mockup v4 frame C).
+await win.setViewportSize({ width: 1280, height: 720 })
+await win.waitForTimeout(400)
+await shot('module-editing-1280')
+// The slot frames follow the stage when the window changes size (found at 1280 after 1600).
+const off = await win.evaluate(() => {
+  const f = document.querySelector('.studio-frame').getBoundingClientRect()
+  const o = document.querySelector('.studio-stage .stage > .comp[data-id="card1"]').getBoundingClientRect()
+  return Math.max(Math.abs(f.left - o.left), Math.abs(f.top - o.top), Math.abs(f.width - o.width))
+})
+t.ok(`after a resize the Clicked object's frame sits on its object (off by ${off.toFixed(1)} px)`, off < 3)
+await barOf('Wipe in').click()
+await win.waitForTimeout(200)
+await shot('effect-editing-1280')
+await win.keyboard.press('Escape')
+await win.setViewportSize({ width: 1600, height: 900 })
+await win.waitForTimeout(400)
 
 // ---- the ruler's last label is never cut (design note 2) ----
 const cut = await win.evaluate(() => {

@@ -73,9 +73,25 @@ export function StudioPreview(props: {
       setFrames(out)
     }
     measure()
-    const ro = new ResizeObserver(measure)
+    // The stage scales itself after its box changes (and by a transform, which no observer sees): measure again
+    // over the next two frames, so the frames never stay where the old size put them.
+    let frame = 0
+    const again = (): void => {
+      measure()
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        measure()
+        frame = requestAnimationFrame(measure)
+      })
+    }
+    const ro = new ResizeObserver(again)
     ro.observe(el)
-    return () => ro.disconnect()
+    const stage = el.querySelector<HTMLElement>('.stage')
+    if (stage) ro.observe(stage)
+    return () => {
+      ro.disconnect()
+      cancelAnimationFrame(frame)
+    }
     // The frames follow the objects, the slots and the stage's size.
   }, [props.stageKey, slotKey, preview.slide, def, deck.canvas.width])
 
