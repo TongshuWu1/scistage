@@ -268,6 +268,17 @@ function clipWhere(deck: AppCtx['deck'], clipId: string): string {
   return `${usesInWords(usesOfClip(deck, clipId))}${modules > 0 ? ` · in ${modules} module${modules === 1 ? '' : 's'}` : ''}`
 }
 
+/** "2 times, on slides 1 and 2", "once, on slide 3, and in 1 module", "in 2 modules": where a clip plays, as a sentence. */
+function playsWords(deck: AppCtx['deck'], clipId: string): string {
+  const uses = usesOfClip(deck, clipId)
+  const slides = [...new Set(uses.map((u) => u.slide))]
+  const modules = (deck.moduleDefs ?? []).filter((m) => m.parts.some((p) => p.clip === clipId)).length
+  const list = slides.length === 1 ? `${slides[0]}` : `${slides.slice(0, -1).join(', ')} and ${slides[slides.length - 1]}`
+  const onSlides = uses.length > 0 ? `${uses.length === 1 ? 'once' : `${uses.length} times`}, on slide${slides.length === 1 ? '' : 's'} ${list}` : ''
+  const inModules = modules > 0 ? `in ${modules} module${modules === 1 ? '' : 's'}` : ''
+  return onSlides && inModules ? `${onSlides}, and ${inModules}` : onSlides || inModules
+}
+
 /**
  * The clip view's keys (design answer 3): the clip's own, changed for every animation and module that plays it.
  * A key made a knob gives the clip a value only (there is no module). Opened from an animation that shares the
@@ -282,7 +293,7 @@ function clipViewClip(c: AppCtx, st: StudioState): ClipHandlers {
       const clip = clipDef(v.id, c.deck)
       if (!clip) return { text: '', action: null }
       const n = plays()
-      return n > 1 ? { text: `${clip.name} plays in ${clipWhere(c.deck, v.id).replace(/^Used /, '').toLowerCase()}. Changes apply to all.`, action: v.item ? 'Make a copy for this animation' : null } : { text: `${clip.name} plays only here.`, action: null }
+      return n > 1 ? { text: `${clip.name} plays ${playsWords(c.deck, v.id)}. Changes apply to all.`, action: v.item ? 'Make a copy for this animation' : null } : { text: `${clip.name} plays only here.`, action: null }
     },
     onEdit: (_part, edits, label) => {
       const key = `clip:${v.id}:${Date.now()}`
@@ -487,9 +498,11 @@ function ModuleList({ c, st }: { c: AppCtx; st: StudioState }): React.JSX.Elemen
   const row = (def: { id: string; name: string }, line: string, uses: number | null): React.JSX.Element => {
     const full = moduleDef(def.id, deck)!
     const I = moduleIcon(full)
+    // The clip view shows a clip, not a module: no module row is marked (PR 4, design).
+    const on = def.id === st.module && !st.clip
     return (
       <li key={def.id}>
-        <button type="button" className={'studio-module' + (def.id === st.module ? ' on' : '')} aria-current={def.id === st.module ? 'true' : undefined} onClick={() => (def.id !== st.module || st.clip) && showModule(def.id)}>
+        <button type="button" className={'studio-module' + (on ? ' on' : '')} aria-current={on ? 'true' : undefined} onClick={() => (def.id !== st.module || st.clip) && showModule(def.id)}>
           <span className="studio-module-tile" aria-hidden="true">
             <I size={14} />
           </span>

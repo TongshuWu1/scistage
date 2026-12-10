@@ -107,7 +107,9 @@ export function moduleFromItems(deck: Deck, slide: Slide, itemIds: string[]): Fr
   const labels = new Map<string, number>()
   const slotOf = new Map<string, string>()
   const slots: ModuleDef['slots'] = objects.map((o, i) => {
-    const base = nameOf(o).slice(0, 56)
+    // A long object name is cut at 56 characters, with an ellipsis (PR 4, design).
+    const full = nameOf(o)
+    const base = full.length > 56 ? `${full.slice(0, 55).trimEnd()}…` : full
     const n = (labels.get(base) ?? 0) + 1
     labels.set(base, n)
     const name = first.kind === 'click' && i === 0 ? 'clicked' : `slot-${i + 1}`

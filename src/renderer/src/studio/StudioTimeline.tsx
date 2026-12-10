@@ -191,8 +191,9 @@ export function StudioTimeline(props: {
           }}
           onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && props.onMs(fromX(e.clientX))}
         >
-          <span className="studio-tl-name studio-muted">
-            {def.name} · {inSeconds(preview.length)}
+          <span className="studio-tl-name studio-tl-total studio-muted" title={`${def.name} · ${inSeconds(preview.length)}`}>
+            <span className="studio-tl-total-name">{def.name}</span>
+            <span className="studio-tl-total-len">{` · ${inSeconds(preview.length)}`}</span>
           </span>
           {ticks.map((t) => (
             <span key={t} className="studio-tick" style={{ left: x(t) }}>

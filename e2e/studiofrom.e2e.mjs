@@ -95,8 +95,16 @@ t.ok('the Studio opens on the clip', await until(async () => /Clip: Hop in/.test
 t.match('the bar says where it plays', (await bar.innerText()).replace(/\s+/g, ' '), /Used 2 times · on slides 1, 2 · changes apply to all/)
 t.ok('the preview shows the animation\'s object on its slide', await until(async () => /Slide 1 · Hop in on “Box”/.test(await win.locator('.studio-canvas').innerText())))
 t.ok('its keys are open', (await win.locator('.studio-keyrow').count()) === 2)
-t.match('the line over them says how far a change goes', await win.locator('[data-testid="clip-reach"]').innerText(), /Hop in plays in 2 times · on slides 1, 2\. Changes apply to all\.\s*Make a copy for this animation/)
-t.match('the panel shows the clip', (await win.locator('.studio-panel').innerText()).replace(/\s+/g, ' '), /Hop in Clip · Used 2 times.*Kind Comes in.*Values/)
+t.match('the line over them says how far a change goes', await win.locator('[data-testid="clip-reach"]').innerText(), /Hop in plays 2 times, on slides 1 and 2\. Changes apply to all\.\s*Make a copy for this animation/)
+t.match('the panel shows the clip', (await win.locator('.studio-panel').innerText()).replace(/\s+/g, ' '), /Hop in Clip · Used 2 times.*Kind Comes in.*Knobs/)
+t.equal('no module of the list is marked: a clip is shown, not a module', await win.locator('.studio-module.on').count(), 0)
+t.match('the timeline header says it shows the clip\'s keys', await win.locator('.studio-tl-head').innerText(), /On its click · its keys/)
+t.match('the clip panel calls its values knobs', (await win.locator('.studio-panel').innerText()).replace(/\s+/g, ' '), /Knobs No knobs yet\. Select a key and choose Make it a knob\. Each animation that plays this clip can then set it\./)
+{
+  const ends = await win.evaluate(() => [...document.querySelectorAll('.studio-clip-panel .prop-row .prop-controls')].map((x) => Math.round(x.getBoundingClientRect().right - parseFloat(getComputedStyle(x).paddingRight))))
+  const panel = await win.evaluate(() => Math.round(document.querySelector('.studio-clip-panel').getBoundingClientRect().right))
+  t.ok('its fields leave the Effect panel\'s room for a … menu on the right', ends.length > 0 && ends.every((e) => panel - e >= 30))
+}
 await shot('clip-view-1600')
 await win.setViewportSize({ width: 1280, height: 720 })
 await win.waitForTimeout(400)

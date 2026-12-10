@@ -178,6 +178,29 @@ t.ok('720 x 480: the dock does not scroll sideways either', await win.evaluate((
   return !panel || panel.scrollWidth <= panel.clientWidth + 0.5
 }))
 await shot('long-name-720')
+// PR 4 (design): the timeline's first row cuts the long name with "…" and always shows the length.
+t.ok('the timeline\'s first row: the name ends in "…", the length is whole', await win.evaluate(() => {
+  const n = document.querySelector('.studio-tl-total-name')
+  const len = document.querySelector('.studio-tl-total-len')
+  const row = document.querySelector('.studio-tl-total').getBoundingClientRect()
+  const l = len.getBoundingClientRect()
+  return getComputedStyle(n).textOverflow === 'ellipsis' && n.scrollWidth > n.clientWidth && /^ · \d+\.\d\d s$/.test(len.textContent) && l.width > 0 && l.right <= row.right + 0.5
+}))
+// PR 4 (design): drawn under 20 %, the slot labels show only while the pointer is over the preview.
+const fitNow = Number((await win.locator('.studio-foot').innerText()).match(/Fit (\d+)%/)[1])
+const tagShown = () => win.locator('.studio-tag').first().evaluate((e) => getComputedStyle(e).opacity)
+await win.mouse.move(5, 470)
+await win.waitForTimeout(300)
+t.ok(`drawn at ${fitNow} %, under 20 %: the slot labels are hidden`, fitNow < 20 && (await tagShown()) === '0')
+const stage = await win.locator('.studio-stage').boundingBox()
+await win.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2)
+await win.waitForTimeout(300)
+t.ok('with the pointer over the preview they show', (await tagShown()) === '1')
+await win.setViewportSize({ width: 1280, height: 720 })
+await win.waitForTimeout(400)
+await win.mouse.move(5, 700)
+await win.waitForTimeout(300)
+t.ok('drawn larger, they show without the pointer', (await tagShown()) === '1')
 
 t.equal('no errors in the window', s.errors, [])
 await s.close()

@@ -18,6 +18,9 @@ interface Frame {
   tag: boolean
 }
 
+/** Drawn smaller than this (%), the slot labels would cover the slide: they show on hover or focus only (PR 4, design). */
+const SMALL_FIT = 20
+
 /**
  * The Studio's preview (spec A4c, 5): the slide, read only for objects, holding the module's click at `ms`. Each
  * slot's objects get a 2 px frame in the slot's colour, with a tag naming the slot on the first; the objects the
@@ -125,7 +128,7 @@ export function StudioPreview(props: {
       </div>
       <div
         ref={host}
-        className="canvas-stage studio-stage"
+        className={'canvas-stage studio-stage' + (fit !== null && fit < SMALL_FIT ? ' small' : '')}
         onClick={(e) => {
           const id = (e.target as HTMLElement).closest<HTMLElement>('.stage > .comp[data-id]')?.dataset['id']
           if (!id) return

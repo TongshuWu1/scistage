@@ -150,6 +150,13 @@ describe('modules.fromItems', () => {
     const beside = run(moved, 'modules.apply', { slideId: 's', module: 'focus', slots: { this: ['a'] }, click: 1 }).deck
     expect(runCommand(beside, 'modules.fromItems', { slideId: 's', itemIds: ['h'] }).ok).toBe(true)
   })
+  it('cuts a slot label from a long object name at 56 characters, with an ellipsis', () => {
+    const long = 'A very long object name that goes on and on past the limit of a label'
+    const d = deckWith({ components: [shape('a', 100, { name: long }), shape('b', 400, { name: 'x'.repeat(56) })], beats: [{ id: 'k1', items: [{ id: 'i1', target: 'a', clip: 'fade-in', at: 0 }, { id: 'i2', target: 'b', clip: 'fade-in', at: 0 }] }] })
+    const def = run(d, 'modules.fromItems', { slideId: 's', itemIds: ['i1', 'i2'] }).deck.moduleDefs![0]!
+    expect(def.slots.map((x) => x.label)).toEqual([`${long.slice(0, 55).trimEnd()}…`, 'x'.repeat(56)])
+    expect(def.slots[0]!.label.length).toBeLessThanOrEqual(56)
+  })
   it('refuses more objects than a module has room for, with both numbers', () => {
     const many = Array.from({ length: 11 }, (_, i) => shape(`o${i}`, 50 * i))
     const r = parseDeck(JSON.stringify({ schemaVersion: SCHEMA_VERSION, title: 'Many', slides: [{ id: 's', components: many, beats: [{ id: 'k', items: many.map((o, i) => ({ id: `m${i}`, target: o.id, clip: 'fade-in', at: 0 })) }] }] }))
