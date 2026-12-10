@@ -58,7 +58,11 @@
 .studio-module-n { margin-left: auto; font-size: 11px; color: var(--text-muted); }
 .studio-left .studio-add { width: calc(100% - 20px); margin: var(--sp-2) 10px; }
 .studio-none { margin: 0; padding: 2px 12px 6px; font-size: 12px; color: var(--text-muted); }
-.studio-curve { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 12px; font-size: 12px; }
+.studio-curve { display: flex; align-items: center; gap: var(--sp-2); width: calc(100% - 8px); height: 28px; margin: 0 4px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: none; color: var(--text); font: 12px var(--font-ui); text-align: left; cursor: pointer; }
+.studio-curve:hover:not(:disabled) { background: color-mix(in srgb, var(--bg-hover) 55%, transparent); }
+.studio-curve:disabled { cursor: default; }
+.studio-curve[aria-pressed=true] { background: var(--accent-soft); color: var(--on-accent-soft); }
+.studio-curve:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 .studio-curve svg path { fill: none; stroke: var(--accent-text); stroke-width: 1.6; }
 
 .studio-canvas { padding: 0; display: flex; flex-direction: column; }
@@ -116,3 +120,49 @@
 @media (max-height: 760px) {
   .studio-timeline { height: 196px; }
 }
+
+/* ---- A4c part 2: editing */
+/* Design note 1: the description grows with its text, no inner scrolling. */
+.prop-field.studio-desc { height: auto; field-sizing: content; overflow: hidden; align-items: flex-start; }
+/* A slot of one's own: its name and the remove button on one line, what it takes under the name. Words are not cut. */
+.studio-row.editable { display: grid; grid-template-columns: 9px minmax(0, 1fr) 24px; align-items: center; gap: 4px 6px; padding: 4px 4px 4px 8px; }
+.studio-row.editable .prop-field { height: 26px; }
+.studio-row.editable > select.prop-field { grid-column: 2; grid-row: 2; }
+.studio-row.editable > .studio-x { grid-column: 3; grid-row: 1; }
+.studio-desc-block { padding: 0 0 6px; }
+.studio-desc-block > .prop-label { display: block; width: auto; margin-bottom: 4px; text-align: left; }
+.studio-desc-block > .studio-desc { width: 100%; }
+.studio-row.open { flex-direction: column; align-items: stretch; }
+.studio-row-head { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 2px var(--sp-2); min-width: 0; min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.studio-row-head:disabled { cursor: default; }
+.studio-row-head:focus-visible, .studio-x:focus-visible, .studio-value-menu:focus-visible, .studio-tl-add:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; border-radius: var(--r-sm); }
+.studio-row.unused .studio-row-head > span:first-child { color: var(--text-muted); }
+.studio-x, .studio-value-menu { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-muted); cursor: pointer; }
+.studio-x:hover, .studio-value-menu:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.studio-knob-settings { padding: 4px 0 2px; white-space: normal; }
+.studio-ask { margin: 4px 0; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--danger) 50%, transparent); border-radius: var(--r-md); background: color-mix(in srgb, var(--danger) 8%, transparent); font-size: 12px; }
+.studio-ask p { margin: 0 0 8px; }
+.studio-ask-buttons { display: flex; gap: var(--sp-2); }
+.studio-ask-buttons button { height: 28px; padding: 0 12px; border: 1px solid var(--border-control); border-radius: var(--r-md); background: none; color: var(--text); font: 12px var(--font-ui); cursor: pointer; }
+.studio-ask-buttons .studio-ask-danger { border-color: var(--danger); color: var(--danger); }
+.studio-ask-buttons button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.studio-delete:not(:disabled) { cursor: pointer; }
+.studio-delete:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.studio-tl-add { display: inline-flex; align-items: center; gap: 4px; height: 24px; margin-left: auto; padding: 0 8px; border: 1px solid var(--border-control); border-radius: var(--r-md); background: none; color: var(--text); font: 12px var(--font-ui); cursor: pointer; }
+.studio-tl-add:hover { background: var(--bg-hover); }
+.studio-lane .studio-bar { touch-action: none; }
+.studio-bar-end { position: absolute; right: 0; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
+.studio-bar-end::after { content: ''; position: absolute; right: 2px; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: currentColor; opacity: .5; }
+/* Design note 3: the ring is for the keyboard only, and on the bar, not around the whole timeline. */
+.studio-tl-rows:focus-visible { outline: none; }
+.studio-tl-rows.kb:focus .studio-bar.sel { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+/* Design note 4: every field 28 px, the one alone under Plays when too. */
+.studio-panel [data-row="Plays when"] > .prop-field, .studio-panel [data-row="Plays when"] select { width: 100%; min-height: 28px; height: 28px; }
+/* Design note 8: only the module shown is marked; hover is lighter. */
+.studio-module:hover:not(.on) { background: color-mix(in srgb, var(--bg-hover) 55%, transparent); }
+/* Design note 9: nothing in the module bar is squeezed; what does not fit goes into More (Studio.tsx). */
+.studio-modulebar { overflow: hidden; }
+.studio-modulebar > * { flex-shrink: 0; }
+.studio-modulebar > .spacer { flex-shrink: 1; min-width: 0; }
+/* Fields line up whether or not they have a … menu beside them. */
+.studio-panel:has(.studio-value-menu) .prop-row .prop-controls:not(:has(.studio-value-menu)) { padding-right: 30px; }

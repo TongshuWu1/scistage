@@ -622,9 +622,19 @@ export function useEditActions(c: FileCtx) {
         setSlideIndex(i)
         if (v.groupId !== from.entered) setEnteredGroupId(v.groupId)
       }
-      if (v.select) setSelectedIds(v.select)
+      // In the Animation Studio nothing of the slide is selected (spec A4c).
+      if (v.select && !c.studio) setSelectedIds(v.select)
     }
-    const text = `${back ? 'Undid' : 'Redid'}: ${label ?? 'the last change'}`
+    // In the Studio, a step that the open module does not show names its slide (design, A4c PR 2): "Undid: Move Title, on slide 2".
+    let where = ''
+    if (c.studio) {
+      const mod = (d: typeof before.present): string => JSON.stringify((d.moduleDefs ?? []).find((m) => m.id === c.studio!.module) ?? null)
+      if (mod(before.present) === mod(next.present)) {
+        const n = next.present.slides.findIndex((s) => before.present.slides.find((x) => x.id === s.id) !== s)
+        if (n >= 0) where = `, on slide ${n + 1}`
+      }
+    }
+    const text = `${back ? 'Undid' : 'Redid'}: ${label ?? 'the last change'}${where}`
     setStatus({ kind: 'info', text })
     setTimeout(() => setStatus((st) => (st?.text === text ? null : st)), 4000)
   }
