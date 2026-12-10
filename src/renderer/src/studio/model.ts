@@ -261,7 +261,8 @@ export function startOf(def: AnyModule): { kind: 'toggle' } | { kind: 'words'; t
 export function timelineWords(def: AnyModule): string {
   const s = def.start
   const what = s.kind === 'clicked' ? (s.mode === 'toggle' ? 'Closed → Open' : 'On a click on its object') : s.kind === 'open' ? 'When the slide opens' : 'On its click'
-  return `${what} · one lane per slot`
+  // The clip view (PR 4, design): one object, and the timeline shows the clip's own keys.
+  return def.id === CLIP_VIEW ? `${what} · its keys` : `${what} · one lane per slot`
 }
 
 /** How the module starts, as the Module panel shows it (plain text, spec A4c C1). */

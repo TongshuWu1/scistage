@@ -3,7 +3,7 @@ import { boundsOf } from '@core/geometry'
 import { findObject } from '@core/motion'
 import type { AnyModule } from '@core/modules'
 import type { Deck } from '@core/schema'
-import { Stage } from '../components/Stage'
+import { Stage, type Box } from '../components/Stage'
 import { slotColour, startOf, type Preview } from './model'
 
 interface Frame {
@@ -17,6 +17,9 @@ interface Frame {
   /** The tag goes on the first frame of a slot only. */
   tag: boolean
 }
+
+/** Drawn smaller than this (%), the slot labels would cover the slide: they show on hover or focus only (PR 4, design). */
+const SMALL_FIT = 20
 
 /**
  * The Studio's preview (spec A4c, 5): the slide, read only for objects, holding the module's click at `ms`. Each
@@ -36,6 +39,10 @@ export function StudioPreview(props: {
   onState: (open: boolean) => void
   /** An object in a slot was clicked: its slot's first lane is selected. */
   onSlot: (slot: string) => void
+  /** Recording (A4c PR 4): the object of the effect whose keys are open can be moved or resized at the held playhead. */
+  record?: { id: string; onChange: (offset: Box, by: Box) => void; corners: true }
+  /** What the line under the preview says about recording: where keys go, or why recording is off here. */
+  recording?: { on: true; clip: string } | { on: false; why: string }
   /** An object outside the module was clicked. */
   onOther: () => void
 }): React.JSX.Element {
@@ -125,7 +132,7 @@ export function StudioPreview(props: {
       </div>
       <div
         ref={host}
-        className="canvas-stage studio-stage"
+        className={'canvas-stage studio-stage' + (fit !== null && fit < SMALL_FIT ? ' small' : '')}
         onClick={(e) => {
           const id = (e.target as HTMLElement).closest<HTMLElement>('.stage > .comp[data-id]')?.dataset['id']
           if (!id) return
@@ -134,7 +141,7 @@ export function StudioPreview(props: {
           else if (!lit.has(id)) props.onOther()
         }}
       >
-        <Stage key={props.stageKey} deck={deck} slide={preview.slide} number={props.number} step={1} fromStep={0} moment={{ ms, run: false, token: 0 }} stillVideos />
+        <Stage key={props.stageKey} deck={deck} slide={preview.slide} number={props.number} step={1} fromStep={0} moment={{ ms, run: false, token: 0 }} stillVideos record={props.record} />
         <div className="studio-frames" aria-hidden="true">
           {frames.map((f) => (
             <div key={f.id} className={'studio-frame' + (preview.standIns ? ' stand-in' : '')} style={{ left: f.left, top: f.top, width: f.width, height: f.height, ['--slot' as string]: slotColour(f.slot) }}>
@@ -144,7 +151,18 @@ export function StudioPreview(props: {
         </div>
       </div>
       <div className="studio-foot">
-        <span title={props.caption}>{props.caption}</span>
+        {props.recording?.on ? (
+          <span className="studio-rec" data-testid="recording">
+            <span className="rec-dot" aria-hidden="true" />
+            Recording into {props.recording.clip} · drag the dashed frame to write a key here
+          </span>
+        ) : props.recording ? (
+          <span className="studio-rec-off" data-testid="recording-off" title={props.recording.why}>
+            {props.recording.why}
+          </span>
+        ) : (
+          <span title={props.caption}>{props.caption}</span>
+        )}
         <span className="spacer" />
         <span>
           {!preview.standIns && lit.size < preview.slide.components.length ? 'Other objects dimmed · ' : ''}Fit {fit ?? '–'}%

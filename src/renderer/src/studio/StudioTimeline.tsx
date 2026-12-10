@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { clipDef, CLIPS } from '@core/clips'
 import { itemLength } from '@core/motion'
@@ -57,6 +57,8 @@ export function StudioTimeline(props: {
   clip: ClipHandlers | null
   /** The clip view (design answer 3): its one effect is picked and its keys are open from the start. */
   keysFirst?: boolean
+  /** The part whose keys are open, or null: the Studio records into its clip (A4c PR 4). */
+  onOpenPart?: (part: number | null) => void
 }): React.JSX.Element {
   const own = props.onEdit ? (props.def as ModuleDef) : null
   const edit: OnEdit = props.onEdit ?? (() => false)
@@ -72,6 +74,8 @@ export function StudioTimeline(props: {
   const [keySel, setKeySel] = useState<KeyAt | null>(null)
   const copied = useRef<CopiedKey>(null)
   const openPart = props.clip && keysOn && part !== null && def.parts[part] ? part : null
+  const onOpenPart = props.onOpenPart
+  useEffect(() => onOpenPart?.(openPart), [openPart, onOpenPart])
   const lastPart = useRef(part)
   if (lastPart.current !== part) {
     lastPart.current = part
@@ -191,8 +195,9 @@ export function StudioTimeline(props: {
           }}
           onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && props.onMs(fromX(e.clientX))}
         >
-          <span className="studio-tl-name studio-muted">
-            {def.name} · {inSeconds(preview.length)}
+          <span className="studio-tl-name studio-tl-total studio-muted" title={`${def.name} · ${inSeconds(preview.length)}`}>
+            <span className="studio-tl-total-name">{def.name}</span>
+            <span className="studio-tl-total-len">{` · ${inSeconds(preview.length)}`}</span>
           </span>
           {ticks.map((t) => (
             <span key={t} className="studio-tick" style={{ left: x(t) }}>

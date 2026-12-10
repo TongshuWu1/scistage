@@ -1,9 +1,10 @@
 import { clipKind } from './clips'
-import { clipLabel, findObject } from './motion'
-import { moduleDef, type ModuleLib } from './modules'
+import { clickEnds, clipLabel, findObject } from './motion'
+import { expandUse, FOCUSED, moduleDef, OTHERS, type ModuleLib } from './modules'
 import { objectName } from './names'
-import type { ClipUse, Deck, ModuleDef, ModulePart, ModuleUse, Slide } from './schema'
-import { triggersOf } from './triggers'
+import { plainList } from './rules'
+import type { ClipUse, Component, Deck, ModuleDef, ModulePart, ModuleUse, Slide } from './schema'
+import { drivesOf, triggerEnds, triggersOf } from './triggers'
 
 // Spec A4c PR 3: New module "From the selected animations". The selected animations of one click or one trigger
 // become a module of the presentation's own, and a use of it takes their place. The use expands to the same
@@ -24,6 +25,39 @@ export type FromItems =
   | { def: Pick<ModuleDef, 'category' | 'description' | 'slots' | 'knobs' | 'start' | 'parts'>; slots: Record<string, string[]>; at: ModuleUse['at']; items: ClipUse[] }
 
 type Holder = { kind: 'beat'; id: string; n: number; items: ClipUse[] } | { kind: 'open'; id: string; loop: boolean | number; items: ClipUse[] } | { kind: 'click'; id: string; on: string; mode: 'toggle' | 'replay'; items: ClipUse[] }
+
+/**
+ * Design, Dec 10: a hand animation keeps another module's `$others` or `$focused` part off its object (the hand item
+ * wins, modules.ts withoutHandClashes). Once it is in a module of its own, that part would reach the object again
+ * and two modules would set the same value on the same click. Found before anything changes, so it can be refused in
+ * words that name both.
+ */
+function otherModuleClash(deck: Deck, slide: Slide, holder: Holder, items: ClipUse[]): { item: ClipUse; props: string[]; name: string; verb: string } | null {
+  const others = (slide.uses ?? []).filter((u) => ('beat' in u.at ? holder.kind === 'beat' && u.at.beat === holder.id : holder.kind !== 'beat' && u.at.trigger === holder.id))
+  if (others.length === 0) return null
+  // The slide as it would be: the picked animations belong to a module, so they no longer keep other modules away.
+  const picked = new Set(items.map((i) => i.id))
+  const tag = (list: ClipUse[]): ClipUse[] => list.map((i) => (picked.has(i.id) ? { ...i, use: '$new' } : i))
+  const after: Slide = { ...slide, beats: slide.beats.map((b) => ({ ...b, items: tag(b.items) })), ...(slide.triggers ? { triggers: slide.triggers.map((t) => ({ ...t, items: tag(t.items) })) } : {}) }
+  const ends = (i: ClipUse): { from: Component | null; to: Component | null } => (holder.kind === 'beat' ? clickEnds(after, holder.n, i) : triggerEnds(after, 0, i))
+  for (const use of others) {
+    const def = moduleDef(use.module, deck as ModuleLib)
+    if (!def || !def.parts.some((p) => p.slot === OTHERS || p.slot === FOCUSED)) continue
+    const theirs = expandUse(def, use, after, deck as ModuleLib)
+    for (const item of items) {
+      const mine = drivesOf(item, ends(item), deck)
+      for (const t of theirs) {
+        if (t.target !== item.target) continue
+        const props = [...drivesOf(t, ends(t), deck)].filter(([k]) => mine.has(k)).map(([, css]) => css)
+        if (props.length === 0) continue
+        const part = def.parts[Number(t.id.slice(use.id.length + 1).split('-')[0])]
+        const dims = part?.slot === OTHERS && props.every((p) => p === 'opacity' || p === 'filter')
+        return { item, props, name: def.name, verb: dims ? 'dims' : 'also sets' }
+      }
+    }
+  }
+  return null
+}
 
 const CATEGORY = { enter: 'enter', exit: 'exit', emphasis: 'attention', change: 'change' } as const
 
@@ -60,13 +94,22 @@ export function moduleFromItems(deck: Deck, slide: Slide, itemIds: string[]): Fr
   // In the order the click or trigger lists them, whatever order they were picked in.
   const picked = new Set(itemIds)
   const items = first.items.filter((i) => picked.has(i.id))
+  const clash = otherModuleClash(deck, slide, first, items)
+  if (clash) {
+    const where = first.kind === 'beat' ? `on click ${first.n}` : when(first)
+    const same = first.kind === 'beat' ? 'on the same click' : `${when(first)} too`
+    const off = first.kind === 'beat' ? 'this click' : 'this trigger'
+    return { error: `${words(clash.item)} sets its ${plainList(clash.props)} ${where}, and ${clash.name} ${clash.verb} it ${same}. Leave that animation out, or take ${clash.name} off ${off}.` }
+  }
   // One slot per object; the clicked object first, with no effects of its own when none of the picked animations is on it.
   const objects = [...new Set([...(first.kind === 'click' ? [first.on] : []), ...items.map((i) => i.target)])]
   if (objects.length > MAX_OBJECTS) return { error: `A module has room for ${MAX_OBJECTS} objects. These animations use ${objects.length}.` }
   const labels = new Map<string, number>()
   const slotOf = new Map<string, string>()
   const slots: ModuleDef['slots'] = objects.map((o, i) => {
-    const base = nameOf(o).slice(0, 56)
+    // A long object name is cut at 56 characters, with an ellipsis (PR 4, design).
+    const full = nameOf(o)
+    const base = full.length > 56 ? `${full.slice(0, 55).trimEnd()}…` : full
     const n = (labels.get(base) ?? 0) + 1
     labels.set(base, n)
     const name = first.kind === 'click' && i === 0 ? 'clicked' : `slot-${i + 1}`

@@ -552,7 +552,7 @@ export function ClipPanel({ deck, clipId, where, onRename, onLength }: { deck: D
   const clip = deck.clips.find((x) => x.id === clipId)
   if (!clip) return null
   return (
-    <div className="studio-panel">
+    <div className="studio-panel studio-clip-panel">
       <div className="studio-who">
         <span className="studio-who-icon" aria-hidden="true">
           <Waypoints size={16} />
@@ -574,12 +574,12 @@ export function ClipPanel({ deck, clipId, where, onRename, onLength }: { deck: D
             <NumberField label="Length" value={clip.ms / 1000} unit="s" rules={{ min: 0, max: 600, step: 0.1, decimals: 2 }} onChange={(v) => onLength(Math.round(Number(v) * 1000))} />
           </Row>
         </PropPanel>
-        <PropPanel id="studio.clipvalues" title="Values">
-          <div className="prop-free" data-row="Values">
+        <PropPanel id="studio.clipvalues" title="Knobs">
+          <div className="prop-free" data-row="Knobs">
           {clip.params.length === 0 ? (
-            <Hint>No values yet. On a key, Make it a knob gives the clip one, which each animation that plays it sets.</Hint>
+            <Hint>No knobs yet. Select a key and choose Make it a knob. Each animation that plays this clip can then set it.</Hint>
           ) : (
-            <ul className="studio-rows" aria-label="Values">
+            <ul className="studio-rows" aria-label="Knobs">
               {clip.params.map((p) => (
                 <li key={p.name} className="studio-row">
                   <span>{p.label}</span>

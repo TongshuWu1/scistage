@@ -324,7 +324,7 @@ export function Stage(props: {
    * `onMove` gets how far the object is from where the slide draws it without its animation, and how far
    * it was moved, both in slide pixels.
    */
-  record?: { id: string; onChange: (offset: Box, by: Box) => void }
+  record?: { id: string; onChange: (offset: Box, by: Box) => void; /** Only the four corner handles (the Studio, A4c PR 4). */ corners?: boolean }
   editing?: StageEditing
   /** Show videos as a still picture even in a slide show. Used by the presenter view; only the audience screen plays them. */
   stillVideos?: boolean
@@ -1305,7 +1305,7 @@ export function Stage(props: {
               props.record!.onChange(recFrame.offset, { x: Math.round(by.x + (by.w - w) / 2), y: Math.round(by.y + (by.h - h) / 2), w: Math.round(w), h: Math.round(h) })
             }}
           >
-            {recFrame.sized && HANDLES.map((h) => <span key={h} className={`handle h-${h}`} data-handle={h} />)}
+            {recFrame.sized && HANDLES.filter((h) => !props.record!.corners || h.length === 2).map((h) => <span key={h} className={`handle h-${h}`} data-handle={h} />)}
           </div>
         )}
         {props.mode && (

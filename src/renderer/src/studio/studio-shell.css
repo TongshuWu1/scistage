@@ -73,6 +73,8 @@
 .studio-stage { position: relative; }
 .studio-stage .comp.studio-dim { filter: opacity(.32); }
 .studio-frames { position: absolute; inset: 0; pointer-events: none; }
+.studio-stage.small .studio-tag { opacity: 0; transition: opacity 120ms; }
+.studio-stage.small:hover .studio-tag, .studio-preview:focus-within .studio-stage.small .studio-tag { opacity: 1; }
 .studio-frame { position: absolute; border: 2px solid var(--slot); border-radius: 6px; }
 .studio-frame.stand-in { border-style: dashed; }
 .studio-tag { position: absolute; left: -2px; bottom: 100%; margin-bottom: 2px; padding: 1px 6px; border-radius: 3px; background: var(--slot); color: var(--bg-sunken); font: 600 11px/16px var(--font-ui); white-space: nowrap; }
@@ -177,6 +179,12 @@
 .studio-modulebar > .spacer { flex-shrink: 1; min-width: 0; }
 /* Fields line up whether or not they have a … menu beside them. */
 .studio-panel:has(.studio-value-menu) .prop-row .prop-controls:not(:has(.studio-value-menu)) { padding-right: 30px; }
+/* PR 4 (design): a long name in the timeline's first row ends in "…"; its length always shows. */
+.studio-tl-total { gap: 0; }
+.studio-tl-total-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.studio-tl-total-len { flex-shrink: 0; white-space: pre; }
+/* PR 4 (design): the clip's fields as wide as the Effect panel's, which keeps room for that menu. */
+.studio-clip-panel .prop-row .prop-controls { padding-right: 30px; }
 /* A4c PR 3: a typed name that is empty or at its limit says so under the field. */
 .studio-name { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
 .studio-name > .prop-field { width: 100%; }
@@ -200,3 +208,6 @@
 .studio-foot > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .studio-foot > span:last-child { flex: none; padding-left: var(--sp-3); }
 .studio-statebar > :not(b) { flex: none; }
+/* A4c PR 4: recording in the preview, said in the line under it; or why it is off there. */
+.studio-rec { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.studio-rec-off { color: var(--warning); }
