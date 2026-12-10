@@ -5,16 +5,18 @@ import type { ModuleDef } from '@core/schema'
 import { makeKnob, setPart } from './edit'
 import { customClip, usesInWords, usesOfClip, usesOfEase } from '@core/clipEdit'
 import type { ClipEdit } from '../components/Timeline'
-import { moduleDef, usesOfModule } from '@core/modules'
+import { moduleDef, usesOfModule, type AnyModule } from '@core/modules'
 import { newModuleName } from '@core/moduleFrom'
-import { findObject } from '@core/motion'
+import { findObject, itemLength, objectAt } from '@core/motion'
+import { clipMoment, lanesOf as clipLanes, recordedValue, timesOf, whenForNewLane } from '@core/timeline'
+import type { Box } from '../components/Stage'
 import { Dock } from '../properties/Dock'
 import { CURVE_PATHS, type MyCurves } from '../properties/widgets'
 import { VersionsPanel } from '../components/Versions'
 import { Button, ContextMenu, Icon, Tooltip, type MenuItem } from '../ui'
 import { isTextField } from '../app/shared'
 import type { AppCtx } from '../app/useApp'
-import { clipReach, clipView, isBuiltIn, knobValues, lanesOf, modulesList, moduleLine, partName, previewOf, reachList, slidesUsing, useAt, type StudioState } from './model'
+import { clipReach, clipView, isBuiltIn, knobValues, lanesOf, modulesList, moduleLine, partItem, partName, previewOf, reachList, slidesUsing, useAt, type Preview, type StudioState } from './model'
 import { ClipPanel, EffectPanel, ModulePanel, moduleIcon } from './StudioPanels'
 import { StudioPreview } from './StudioPreview'
 import { StudioTimeline, type ClipHandlers } from './StudioTimeline'
@@ -62,6 +64,8 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
   const [playing, setPlaying] = useState(false)
   const [loop, setLoop] = useState(false)
   const [speed, setSpeed] = useState(1)
+  // The effect whose keys are open in the timeline: recording writes into its clip (A4c PR 4).
+  const [openPart, setOpenPart] = useState<number | null>(null)
   const msRef = useRef(ms)
   msRef.current = ms
   const setMs = (v: number): void => {
@@ -142,6 +146,8 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
   const usedOn = slidesUsing(deck, def.id)
   const sourceNumber = cv ? cv.slideNumber : at ? at.index + 1 : null
   const target = at ? findObject(at.slide.components, Object.values(at.use.slots)[0]?.[0] ?? '') : viewFrom ? findObject(viewFrom.slide.components, viewFrom.use.slots.object?.[0] ?? '') : null
+  const clipHandlers = cv ? clipViewClip(c, st) : isBuiltIn(def) ? null : partClip(c, def as ModuleDef)
+  const rec = clipHandlers && openPart !== null && !playing ? recording(c, def, openPart, preview, values, ms, clipHandlers) : null
   const caption = (shown || viewFrom) && sourceNumber !== null ? `Slide ${sourceNumber} · ${def.name}${target?.name ? ` on “${target.name}”` : ''}` : cv ? 'Stand-in: one box for the object' : 'Stand-ins: one labelled box per slot'
 
   return (
@@ -157,7 +163,7 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
             preview={preview}
             number={sourceNumber ?? 1}
             ms={ms}
-            stageKey={`${previewKey}:${JSON.stringify(def)}`}
+            stageKey={`${previewKey}:${JSON.stringify(def)}:${JSON.stringify(deck.clips)}`}
             caption={caption}
             onState={(open) => setMs(open ? length : 0)}
             onSlot={(slot) => {
@@ -166,6 +172,8 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
               else setStatus({ kind: 'info', text: 'This slot has no effects yet. Clicking it starts the module.' })
             }}
             onOther={() => setStatus({ kind: 'info', text: 'Filled on each slide, in its Animation tab.' })}
+            record={rec?.record}
+            recording={rec?.line}
           />
           <StudioTimeline
             key={cv ? `clip:${st.clip!.id}` : 'module'}
@@ -181,8 +189,9 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
             onUnfold={() => set({ unfold: true })}
             onEdit={cv || isBuiltIn(def) ? null : c.editModule}
             onStatus={(text) => setStatus({ kind: 'info', text })}
-            clip={cv ? clipViewClip(c, st) : isBuiltIn(def) ? null : partClip(c, def as ModuleDef)}
+            clip={clipHandlers}
             keysFirst={cv !== null}
+            onOpenPart={setOpenPart}
           />
         </main>
         <StudioDock c={c} st={st} values={values} sourceNumber={shown ? sourceNumber : null} onShowOthers={() => set({ unfold: true })} />
@@ -196,6 +205,37 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
       </footer>
     </>
   )
+}
+
+/**
+ * Recording in the preview (A4c PR 4, as in the Edit drawer, spec A2 3.2): with an effect's keys open and the playhead
+ * held inside it, its object gets a dashed frame. Moving it or dragging a corner writes keys at that moment into the
+ * clip, relative to the object, so the clip works on every object that plays it. Only a clip of the presentation's
+ * own with lanes (the line over the keys offers a copy of a built-in one). On stand-ins a Change has no real before
+ * and after to measure from, so recording it is off, and the line under the preview says why.
+ */
+function recording(c: AppCtx, def: AnyModule, part: number, preview: Preview, values: Record<string, unknown>, ms: number, clip: ClipHandlers): { record?: { id: string; onChange: (offset: Box, by: Box) => void; corners: true }; line: { on: true; clip: string } | { on: false; why: string } } | null {
+  const item = partItem(def, part, preview, values)
+  const cdef = clipDef(item.clip, c.deck)
+  if (!cdef || !cdef.custom || cdef.tracks === 'auto' || !item.target) return null
+  const t = clipMoment(ms, item.at, itemLength(item, c.deck) / timesOf(item, c.deck))
+  if (t === null) return null
+  if (preview.standIns && cdef.kind === 'change') return { line: { on: false, why: 'Recording is off on stand-ins: a Change moves from where an object is to where it goes, and only a real slide has both. Show a slide to record.' } }
+  const onChange = (offset: Box, by: Box): void => {
+    const lanes = clipLanes(cdef, item) ?? []
+    const [before, after] = [objectAt(preview.slide, item.target, 0), objectAt(preview.slide, item.target, 1)]
+    const edits: ClipEdit[] = []
+    for (const prop of ['x', 'y', 'w', 'h'] as const) {
+      const lane = lanes.find((l) => l.prop === prop)
+      // What was not changed gets a key only where the clip already animates it, so that the pose is whole.
+      if (by[prop] === 0 && !lane) continue
+      const travel = before && after && before.type !== 'line' && after.type !== 'line' ? after.layout[prop] - before.layout[prop] : 0
+      const when = lane ? (lane.when ?? null) : whenForNewLane(cdef, item, prop)
+      edits.push({ op: 'set', prop, t, value: recordedValue(cdef.kind, lane, t, offset[prop] + by[prop], travel), ...(when ? { when } : {}) })
+    }
+    if (edits.length > 0) clip.onEdit(part, edits, 'Record key')
+  }
+  return { record: { id: item.target, onChange, corners: true }, line: { on: true, clip: cdef.name } }
 }
 
 /**

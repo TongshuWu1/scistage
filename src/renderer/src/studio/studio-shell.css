@@ -208,3 +208,6 @@
 .studio-foot > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .studio-foot > span:last-child { flex: none; padding-left: var(--sp-3); }
 .studio-statebar > :not(b) { flex: none; }
+/* A4c PR 4: recording in the preview, said in the line under it; or why it is off there. */
+.studio-rec { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.studio-rec-off { color: var(--warning); }
