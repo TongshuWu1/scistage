@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CLIPS, type ClipDef } from '@core/clips'
-import { besideBox, figureOf } from '../src/renderer/src/studio/draft'
+import { besideBox, clampInto, figureOf, refit } from '../src/renderer/src/studio/draft'
 
 // A4b polish: each gallery tile draws what its effect does, read from the clip; the drop card goes beside its
 // object on the side with room and never over it.
@@ -47,5 +47,27 @@ describe('besideBox: the drop card beside its object', () => {
     const wide = { left: -400, top: 0, right: 1400, bottom: 700 }
     const r = besideBox(big, 300, 300, [area, wide])!
     expect(r.left + 300 <= big.left || r.left >= big.right).toBe(true)
+  })
+})
+
+describe('refit and clampInto: the drop card after it grows', () => {
+  const win = { left: 0, top: 0, right: 1280, bottom: 720 }
+  it('clampInto keeps the card 8 px inside the window', () => {
+    expect(clampInto({ left: 1200, top: 700 }, 340, 200, win)).toEqual({ left: 1280 - 340 - 8, top: 720 - 200 - 8 })
+    expect(clampInto({ left: -40, top: -5 }, 340, 200, win)).toEqual({ left: 8, top: 8 })
+  })
+  it('above its object it keeps its bottom edge 16 px over it, so it grows upwards', () => {
+    const box = { left: 300, top: 600, right: 900, bottom: 680 }
+    expect(refit({ left: 400, top: 400 }, 'above', box, 340, 300, win)).toEqual({ left: 400, top: 600 - 16 - 300 })
+  })
+  it('on the other sides it keeps its top, moved up only as far as the window needs', () => {
+    const box = { left: 100, top: 300, right: 300, bottom: 500 }
+    expect(refit({ left: 316, top: 300 }, 'right', box, 340, 200, win)).toEqual({ left: 316, top: 300 })
+    expect(refit({ left: 316, top: 300 }, 'right', box, 340, 500, win)).toEqual({ left: 316, top: 720 - 500 - 8 })
+  })
+  it('null when keeping the side would cover the object or not fit: the card is placed afresh', () => {
+    const low = { left: 300, top: 560, right: 900, bottom: 700 }
+    expect(refit({ left: 400, top: 320 }, 'below', low, 340, 300, win)).toBeNull()
+    expect(refit({ left: 400, top: 8 }, 'right', low, 340, 800, win)).toBeNull()
   })
 })

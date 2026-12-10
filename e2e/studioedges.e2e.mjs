@@ -1,7 +1,8 @@
 // A4b polish, behind the Studio switch: the drop card opens beside its object on the side with room, never over it
 // (objects near each edge of the slide); a click on another object while it is open shows that object selected
 // (audit Q3); an object inside a group cannot fill a slot by itself; Unlink keeps the animations as plain ones;
-// Delete names the module use that goes with an object (audit Q2). Screenshots at 1600 x 900.
+// Delete names the module use that goes with an object (audit Q2). Screenshots at 1600 x 900. At 1280 x 720 a card
+// that grows stays inside the window and off its object, and the card moves by its title row (audit Q5).
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -136,6 +137,73 @@ const note = win.locator('.ui-toast', { hasText: /^Deleted/ })
 t.equal('Q2: the note names the Focus that went with it', await note.innerText().then((x) => x.replace(/\s+/g, ' ').trim()).catch(() => ''), 'Deleted Middle and its Focus. Undo')
 await note.getByRole('button', { name: 'Undo' }).click()
 t.ok('Undo brings the object and its Focus back', await saved((sl) => sl.components.some((c) => c.id === 'mid') && sl.uses?.length === 1))
+
+// ---- PR 119 follow-up, at 1280 x 720: a card that grows stays inside the window and off its object ----
+await win.setViewportSize({ width: 1280, height: 720 })
+await win.waitForTimeout(600)
+await win.locator('.step-chip[data-click="0"]').click()
+await win.getByRole('tab', { name: 'Animations' }).click()
+const settledCard = async () => { let last = ''; return until(async () => { const r = JSON.stringify(await rectOf(card$)); const same = r === last; last = r; return same }, 3000) }
+const fits = async (id) => {
+  await win.waitForTimeout(150)
+  await settledCard()
+  const c = await rectOf(card$)
+  const o = await rectOf(obj(id))
+  return { ok: c.l >= 0 && c.t >= 0 && c.r <= 1280 && c.b <= 720 && !overlap(c, o), why: JSON.stringify({ c, o }) }
+}
+for (const id of ['bottom', 'left']) {
+  await win.locator('.anim-card[data-block="reveal"]').dragTo(obj(id))
+  await until(() => card$.isVisible())
+  await until(async () => (await card$.evaluate((e) => e.style.visibility)) !== 'hidden')
+  await card$.getByRole('radio', { name: 'Wipe', exact: true }).click()
+  let f = await fits(id)
+  t.ok(`1280x720, Reveal on ${id}, Wipe picked (the card grows): inside the window, off its object`, f.ok, f.why)
+  await card$.getByRole('button', { name: 'Apply' }).click()
+  await until(() => card$.locator('.drop-error').isVisible())
+  f = await fits(id)
+  t.ok(`1280x720, Reveal on ${id}, Apply with Shows empty (the error grows it): inside the window, off its object`, f.ok, f.why)
+  await shot(`grow-1280-${id}`)
+  await win.keyboard.press('Escape')
+  await until(async () => !(await card$.isVisible()))
+}
+
+// ---- Q5: the card moves by its title row and stays where it is put; picking a neighbour does not move it ----
+await win.locator('.anim-card[data-block="reveal"]').dragTo(obj('mid'))
+await until(() => card$.isVisible())
+await until(async () => (await card$.evaluate((e) => e.style.visibility)) !== 'hidden')
+await settledCard()
+const handle = card$.locator('.drop-card-title')
+t.equal('the title row is named for moving the card', await handle.getAttribute('aria-label'), 'Move this card: Reveal on Middle')
+const before = await rectOf(card$)
+const hb = await handle.boundingBox()
+await win.mouse.move(hb.x + 40, hb.y + hb.height / 2)
+await win.mouse.down()
+await win.mouse.move(hb.x + 10, hb.y + hb.height / 2 + 60, { steps: 6 })
+await win.mouse.move(hb.x - 20, hb.y + hb.height / 2 + 120, { steps: 6 })
+await win.mouse.up()
+const dragged = await rectOf(card$)
+t.ok('dragging the title row moves the card by the drag', Math.abs(dragged.l - (before.l - 60)) < 2 && Math.abs(dragged.t - (before.t + 120)) < 2, JSON.stringify({ before, dragged }))
+await handle.focus()
+await win.keyboard.press('ArrowLeft')
+await win.keyboard.press('ArrowUp')
+const keyed = await rectOf(card$)
+t.ok('the arrow keys on the title row move it by 16 px', Math.abs(keyed.l - (dragged.l - 16)) < 1 && Math.abs(keyed.t - (dragged.t - 16)) < 1, JSON.stringify({ dragged, keyed }))
+await card$.getByRole('button', { name: /^Shows:/ }).click()
+await obj('right').click()
+t.ok('picking the neighbour fills Shows', await until(async () => (await card$.getByRole('button', { name: /^Shows:/ }).innerText()).includes('Right')))
+await win.waitForTimeout(200)
+const picked = await rectOf(card$)
+t.ok('the card stays where it was put while picking', Math.abs(picked.l - keyed.l) < 1 && Math.abs(picked.t - keyed.t) < 1, JSON.stringify({ keyed, picked }))
+await shot('moved-card-1280')
+await card$.getByRole('button', { name: 'Apply' }).click()
+t.ok('Apply writes the Reveal: Middle opens Right', await saved((sl) => (sl.uses ?? []).some((u) => u.module === 'reveal' && u.slots.clicked?.[0] === 'mid' && u.slots.shows?.[0] === 'right')))
+t.ok('the card closes on Apply', await until(async () => !(await card$.isVisible())))
+await win.locator('.anim-card[data-block="reveal"]').dragTo(obj('left'))
+await until(() => card$.isVisible())
+const reopened = await fits('left')
+t.ok('a card opened again is placed beside its object again', reopened.ok, reopened.why)
+await win.keyboard.press('Escape')
+await until(async () => !(await card$.isVisible()))
 
 t.equal('no errors in the window', s.errors, [])
 await s.close()

@@ -168,7 +168,8 @@ const EDGE = 8
  * Where a w x h card goes beside `box`: the first of right, left, below, above that fits inside one of `areas`
  * (tried in order) without covering the box. Null when none does.
  */
-export function besideBox(box: Bounds, w: number, h: number, areas: Bounds[]): { left: number; top: number; side: 'right' | 'left' | 'below' | 'above' } | null {
+export type Side = 'right' | 'left' | 'below' | 'above'
+export function besideBox(box: Bounds, w: number, h: number, areas: Bounds[]): { left: number; top: number; side: Side } | null {
   for (const a of areas) {
     const clampTop = (t: number): number => Math.max(a.top + EDGE, Math.min(t, a.bottom - EDGE - h))
     const clampLeft = (l: number): number => Math.max(a.left + EDGE, Math.min(l, a.right - EDGE - w))
@@ -227,4 +228,22 @@ export function figureOf(def: ClipDef): Figure {
   }
   if (has('opacity')) return { motion: 'fade', exit }
   return { motion: def.kind === 'emphasis' ? 'pulse' : 'appear', exit }
+}
+
+/** A w x h card at `at`, moved just enough to be inside `win` (8 px from its edges where it fits). */
+export function clampInto(at: { left: number; top: number }, w: number, h: number, win: Bounds): { left: number; top: number } {
+  return { left: Math.max(win.left + EDGE, Math.min(at.left, win.right - w - EDGE)), top: Math.max(win.top + EDGE, Math.min(at.top, win.bottom - h - EDGE)) }
+}
+
+/**
+ * The card's place after its size changed (design, PR 119): it keeps its side. Above its object it keeps its bottom
+ * edge 16 px over it, so it grows upwards; on the other sides it keeps its top. Then it is kept inside the window.
+ * Null when that would cover the object or not fit: the card is placed afresh.
+ */
+export function refit(at: { left: number; top: number }, side: Side | null, box: Bounds, w: number, h: number, win: Bounds): { left: number; top: number } | null {
+  const top = side === 'above' ? box.top - GAP - h : at.top
+  const c = clampInto({ left: at.left, top }, w, h, win)
+  const inside = c.left >= win.left && c.top >= win.top && c.left + w <= win.right && c.top + h <= win.bottom
+  const covers = c.left < box.right && c.left + w > box.left && c.top < box.bottom && c.top + h > box.top
+  return inside && !covers ? c : null
 }

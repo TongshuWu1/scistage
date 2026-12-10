@@ -36,9 +36,11 @@
 
 /* ---- the drop card ---- */
 .drop-card { position: fixed; z-index: 40; width: 340px; max-height: calc(100vh - 16px); display: flex; flex-direction: column; border: 1px solid var(--border-control); border-radius: var(--r-lg); background: var(--bg-surface); box-shadow: var(--shadow-pop); color: var(--text); }
-.drop-card-title { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-3) var(--sp-3) var(--sp-2); font: 600 13px var(--font-ui); }
+.drop-card-title { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-3) var(--sp-3) var(--sp-2); font: 600 13px var(--font-ui); cursor: grab; touch-action: none; user-select: none; border-radius: var(--r-lg) var(--r-lg) 0 0; }
+.drop-card-title:active { cursor: grabbing; }
+.drop-card-title:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 .drop-card-title > svg { flex: none; color: var(--warning); }
-.drop-card-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drop-card-title > h2 { min-width: 0; margin: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drop-card-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-3); overflow-y: auto; }
 .drop-card-body .prop-label { width: 96px; }
 .drop-pick { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: var(--sp-2); height: auto; min-height: var(--h-control); padding: 0 var(--sp-2); border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); font: 12px var(--font-ui); text-align: left; cursor: pointer; }

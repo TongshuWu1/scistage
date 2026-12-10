@@ -6,7 +6,7 @@ import type { Deck, Slide } from '@core/schema'
 import { Button, Checkbox } from '../ui'
 import { Row } from '../properties/widgets'
 import { nameOf } from './actions'
-import { besideBox, preview, type DropDraft } from './draft'
+import { besideBox, clampInto, preview, refit, type DropDraft, type Side } from './draft'
 import { KnobRows } from './KnobRows'
 import { isTextField } from '../app/shared'
 
@@ -34,6 +34,8 @@ export function DropCard({ deck, slide, draft, selectedIds, onChange, onApply, o
   const card = useRef<HTMLDivElement>(null)
   const back = useRef<Element | null>(document.activeElement)
   const [at, setAt] = useState<{ left: number; top: number } | null>(null)
+  const atRef = useRef(at)
+  atRef.current = at
   const placedFor = useRef<string | null>(null)
   const p = useMemo(() => preview(deck, draft), [deck, draft])
   const picking = draft.picking
@@ -102,27 +104,60 @@ export function DropCard({ deck, slide, draft, selectedIds, onChange, onApply, o
 
   // Beside the object, on the side with room, never over it (design, A4b polish): right, left, below, above,
   // first within the slide's area, then within the window. Else at the top right of the slide, as before.
-  useLayoutEffect(() => {
+  // Placed once for where its object is: a click on another object while it is open does not move it. When the
+  // card grows or shrinks it keeps its side (refit); a card the person moved stays where they put it.
+  const side = useRef<Side | null>(null)
+  const moved = useRef(false)
+  const place = (): void => {
     const el = card.current
     if (!el) return
     const w = el.offsetWidth
     const h = el.offsetHeight
-    const own = boxOf(draft.anchor) ?? boxOf(draft.slots[def?.slots[0]?.name ?? '']?.[0] ?? null)
-    // Placed once for where its object is: a click on another object while it is open does not move it.
-    const key = own ? `${Math.round(own.left)},${Math.round(own.top)},${Math.round(own.width)},${Math.round(own.height)},${window.innerWidth},${window.innerHeight}` : 'none'
-    if (placedFor.current === key) return
+    const win = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
+    const set = (left: number, top: number): void => {
+      const c = clampInto({ left, top }, w, h, win)
+      setAt((old) => (old && Math.abs(old.left - c.left) < 1 && Math.abs(old.top - c.top) < 1 ? old : c))
+    }
+    const cur = atRef.current
+    if (moved.current && cur) return set(cur.left, cur.top)
+    const box = boxOf(draft.anchor) ?? boxOf(draft.slots[def?.slots[0]?.name ?? '']?.[0] ?? null)
+    const key = box ? `${Math.round(box.left)},${Math.round(box.top)},${Math.round(box.width)},${Math.round(box.height)},${window.innerWidth},${window.innerHeight}` : 'none'
+    if (placedFor.current === key && cur) {
+      // Same object, same window: only the card's size may have changed. Keep its side; place afresh only when
+      // that would leave the window or cover the object.
+      const again = box ? refit(cur, side.current, box, w, h, win) : clampInto(cur, w, h, win)
+      if (again) return set(again.left, again.top)
+    }
     placedFor.current = key
-    const box = own
     const stage = document.querySelector('.canvas-stage')?.getBoundingClientRect()
     const area = document.querySelector('main.canvas')?.getBoundingClientRect()
-    const win = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
     const spot = box ? besideBox(box, w, h, area ? [area, win] : [win]) : null
-    let left = spot?.left ?? (stage?.right ?? window.innerWidth) - w - 24
-    let top = spot?.top ?? (stage?.top ?? 80) + 24
-    left = Math.max(8, Math.min(left, window.innerWidth - w - 8))
-    top = Math.max(8, Math.min(top, window.innerHeight - h - 8))
-    setAt((old) => (old && Math.abs(old.left - left) < 1 && Math.abs(old.top - top) < 1 ? old : { left, top }))
-  })
+    side.current = spot?.side ?? null
+    set(spot?.left ?? (stage?.right ?? window.innerWidth) - w - 24, spot?.top ?? (stage?.top ?? 80) + 24)
+  }
+  const placeRef = useRef(place)
+  placeRef.current = place
+  useLayoutEffect(() => placeRef.current())
+  useEffect(() => {
+    const el = card.current
+    const again = (): void => placeRef.current()
+    const ro = typeof ResizeObserver !== 'undefined' && el ? new ResizeObserver(again) : null
+    if (ro && el) ro.observe(el)
+    window.addEventListener('resize', again)
+    return () => {
+      ro?.disconnect()
+      window.removeEventListener('resize', again)
+    }
+  }, [])
+  /** Audit Q5: the card can be moved by its title row (drag, or the arrow keys by 16 px) off what it covers. */
+  const moveTo = (left: number, top: number): void => {
+    const el = card.current
+    if (!el) return
+    moved.current = true
+    const c = clampInto({ left, top }, el.offsetWidth, el.offsetHeight, { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight })
+    setAt(c)
+  }
+  const dragFrom = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
 
   if (!def) return null
   const others = def.parts.some((x) => x.slot === OTHERS)
@@ -152,10 +187,35 @@ export function DropCard({ deck, slide, draft, selectedIds, onChange, onApply, o
         }
       }}
     >
-      <h2 className="drop-card-title">
+      <div
+        className="drop-card-title"
+        role="button"
+        tabIndex={0}
+        aria-label={`Move this card: ${title}`}
+        title="Drag to move this card (or the arrow keys)"
+        onPointerDown={(e) => {
+          if (e.button !== 0 || !at) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          dragFrom.current = { x: e.clientX, y: e.clientY, left: at.left, top: at.top }
+        }}
+        onPointerMove={(e) => {
+          const d = dragFrom.current
+          if (d) moveTo(d.left + e.clientX - d.x, d.top + e.clientY - d.y)
+        }}
+        onPointerUp={() => void (dragFrom.current = null)}
+        onPointerCancel={() => void (dragFrom.current = null)}
+        onKeyDown={(e) => {
+          const step: Record<string, [number, number]> = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] }
+          const d = step[e.key]
+          if (!d || !at) return
+          e.preventDefault()
+          e.stopPropagation()
+          moveTo(at.left + d[0], at.top + d[1])
+        }}
+      >
         <IconOf size={14} aria-hidden="true" />
-        <span>{title}</span>
-      </h2>
+        <h2>{title}</h2>
+      </div>
       <div className="drop-card-body">
         {def.slots.map((s) => {
           const ids = draft.slots[s.name] ?? []
