@@ -216,7 +216,8 @@ export function barWords(def: AnyModule, i: number, lib: Pick<Deck, 'clips' | 'e
   if (k) return { text: `${what} to`, pill: k }
   if (typeof v === 'object' && v !== null && '$stored' in v) {
     const pct = knob((v as { percent?: unknown }).percent)
-    return pct ? { text: `${what} to`, pill: pct } : { text: `${what} to its own`, pill: null }
+    const n = (v as { percent?: unknown }).percent
+    return pct ? { text: `${what} to`, pill: pct } : { text: typeof n === 'number' && n !== 100 ? `${what} to ${n}% of its own` : `${what} to its own`, pill: null }
   }
   return { text: `${what} to ${path === 'props.opacity' && typeof v === 'number' ? `${Math.round(v * 100)}%` : String(v)}`, pill: null }
 }

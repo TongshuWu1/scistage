@@ -4,10 +4,10 @@ import { CLIPS, clipDef, EASES, type EaseId } from '@core/clips'
 import { knobUsed, moduleDef, OTHERS, FOCUSED, type AnyModule } from '@core/modules'
 import type { Deck, ModuleDef, ModuleKnob } from '@core/schema'
 import { PropPanel } from '../properties/Panel'
-import { Hint, NumberField, PropsUi, Row, SelectField, TextField } from '../properties/widgets'
+import { ColorField, Hint, NumberField, PropsUi, Row, SelectField, TextField } from '../properties/widgets'
 import { ContextMenu, type MenuItem } from '../ui'
 import { categoryLabel, CATEGORIES, CLICK_AGAIN, isBuiltIn, isLength, knobsLine, knobStart, partName, repeatsWords, seconds, slotColour, startWords } from './model'
-import { addSlot, fixValue, makeKnob, removeKnob, removePart, removeSlot, setKnob, setPart, setPartClip, setSlot, slotRemoval, slotRemovalWords, useKnob, type Edit } from './edit'
+import { addSlot, fixValue, isStored, makeKnob, removeKnob, removePart, removeSlot, SET_LABELS, setKnob, setPart, setPartClip, setSlot, setValue, slotRemoval, slotRemovalWords, useKnob, type Edit } from './edit'
 
 /** Why nothing can be changed in a built-in module (spec A4c, 3). */
 export const BUILT_IN_REASON = 'Built in, read only. Make a copy to change it.'
@@ -466,11 +466,31 @@ export function EffectPanel({ deck, def, part, values, onShowOthers, onEdit }: {
               </Row>
             )
           })}
-          {Object.entries(p.set ?? {}).map(([path, v]) => (
-            <Row key={path} label={path === 'props.opacity' ? 'Opacity' : path}>
-              <span className="prop-field studio-knob-field">{valueWords(def, v)}</span>
-            </Row>
-          ))}
+          {Object.entries(p.set ?? {}).map(([path, v]) => {
+            const stored = isStored(v)
+            const inner = stored ? v.percent : v
+            const kn = knobName(inner)
+            const label = SET_LABELS[path] ?? path
+            const save = (x: number | string): boolean => edit(setValue(own!, part, path, x), `Change ${label} of ${name}`, k(`set:${path}`))
+            const type = typeof inner === 'string' || (kn && def.knobs.find((x) => x.name === kn)?.type === 'color') ? 'color' : 'number'
+            const shown = kn ? values[kn] : stored ? (typeof inner === 'number' ? inner : 100) : inner
+            const fits = def.knobs.filter((x) => x.type === type) as ModuleKnob[]
+            return (
+              <Row key={path} label={label}>
+                {kn ? (
+                  <span className="prop-field studio-knob-field">{valueWords(def, v)}</span>
+                ) : stored ? (
+                  <NumberField label={`${label} of ${name}`} value={Number(shown)} unit="% of its own" rules={{ min: 0, max: 100 }} onChange={save} />
+                ) : type === 'color' ? (
+                  <ColorField label={`${label} of ${name}`} value={String(shown)} plainOnly onChange={save} />
+                ) : (
+                  <NumberField label={`${label} of ${name}`} value={Number(shown)} onChange={save} />
+                )}
+                {own && <MenuButton label={`${label} options`} items={valueMenu(`set:${path}`, kn, shown as number | string, fits)} />}
+              </Row>
+            )
+          })}
+          {Object.entries(p.set ?? {}).some(([path, v]) => path.startsWith('layout.') && !knobName(v)) && <Hint>A fixed place: every object this module is used on goes here. Make it a knob to choose per slide.</Hint>}
           {(clip?.params ?? []).some((x) => knobName(p.params?.[x.name])) && <Hint>Each slide picks it. Use the … beside it to fix it for all slides.</Hint>}
           {lenKnob && isLength(def, lenKnob) && <Hint>Length comes from the {def.knobs.find((x) => x.name === lenKnob)?.label ?? lenKnob} knob: each slide sets it (starts as {seconds(Number(values[lenKnob] ?? 0))} here).</Hint>}
         </PropPanel>

@@ -201,6 +201,27 @@ t.equal('the field stops at 80 characters', (await nameField.inputValue()).lengt
 t.equal('and says so', await dock.locator('.studio-field-note').innerText(), 'A name can have 80 characters.')
 t.ok('the 80-character name is saved', await savedUntil((d) => def(d).name.length === 80))
 
+// ---- the values a change sets: "its own opacity" with its percent (design answer 7) ----
+await win.getByRole('button', { name: /^Focus Attention/ }).click()
+await bar.getByRole('button', { name: 'Make a copy', exact: true }).click()
+t.ok('a copy of Focus', await savedUntil((d) => d.moduleDefs.some((m) => m.from === 'focus')))
+const focusId = () => saved().moduleDefs.find((m) => m.from === 'focus').id
+const focus = () => saved().moduleDefs.find((m) => m.from === 'focus')
+await win.locator('.studio-bar').nth(1).click()
+const opacityRow = dock.locator('.prop-row', { hasText: 'Opacity' })
+t.match('the dimming effect shows its Opacity: its own opacity × the knob', (await opacityRow.innerText()).replace(/\s+/g, ' '), /Opacity its own × Dim others to/)
+await dock.getByRole('button', { name: 'Opacity options' }).click()
+await win.getByRole('menuitem', { name: 'Fix it for all slides' }).click()
+t.ok('Fix it for all slides: a percent of its own opacity', await savedUntil((d) => JSON.stringify(d.moduleDefs.find((m) => m.id === focusId()).parts[1].set) === JSON.stringify({ 'props.opacity': { $stored: true, percent: 35 } })))
+t.match('the row reads the percent "of its own"', (await opacityRow.innerText()).replace(/\s+/g, ' '), /% of its own/)
+const pct = dock.getByRole('textbox', { name: /^Opacity of / })
+await pct.click()
+await pct.fill('20')
+await pct.press('Enter')
+t.ok('a new percent is saved', await savedUntil(() => focus().parts[1].set['props.opacity'].percent === 20))
+t.equal('the bar says it', await win.locator('.studio-bar').nth(1).locator('.studio-bar-name').innerText(), 'Opacity to 20% of its own')
+await shot('set-values-1600')
+
 // ---- a built-in module has no keys to open ----
 await win.locator('.studio-module', { hasText: 'Reveal' }).first().click()
 t.equal('a built-in module: no Keys button', await keysButton.count(), 0)
