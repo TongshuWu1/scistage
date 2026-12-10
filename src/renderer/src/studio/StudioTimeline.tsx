@@ -281,7 +281,7 @@ export function StudioTimeline(props: {
         {fold && (
           <div className="studio-lane fold">
             <span className="studio-tl-name" />
-            <span className="studio-lane-note" style={{ left: x(0) }}>
+            <span className="studio-fold-note" style={{ marginLeft: x(0) }}>
               {fold}{' '}
               <button type="button" className="studio-link" onClick={props.onUnfold}>
                 Show them
