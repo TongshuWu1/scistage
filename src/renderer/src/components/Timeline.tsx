@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Link2, Pause, Play, Plus, Repeat, X, type LucideIcon } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Link2, Pause, Play, Plus, Repeat, Shapes, X, type LucideIcon } from 'lucide-react'
 import { bezierOf, clipDef, EASES, type ClipParam, type ClipTrack, type EaseId, type MotionLib, type TrackProp, type Value } from '@core/clips'
 import { clipNameTaken, usesInWords, usesOfClip } from '@core/clipEdit'
 import { beatLength, changeLanes, itemLength, objectAt, type StaggerOrder } from '@core/motion'
+import { madeBy } from '@core/modules'
 import type { ClipUse, Component, Deck, Slide } from '@core/schema'
 import { allLanes, choiceLanesToAdd, whenLabel, whenOptions, type LaneWhen, clipMoment, clipTitle, firstKeyOf, fitHeight, fitScale, inSeconds, isTimed, LANE_NAMES, lanesOf, lanesToAdd, ROW_PX as ROW, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf } from '@core/timeline'
 import { Button, ContextMenu, Field, IconButton, Select, type MenuItem } from '../ui'
@@ -122,6 +123,8 @@ export function Timeline(props: {
   onOpen: (itemId: string | null) => void
   /** Give this animation a copy of its clip that only it uses. */
   onSeparate: (itemId: string) => void
+  /** Delete or Backspace on a block: remove these animations, as one undo step. Never the object (design, Dec 10). */
+  onRemove: (itemIds: string[]) => void
   /** New module "From the selected animations" (A4c PR 3, behind the Studio switch): absent where it is off. */
   onMakeModule?: (itemIds: string[]) => void
   /** "Open in Studio" beside an own clip's lanes (A4c PR 3): the clip view. */
@@ -346,7 +349,9 @@ export function Timeline(props: {
     }
     const ids = e.shiftKey ? (selected.includes(item.id) ? selected.filter((x) => x !== item.id) : [...selected, item.id]) : selected.includes(item.id) ? selected : [item.id]
     pick(ids)
-    if (!disabled && ids.includes(item.id)) setDrag({ kind: 'move', ids, x: e.clientX, moved: false, delta: 0, guide: null, id: item.id, shift: e.shiftKey })
+    // A block a module makes is not dragged (nothing is offered that would be refused): it is only picked.
+    const held = ids.some((id) => byId(id)?.use !== undefined)
+    if (!disabled && !held && ids.includes(item.id)) setDrag({ kind: 'move', ids, x: e.clientX, moved: false, delta: 0, guide: null, id: item.id, shift: e.shiftKey })
   }
   const onBlockMove = (e: React.PointerEvent, item: ClipUse): void => {
     if (!drag || (drag.kind !== 'move' && drag.kind !== 'length')) return
@@ -386,6 +391,13 @@ export function Timeline(props: {
     if (openId !== item.id) pick([item.id])
   }
   const onBlockKey = (e: React.KeyboardEvent, item: ClipUse): void => {
+    // Delete and Backspace remove the selected animations, never the object: the key stops here.
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault()
+      e.stopPropagation()
+      if (!disabled) props.onRemove(selected.includes(item.id) ? selected : [item.id])
+      return
+    }
     if (e.key === 'Enter' && STUDIO_IN_EDITOR) {
       e.preventDefault()
       e.stopPropagation()
@@ -730,16 +742,18 @@ export function Timeline(props: {
                   const timed = isTimed(item, deck)
                   const uses = def?.custom ? usesOfClip(deck, item.clip).length : 0
                   const isOpen = open?.id === item.id
+                  const made = madeBy(slide, item, deck)
                   return (
                     <Fragment key={item.id}>
                     <div className={'tl-lane' + (isOpen ? ' open' : '')}>
                       <div
-                        className={'tl-block' + (on ? ' sel' : '') + (timed ? '' : ' instant')}
+                        className={'tl-block' + (on ? ' sel' : '') + (timed ? '' : ' instant') + (made ? ' made' : '')}
+                        title={made ? `Set by the module ${made.name}` : undefined}
                         style={{ left: PAD + at * scale, width: Math.max(MIN_BLOCK, len * scale) }}
                         role="button"
                         tabIndex={0}
                         aria-pressed={on}
-                        aria-label={`${name}, ${clipTitle(item, deck)}: starts at ${inSeconds(at)}${timed ? `, takes ${inSeconds(len)}` : ''}`}
+                        aria-label={`${name}, ${clipTitle(item, deck)}: starts at ${inSeconds(at)}${timed ? `, takes ${inSeconds(len)}` : ''}${made ? `, set by the module ${made.name}` : ''}`}
                         data-item={item.id}
                         data-at={Math.round(at)}
                         data-length={Math.round(len)}
@@ -756,7 +770,7 @@ export function Timeline(props: {
                           setMenu({ x: e.clientX, y: e.clientY })
                         }}
                       >
-                        {timed && <CurveGlyph ease={item.ease ?? def?.ease ?? 'smooth'} lib={deck} />}
+                        {made ? <Shapes className="tl-made" size={11} aria-hidden /> : timed && <CurveGlyph ease={item.ease ?? def?.ease ?? 'smooth'} lib={deck} />}
                         <span className="tl-label">{clipTitle(item, deck)}</span>
                         {def?.custom && (
                           <span className="tl-link" title={`Your own animation, used ${uses === 1 ? 'once' : `${uses} times`}`}>
@@ -764,7 +778,7 @@ export function Timeline(props: {
                             {uses}
                           </span>
                         )}
-                        {timed && !disabled && <span className="tl-edge" data-edge={item.id} onPointerDown={(e) => onBlockDown(e, item, true)} />}
+                        {timed && !disabled && !made && <span className="tl-edge" data-edge={item.id} onPointerDown={(e) => onBlockDown(e, item, true)} />}
                       </div>
                     </div>
                     {isOpen && def && (laneRows.length > 0 ? laneRows.map((row, n) => ('fold' in row ? <div key={`${item.id}:fold`} className="tl-lane keylane fold" onPointerDown={(e) => e.stopPropagation()} /> : keyLane(item, openDef ?? def, row.track, n, at, len / timesOf(item, deck), row.plays))) : (

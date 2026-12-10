@@ -44,7 +44,13 @@ const KEY_LISTS = '.slides[role=listbox], .objects-list'
  * reached, or one clicked while typing elsewhere (notes). Toolbar and step-strip buttons are left as they were.
  * Undo, redo, copy and Save stay global; text fields are handled as typing.
  */
-export const keysActOnObjects = (el: Element | null): boolean => !(el?.closest('.props') && el.closest(CONTROL))
+export const keysActOnObjects = (el: Element | null): boolean => !(el?.closest('.props') && el.closest(CONTROL)) && !el?.closest(ANIMATION_LISTS)
+
+/**
+ * The timeline drawer and the click's list of animations: while they have the keyboard, Delete and the other object
+ * keys act on the animations there or nowhere, never on the objects (design, Dec 10: Delete on a block deleted it).
+ */
+const ANIMATION_LISTS = 'section.timeline, .ord-list'
 
 /**
  * A mouse press on a control in Properties that is not for typing (a button, switch, choice, or one that opens a menu;

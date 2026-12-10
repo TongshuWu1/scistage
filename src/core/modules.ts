@@ -100,6 +100,15 @@ export function moduleDef(id: string, lib: Pick<Deck, 'moduleDefs'>): AnyModule 
 /** The uses of a slide. */
 export const usesOf = (slide: Slide): ModuleUse[] => slide.uses ?? []
 
+/** The module that made an item, with its use, or null for a hand animation (Edit shows such items read only). */
+export function madeBy(slide: Slide, item: { use?: string | undefined }, lib: Pick<Deck, 'moduleDefs'>): { use: ModuleUse; def: AnyModule | null; name: string } | null {
+  if (item.use === undefined) return null
+  const use = usesOf(slide).find((u) => u.id === item.use)
+  if (!use) return null
+  const def = moduleDef(use.module, lib)
+  return { use, def, name: def?.name ?? 'a module' }
+}
+
 type Knob = AnyModule['knobs'][number]
 type KnobValue = number | string | boolean
 

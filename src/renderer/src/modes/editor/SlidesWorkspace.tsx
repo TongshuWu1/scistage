@@ -21,6 +21,7 @@ import { MODULES_ON, STUDIO_IN_EDITOR } from '../../features'
 import { AnimationsTab } from '../../studio/AnimationsTab'
 import { DropCard } from '../../studio/DropCard'
 import { applyDraft, BLOCK_MIME, makeModule, putBlock, usesOnClick } from '../../studio/actions'
+import { removeAnimations } from '../../app/removeAnimations'
 import { usesOf } from '@core/modules'
 
 /** The Slides workspace: the slide list, the slide with its click strip, timeline and notes, and the Properties dock. */
@@ -377,6 +378,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
             onOpen={setOpenClip}
             onClipEdit={clipEdits}
             onSeparate={(itemId) => execute('clips.separate', { slideId: realSlide.id, itemId }, { label: 'Make separate copy' })}
+            onRemove={(itemIds) => removeAnimations(c, realSlide.id, drawerTrigger?.id ?? null, itemIds)}
             {...(STUDIO_IN_EDITOR && MODULES_ON ? { onMakeModule: (itemIds: string[]) => makeModule(c, realSlide.id, itemIds) } : {})}
             {...(STUDIO_IN_EDITOR ? { onOpenStudio: (itemId: string, clipId: string) => c.openStudio({ clip: clipId, item: { slideId: realSlide.id, itemId } }) } : {})}
             curves={{
