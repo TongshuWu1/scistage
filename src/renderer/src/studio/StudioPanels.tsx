@@ -104,7 +104,7 @@ export function ModulePanel({ deck, def, values, slideNumber }: { deck: Deck; de
                       <span>{k.label}</span>
                       {k.type === 'choice' && !k.shownWhen && <span className="studio-muted">{(k.choices ?? []).length} choices</span>}
                       {k.shownWhen && <span className="studio-muted">if {def.knobs.find((x) => x.name === k.shownWhen!.knob)?.choices?.find((c) => c.value === k.shownWhen!.is)?.label ?? k.shownWhen.is}</span>}
-                      <span className="studio-row-end" title={used ? knobStart(def, k.name) : undefined}>{used ? knobStart(def, k.name) : 'not used'}</span>
+                      <span className="studio-row-end">{used ? knobStart(def, k.name) : 'not used'}</span>
                     </li>
                   )
                 })}

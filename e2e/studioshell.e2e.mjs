@@ -67,6 +67,8 @@ const opacity = (id) => comp(id).evaluate((e) => Number(getComputedStyle(e).opac
 t.ok('the top bar has Edit | Animation Studio', (await studioTab.isVisible()) && (await editTab.getAttribute('aria-selected')) === 'true')
 
 // ---- open from a use: Edit in Studio ----
+// The preview's slide never enters the deck: from here until the first real edit (Make a copy) the file stays byte for byte.
+const untouched = readFileSync(file, 'utf8')
 await win.locator('main.canvas .comp[data-id="card1"]').click()
 await win.getByRole('tab', { name: 'Animation', exact: true }).click().catch(() => undefined)
 const section = win.locator('.use-section', { hasText: 'Reveal' })
@@ -147,6 +149,11 @@ t.equal('Delete and the arrows leave the slides alone', JSON.stringify(saved().s
 await win.getByRole('button', { name: 'Show them' }).first().click()
 t.equal('unfolded: 6 parts, 4 dashed', [await win.locator('.studio-lane .studio-bar').count(), await win.locator('.studio-lane .studio-bar.off').count()], [6, 4])
 
+t.ok('opening, previewing, playing and picking parts wrote nothing: the file is byte for byte the same', readFileSync(file, 'utf8') === untouched)
+await win.keyboard.press('Control+z')
+await win.waitForTimeout(400)
+t.ok('… and left no undo step: Ctrl+Z changes nothing', readFileSync(file, 'utf8') === untouched)
+
 // ---- Make a copy for slide 1: only that use switches ----
 await bar.getByRole('button', { name: 'Make a copy for slide 1' }).click()
 t.ok('slide 1 now uses the copy, slide 2 still uses Reveal', await savedUntil((d) => d.moduleDefs?.length === 1 && d.slides[0].uses[0].module === d.moduleDefs[0].id && d.slides[1].uses[0].module === 'reveal'))
@@ -168,6 +175,8 @@ const usesBefore = JSON.stringify(saved().slides.map((x) => x.uses))
 await bar.getByRole('button', { name: 'Make a copy', exact: true }).click()
 t.ok('from the list Make a copy only copies, and opens the copy', await savedUntil((d) => d.moduleDefs?.length === 2 && JSON.stringify(d.slides.map((x) => x.uses)) === usesBefore))
 t.match('the copy is open', await bar.locator('.studio-picker').innerText(), /Focus 2/)
+
+t.ok('the stand-ins never reach the file', !/standin-|studio-preview/.test(readFileSync(file, 'utf8')))
 
 // ---- Back to slide 1: the slide, click and selection it was opened from ----
 await bar.getByRole('button', { name: 'Back to slide 1' }).click()
@@ -200,6 +209,7 @@ await shot('built-in-standins-1280')
 await win.setViewportSize({ width: 1600, height: 900 })
 
 await editTab.click()
+t.ok('the preview\'s slide and its stand-ins never reached the file', !/standin-|studio-preview/.test(readFileSync(file, 'utf8')))
 t.ok('the Edit tab leaves the Studio', await until(async () => !(await bar.isVisible())))
 t.equal('no errors in the window', s.errors, [])
 await s.close()

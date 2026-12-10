@@ -27,6 +27,13 @@ describe('knobUsed (T6)', () => {
     expect(reveal.knobs.map((k) => knobUsed(reveal, k.name))).toEqual([true, true, true])
     expect(focus.knobs.map((k) => knobUsed(focus, k.name))).toEqual([true, true])
   })
+  it('a knob read only through a part\'s `when`, or only through another knob\'s `shownWhen`, counts as used', () => {
+    const onlyWhen: AnyModule = { ...reveal, knobs: reveal.knobs.filter((k) => k.name === 'effect'), parts: [{ slot: 'shows', clip: 'fade-in', at: 0, when: { knob: 'effect', is: 'fade' } }] }
+    expect(knobUsed(onlyWhen, 'effect')).toBe(true)
+    const onlyShownWhen: AnyModule = { ...reveal, parts: [{ slot: 'shows', clip: 'wipe-in', at: 0, params: { direction: { $knob: 'direction' } } }] }
+    expect(knobUsed(onlyShownWhen, 'effect')).toBe(true)
+    expect(knobUsed(onlyShownWhen, 'duration')).toBe(false)
+  })
   it('a knob no part reads any more is not used, and is hidden on slides', () => {
     const def: AnyModule = { ...reveal, parts: reveal.parts.filter((p) => p.when?.is !== 'wipe') }
     expect(knobUsed(def, 'direction')).toBe(false)
