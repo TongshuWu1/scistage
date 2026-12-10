@@ -340,12 +340,17 @@ function createWindow(): BrowserWindow {
     if (mainWindow === win) mainWindow = null
   })
 
-  // Editing inside an animation is hidden until the Animation Studio exists; tests turn it on (see renderer features.ts).
-  const studio = process.env['SCISTAGE_STUDIO_IN_EDITOR'] === '1'
+  // Editing inside an animation is hidden until the Animation Studio exists; tests turn it on. The module library is
+  // on unless SCISTAGE_MODULES=0 (see renderer features.ts).
+  const query: Record<string, string> = {
+    ...(process.env['SCISTAGE_STUDIO_IN_EDITOR'] === '1' ? { studio: '1' } : {}),
+    ...(process.env['SCISTAGE_MODULES'] === '0' ? { modules: '0' } : {})
+  }
+  const search = new URLSearchParams(query).toString()
   if (process.env['ELECTRON_RENDERER_URL']) {
-    void win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}${studio ? '?studio=1' : ''}`)
+    void win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}${search ? `?${search}` : ''}`)
   } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'), studio ? { query: { studio: '1' } } : undefined)
+    void win.loadFile(join(__dirname, '../renderer/index.html'), search ? { query } : undefined)
   }
   return win
 }

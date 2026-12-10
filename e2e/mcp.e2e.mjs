@@ -48,7 +48,8 @@ t.ok('the bridge was built', existsSync(bridge))
 t.ok('the Claude Desktop extension was built', existsSync(join(root, 'resources', 'mcp', 'scistage.mcpb')))
 
 // The folder question gives up quickly here, so that the test of no answer is short.
-const s = await launchApp({ SCISTAGE_AI_CONSENT_MS: '6000' }, { library, userData })
+// The module library is off here (SCISTAGE_MODULES=0): no module tools are offered (mcpmodules has it on, the default).
+const s = await launchApp({ SCISTAGE_AI_CONSENT_MS: '6000', SCISTAGE_MODULES: '0' }, { library, userData })
 const { win } = s
 const file = join(library, 'Example presentation', 'Example presentation.scistage')
 const read = () => JSON.parse(readFileSync(file, 'utf8'))
@@ -58,7 +59,8 @@ t.ok('off by default: no connection file', !existsSync(connection))
 const client = await newClient()
 const tools = (await client.listTools()).tools.map((x) => x.name)
 // Without an imported HTML deck open (here SciStage can't even be asked yet), get_styles is not offered (N2).
-t.equal('the bridge lists the tools', tools, ['get_guide', 'get_deck', 'get_slide', 'find_text', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'run_commands', 'undo', 'create_presentation', 'duplicate_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
+// The bridge's own list (SciStage not asked yet) is the default app's: the module library is on, so get_blocks is in it.
+t.equal('the bridge lists the tools', tools, ['get_guide', 'get_deck', 'get_slide', 'find_text', 'get_selection', 'screenshot_slide', 'check_slide', 'list_commands', 'get_blocks', 'run_commands', 'undo', 'create_presentation', 'duplicate_presentation', 'add_image', 'add_video', 'replace_media', 'list_media', 'select'])
 let r = await call(client, 'get_deck')
 t.ok('off: a call says SciStage is not reachable', r.isError && /not reachable/.test(textOf(r)), textOf(r))
 
@@ -143,11 +145,11 @@ if (image) writeFileSync(join(outputDir, 'mcp-screenshot.png'), Buffer.from(imag
 r = await call(client, 'list_commands')
 t.ok('list_commands: every command with its parameters', json(r).some((c) => c.id === 'objects.add' && c.params.properties.objects))
 // Spec A4a: animation modules only with the Studio switch on (off here).
-t.equal('Studio switch off: no modules.* in list_commands', json(r).filter((c) => c.id.startsWith('modules.')).map((c) => c.id), [])
+t.equal('module library off: no modules.* in list_commands', json(r).filter((c) => c.id.startsWith('modules.')).map((c) => c.id), [])
 r = await call(client, 'get_blocks')
-t.ok('Studio switch off: get_blocks says it is not there yet', r.isError && /not available in this version/.test(textOf(r)), textOf(r))
+t.ok('module library off: get_blocks says it is not there', r.isError && /turned off in this SciStage/.test(textOf(r)), textOf(r))
 r = await call(client, 'run_commands', { label: 'Focus', commands: [{ id: 'modules.apply', params: { slideId, module: 'focus', slots: { this: ['x'] }, click: 1 } }] })
-t.ok('Studio switch off: run_commands refuses modules.*', r.isError && /not available in this version/.test(textOf(r)), textOf(r))
+t.ok('module library off: run_commands refuses modules.*', r.isError && /turned off in this SciStage/.test(textOf(r)), textOf(r))
 
 // ---------- writing: one batch is one undo step
 const before = read()

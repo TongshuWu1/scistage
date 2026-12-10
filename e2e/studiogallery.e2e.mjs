@@ -47,7 +47,7 @@ writeFileSync(file, JSON.stringify(deck))
 const read = () => JSON.parse(readFileSync(file, 'utf8'))
 const slide = () => read().slides[0]
 
-const s = await launchApp({ SCISTAGE_STUDIO_IN_EDITOR: '1' }, { library, home: true, args: [file] })
+const s = await launchApp({}, { library, home: true, args: [file] })
 const { win } = s
 await win.waitForSelector('.thumb')
 const shots = join(outputDir, 'studio-a4b')

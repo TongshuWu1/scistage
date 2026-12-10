@@ -18,7 +18,7 @@ import { checkSlide, describeProblems, limitsInGuide } from '../mcp/check'
 import { staleText, type Stale } from '../mcp/seen'
 import { findText } from '../core/textFind'
 import guide from '../mcp/guide.md?raw'
-import { guideNow, importedOnlyCommand, studioOnlyCommand, toolsFor, TOOLS_CHANGED, TOOLS_QUERY } from '../mcp/imported'
+import { guideNow, importedOnlyCommand, moduleCommand, toolsFor, TOOLS_CHANGED, TOOLS_QUERY } from '../mcp/imported'
 import { BRIDGE_RELAY, bridgeVersion, helloAccepted, LineReader, parseHelloMeta, parseRequest, PROTOCOL_VERSION, type ConnectionInfo, type Content, type DesktopInfo, type McpInfo, type McpState, type ToolAnswer } from '../mcp/protocol'
 import { checkFile, decodeData, listMedia, realFolder, sameFolder } from '../mcp/media'
 import { importBytes, importFile, type ImportedAsset } from './assets'
@@ -84,8 +84,9 @@ const CONSENT_MS = Number(process.env['SCISTAGE_AI_CONSENT_MS']) > 0 ? Number(pr
 const text = (t: string): Content => ({ type: 'text', text: t })
 const fail = (t: string): Omit<ToolAnswer, 'id'> => ({ isError: true, content: [text(t)] })
 /** The Studio switch (spec A4a): animation modules are offered to Claude only with it on, as to people. */
-const studioOn = (): boolean => process.env['SCISTAGE_STUDIO_IN_EDITOR'] === '1'
-const NOT_YET = 'Animation modules are not available in this version of SciStage yet. Use click animations (motion.*) and triggers instead.'
+/** The module library (spec A4b): on unless SCISTAGE_MODULES=0. Module commands and get_blocks follow it. */
+const modulesOn = (): boolean => process.env['SCISTAGE_MODULES'] !== '0'
+const NOT_YET = 'Animation modules are turned off in this SciStage. Use click animations (motion.*) and triggers instead.'
 /** A slide for Claude: each module use says which module it is by name ("Reveal"), not only by id. */
 function withModuleNames(slide: Slide, deck: Deck): Slide {
   if (!slide.uses || slide.uses.length === 0) return slide
@@ -398,16 +399,16 @@ export function setupMcp(o: {
     switch (tool) {
       case TOOLS_QUERY: {
         const imported = await importedNow()
-        return { content: [text(JSON.stringify(toolsFor(imported, studioOn())))] }
+        return { content: [text(JSON.stringify(toolsFor(imported, modulesOn())))] }
       }
       case 'get_guide':
-        return { content: [text(guideNow(limitsInGuide(guide), await importedNow(), studioOn()))] }
+        return { content: [text(guideNow(limitsInGuide(guide), await importedNow(), modulesOn()))] }
       case 'list_commands': {
         const imported = await importedNow()
-        return { content: [text(JSON.stringify(describeCommands().filter((c) => (imported || !importedOnlyCommand(c.id)) && (studioOn() || !studioOnlyCommand(c.id)))))] }
+        return { content: [text(JSON.stringify(describeCommands().filter((c) => (imported || !importedOnlyCommand(c.id)) && (modulesOn() || !moduleCommand(c.id)))))] }
       }
       case 'get_blocks': {
-        if (!studioOn()) return fail(NOT_YET)
+        if (!modulesOn()) return fail(NOT_YET)
         const r = await openDeck()
         if (typeof r === 'string') return fail(r)
         return { content: [text(JSON.stringify(blocksOf(r.deck)))] }
@@ -481,7 +482,7 @@ export function setupMcp(o: {
       case 'run_commands': {
         const commands = args['commands']
         if (!Array.isArray(commands) || commands.length === 0) return fail('Give "commands": a list of { id, params } (see list_commands).')
-        if (!studioOn() && commands.some((c) => typeof (c as { id?: unknown } | null)?.id === 'string' && studioOnlyCommand((c as { id: string }).id))) return fail(NOT_YET)
+        if (!modulesOn() && commands.some((c) => typeof (c as { id?: unknown } | null)?.id === 'string' && moduleCommand((c as { id: string }).id))) return fail(NOT_YET)
         const reply = await askPage<RunReply>('run', { label: args['label'], commands })
         if (!reply) return fail(NOTHING_OPEN)
         if (!reply.ok) return fail(refusal(reply))

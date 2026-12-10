@@ -13,7 +13,7 @@ import type { TabId, TriggerView } from '../properties/types'
 import { type TriggerRun } from '../motion/play'
 import type { VersionEntry } from '@core/versions'
 import type { ImportPicked } from '../env'
-import { STUDIO_IN_EDITOR } from '../features'
+import { MODULES_ON } from '../features'
 import type { DropDraft } from '../studio/draft'
 import { MINI_KEY, LEFT_TAB_KEY, TIMELINE_KEY, WHEEL_KEY, wheelUses, WHEEL_HINT, STATUS_MS } from './shared'
 import type { Status } from './shared'
@@ -83,7 +83,7 @@ export function useAppState() {
   /** The left panel shows the slides or the objects of the current slide. The choice is remembered. */
   const [leftTab, setLeftTab] = useState<LeftTab>(() => {
     const kept = localStorage.getItem(LEFT_TAB_KEY)
-    return kept === 'objects' || (kept === 'animations' && STUDIO_IN_EDITOR) ? kept : 'slides'
+    return kept === 'objects' || (kept === 'animations' && MODULES_ON) ? kept : 'slides'
   })
   /** A module being put on the slide (spec A4b drop card): a draft until Apply, nothing written before. */
   const [drop, setDrop] = useState<DropDraft | null>(null)

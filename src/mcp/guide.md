@@ -119,7 +119,7 @@ A **module** is a few animations that belong together, with **slots** for object
 - A use goes with the last object of a required slot, or with its click. When a change takes uses away, `run_commands` answers with `modulesRemoved` (such as "Focus on click 2"): tell the person.
 - `get_slide` lists uses under `uses`. Their animations carry `use`: change them only through the module (motion.* and triggers.* refuse them).
 - One property of an object has one animation per click or trigger, and is animated by the slide's opening or by its clicks, not both: a command that breaks this is refused with both animations named.
-- A module of the presentation's own: `modules.define { def }`, `modules.updateDef { id, patch }` (every use follows), `modules.copyDef { module }` (built-in ones cannot change: copy first), `modules.deleteDef { id, unlink? }`.
+- A module of the presentation's own: `modules.define { def }`, `modules.updateDef { id, patch }` (every use follows), `modules.copyDef { module }` (built-in ones cannot change: copy first), `modules.deleteDef { id, unlink? }`. A person can put modules on slides and set their knobs, but cannot yet change a module itself by hand: when they want a module to work differently, offer to change it for them.
 
 ## Presentations imported from HTML
 A presentation imported from an HTML deck keeps the deck's own HTML and CSS, so it looks exactly as it did in the browser. SciStage does not check whether the person changed a slide's own element (`root`) or the deck stylesheet since you read them, so read them again (get_slide, get_styles) right before you change them. Its objects differ in two ways:

@@ -194,8 +194,8 @@ describe('Rise in and Pop in (spec A4a: clips, offered only with the Studio swit
     keyframesFor({ id: 'i', target: 'a', clip, at: 0, ...(params ? { params } : {}) }, clipDef(clip, NO_LIB)!, null, a, NO_LIB)
       .filter((x) => x.css === css)
       .flatMap((x) => x.keyframes.map((k) => k.value))
-  it('are marked studio, and are the only ones', () => {
-    expect(CLIPS.filter((c) => c.studio).map((c) => c.id)).toEqual(['rise-in', 'pop-in'])
+  it('are marked withModules, and are the only ones', () => {
+    expect(CLIPS.filter((c) => c.withModules).map((c) => c.id)).toEqual(['rise-in', 'pop-in'])
   })
   it('Rise in comes up from 40 px below while it fades in; the distance is a knob', () => {
     expect(values('rise-in', 'top')).toEqual(['340px', '300px'])

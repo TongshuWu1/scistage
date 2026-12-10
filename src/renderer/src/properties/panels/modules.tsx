@@ -1,5 +1,5 @@
 import { Focus, MousePointerClick, Shapes } from 'lucide-react'
-import { STUDIO_IN_EDITOR } from '../../features'
+import { MODULES_ON } from '../../features'
 import { clickOfUse, moduleDef, OTHERS, usesOf } from '@core/modules'
 import { findObject } from '@core/motion'
 import type { ModuleUse } from '@core/schema'
@@ -87,7 +87,7 @@ export const moduleUsePanel: PanelDef = {
   id: 'animation.modules',
   tab: 'animation',
   title: (ctx) => (shownUses(ctx).length === 1 ? 'Module' : 'Modules'),
-  when: (ctx) => STUDIO_IN_EDITOR && shownUses(ctx).length > 0,
+  when: (ctx) => MODULES_ON && shownUses(ctx).length > 0,
   render: (ctx) => (
     <>
       {shownUses(ctx).map((u) => (

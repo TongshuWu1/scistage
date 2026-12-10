@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, GripVertical, Play, Plus, Trash2 } from 'lucide-react'
-import { STUDIO_IN_EDITOR } from '../../features'
+import { MODULES_ON } from '../../features'
 import { CLIPS, clipDef, paramOf, type ClipDef, type ClipKind, type EaseId, type MotionLib } from '@core/clips'
 import { appearsOn, clickCount, clipLabel, delayFor, drawnByPage, findObject, isVisibleAt, itemLength, leavesOn, startsOf } from '@core/motion'
 import type { ClickTrigger, ClipUse, Component, OpenTrigger } from '@core/schema'
@@ -16,7 +16,7 @@ import { ChoiceField, ColorField, CurveField, Hint, NumberField, Row, RowButton,
 // what it does on the selected click; "On click N" is the build order of that click. Both only call
 // the motion commands: the rules (one entrance, entrance before exit) live in core/motion.ts.
 
-const clipsOf = (kind: ClipKind): ClipDef[] => CLIPS.filter((c) => c.kind === kind && !c.importOnly && (!c.studio || STUDIO_IN_EDITOR))
+const clipsOf = (kind: ClipKind): ClipDef[] => CLIPS.filter((c) => c.kind === kind && !c.importOnly && (!c.withModules || MODULES_ON))
 /** The effects of a kind for a list: the built-in ones, then the presentation's own under "My animations". */
 const effectsOf = (kind: ClipKind, lib: MotionLib): { value: string; label: string; group?: string }[] => [
   ...clipsOf(kind).map((c) => ({ value: c.id, label: c.name })),
