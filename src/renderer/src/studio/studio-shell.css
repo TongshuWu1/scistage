@@ -1,0 +1,119 @@
+/* The Animation Studio's shell (spec A4c; look: design/look-mockups/animation-studio-a4c-v4.html). */
+
+/* ---- the workspace switch in the middle of the top bar */
+.topbar { position: relative; }
+.ws-switch { position: absolute; left: 50%; top: 50%; translate: -50% -50%; display: flex; padding: 2px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-sunken); }
+.ws-switch button { height: 28px; padding: 0 14px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-muted); font: 500 13px var(--font-ui); cursor: pointer; }
+.ws-switch button:hover:not(:disabled) { color: var(--text); }
+.ws-switch button[aria-selected=true] { background: var(--bg-active); color: var(--text); font-weight: 600; }
+.ws-switch button:disabled { color: var(--text-disabled); cursor: default; }
+.ws-switch button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+
+/* ---- shared bits */
+.studio-muted { color: var(--text-muted); }
+.studio-small { font-size: 12px; }
+.studio-link { display: inline-flex; align-items: center; min-height: 24px; padding: 0 2px; border: 0; background: none; color: var(--text); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.studio-link:hover { color: var(--accent-text); }
+.studio-link:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; border-radius: var(--r-sm); }
+.studio-seg { display: flex; height: 28px; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.studio-seg button { height: 100%; padding: 0 10px; border: 0; background: none; color: var(--text-muted); font: 12px var(--font-ui); cursor: pointer; }
+.studio-seg button + button { border-left: 1px solid var(--border); }
+.studio-seg button[aria-checked=true] { background: var(--accent-soft); color: var(--on-accent-soft); }
+.studio-seg button:disabled { color: var(--text-disabled); cursor: default; }
+.studio-seg button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.studio-swatch { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 3px; background: var(--warning); color: var(--bg-sunken); flex: none; }
+.studio-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--slot, var(--text-muted)); flex: none; }
+.studio-pill { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px 0 4px; border: 1px solid color-mix(in srgb, var(--on-accent-soft) 40%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--bg-sunken) 60%, transparent); font-size: 11px; line-height: 16px; white-space: nowrap; }
+.studio-pill::before { content: ''; width: 7px; height: 7px; border: 1.5px solid currentColor; border-top-color: transparent; border-radius: 50%; }
+.studio-pill.in-field { color: var(--text); }
+.studio-add { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 28px; margin-top: var(--sp-1); border: 1px dashed var(--border-control); border-radius: var(--r-md); background: none; color: var(--text-muted); font: 12px var(--font-ui); cursor: pointer; }
+.studio-add:hover:not(:disabled) { color: var(--text); background: var(--bg-hover); }
+.studio-add:disabled { color: var(--text-disabled); border-color: var(--border); cursor: default; }
+
+/* ---- the module bar, in place of Edit's toolbar */
+.studio-modulebar { gap: var(--sp-2); white-space: nowrap; }
+.studio-picker { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: none; color: var(--text); font: 600 13px var(--font-ui); cursor: pointer; }
+.studio-picker:hover { background: var(--bg-hover); }
+.studio-picker-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.studio-used { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px 0 10px; border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); border-radius: var(--r-md); background: color-mix(in srgb, var(--warning) 10%, transparent); color: var(--warning); font-size: 12px; }
+.studio-used.read-only { border-color: var(--border); background: var(--bg-sunken); color: var(--text-muted); }
+.studio-modulebar .spacer { flex: 1; }
+
+/* ---- the workspace: list, preview over the timeline, rail and dock */
+.studio-left .studio-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--sp-3); }
+.studio-search { display: flex; align-items: center; gap: var(--sp-2); height: 28px; margin: var(--sp-2) 10px; padding: 0 9px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-sunken); color: var(--text-muted); }
+.studio-search input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font: 12px var(--font-ui); outline: none; }
+.studio-search:focus-within { border-color: var(--accent-text); }
+.studio-group { margin: 0; padding: 10px 12px 4px; font: 600 12px var(--font-ui); color: var(--text-muted); }
+.studio-list ul { margin: 0; padding: 0; list-style: none; }
+.studio-module { display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: calc(100% - 8px); height: 42px; margin: 0 4px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: none; color: var(--text); font: 13px var(--font-ui); text-align: left; cursor: pointer; }
+.studio-module:hover { background: var(--bg-hover); }
+.studio-module.on { background: var(--accent-soft); color: var(--on-accent-soft); }
+.studio-module:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.studio-module-tile { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--warning); }
+.studio-module-text { display: flex; flex-direction: column; min-width: 0; }
+.studio-module-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.2; }
+.studio-module-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.3; color: var(--text-muted); }
+.studio-module.on .studio-module-line { color: var(--on-accent-soft); }
+.studio-module-n { margin-left: auto; font-size: 11px; color: var(--text-muted); }
+.studio-left .studio-add { width: calc(100% - 20px); margin: var(--sp-2) 10px; }
+.studio-none { margin: 0; padding: 2px 12px 6px; font-size: 12px; color: var(--text-muted); }
+.studio-curve { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 12px; font-size: 12px; }
+.studio-curve svg path { fill: none; stroke: var(--accent-text); stroke-width: 1.6; }
+
+.studio-canvas { padding: 0; display: flex; flex-direction: column; }
+.studio-preview { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 52px var(--canvas-pad) 0; }
+.studio-statebar { position: absolute; z-index: 5; top: 10px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 10px; padding: 3px 4px 3px 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); font-size: 13px; white-space: nowrap; }
+.studio-statebar .studio-seg { height: 26px; }
+.studio-statebar .studio-muted:last-child { padding-right: 6px; }
+.studio-stage { position: relative; }
+.studio-stage .comp.studio-dim { filter: opacity(.32); }
+.studio-frames { position: absolute; inset: 0; pointer-events: none; }
+.studio-frame { position: absolute; border: 2px solid var(--slot); border-radius: 6px; }
+.studio-frame.stand-in { border-style: dashed; }
+.studio-tag { position: absolute; left: -2px; bottom: 100%; margin-bottom: 2px; padding: 1px 6px; border-radius: 3px; background: var(--slot); color: var(--bg-sunken); font: 600 11px/16px var(--font-ui); white-space: nowrap; }
+.studio-foot { flex: none; display: flex; align-items: center; height: 28px; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.studio-foot .spacer { flex: 1; }
+
+.studio-timeline { flex: none; display: flex; flex-direction: column; height: 236px; border-top: 1px solid var(--border); background: var(--bg-surface); }
+.studio-tl-head { flex: none; display: flex; align-items: center; gap: var(--sp-2); height: 34px; padding: 0 12px; border-bottom: 1px solid var(--border); font-size: 13px; white-space: nowrap; }
+.studio-tl-head .studio-muted { font-size: 12px; }
+.studio-tl-rows { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.studio-tl-rows:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.studio-tl-ruler { position: relative; height: 24px; border-bottom: 1px solid var(--border); background: var(--bg-sunken); cursor: ew-resize; touch-action: none; }
+.studio-tl-name { position: absolute; left: 0; top: 0; bottom: 0; width: 210px; display: flex; align-items: center; gap: 7px; padding: 0 10px; border-right: 1px solid var(--border); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.studio-tick { position: absolute; top: 4px; font: 11px var(--font-code); color: var(--text-muted); }
+.studio-ph-label { position: absolute; top: 3px; translate: -50% 0; padding: 1px 5px; border-radius: 3px; background: var(--accent); color: var(--on-accent); font: 600 11px var(--font-code); }
+.studio-lane { position: relative; height: 30px; border-bottom: 1px solid var(--border); }
+.studio-lane-note { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.studio-cond { padding: 0 5px; border-radius: 3px; background: var(--trigger-bg); color: var(--trigger-text); font-size: 11px; line-height: 16px; }
+.studio-lane .studio-bar { position: absolute; top: 3px; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 7px; border: 1px solid var(--accent-text); border-radius: 4px; background: var(--accent-soft); color: var(--on-accent-soft); font-size: 12px; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.studio-lane .studio-bar.sel { box-shadow: 0 0 0 2px var(--text); }
+.studio-lane .studio-bar.off { border-style: dashed; background: transparent; color: var(--text-muted); }
+.studio-bar-name { overflow: hidden; text-overflow: ellipsis; }
+.studio-ph { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--accent-text); pointer-events: none; }
+
+.studio-panel { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+.studio-who { display: flex; align-items: center; gap: 10px; padding: 12px 12px 4px; }
+.studio-who > span:last-child { display: flex; flex-direction: column; min-width: 0; font-size: 13px; }
+.studio-who .studio-muted { font-size: 12px; }
+.studio-who-icon { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--r-md); background: var(--accent-soft); color: var(--on-accent-soft); }
+.studio-reason { margin: 0; padding: 0 12px 8px; font-size: 12px; color: var(--text-muted); }
+.studio-desc { width: 100%; min-height: 64px; padding: 6px 8px; resize: none; font: 12px/1.35 var(--font-ui); }
+.studio-rows { margin: 0; padding: 0; list-style: none; }
+.studio-row { display: flex; align-items: center; gap: var(--sp-2); height: 30px; margin-bottom: 4px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-md); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.studio-row-end { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--text-muted); }
+.studio-row > span { flex: none; }
+.studio-row > .studio-row-end { flex: 0 1 auto; }
+/* The Studio's rail: Module sits right under Effect (mockup v4), not at the bottom as Edit's lower groups do. */
+.studio-rail .props-rail-group:nth-child(2) { margin-top: 4px; }
+.studio-row.unused > span:first-child { color: var(--text-muted); }
+.studio-plain { font-size: 12px; }
+.studio-extra { font-size: 11px; font-weight: 400; }
+.studio-knob-field { display: flex; align-items: center; min-height: 28px; padding: 0 8px; font-size: 12px; color: var(--text-disabled); }
+.studio-delete { display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; margin: var(--sp-3) 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: none; color: var(--danger); font: 12px var(--font-ui); }
+.studio-delete:disabled { color: var(--text-disabled); }
+
+@media (max-height: 760px) {
+  .studio-timeline { height: 196px; }
+}

@@ -15,6 +15,7 @@ import type { VersionEntry } from '@core/versions'
 import type { ImportPicked } from '../env'
 import { MODULES_ON } from '../features'
 import type { DropDraft } from '../studio/draft'
+import type { StudioState } from '../studio/model'
 import { MINI_KEY, LEFT_TAB_KEY, TIMELINE_KEY, WHEEL_KEY, wheelUses, WHEEL_HINT, STATUS_MS } from './shared'
 import type { Status } from './shared'
 import type { LiveNow } from './useMenus'
@@ -87,6 +88,12 @@ export function useAppState() {
   })
   /** A module being put on the slide (spec A4b drop card): a draft until Apply, nothing written before. */
   const [drop, setDrop] = useState<DropDraft | null>(null)
+  /** The Animation Studio (spec A4c) while it is open: the second workspace of the editor. */
+  const [studio, setStudio] = useState<StudioState | null>(null)
+  /** The module the Studio showed last: the workspace switch opens it again. */
+  const lastModule = useRef<string | null>(null)
+  /** Opens the Studio on a use ("Edit in Studio" in the Animation tab): set by useStudio, which comes later. */
+  const studioOnUse = useRef<((slideId: string, useId: string) => void) | null>(null)
   const pickLeftTab = (t: LeftTab): void => {
     setLeftTab(t)
     try {
@@ -268,7 +275,7 @@ export function useAppState() {
   const live = useRef<LiveNow>(null!)
   return {
     view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, failNote, setFailNote, exportNote, setExportNote, setExportNoteHeld, saveDetail, setSaveDetail, saveStuck, setSaveStuck, opening, setOpening, homeError, damaged, setDamaged,
-    setHomeError, renaming, setRenaming, toast, setToast, undoNote, setUndoNote, leftTab, setLeftTab, pickLeftTab, drop, setDrop, starting, setStarting, latest, setLatest,
+    setHomeError, renaming, setRenaming, toast, setToast, undoNote, setUndoNote, leftTab, setLeftTab, pickLeftTab, drop, setDrop, studio, setStudio, lastModule, studioOnUse, starting, setStarting, latest, setLatest,
     versionDeck, setVersionDeck, dockOpen, setDockOpen, dockTab, setDockTab, dockWidth, setDockWidth, dockDot, setDockDot, versionsOpen,
     toggleVersions, justSaved, setJustSaved, preview, setPreview, previewRef, ask, setAsk, slideIndex, setSlideIndex, missing, setMissing, unreadable, unreadableSet, setUnreadable,
     missingSet, reportMissing, missingBar, setMissingBar, sheet, setSheet, importing, setImporting, importHtml, selectedIds, setSelectedIds,

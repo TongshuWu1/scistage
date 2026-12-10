@@ -76,6 +76,17 @@
   --trigger-bg: #39344a;
   --trigger-border: #9d8cc4;
   --trigger-text: #d2cbe6;
+  /* Animation Studio (spec A4c): one colour per slot of a module, by slot order, for the frames and tags on the
+     preview and the dots of the timeline. A colour is never the only cue: each frame has its tag, each lane its name.
+     Tag text on them is --bg-sunken. */
+  --slot-1: #b3a4dc;
+  --slot-2: #5fd08f;
+  --slot-3: #f2b84b;
+  --slot-4: #6cc4e8;
+  --slot-5: #f08fb0;
+  --slot-6: #c9d65a;
+  --slot-7: #f2925c;
+  --slot-8: #8fd6c4;
 }
 
 @media (prefers-reduced-motion: reduce) {

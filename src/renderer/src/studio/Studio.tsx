@@ -1,0 +1,437 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, ChevronDown, Pause, Play, Plus, Repeat, Search, SkipBack, Waypoints, Shapes } from 'lucide-react'
+import { EASES, type EaseId } from '@core/clips'
+import { moduleDef, usesOfModule } from '@core/modules'
+import { findObject } from '@core/motion'
+import { Dock } from '../properties/Dock'
+import { CURVE_PATHS } from '../properties/widgets'
+import { VersionsPanel } from '../components/Versions'
+import { Button, ContextMenu, Icon, Tooltip, type MenuItem } from '../ui'
+import { isTextField } from '../app/shared'
+import type { AppCtx } from '../app/useApp'
+import { isBuiltIn, knobValues, lanesOf, modulesList, moduleLine, previewOf, slidesUsing, useAt, type StudioState } from './model'
+import { EffectPanel, ModulePanel, moduleIcon } from './StudioPanels'
+import { StudioPreview } from './StudioPreview'
+import { StudioTimeline } from './StudioTimeline'
+import './studio-shell.css'
+
+const SPEEDS = [1, 0.5, 0.25]
+
+/** The playhead and playing, shared by the module bar and the workspace below it. */
+interface Play {
+  ms: number
+  setMs: (ms: number) => void
+  playing: boolean
+  setPlaying: (on: boolean) => void
+  loop: boolean
+  setLoop: (on: boolean) => void
+  speed: number
+  setSpeed: (s: number) => void
+}
+
+/** The words of "Used 3× · changes apply to all": how many uses, and on which slides. */
+function usedWords(n: number): string {
+  return n === 0 ? 'Not used on a slide yet' : `Used ${n}× · changes apply to all`
+}
+
+/**
+ * The Animation Studio (spec A4c): the second workspace of the editor, in the same window. The module bar takes the
+ * toolbar's row, and below it the module list, the preview with its timeline, and the dock with Effect and Module.
+ * `banners` are the window's banners, drawn between the two as in Edit.
+ */
+export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode }): React.JSX.Element | null {
+  const { deck, studio, setStudio, setStatus } = c
+  const st = studio!
+  const def = moduleDef(st.module, deck)
+  const at = def ? useAt(deck, st.source, def.id) : null
+  const shown = st.standIns || !at ? null : at
+  const preview = useMemo(() => (def ? previewOf(deck, def, shown ? { slide: shown.slide, use: shown.use } : null) : null), [deck, def, shown?.slide, shown?.use])
+  const values = useMemo(() => (def ? knobValues(def, shown?.use ?? null) : {}), [def, shown?.use])
+  const length = preview?.length ?? 0
+
+  // ---- playing: the playhead moves by itself, held frame by frame, so speed and loop are the Studio's own
+  const [ms, setMsState] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [loop, setLoop] = useState(false)
+  const [speed, setSpeed] = useState(1)
+  const msRef = useRef(ms)
+  msRef.current = ms
+  const setMs = (v: number): void => {
+    setPlaying(false)
+    setMsState(Math.max(0, Math.min(length, v)))
+  }
+  // A new module, or another preview: the playhead goes to the end (what the module leaves), playing stops.
+  const previewKey = `${st.module}:${shown ? `${shown.slide.id}/${shown.use.id}` : 'standins'}`
+  useEffect(() => {
+    setPlaying(false)
+    setMsState(length)
+    // Only when what is previewed changes, not when the module's length does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewKey])
+  useEffect(() => {
+    if (msRef.current > length) setMsState(length)
+  }, [length])
+  useEffect(() => {
+    if (!playing) return
+    let last = performance.now()
+    let frame = requestAnimationFrame(function tick(now) {
+      const next = msRef.current + (now - last) * speed
+      last = now
+      if (next >= length) {
+        if (loop && length > 0) {
+          setMsState(0)
+        } else {
+          setMsState(length)
+          setPlaying(false)
+          return
+        }
+      } else setMsState(next)
+      frame = requestAnimationFrame(tick)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [playing, speed, loop, length])
+  const play: Play = {
+    ms,
+    setMs,
+    playing,
+    setPlaying: (on) => {
+      if (on && msRef.current >= length - 0.5) setMsState(0)
+      setPlaying(on)
+    },
+    loop,
+    setLoop,
+    speed,
+    setSpeed
+  }
+
+  // ---- keys of the Studio: Space plays, Esc lets go of the part (and never leaves the Studio)
+  const live = useRef({ play, st, setStudio, setStatus })
+  live.current = { play, st, setStudio, setStatus }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const { play: p, st: s } = live.current
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
+      if (document.querySelector('.ui-dialog, [role=dialog][aria-modal=true], .ui-menu')) return
+      if (e.key === ' ' && !isTextField(document.activeElement) && !(document.activeElement instanceof HTMLButtonElement) && !(document.activeElement instanceof HTMLSelectElement)) {
+        e.preventDefault()
+        p.setPlaying(!p.playing)
+      } else if (e.key === 'Escape') {
+        if (isTextField(document.activeElement)) return
+        e.preventDefault()
+        if (s.part !== null) live.current.setStudio((x) => (x ? { ...x, part: null, rail: 'module' } : x))
+        else live.current.setStatus({ kind: 'info', text: `Esc clears the selection. Back to slide ${s.from.slide + 1} leaves the Studio.` })
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  if (!def || !preview) return null
+  const set = (patch: Partial<StudioState>): void => setStudio((s) => (s ? { ...s, ...patch } : s))
+  const pickPart = (part: number | null): void => set({ part, rail: part === null ? 'module' : 'effect' })
+  const useCount = usesOfModule(deck, def.id).length
+  const usedOn = slidesUsing(deck, def.id)
+  const sourceNumber = at ? at.index + 1 : null
+  const target = at ? findObject(at.slide.components, Object.values(at.use.slots)[0]?.[0] ?? '') : null
+  const caption = shown && sourceNumber !== null ? `Slide ${sourceNumber} · ${def.name}${target?.name ? ` on “${target.name}”` : ''}` : 'Stand-ins: one labelled box per slot'
+
+  return (
+    <>
+      <ModuleBar c={c} st={st} play={play} length={length} useCount={useCount} sourceNumber={sourceNumber} />
+      {banners}
+      <div className="workspace studio-workspace">
+        <ModuleList c={c} st={st} />
+        <main className="canvas studio-canvas">
+          <StudioPreview
+            deck={deck}
+            def={def}
+            preview={preview}
+            number={sourceNumber ?? 1}
+            ms={ms}
+            stageKey={`${previewKey}:${JSON.stringify(def)}`}
+            caption={caption}
+            onState={(open) => setMs(open ? length : 0)}
+            onSlot={(slot) => {
+              const first = lanesOf(def, values, st.unfold).lanes.find((l) => l.slot === slot && l.part !== null)?.part
+              if (first !== undefined && first !== null) pickPart(first)
+              else setStatus({ kind: 'info', text: 'This slot has no effects yet. Clicking it starts the module.' })
+            }}
+            onOther={() => setStatus({ kind: 'info', text: 'Filled on each slide, in its Animation tab.' })}
+          />
+          <StudioTimeline deck={deck} def={def} preview={preview} values={values} ms={ms} onMs={setMs} part={st.part} onPart={pickPart} unfold={st.unfold} onUnfold={() => set({ unfold: true })} />
+        </main>
+        <StudioDock c={c} st={st} values={values} sourceNumber={shown ? sourceNumber : null} onShowOthers={() => set({ unfold: true })} />
+      </div>
+      <footer className="status">
+        <span>{st.part !== null && def.parts[st.part] ? `${partLabel(c, st)}` : `Module ${def.name}${usedOn.length > 0 ? ` · used on ${usedOn.length === 1 ? 'slide' : 'slides'} ${usedOn.join(', ')}` : ''}`}</span>
+        <span className={c.status?.kind ?? ''}>{c.status?.text ?? ''}</span>
+        <span className="spacer" />
+        <span>Space plays{isBuiltIn(def) ? '' : ' · edits save into the module'}</span>
+        <span>v{c.version}</span>
+      </footer>
+    </>
+  )
+}
+
+/** "Wipe in on Shows", for the status bar while a part is selected. */
+function partLabel(c: AppCtx, st: StudioState): string {
+  const def = moduleDef(st.module, c.deck)
+  const p = st.part !== null ? def?.parts[st.part] : undefined
+  if (!def || !p) return ''
+  const clip = [...c.deck.clips].find((x) => x.id === p.clip)?.name ?? p.clip.replace(/-/g, ' ').replace(/^./, (x) => x.toUpperCase())
+  const slot = def.slots.find((s) => s.name === p.slot)?.label ?? 'the other objects'
+  return `${clip} on ${slot}`
+}
+
+/** The row in place of Edit's toolbar (spec A4c, 1): the module, its uses and Make a copy, Preview with, playing, Back. */
+function ModuleBar({ c, st, play, length, useCount, sourceNumber }: { c: AppCtx; st: StudioState; play: Play; length: number; useCount: number; sourceNumber: number | null }): React.JSX.Element {
+  const { deck, setStudio } = c
+  const def = moduleDef(st.module, deck)!
+  const [menu, setMenu] = useState<{ x: number; y: number; kind: 'modules' | 'speed' } | null>(null)
+  const builtIn = isBuiltIn(def)
+  const copyLabel = st.viaUse && sourceNumber !== null ? `Make a copy for slide ${sourceNumber}` : 'Make a copy'
+  const back = st.from.slide + 1
+  const Icon0 = moduleIcon(def)
+  const list = modulesList(deck)
+  const items: MenuItem[] = [...list.own.map((m) => m.def), ...list.builtIn].map((m) => ({ label: m.name, onClick: () => c.showModule(m.id) }))
+  return (
+    <header className="toolbar studio-modulebar" aria-label="Module">
+      <button
+        type="button"
+        className="studio-picker"
+        aria-haspopup="menu"
+        aria-label={`Module: ${def.name}. Show another module`}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect()
+          setMenu({ x: r.left, y: r.bottom + 4, kind: 'modules' })
+        }}
+      >
+        <span className="studio-swatch" aria-hidden="true">
+          <Icon0 size={11} />
+        </span>
+        <span className="studio-picker-name">{def.name}</span>
+        <ChevronDown size={14} aria-hidden="true" />
+      </button>
+      <span className={'studio-used' + (builtIn ? ' read-only' : '')} role="note">
+        <span>{builtIn ? 'Built in, read only ·' : `${usedWords(useCount)} ·`}</span>
+        <button type="button" className="studio-link" onClick={c.copyModule} title={builtIn ? 'A copy of your own can be changed. The built-in module stays as it is.' : 'A separate module, which changes on its own.'}>
+          {copyLabel}
+        </button>
+      </span>
+      <span className="sep" />
+      <span className="studio-muted studio-small">Preview with</span>
+      <div className="studio-seg" role="radiogroup" aria-label="Preview with">
+        <button type="button" role="radio" aria-checked={!st.standIns && st.source !== null} disabled={st.source === null} title={st.source === null ? 'No slide uses this module yet' : undefined} onClick={() => setStudio((s) => (s ? { ...s, standIns: false } : s))}>
+          {st.source !== null && sourceNumber !== null ? `Slide ${sourceNumber} objects` : 'Slide objects'}
+        </button>
+        <button type="button" role="radio" aria-checked={st.standIns || st.source === null} onClick={() => setStudio((s) => (s ? { ...s, standIns: true } : s))}>
+          Stand-ins
+        </button>
+      </div>
+      <span className="spacer" />
+      <Button icon={<Icon of={SkipBack} size={16} />} tooltip="To the start" aria-label="To the start" className="icon-only" onClick={() => play.setMs(0)} disabled={length === 0} />
+      <Button icon={<Icon of={play.playing ? Pause : Play} size={16} />} tooltip={play.playing ? 'Pause' : 'Play'} shortcut="Space" onClick={() => play.setPlaying(!play.playing)} disabled={length === 0}>
+        {play.playing ? 'Pause' : 'Play'}
+      </Button>
+      <Button icon={<Icon of={Repeat} size={16} />} selected={play.loop} tooltip="Play again from the start each time it ends" onClick={() => play.setLoop(!play.loop)}>
+        Loop
+      </Button>
+      <Button
+        aria-haspopup="menu"
+        aria-label={`Speed ${play.speed}×`}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect()
+          setMenu({ x: r.left, y: r.bottom + 4, kind: 'speed' })
+        }}
+      >
+        {play.speed}× <ChevronDown size={14} aria-hidden="true" />
+      </Button>
+      <span className="sep" />
+      <Button icon={<Icon of={ArrowLeft} size={16} />} onClick={c.leaveStudio}>
+        Back to slide {back}
+      </Button>
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          items={menu.kind === 'modules' ? items : SPEEDS.map((s) => ({ label: `${s}×${s === play.speed ? '  ✓' : ''}`, onClick: () => play.setSpeed(s) }))}
+          onClose={() => setMenu(null)}
+        />
+      )}
+    </header>
+  )
+}
+
+/** The left panel (spec A4c, 4): Modules (the presentation's own, then the built-in ones) and Curves. */
+function ModuleList({ c, st }: { c: AppCtx; st: StudioState }): React.JSX.Element {
+  const { deck, execute, showModule } = c
+  const [tab, setTab] = useState<'modules' | 'curves'>('modules')
+  const [query, setQuery] = useState('')
+  const list = modulesList(deck)
+  const q = query.trim().toLowerCase()
+  const fits = (name: string, line: string): boolean => q === '' || `${name} ${line}`.toLowerCase().includes(q)
+  const row = (def: { id: string; name: string }, line: string, uses: number | null): React.JSX.Element => {
+    const full = moduleDef(def.id, deck)!
+    const I = moduleIcon(full)
+    return (
+      <li key={def.id}>
+        <button type="button" className={'studio-module' + (def.id === st.module ? ' on' : '')} aria-current={def.id === st.module ? 'true' : undefined} onClick={() => def.id !== st.module && showModule(def.id)}>
+          <span className="studio-module-tile" aria-hidden="true">
+            <I size={14} />
+          </span>
+          <span className="studio-module-text">
+            <span className="studio-module-name">{def.name}</span>
+            <span className="studio-module-line">{line}</span>
+          </span>
+          {uses !== null && uses > 0 && <span className="studio-module-n" aria-label={`used ${uses} times`}>{uses}×</span>}
+        </button>
+      </li>
+    )
+  }
+  const own = list.own.filter((m) => fits(m.def.name, moduleLine(m.def)))
+  const builtIn = list.builtIn.filter((m) => fits(m.name, moduleLine(m)))
+  return (
+    <aside className="left-panel studio-left">
+      <div className="left-head" role="tablist" aria-label="Studio panel">
+        <button type="button" role="tab" aria-selected={tab === 'modules'} onClick={() => setTab('modules')}>
+          Modules
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'curves'} onClick={() => setTab('curves')}>
+          Curves
+        </button>
+      </div>
+      {tab === 'modules' ? (
+        <div className="studio-list">
+          <label className="studio-search">
+            <Icon of={Search} size={14} />
+            <input type="text" aria-label="Search modules" placeholder="Search modules" spellCheck={false} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => (e.stopPropagation(), e.key === 'Escape' && setQuery(''))} />
+          </label>
+          <h3 className="studio-group">In this presentation</h3>
+          {own.length > 0 ? <ul aria-label="In this presentation">{own.map((m) => row(m.def, moduleLine(m.def), m.uses))}</ul> : <p className="studio-none">{q ? 'None matches.' : 'None yet. Make a copy of a built-in one, or a new one.'}</p>}
+          <h3 className="studio-group">Built in · read only</h3>
+          {builtIn.length > 0 ? <ul aria-label="Built in">{builtIn.map((m) => row(m, moduleLine(m), null))}</ul> : <p className="studio-none">None matches.</p>}
+          <button
+            type="button"
+            className="studio-add"
+            onClick={() => {
+              // An empty module: one slot, played on its click, with one part to start from (parts need at least one).
+              const r = execute('modules.define', { def: { name: newName(deck), category: 'enter', description: '', slots: [{ name: 'object', label: 'Object', many: true, optional: false }], knobs: [], start: { kind: 'step' }, parts: [{ slot: 'object', clip: 'fade-in', at: 0 }] } }, { label: 'New module', stored: true })
+              if (r.ok) showModule(r.result.moduleId)
+            }}
+          >
+            <Plus size={14} aria-hidden="true" />
+            New module
+          </button>
+        </div>
+      ) : (
+        <div className="studio-list">
+          <h3 className="studio-group">Built in</h3>
+          <ul className="studio-curves" aria-label="Built-in curves">
+            {(Object.keys(EASES) as EaseId[]).map((id) => (
+              <li key={id} className="studio-curve">
+                <svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true">
+                  <path d={CURVE_PATHS[id]} />
+                </svg>
+                {EASES[id].name}
+              </li>
+            ))}
+          </ul>
+          <h3 className="studio-group">In this presentation</h3>
+          {deck.eases.length > 0 ? (
+            <ul className="studio-curves" aria-label="Curves of this presentation">
+              {deck.eases.map((e) => (
+                <li key={e.id} className="studio-curve">
+                  <Icon of={Waypoints} size={14} />
+                  {e.name}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="studio-none">None yet. Save one from a curve picker.</p>
+          )}
+        </div>
+      )}
+    </aside>
+  )
+}
+
+/** "New module", "New module 2", …: a name no module of the presentation has. */
+function newName(deck: AppCtx['deck']): string {
+  const taken = new Set((deck.moduleDefs ?? []).map((m) => m.name))
+  if (!taken.has('New module')) return 'New module'
+  for (let n = 2; ; n++) if (!taken.has(`New module ${n}`)) return `New module ${n}`
+}
+
+/** The dock (spec A4c, 1): the rail says Selected: Effect and This module: Module; Versions stays as in Edit. */
+function StudioDock({ c, st, values, sourceNumber, onShowOthers }: { c: AppCtx; st: StudioState; values: Record<string, unknown>; sourceNumber: number | null; onShowOthers: () => void }): React.JSX.Element {
+  const { deck, dockOpen, dockTab, dockWidth, setDockOpen, setDockTab, setDockWidth, setDockDot, setStudio, saveState, latest, preview, pres, previewVersion, restoreVersion, saveVersionAsNew, backToCurrent } = c
+  const def = moduleDef(st.module, deck)!
+  const showing = dockOpen && dockTab === 'properties'
+  const rail = (which: 'effect' | 'module', label: string, name: string, icon: React.ReactNode, off: boolean): React.JSX.Element => (
+    <Tooltip text={off ? 'Select an effect on the timeline' : label} side="left">
+      <button
+        type="button"
+        role="tab"
+        aria-label={label}
+        aria-selected={showing && st.rail === which}
+        disabled={off}
+        onClick={() => {
+          setDockOpen(true)
+          setDockTab('properties')
+          setDockDot(false)
+          setStudio((s) => (s ? { ...s, rail: which } : s))
+        }}
+      >
+        {icon}
+        <span className="props-rail-name" aria-hidden="true">
+          {name}
+        </span>
+      </button>
+    </Tooltip>
+  )
+  return (
+    <>
+      <div className="rail-col">
+        <div className="props-rail studio-rail" role="tablist" aria-orientation="vertical" aria-label="Studio panels">
+          <div className="props-rail-group" role="group" aria-label="Selected">
+            <div className="props-rail-title" aria-hidden="true">
+              Selected
+            </div>
+            {rail('effect', 'Effect', 'Effect', <Icon of={Waypoints} size={18} />, st.part === null)}
+          </div>
+          <div className="props-rail-group" role="group" aria-label="This module">
+            <div className="props-rail-title" aria-hidden="true">
+              This module
+            </div>
+            {rail('module', 'Module', 'Module', <Icon of={Shapes} size={18} />, false)}
+          </div>
+        </div>
+      </div>
+      <Dock
+        tab={dockTab}
+        folded={!dockOpen}
+        width={dockWidth}
+        onWidth={setDockWidth}
+        propertiesDot={false}
+        onClose={() => setDockOpen(false)}
+        onTab={(t) => setDockTab(t)}
+      >
+        {dockTab === 'versions' ? (
+          <VersionsPanel
+            tick={`${saveState}:${latest}:${preview?.entry.file ?? ''}`}
+            readOnly={!!pres?.readOnly}
+            previewing={preview?.entry.file ?? null}
+            onPreview={previewVersion}
+            onRestore={restoreVersion}
+            onSaveAsNew={saveVersionAsNew}
+            onBack={backToCurrent}
+          />
+        ) : st.rail === 'effect' && st.part !== null ? (
+          <EffectPanel deck={deck} def={def} part={st.part} values={values} onShowOthers={onShowOthers} />
+        ) : (
+          <ModulePanel deck={deck} def={def} values={values} slideNumber={sourceNumber} />
+        )}
+      </Dock>
+    </>
+  )
+}

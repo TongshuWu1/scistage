@@ -9,9 +9,10 @@ import { keyOf } from '@core/shortcuts'
 import { IconPlay } from '../../components/Icons'
 import { Button, Chip, Icon, Tooltip } from '../../ui'
 import type { AppCtx } from '../../app/useApp'
+import { STUDIO_IN_EDITOR } from '../../features'
 
-/** The workspaces of the editor. The Animation Studio becomes the second one; its tabs go in the middle of the top bar. */
-export type Workspace = 'slides'
+/** The workspaces of the editor: Edit (the slides) and the Animation Studio (spec A4c), switched in the middle of the top bar. */
+export type Workspace = 'slides' | 'studio'
 
 /** The bar at the very top: Home, the title, the AI chip, the save chip and Present. */
 export function TopBar({ c, workspace }: { c: AppCtx; workspace: Workspace }): React.JSX.Element {
@@ -61,8 +62,18 @@ export function TopBar({ c, workspace }: { c: AppCtx; workspace: Workspace }): R
         </button>
       )}
       {pres?.parent && <span className="deck-folder">{pres.parent}</span>}
-      {/* The workspace tabs come back when there is a second workspace (the Animation Studio). */}
-      <div className="center" />
+      <div className="center">
+        {STUDIO_IN_EDITOR && (
+          <div className="ws-switch" role="tablist" aria-label="Workspace">
+            <button type="button" role="tab" aria-selected={workspace === 'slides'} disabled={!!preview} onClick={() => workspace !== 'slides' && c.leaveStudio()}>
+              Edit
+            </button>
+            <button type="button" role="tab" aria-selected={workspace === 'studio'} disabled={!!preview} title={preview ? 'Back to the current version first' : undefined} onClick={() => workspace !== 'studio' && c.openStudio('switch')}>
+              Animation Studio
+            </button>
+          </div>
+        )}
+      </div>
       <div className="right">
         <AiChip ai={ai} onActivity={() => setAiDialog('activity')} onSettings={() => setAiDialog('connect')} />
         {/* Screen readers hear what needs the person about saving (UI audit K6, core/saveNews); the chip below is what everyone else sees. */}
