@@ -180,7 +180,7 @@ t.match('its line says how far a change reaches', await reach(), /also plays in 
 await keyRows.first().locator('.tl-key').nth(1).click()
 await win.keyboard.press('ArrowRight')
 t.ok('a key moved: the clip changes', await savedUntil((d) => clips(d).find((x) => x.id === fadeOwn).tracks[0].keys[1].t === 0.51))
-t.match('and the status line names where else it plays', await statusText(), /^Changed .+: 1 other effect of this module\.$/)
+t.match('and the status line names where else it plays', await statusText(), /^Changed .+\. It also plays in 1 other effect of this module\.$/)
 await win.locator('[data-testid="clip-reach"]').getByRole('button', { name: 'Make a copy for this effect' }).click()
 t.ok('Make a copy for this effect: only this effect plays the new copy', await savedUntil((d) => def(d).parts[3].clip !== fadeOwn && def(d).parts[2].clip === fadeOwn && clips(d).length === 3))
 t.match('which plays only here', await reach(), /plays only here\./)

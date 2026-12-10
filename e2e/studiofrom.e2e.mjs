@@ -105,6 +105,27 @@ t.match('the clip panel calls its values knobs', (await win.locator('.studio-pan
   const panel = await win.evaluate(() => Math.round(document.querySelector('.studio-clip-panel').getBoundingClientRect().right))
   t.ok('its fields leave the Effect panel\'s room for a … menu on the right', ends.length > 0 && ends.every((e) => panel - e >= 30))
 }
+// PR 5 (design): at 900 wide the clip bar shortens its chip; Play and Back stay whole; the reach row grows to its words.
+await win.setViewportSize({ width: 900, height: 600 })
+await win.waitForTimeout(500)
+{
+  const fits = await win.evaluate(() => {
+    const bar = document.querySelector('.studio-modulebar')
+    const whole = (el) => { const r = el.getBoundingClientRect(), b = bar.getBoundingClientRect(); return r.width > 0 && r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && el.scrollWidth <= el.clientWidth + 0.5 }
+    const byText = (t) => [...bar.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(t))
+    return { bar: bar.scrollWidth <= bar.clientWidth + 1, play: whole(byText('Play')), back: whole(byText('Back to slide')), chip: bar.querySelector('.studio-used').innerText.trim() }
+  })
+  t.equal('900 wide: the bar fits, Play and Back whole, the chip reads "Used 2×"', fits, { bar: true, play: true, back: true, chip: 'Used 2×' })
+  const row = await win.evaluate(() => {
+    const r = document.querySelector('[data-testid="clip-reach"]')
+    const n = r.querySelector('.studio-reach-note')
+    return { h: r.getBoundingClientRect().height, inside: n.getBoundingClientRect().bottom <= r.getBoundingClientRect().bottom + 0.5 && n.getBoundingClientRect().top >= r.getBoundingClientRect().top - 0.5 }
+  })
+  t.ok('the reach row grows to hold its two lines', row.h > 34 && row.inside, JSON.stringify(row))
+  await shot('clip-view-900')
+}
+await win.setViewportSize({ width: 1600, height: 900 })
+await win.waitForTimeout(400)
 await shot('clip-view-1600')
 await win.setViewportSize({ width: 1280, height: 720 })
 await win.waitForTimeout(400)
@@ -116,13 +137,13 @@ await len.click()
 await len.fill('0.8')
 await len.press('Enter')
 t.ok('its length changes the clip, for every animation that plays it', await savedUntil((d) => d.clips[0].ms === 800))
-t.match('and the status line says where', await statusText(), /^Changed Hop in: used 2 times · on slides 1, 2\.$/)
+t.match('and the status line says where', await statusText(), /^Changed Hop in\. It plays 2 times, on slides 1 and 2\.$/)
 const lane = win.locator('.studio-keyrow').first()
 const span = await lane.locator('.tl-keyspan').boundingBox()
 const row = await lane.boundingBox()
 await lane.dblclick({ position: { x: span.x - row.x + span.width / 2, y: 15 } })
 t.ok('a key added in the clip view changes the clip', await savedUntil((d) => d.clips[0].tracks[0].keys.length === 3))
-t.match('the status line names where else it plays', await statusText(), /^Changed Hop in: used 2 times · on slides 1, 2\.$/)
+t.match('the status line names where else it plays', await statusText(), /^Changed Hop in\. It plays 2 times, on slides 1 and 2\.$/)
 t.equal('nothing is written to the modules', (saved().moduleDefs ?? []).length, 0)
 await win.locator('[data-testid="clip-reach"]').getByRole('button', { name: 'Make a copy for this animation' }).click()
 t.ok('Make a copy for this animation: only it plays the copy', await savedUntil((d) => d.clips.length === 2 && d.slides[0].beats[0].items.find((i) => i.id === 'i2').clip !== 'c-enter-hop' && d.slides[1].beats[0].items[0].clip === 'c-enter-hop'))

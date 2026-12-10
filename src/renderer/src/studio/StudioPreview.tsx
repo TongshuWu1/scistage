@@ -40,9 +40,9 @@ export function StudioPreview(props: {
   /** An object in a slot was clicked: its slot's first lane is selected. */
   onSlot: (slot: string) => void
   /** Recording (A4c PR 4): the object of the effect whose keys are open can be moved or resized at the held playhead. */
-  record?: { id: string; onChange: (offset: Box, by: Box) => void; corners: true }
-  /** What the line under the preview says about recording: where keys go, or why recording is off here. */
-  recording?: { on: true; clip: string } | { on: false; why: string }
+  record?: { id: string; onChange: (offset: Box, by: Box) => void }
+  /** What the line under the preview says about recording: where keys go (and for how many objects), or why recording is off here. */
+  recording?: { on: true; clip: string; all: string | null } | { on: false; why: string }
   /** An object outside the module was clicked. */
   onOther: () => void
 }): React.JSX.Element {
@@ -154,7 +154,8 @@ export function StudioPreview(props: {
         {props.recording?.on ? (
           <span className="studio-rec" data-testid="recording">
             <span className="rec-dot" aria-hidden="true" />
-            Recording into {props.recording.clip} · drag the dashed frame to write a key here
+            Recording into {props.recording.clip}
+            {props.recording.all ? ` ${props.recording.all}` : ''} · drag the dashed frame to write a key here
           </span>
         ) : props.recording ? (
           <span className="studio-rec-off" data-testid="recording-off" title={props.recording.why}>

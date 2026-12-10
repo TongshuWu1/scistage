@@ -195,6 +195,10 @@
 .studio-keyrow > .studio-tl-name { z-index: 1; padding-left: 26px; background: var(--bg-sunken); }
 .studio-reach > .studio-tl-name { padding-left: 26px; }
 .studio-reach-note { right: 8px; white-space: normal; line-height: 1.3; }
+/* PR 5 (design): the reach row grows to hold its words on two lines. */
+.studio-lane.studio-reach { height: auto; min-height: 30px; display: flex; align-items: center; }
+.studio-lane.studio-reach > .studio-reach-note { position: static; flex: 1; min-width: 0; padding: 5px 8px 5px 0; }
+.studio-reach-note .studio-link { white-space: nowrap; }
 .studio-tl-body { flex: 1; min-height: 0; display: flex; }
 .studio-tl-body > .studio-tl-rows { flex: 1; min-width: 0; }
 .studio-tl-keys { margin-left: 0; }
@@ -210,4 +214,5 @@
 .studio-statebar > :not(b) { flex: none; }
 /* A4c PR 4: recording in the preview, said in the line under it; or why it is off there. */
 .studio-rec { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
-.studio-rec-off { color: var(--warning); }
+.studio-rec-off { color: var(--warning); white-space: normal; line-height: 1.3; }
+.studio-foot { height: auto; min-height: 28px; }

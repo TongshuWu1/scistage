@@ -105,6 +105,9 @@ export function snapMove(start: number, length: number, delta: number, edges: re
 // ---------------------------------------------------------------- inside a clip (spec A2, section 3)
 
 /** What a lane is called in the drawer. */
+/** The lane of a clip for a value a plain Change sets (a module part's `set` path). */
+export const SET_LANES: Record<string, TrackProp> = { 'layout.x': 'x', 'layout.y': 'y', 'layout.w': 'w', 'layout.h': 'h', rotation: 'rotate', 'props.opacity': 'opacity', 'props.fill': 'fill', 'props.stroke.color': 'stroke', 'props.color': 'color' }
+
 export const LANE_NAMES: Record<TrackProp, string> = {
   x: 'Position X',
   y: 'Position Y',

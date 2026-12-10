@@ -337,7 +337,7 @@ function ClipLanes(props: {
     <>
       <div className="studio-lane studio-reach" data-testid="clip-reach">
         <span className="studio-tl-name studio-muted">{cdef.name}</span>
-        <span className="studio-lane-note studio-reach-note" style={{ left: x(0) }}>
+        <span className="studio-lane-note studio-reach-note" style={{ marginLeft: x(0) }}>
           {reach.text}
           {reach.action && (
             <button type="button" className="studio-link" onClick={() => props.clip.onOwn(part)}>
