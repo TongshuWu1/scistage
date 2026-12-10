@@ -141,3 +141,19 @@ export function usesOnClick(slide: Slide, n: number, deck: Pick<Deck, 'moduleDef
     .filter((u) => 'beat' in u.at && u.at.beat === beat.id)
     .map((u) => ({ id: u.id, module: u.module, name: moduleDef(u.module, deck)?.name ?? u.module }))
 }
+
+/**
+ * New module "From the selected animations" (A4c PR 3): the picked animations of one click or trigger become a
+ * module of the presentation's own and a use of it takes their place. The view stays on the slide; the Animate
+ * tab shows the use (its "Edit in Studio" opens the module) with its first object selected.
+ */
+export function makeModule(c: AppCtx, slideId: string, itemIds: string[]): void {
+  const r = c.execute('modules.fromItems', { slideId, itemIds }, { label: 'Make module from animations' })
+  if (!r.ok) return
+  const def = (r.deck.moduleDefs ?? []).find((m) => m.id === r.result.moduleId)
+  const use = (r.deck.slides.find((s) => s.id === slideId)?.uses ?? []).find((u) => u.id === r.result.useId)
+  c.setStatus({ kind: 'info', text: `Made the module ${def?.name ?? 'New module'} from ${itemIds.length} animation${itemIds.length === 1 ? '' : 's'}.` })
+  const first = use ? Object.values(use.slots)[0]?.[0] : undefined
+  if (first) c.setSelectedIds([first])
+  showAnimateTab(c)
+}

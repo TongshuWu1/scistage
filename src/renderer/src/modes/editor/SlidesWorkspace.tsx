@@ -17,10 +17,10 @@ import { ChevronDown } from 'lucide-react'
 import { VersionsPanel } from '../../components/Versions'
 import { Button, Dialog, Thumbnail } from '../../ui'
 import type { AppCtx } from '../../app/useApp'
-import { MODULES_ON } from '../../features'
+import { MODULES_ON, STUDIO_IN_EDITOR } from '../../features'
 import { AnimationsTab } from '../../studio/AnimationsTab'
 import { DropCard } from '../../studio/DropCard'
-import { applyDraft, BLOCK_MIME, putBlock, usesOnClick } from '../../studio/actions'
+import { applyDraft, BLOCK_MIME, makeModule, putBlock, usesOnClick } from '../../studio/actions'
 import { usesOf } from '@core/modules'
 
 /** The Slides workspace: the slide list, the slide with its click strip, timeline and notes, and the Properties dock. */
@@ -377,6 +377,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
             onOpen={setOpenClip}
             onClipEdit={clipEdits}
             onSeparate={(itemId) => execute('clips.separate', { slideId: realSlide.id, itemId }, { label: 'Make separate copy' })}
+            {...(STUDIO_IN_EDITOR && MODULES_ON ? { onMakeModule: (itemIds: string[]) => makeModule(c, realSlide.id, itemIds) } : {})}
             curves={{
               save: (name, bezier) => {
                 const r = execute('eases.save', { name, bezier }, { label: 'Save curve' })

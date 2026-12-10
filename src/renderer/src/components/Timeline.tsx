@@ -122,6 +122,8 @@ export function Timeline(props: {
   onOpen: (itemId: string | null) => void
   /** Give this animation a copy of its clip that only it uses. */
   onSeparate: (itemId: string) => void
+  /** New module "From the selected animations" (A4c PR 3, behind the Studio switch): absent where it is off. */
+  onMakeModule?: (itemIds: string[]) => void
   /** Saving, renaming and deleting the presentation's own curves, for the curve of a key. */
   curves: MyCurves
   onClose: () => void
@@ -322,7 +324,8 @@ export function Timeline(props: {
   const menuItems: MenuItem[] = [
     { label: 'Space out starts…', disabled: !several, onClick: () => setStagger({ gap: '100', order: 'build' }) },
     { label: 'Align starts', disabled: !several, onClick: alignStarts },
-    { label: 'Same length', disabled: disabled || timedPicked < 2, onClick: sameLength }
+    { label: 'Same length', disabled: disabled || timedPicked < 2, onClick: sameLength },
+    ...(props.onMakeModule ? [{ label: 'Make a module from these', separatorBefore: true, disabled: disabled || selected.length === 0, onClick: () => props.onMakeModule!(selected) }] : [])
   ]
 
   // ---- pointer work on the lanes -----------------------------------------------------------

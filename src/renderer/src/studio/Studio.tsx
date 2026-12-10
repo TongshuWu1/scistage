@@ -17,7 +17,7 @@ import type { AppCtx } from '../app/useApp'
 import { clipReach, isBuiltIn, knobValues, lanesOf, modulesList, moduleLine, partName, previewOf, reachList, slidesUsing, useAt, type StudioState } from './model'
 import { EffectPanel, ModulePanel, moduleIcon } from './StudioPanels'
 import { StudioPreview } from './StudioPreview'
-import { StudioTimeline } from './StudioTimeline'
+import { StudioTimeline, type ClipHandlers } from './StudioTimeline'
 import './studio-shell.css'
 
 const SPEEDS = [1, 0.5, 0.25]
@@ -183,9 +183,16 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
  * of the clip becomes a knob of the module too, passed on by the effect, in the same undo step (design answer 4),
  * so each slide can set it. After a change that reaches further than this effect, the status line names where.
  */
-function partClip(c: AppCtx, def: ModuleDef): { onEdit: (part: number, edits: ClipEdit[], label: string) => void; onOwn: (part: number) => void; curves: MyCurves } {
+function partClip(c: AppCtx, def: ModuleDef): ClipHandlers {
   const { execute, setStatus } = c
   return {
+    reach: (part) => {
+      const clip = clipDef(def.parts[part]?.clip ?? '', c.deck)
+      if (!clip) return { text: '', action: null }
+      if (!clip.custom) return { text: `${clip.name} is built in: its keys can't change here.`, action: 'Make my own' }
+      const r = reachList(clipReach(c.deck, clip.id, def.id, part))
+      return r ? { text: `${clip.name} also plays in ${r}. Changes apply to all.`, action: 'Make a copy for this effect' } : { text: `${clip.name} plays only here.`, action: null }
+    },
     onEdit: (part, edits, label) => {
       const clip = customClip(c.deck, def.parts[part]?.clip ?? '')
       if (!clip) return
