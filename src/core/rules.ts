@@ -45,6 +45,17 @@ export function moduleSetsThis(def: { name: string; knobs: readonly unknown[] } 
   return def && def.knobs.length > 0 ? `${name} sets this. Change the module's settings, or unlink it.` : `${name} sets this. Unlink it to change this animation by hand.`
 }
 
+/**
+ * After a change to several animations where some are a module's (design, Dec 10): "Moved 2 animations. 1 stays: the
+ * module Focus sets it." `names`: the modules of the ones that stayed, one per animation.
+ */
+export function staysWords(verb: string, done: number, names: string[]): string {
+  const mods = [...new Set(names)]
+  const head = `${verb} ${done} animation${done === 1 ? '' : 's'}.`
+  if (names.length === 0) return head
+  return `${head} ${names.length} stay${names.length === 1 ? 's' : ''}: the module${mods.length === 1 ? '' : 's'} ${mods.join(', ')} set${mods.length === 1 ? 's' : ''} ${names.length === 1 ? 'it' : 'them'}.`
+}
+
 /** The refusal for an item a module made, or null for a hand item. */
 export function partOfModule(slide: Slide, item: ClipUse | undefined, deck: Pick<Deck, 'moduleDefs'>): string | null {
   if (!item?.use) return null
@@ -102,7 +113,9 @@ export function addedProblem(before: Deck, after: Deck): string | null {
     const twice = new Set(was ? doubleEnters(was).map((d) => [...d.items].sort().join('|')) : [])
     for (const d of doubleEnters(slide)) {
       if (twice.has([...d.items].sort().join('|'))) continue
-      const why = d.where === 'click' ? `${wordsFor(slide, d.target)} already comes in on a click, so a trigger cannot bring it in too.` : `${wordsFor(slide, d.target)} would come in twice in one trigger.`
+      // No item id names the object here, so its id follows its words, for Claude (design, Dec 10).
+      const who = `${wordsFor(slide, d.target)} (${d.target})`
+      const why = d.where === 'click' ? `${who} already comes in on a click, so a trigger cannot bring it in too.` : `${who} would come in twice in one trigger.`
       return `${why} ${module(d.items) ?? 'An object comes in once.'}`
     }
     // M1: one property of an object has one animation per click or trigger.

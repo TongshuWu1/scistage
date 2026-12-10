@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { runCommand } from '@core/commands'
+import { staysWords } from '@core/rules'
 import { blocksOf, expandUse, itemsOfUse, moduleDef, useMismatches } from '@core/modules'
 import { stateAt } from '@core/motion'
 import { triggersOf } from '@core/triggers'
@@ -157,6 +158,12 @@ describe('changing a use', () => {
     // A hand object still changes, and a hand Leaves on an object a module brings in is fine.
     expect(slideOf(run(made, 'motion.appearOn', { slideId: 's', ids: ['a'], click: 2 }).deck).beats[1]!.items.map((i) => i.target)).toEqual(['a'])
     run(made, 'motion.leaveOn', { slideId: 's', ids: ['late'], click: 2 })
+  })
+  it('a change to a mixed selection says which module kept its animations', () => {
+    expect(staysWords('Removed', 2, ['Focus'])).toBe('Removed 2 animations. 1 stays: the module Focus sets it.')
+    expect(staysWords('Moved', 1, ['Focus', 'Focus'])).toBe('Moved 1 animation. 2 stay: the module Focus sets them.')
+    expect(staysWords('Moved', 3, ['Focus', 'Reveal'])).toBe('Moved 3 animations. 2 stay: the modules Focus, Reveal set them.')
+    expect(staysWords('Moved', 2, [])).toBe('Moved 2 animations.')
   })
   it('duplicating a slide gives the copy its own uses, on the copied objects', () => {
     const d = run(focused(), 'slides.duplicate', { slideId: 's' }).deck

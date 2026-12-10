@@ -4,6 +4,7 @@ import { bezierOf, clipDef, EASES, type ClipParam, type ClipTrack, type EaseId, 
 import { clipNameTaken, usesInWords, usesOfClip } from '@core/clipEdit'
 import { beatLength, changeLanes, itemLength, objectAt, type StaggerOrder } from '@core/motion'
 import { madeBy } from '@core/modules'
+import { moduleSetsThis, staysWords } from '@core/rules'
 import type { ClipUse, Component, Deck, Slide } from '@core/schema'
 import { allLanes, choiceLanesToAdd, whenLabel, whenOptions, type LaneWhen, clipMoment, clipTitle, firstKeyOf, fitHeight, fitScale, inSeconds, isTimed, LANE_NAMES, lanesOf, lanesToAdd, ROW_PX as ROW, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf } from '@core/timeline'
 import { Button, ContextMenu, Field, IconButton, Select, type MenuItem } from '../ui'
@@ -86,7 +87,7 @@ function CurveGlyph({ ease, lib }: { ease: string; lib: MotionLib }): React.JSX.
 }
 
 type Drag =
-  | { kind: 'move'; ids: string[]; x: number; moved: boolean; delta: number; guide: number | null; /** The block that was pressed, and whether Shift was down. */ id: string; shift: boolean }
+  | { kind: 'move'; ids: string[]; /** Picked blocks a module makes: they stay. */ held: string[]; x: number; moved: boolean; delta: number; guide: number | null; /** The block that was pressed, and whether Shift was down. */ id: string; shift: boolean }
   | { kind: 'length'; id: string; x: number; moved: boolean; ms: number; guide: number | null }
   | { kind: 'box'; x0: number; y0: number; x1: number; y1: number; moved: boolean }
   | { kind: 'head' }
@@ -125,6 +126,8 @@ export function Timeline(props: {
   onSeparate: (itemId: string) => void
   /** Delete or Backspace on a block: remove these animations, as one undo step. Never the object (design, Dec 10). */
   onRemove: (itemIds: string[]) => void
+  /** A line for the status bar: a module's animation that stayed where the others moved (design, Dec 10). */
+  onStatus: (text: string, kind: 'info' | 'error') => void
   /** New module "From the selected animations" (A4c PR 3, behind the Studio switch): absent where it is off. */
   onMakeModule?: (itemIds: string[]) => void
   /** "Open in Studio" beside an own clip's lanes (A4c PR 3): the clip view. */
@@ -308,6 +311,17 @@ export function Timeline(props: {
   const change = (list: TimelineChange[], label: string): void => {
     if (list.length > 0) props.onChange(list, label)
   }
+  /** The picked blocks a module makes (they stay) and the others. */
+  const heldIn = (ids: string[]): string[] => ids.filter((id) => byId(id)?.use !== undefined)
+  const moduleName = (id: string): string => { const i = byId(id); return (i && madeBy(slide, i, deck)?.name) ?? 'a module' }
+  /** After a move: who stayed, or, when nothing could move, the module's own refusal. */
+  const sayHeld = (verb: string, moved: number, held: string[]): void => {
+    if (held.length === 0) return
+    if (moved === 0) {
+      const i = byId(held[0]!)
+      props.onStatus(moduleSetsThis((i && madeBy(slide, i, deck)?.def) ?? null), 'error')
+    } else props.onStatus(staysWords(verb, moved, held.map(moduleName)), 'info')
+  }
   const alignStarts = (): void => {
     const mine = items.filter((i) => selected.includes(i.id))
     const at = Math.min(...mine.map((i) => i.at))
@@ -349,9 +363,9 @@ export function Timeline(props: {
     }
     const ids = e.shiftKey ? (selected.includes(item.id) ? selected.filter((x) => x !== item.id) : [...selected, item.id]) : selected.includes(item.id) ? selected : [item.id]
     pick(ids)
-    // A block a module makes is not dragged (nothing is offered that would be refused): it is only picked.
-    const held = ids.some((id) => byId(id)?.use !== undefined)
-    if (!disabled && !held && ids.includes(item.id)) setDrag({ kind: 'move', ids, x: e.clientX, moved: false, delta: 0, guide: null, id: item.id, shift: e.shiftKey })
+    // Blocks a module makes stay where they are; the others move (design, Dec 10).
+    const held = heldIn(ids)
+    if (!disabled && ids.includes(item.id)) setDrag({ kind: 'move', ids: ids.filter((id) => !held.includes(id)), held, x: e.clientX, moved: false, delta: 0, guide: null, id: item.id, shift: e.shiftKey })
   }
   const onBlockMove = (e: React.PointerEvent, item: ClipUse): void => {
     if (!drag || (drag.kind !== 'move' && drag.kind !== 'length')) return
@@ -359,7 +373,7 @@ export function Timeline(props: {
     // Under 3 px it is a click, as on the slide.
     if (!drag.moved && Math.abs(dx) < 3) return
     if (drag.kind === 'move') {
-      const earliest = Math.min(...drag.ids.map((id) => byId(id)?.at ?? 0))
+      const earliest = drag.ids.length > 0 ? Math.min(...drag.ids.map((id) => byId(id)?.at ?? 0)) : item.at
       const r = snapMove(item.at, length(item), dx / scale, [0, ...edgesWithout(drag.ids)], scale, !e.altKey, earliest)
       setDrag({ ...drag, moved: true, delta: r.delta, guide: r.guide })
     } else {
@@ -373,7 +387,8 @@ export function Timeline(props: {
     if (!drag) return
     if (drag.kind === 'move' && drag.moved && drag.delta !== 0) {
       change(drag.ids.flatMap((id) => (byId(id) ? [{ itemId: id, patch: { at: byId(id)!.at + drag.delta } }] : [])), drag.ids.length > 1 ? 'Move animations in time' : 'Move animation in time')
-    } else if (drag.kind === 'move' && !drag.moved && !drag.shift && drag.ids.length > 1) {
+      sayHeld('Moved', drag.ids.length, drag.held)
+    } else if (drag.kind === 'move' && !drag.moved && !drag.shift && drag.ids.length + drag.held.length > 1) {
       // A plain click on one of several selected blocks leaves only that one selected.
       pick([drag.id])
     } else if (drag.kind === 'length' && drag.moved) {
@@ -410,13 +425,20 @@ export function Timeline(props: {
     const step = (e.key === 'ArrowLeft' ? -1 : 1) * (e.altKey ? 10 : SNAP_MS)
     if (e.shiftKey) {
       if (!isTimed(item, deck)) return
+      if (item.use !== undefined) return sayHeld('Changed', 0, [item.id])
       const times = timesOf(item, deck)
       change([{ itemId: item.id, patch: { ms: Math.max(10, Math.round((length(item) + step) / times)) } }], 'Change animation length')
     } else {
-      const ids = selected.includes(item.id) ? selected : [item.id]
+      const picked = selected.includes(item.id) ? selected : [item.id]
+      const held = heldIn(picked)
+      const ids = picked.filter((id) => !held.includes(id))
+      if (ids.length === 0) return sayHeld('Moved', 0, held)
       const least = Math.min(...ids.map((id) => byId(id)?.at ?? 0))
       const delta = Math.max(-least, step)
-      if (delta !== 0) change(ids.flatMap((id) => (byId(id) ? [{ itemId: id, patch: { at: byId(id)!.at + delta } }] : [])), 'Move animation in time')
+      if (delta !== 0) {
+        change(ids.flatMap((id) => (byId(id) ? [{ itemId: id, patch: { at: byId(id)!.at + delta } }] : [])), 'Move animation in time')
+        sayHeld('Moved', ids.length, held)
+      }
     }
   }
 

@@ -379,6 +379,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
             onClipEdit={clipEdits}
             onSeparate={(itemId) => execute('clips.separate', { slideId: realSlide.id, itemId }, { label: 'Make separate copy' })}
             onRemove={(itemIds) => removeAnimations(c, realSlide.id, drawerTrigger?.id ?? null, itemIds)}
+            onStatus={(text, kind) => setStatus({ kind, text })}
             {...(STUDIO_IN_EDITOR && MODULES_ON ? { onMakeModule: (itemIds: string[]) => makeModule(c, realSlide.id, itemIds) } : {})}
             {...(STUDIO_IN_EDITOR ? { onOpenStudio: (itemId: string, clipId: string) => c.openStudio({ clip: clipId, item: { slideId: realSlide.id, itemId } }) } : {})}
             curves={{

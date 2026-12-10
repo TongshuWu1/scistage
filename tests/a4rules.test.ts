@@ -158,8 +158,8 @@ describe('modules', () => {
 
 describe('starts', () => {
   it("S3: a trigger cannot bring in an object that a click brings in, nor bring one in twice", () => {
-    expect(error(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'toggle', items: [{ target: 'late', clip: 'fade-in' }] })).toBe('Rectangle already comes in on a click, so a trigger cannot bring it in too. An object comes in once.')
-    expect(error(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'toggle', items: [{ target: 'note', clip: 'fade-in' }, { target: 'note', clip: 'zoom-in', at: 500 }] })).toMatch(/^Rectangle would come in twice in one trigger\./)
+    expect(error(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'toggle', items: [{ target: 'late', clip: 'fade-in' }] })).toBe('Rectangle (late) already comes in on a click, so a trigger cannot bring it in too. An object comes in once.')
+    expect(error(deckWith(), 'triggers.setClick', { objectId: 'card', mode: 'toggle', items: [{ target: 'note', clip: 'fade-in' }, { target: 'note', clip: 'zoom-in', at: 500 }] })).toMatch(/^Rectangle \(note\) would come in twice in one trigger\./)
   })
   it("Reveal's trigger: its mode cannot be changed by hand; deleting it removes the use; a hand item may join it", () => {
     const d = withUses(deckWith({ triggers: [cardTrigger] }), [reveal])
