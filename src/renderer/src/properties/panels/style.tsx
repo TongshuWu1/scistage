@@ -6,7 +6,8 @@ import { DataRows } from '../rows'
 import type { PanelDef, PropsCtx, RowDef } from '../types'
 import { Row, SelectField, SwitchField } from '../widgets'
 
-export const SHAPE_NAMES: Record<(typeof SHAPES)[number], string> = { rect: 'Rectangle', roundRect: 'Rounded rectangle', ellipse: 'Ellipse', triangle: 'Triangle', diamond: 'Diamond', chevron: 'Chevron' }
+export { SHAPE_NAMES } from '@core/names'
+import { SHAPE_NAMES } from '@core/names'
 
 const DASHES = [
   { value: 'solid', icon: LineSolid, title: 'Solid' },

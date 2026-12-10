@@ -13,6 +13,7 @@ import { AssetRef, Background, Theme, themeRef } from './theme'
 import { htmlCommands, isHtmlCommandError } from './htmlCommands'
 import { BUILTIN_MODULES, expandUse, removedUses, type RemovedUse, freeUseId, knobValueProblem, moduleDef, moduleDefProblem, placeItems, settleUses, usesOf, usesOfModule, type AnyModule } from './modules'
 import { addedProblem, moduleItemRefusal, newSetProblem } from './rules'
+import { moduleFromItems, newModuleName } from './moduleFrom'
 import { layoutLimitProblem, valueLimitProblem } from './limits'
 import { placementShift } from './placement'
 import { clickTrigger, dropTriggerOrphans, freeTriggerId, isClick, isOpen, openTrigger, recordTriggerEdits, triggerEnds, triggerProblem, triggersOf, viewWithTrigger, withTrigger } from './triggers'
@@ -247,7 +248,6 @@ function freeModuleId(deck: Deck, name: string): string {
   while (taken(`${base}-${n}`)) n++
   return `${base}-${n}`
 }
-/** A module of the deck's own, checked against the format and spec A4 2.1. */
 /**
  * The presentation's own modules that play a clip, in words, or null. A module may play a clip before any slide
  * uses the module, so the clip's uses on slides do not show it: deleting the clip, or changing its kind (and with
@@ -278,6 +278,7 @@ function plainDefIssue(issue: { code: string; path: PropertyKey[]; maximum?: unk
   if (issue.path.length === 1 && top === 'parts' && issue.code === 'too_small') return 'A module needs at least one effect.'
   return null
 }
+/** A module of the deck's own, checked against the format and spec A4 2.1. */
 function checkedDef(deck: Deck, raw: unknown, except: string | null): ModuleDef {
   if (typeof (raw as { name?: unknown }).name === 'string' && (raw as { name: string }).name.trim() === '') fail('A module needs a name.')
   const r = ModuleDef.safeParse(raw)
@@ -1017,6 +1018,33 @@ export const commands = {
       const inSlots = new Set(Object.values(slots).flat())
       const except = p.except !== undefined ? checkedExcept(slide, slots, p.except) : use.except?.filter((o) => !inSlots.has(o))
       return { deck: onSlide(deck, p.slideId, (s) => withUse(s, withExcept({ ...use, slots }, except))), result: null }
+    }
+  }),
+
+  'modules.fromItems': define({
+    title: 'Make module from animations',
+    params: z
+      .object({
+        slideId,
+        itemIds: z.array(id).min(1).describe('Animations of ONE click or ONE trigger of the slide, none of them made by a module.'),
+        name: z.string().max(80).optional().describe('The new module\'s name. Left out: "New module" (or "New module 2", …).')
+      })
+      .describe('Makes a module of the presentation\'s own from animations on a slide, and puts a use of it in their place: one slot per object, one effect per animation, the same timing, so the slide looks and plays as before.'),
+    run(deck, p) {
+      let slide = slideOf(deck, p.slideId)
+      const r = moduleFromItems(deck, slide, p.itemIds)
+      if ('error' in r) return fail(r.error)
+      const name = p.name?.trim() || newModuleName(deck)
+      const def = checkedDef(deck, { ...r.def, id: freeModuleId(deck, name), name, custom: true }, null)
+      const withDef: Deck = { ...deck, moduleDefs: [...(deck.moduleDefs ?? []), def] }
+      const use: ModuleUse = { id: freeUseId(slide, def.id), module: def.id, slots: r.slots, knobs: {}, at: r.at }
+      // The picked animations are tagged with the use first, so that its items take the place of the first of them.
+      const picked = new Set(r.items.map((i) => i.id))
+      const tag = (list: ClipUse[]): ClipUse[] => list.map((i) => (picked.has(i.id) ? { ...i, use: use.id } : i))
+      slide = { ...slide, beats: slide.beats.map((b) => ({ ...b, items: tag(b.items) })), ...(slide.triggers ? { triggers: slide.triggers.map((t) => ({ ...t, items: tag(t.items) })) } : {}), uses: [...(slide.uses ?? []), use] }
+      const items = expandUse(def, use, slide, withDef)
+      slide = placeItems(slide, use, items)
+      return { deck: onSlide(withDef, p.slideId, () => slide), result: { moduleId: def.id, useId: use.id, itemIds: items.map((i) => i.id) } }
     }
   }),
 

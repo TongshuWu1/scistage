@@ -4,6 +4,7 @@ import { clipDef, EASES, type EaseId } from '@core/clips'
 import type { ModuleDef } from '@core/schema'
 import { setPart } from './edit'
 import { moduleDef, usesOfModule } from '@core/modules'
+import { newModuleName } from '@core/moduleFrom'
 import { findObject } from '@core/motion'
 import { Dock } from '../properties/Dock'
 import { CURVE_PATHS } from '../properties/widgets'
@@ -370,7 +371,7 @@ function ModuleList({ c, st }: { c: AppCtx; st: StudioState }): React.JSX.Elemen
             className="studio-add"
             onClick={() => {
               // An empty module: one slot, played on its click, with one part to start from (parts need at least one).
-              const r = execute('modules.define', { def: { name: newName(deck), category: 'enter', description: '', slots: [{ name: 'object', label: 'Object', many: true, optional: false }], knobs: [], start: { kind: 'step' }, parts: [{ slot: 'object', clip: 'fade-in', at: 0 }] } }, { label: 'New module', stored: true })
+              const r = execute('modules.define', { def: { name: newModuleName(deck), category: 'enter', description: '', slots: [{ name: 'object', label: 'Object', many: true, optional: false }], knobs: [], start: { kind: 'step' }, parts: [{ slot: 'object', clip: 'fade-in', at: 0 }] } }, { label: 'New module', stored: true })
               if (r.ok) showModule(r.result.moduleId)
             }}
           >
@@ -412,13 +413,6 @@ function ModuleList({ c, st }: { c: AppCtx; st: StudioState }): React.JSX.Elemen
       )}
     </aside>
   )
-}
-
-/** "New module", "New module 2", …: a name no module of the presentation has. */
-function newName(deck: AppCtx['deck']): string {
-  const taken = new Set((deck.moduleDefs ?? []).map((m) => m.name))
-  if (!taken.has('New module')) return 'New module'
-  for (let n = 2; ; n++) if (!taken.has(`New module ${n}`)) return `New module ${n}`
 }
 
 /** The dock (spec A4c, 1): the rail says Selected: Effect and This module: Module; Versions stays as in Edit. */
