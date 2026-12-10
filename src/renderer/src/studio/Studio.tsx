@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ChevronDown, Pause, Play, Plus, Repeat, Search, SkipBack, Waypoints, Shapes } from 'lucide-react'
-import { EASES, type EaseId } from '@core/clips'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, ChevronDown, Ellipsis, Pause, Play, Plus, Repeat, Search, SkipBack, Waypoints, Shapes } from 'lucide-react'
+import { clipDef, EASES, type EaseId } from '@core/clips'
+import type { ModuleDef } from '@core/schema'
+import { setPart } from './edit'
 import { moduleDef, usesOfModule } from '@core/modules'
 import { findObject } from '@core/motion'
 import { Dock } from '../properties/Dock'
@@ -158,7 +160,7 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
             }}
             onOther={() => setStatus({ kind: 'info', text: 'Filled on each slide, in its Animation tab.' })}
           />
-          <StudioTimeline deck={deck} def={def} preview={preview} values={values} ms={ms} onMs={setMs} part={st.part} onPart={pickPart} unfold={st.unfold} onUnfold={() => set({ unfold: true })} />
+          <StudioTimeline deck={deck} def={def} preview={preview} values={values} ms={ms} onMs={setMs} part={st.part} onPart={pickPart} unfold={st.unfold} onUnfold={() => set({ unfold: true })} onEdit={isBuiltIn(def) ? null : c.editModule} onStatus={(text) => setStatus({ kind: 'info', text })} />
         </main>
         <StudioDock c={c} st={st} values={values} sourceNumber={shown ? sourceNumber : null} onShowOthers={() => set({ unfold: true })} />
       </div>
@@ -187,15 +189,41 @@ function partLabel(c: AppCtx, st: StudioState): string {
 function ModuleBar({ c, st, play, length, useCount, sourceNumber }: { c: AppCtx; st: StudioState; play: Play; length: number; useCount: number; sourceNumber: number | null }): React.JSX.Element {
   const { deck, setStudio } = c
   const def = moduleDef(st.module, deck)!
-  const [menu, setMenu] = useState<{ x: number; y: number; kind: 'modules' | 'speed' } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; kind: 'modules' | 'speed' | 'more' } | null>(null)
   const builtIn = isBuiltIn(def)
   const copyLabel = st.viaUse && sourceNumber !== null ? `Make a copy for slide ${sourceNumber}` : 'Make a copy'
   const back = st.from.slide + 1
   const Icon0 = moduleIcon(def)
   const list = modulesList(deck)
   const items: MenuItem[] = [...list.own.map((m) => m.def), ...list.builtIn].map((m) => ({ label: m.name, onClick: () => c.showModule(m.id) }))
+  // Design note 9: as the window narrows, these go into More, in this order: the "Preview with" label, speed, Loop,
+  // To the start. Back to slide N and Play always show whole. Narrower still (the smallest page, 720 px), the chip
+  // keeps "Used 3×" (the rest in its tooltip), a long module name is cut, "Slide 1 objects" reads "Slide 1" and
+  // "Make a copy" reads "Copy" (its full name stays its accessible name).
+  const bar = useRef<HTMLElement>(null)
+  const [fold, setFold] = useState(0)
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const el = bar.current
+    if (!el) return
+    const ro = new ResizeObserver(() => {
+      setWidth(el.clientWidth)
+      setFold(0)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  useLayoutEffect(() => {
+    const el = bar.current
+    if (el && fold < 8 && el.scrollWidth > el.clientWidth + 1) setFold(fold + 1)
+  }, [fold, width, def.name, sourceNumber, useCount])
+  const more: MenuItem[] = [
+    ...(fold >= 4 ? [{ label: 'To the start', disabled: length === 0, onClick: () => play.setMs(0) }] : []),
+    ...(fold >= 3 ? [{ label: `Loop${play.loop ? '  ✓' : ''}`, onClick: () => play.setLoop(!play.loop) }] : []),
+    ...(fold >= 2 ? [{ label: `Speed ${play.speed}×`, submenu: SPEEDS.map((sp) => ({ label: `${sp}×${sp === play.speed ? '  ✓' : ''}`, onClick: () => play.setSpeed(sp) })) }] : [])
+  ]
   return (
-    <header className="toolbar studio-modulebar" aria-label="Module">
+    <header ref={bar} className="toolbar studio-modulebar" aria-label="Module">
       <button
         type="button"
         className="studio-picker"
@@ -209,33 +237,36 @@ function ModuleBar({ c, st, play, length, useCount, sourceNumber }: { c: AppCtx;
         <span className="studio-swatch" aria-hidden="true">
           <Icon0 size={11} />
         </span>
-        <span className="studio-picker-name">{def.name}</span>
+        <span className="studio-picker-name" style={fold >= 6 ? { maxWidth: 90 } : undefined} title={def.name}>{def.name}</span>
         <ChevronDown size={14} aria-hidden="true" />
       </button>
       <span className={'studio-used' + (builtIn ? ' read-only' : '')} role="note">
-        <span>{builtIn ? 'Built in, read only ·' : `${usedWords(useCount)} ·`}</span>
-        <button type="button" className="studio-link" onClick={c.copyModule} title={builtIn ? 'A copy of your own can be changed. The built-in module stays as it is.' : 'A separate module, which changes on its own.'}>
-          {copyLabel}
+        <span title={fold >= 5 && !builtIn ? usedWords(useCount) : undefined}>{builtIn ? (fold >= 5 ? 'Built in ·' : 'Built in, read only ·') : `${fold >= 5 ? usedWords(useCount).replace(' · changes apply to all', '') : usedWords(useCount)} ·`}</span>
+        <button type="button" className="studio-link" aria-label={copyLabel} onClick={c.copyModule} title={builtIn ? 'A copy of your own can be changed. The built-in module stays as it is.' : 'A separate module, which changes on its own.'}>
+          {fold >= 8 ? 'Copy' : copyLabel}
         </button>
       </span>
       <span className="sep" />
-      <span className="studio-muted studio-small">Preview with</span>
+      {fold < 1 && <span className="studio-muted studio-small">Preview with</span>}
       <div className="studio-seg" role="radiogroup" aria-label="Preview with">
         <button type="button" role="radio" aria-checked={!st.standIns && st.source !== null} disabled={st.source === null} title={st.source === null ? 'No slide uses this module yet' : undefined} onClick={() => setStudio((s) => (s ? { ...s, standIns: false } : s))}>
-          {st.source !== null && sourceNumber !== null ? `Slide ${sourceNumber} objects` : 'Slide objects'}
+          {st.source !== null && sourceNumber !== null ? `Slide ${sourceNumber}${fold >= 7 ? '' : ' objects'}` : fold >= 7 ? 'Slide' : 'Slide objects'}
         </button>
         <button type="button" role="radio" aria-checked={st.standIns || st.source === null} onClick={() => setStudio((s) => (s ? { ...s, standIns: true } : s))}>
           Stand-ins
         </button>
       </div>
       <span className="spacer" />
-      <Button icon={<Icon of={SkipBack} size={16} />} tooltip="To the start" aria-label="To the start" className="icon-only" onClick={() => play.setMs(0)} disabled={length === 0} />
+      {fold < 4 && <Button icon={<Icon of={SkipBack} size={16} />} tooltip="To the start" aria-label="To the start" className="icon-only" onClick={() => play.setMs(0)} disabled={length === 0} />}
       <Button icon={<Icon of={play.playing ? Pause : Play} size={16} />} tooltip={play.playing ? 'Pause' : 'Play'} shortcut="Space" onClick={() => play.setPlaying(!play.playing)} disabled={length === 0}>
         {play.playing ? 'Pause' : 'Play'}
       </Button>
-      <Button icon={<Icon of={Repeat} size={16} />} selected={play.loop} tooltip="Play again from the start each time it ends" onClick={() => play.setLoop(!play.loop)}>
-        Loop
-      </Button>
+      {fold < 3 && (
+        <Button icon={<Icon of={Repeat} size={16} />} selected={play.loop} tooltip="Play again from the start each time it ends" onClick={() => play.setLoop(!play.loop)}>
+          Loop
+        </Button>
+      )}
+      {fold < 2 && (
       <Button
         aria-haspopup="menu"
         aria-label={`Speed ${play.speed}×`}
@@ -246,6 +277,20 @@ function ModuleBar({ c, st, play, length, useCount, sourceNumber }: { c: AppCtx;
       >
         {play.speed}× <ChevronDown size={14} aria-hidden="true" />
       </Button>
+      )}
+      {more.length > 0 && (
+        <Button
+          icon={<Icon of={Ellipsis} size={16} />}
+          aria-haspopup="menu"
+          aria-label="More playing controls"
+          tooltip="More"
+          className="icon-only"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            setMenu({ x: r.left, y: r.bottom + 4, kind: 'more' })
+          }}
+        />
+      )}
       <span className="sep" />
       <Button icon={<Icon of={ArrowLeft} size={16} />} onClick={c.leaveStudio}>
         Back to slide {back}
@@ -254,7 +299,7 @@ function ModuleBar({ c, st, play, length, useCount, sourceNumber }: { c: AppCtx;
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          items={menu.kind === 'modules' ? items : SPEEDS.map((s) => ({ label: `${s}×${s === play.speed ? '  ✓' : ''}`, onClick: () => play.setSpeed(s) }))}
+          items={menu.kind === 'modules' ? items : menu.kind === 'more' ? more : SPEEDS.map((s) => ({ label: `${s}×${s === play.speed ? '  ✓' : ''}`, onClick: () => play.setSpeed(s) }))}
           onClose={() => setMenu(null)}
         />
       )}
@@ -287,6 +332,16 @@ function ModuleList({ c, st }: { c: AppCtx; st: StudioState }): React.JSX.Elemen
         </button>
       </li>
     )
+  }
+  // Spec A4c 4: a curve clicked while an effect of one's own module is selected becomes that effect's curve.
+  const shownDef = moduleDef(st.module, deck)
+  const part = st.part !== null && shownDef && !isBuiltIn(shownDef) ? (shownDef as ModuleDef).parts[st.part] : undefined
+  const canCurve = part !== undefined
+  const curveTip = canCurve ? 'Use this curve for the selected effect' : 'Select an effect of a module of your own, then pick its curve here'
+  const curveOn = (id: string): boolean | undefined => (part ? (part.ease ?? clipDef(part.clip, deck)?.ease) === id : undefined)
+  const setCurve = (id: string): void => {
+    if (!part || st.part === null) return
+    c.editModule(setPart(shownDef as ModuleDef, st.part, { ease: id }), `Change curve of ${clipDef(part.clip, deck)?.name ?? 'the effect'}`)
   }
   const own = list.own.filter((m) => fits(m.def.name, moduleLine(m.def)))
   const builtIn = list.builtIn.filter((m) => fits(m.name, moduleLine(m)))
@@ -328,11 +383,13 @@ function ModuleList({ c, st }: { c: AppCtx; st: StudioState }): React.JSX.Elemen
           <h3 className="studio-group">Built in</h3>
           <ul className="studio-curves" aria-label="Built-in curves">
             {(Object.keys(EASES) as EaseId[]).map((id) => (
-              <li key={id} className="studio-curve">
-                <svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true">
-                  <path d={CURVE_PATHS[id]} />
-                </svg>
-                {EASES[id].name}
+              <li key={id}>
+                <button type="button" className="studio-curve" aria-pressed={curveOn(id)} disabled={!canCurve} title={curveTip} onClick={() => setCurve(id)}>
+                  <svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true">
+                    <path d={CURVE_PATHS[id]} />
+                  </svg>
+                  {EASES[id].name}
+                </button>
               </li>
             ))}
           </ul>
@@ -340,9 +397,11 @@ function ModuleList({ c, st }: { c: AppCtx; st: StudioState }): React.JSX.Elemen
           {deck.eases.length > 0 ? (
             <ul className="studio-curves" aria-label="Curves of this presentation">
               {deck.eases.map((e) => (
-                <li key={e.id} className="studio-curve">
-                  <Icon of={Waypoints} size={14} />
-                  {e.name}
+                <li key={e.id}>
+                  <button type="button" className="studio-curve" aria-pressed={curveOn(e.id)} disabled={!canCurve} title={curveTip} onClick={() => setCurve(e.id)}>
+                    <Icon of={Waypoints} size={14} />
+                    {e.name}
+                  </button>
                 </li>
               ))}
             </ul>
@@ -427,9 +486,9 @@ function StudioDock({ c, st, values, sourceNumber, onShowOthers }: { c: AppCtx; 
             onBack={backToCurrent}
           />
         ) : st.rail === 'effect' && st.part !== null ? (
-          <EffectPanel deck={deck} def={def} part={st.part} values={values} onShowOthers={onShowOthers} />
+          <EffectPanel deck={deck} def={def} part={st.part} values={values} onShowOthers={onShowOthers} onEdit={isBuiltIn(def) ? null : c.editModule} />
         ) : (
-          <ModulePanel deck={deck} def={def} values={values} slideNumber={sourceNumber} />
+          <ModulePanel deck={deck} def={def} values={values} slideNumber={sourceNumber} onEdit={isBuiltIn(def) ? null : c.editModule} part={st.part} />
         )}
       </Dock>
     </>

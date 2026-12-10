@@ -197,7 +197,27 @@ function unlinked(slide: Slide, useId: string): Slide {
   }
 }
 const sameIds = (a: string[], b: string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i])
-const sameStart = (a: ModuleDef['start'], b: ModuleDef['start']): boolean => JSON.stringify(a) === JSON.stringify(b)
+/**
+ * Starts that put the items in the same place (A4c answer 2): the same kind, and for a clicked one the same slot.
+ * Toggle or replay, and how an open one repeats, may change while the module is used: its triggers follow.
+ */
+const sameStart = (a: ModuleDef['start'], b: ModuleDef['start']): boolean => a.kind === b.kind && (a.kind !== 'clicked' || (b.kind === 'clicked' && a.slot === b.slot))
+/** Every trigger that holds a use of `moduleId` gets the start's toggle/replay or repeats. */
+function withStartOnTriggers(deck: Deck, moduleId: string, start: ModuleDef['start']): Deck {
+  if (start.kind === 'step') return deck
+  const slides = deck.slides.map((s) => {
+    const ids = new Set(usesOf(s).filter((u) => u.module === moduleId && 'trigger' in u.at).map((u) => (u.at as { trigger: string }).trigger))
+    if (ids.size === 0 || !s.triggers) return s
+    const triggers = s.triggers.map((t) => {
+      if (!ids.has(t.id)) return t
+      if (start.kind === 'clicked' && 'mode' in t && t.mode !== start.mode) return { ...t, mode: start.mode }
+      if (start.kind === 'open' && 'loop' in t && t.loop !== start.loop) return { ...t, loop: start.loop }
+      return t
+    })
+    return triggers.every((t, i) => t === s.triggers![i]) ? s : { ...s, triggers }
+  })
+  return slides.every((s, i) => s === deck.slides[i]) ? deck : { ...deck, slides }
+}
 const timesWords = (n: number): string => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`)
 const loopWords = (l: boolean | number): string => (l === true ? 'forever' : l === false ? 'not at all' : `${l} times`)
 function slideWords(deck: Deck, uses: { slideId: string }[]): string {
@@ -1048,7 +1068,8 @@ export const commands = {
       const def = checkedDef(deck, merged, old.id)
       const uses = usesOfModule(deck, old.id)
       if (uses.length > 0 && !sameStart(old.start, def.start)) fail(`"${old.name}" is used ${timesWords(uses.length)}, so how it starts cannot change. Make a new module instead (modules.copyDef).`)
-      return { deck: { ...deck, moduleDefs: (deck.moduleDefs ?? []).map((m) => (m.id === old.id ? def : m)) }, result: { slideIds: [...new Set(uses.map((u) => u.slideId))] } }
+      const next = withStartOnTriggers({ ...deck, moduleDefs: (deck.moduleDefs ?? []).map((m) => (m.id === old.id ? def : m)) }, old.id, def.start)
+      return { deck: next, result: { slideIds: [...new Set(uses.map((u) => u.slideId))] } }
     }
   }),
 

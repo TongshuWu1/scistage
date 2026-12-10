@@ -308,12 +308,15 @@ export function settleUses(slide: Slide, lib: ModuleLib): Slide {
   for (const use of usesOf(slide)) {
     const def = moduleDef(use.module, lib)
     if (!def || clickOfUse(slide, use) === null) continue
-    const slots = Object.fromEntries(Object.entries(use.slots).map(([name, ids]) => [name, ids.filter((id) => targets.has(id))]))
+    // A slot or knob the module no longer has leaves the use (A4c answer 3: removing a slot in the Studio).
+    const slots = Object.fromEntries(Object.entries(use.slots).filter(([name]) => def.slots.some((s) => s.name === name)).map(([name, ids]) => [name, ids.filter((id) => targets.has(id))]))
+    const knobs = Object.keys(use.knobs).every((k) => def.knobs.some((x) => x.name === k)) ? use.knobs : Object.fromEntries(Object.entries(use.knobs).filter(([k]) => def.knobs.some((x) => x.name === k)))
     // A required slot whose last object is gone ends the use (M3). One the use never filled (the module gained it
     // after the use was made) does not: the use keeps working without it (M4).
     if (def.slots.some((s) => !s.optional && (use.slots[s.name]?.length ?? 0) > 0 && (slots[s.name]?.length ?? 0) === 0)) continue
     const except = use.except?.filter((id) => targets.has(id))
     let next = same(slots, use.slots) ? use : { ...use, slots }
+    if (knobs !== use.knobs) next = { ...next, knobs }
     if (use.except && !same(except, use.except)) {
       const { except: _old, ...rest } = next
       next = except && except.length > 0 ? { ...rest, except } : rest

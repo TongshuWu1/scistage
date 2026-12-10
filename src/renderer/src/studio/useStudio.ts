@@ -4,6 +4,8 @@ import type { AppState } from '../app/useAppState'
 import type { useDocument } from '../app/useDocument'
 import { STUDIO_IN_EDITOR } from '../features'
 import { moduleToOpen, sourceFor, type Source, type StudioState } from './model'
+import { changedWords, newlyUnused, type Edit } from './edit'
+import type { ModuleDef } from '@core/schema'
 
 type Ctx = AppState & ReturnType<typeof useDocument> & { commitText: () => void }
 
@@ -75,6 +77,8 @@ export function useStudio(c: Ctx) {
   const showModule = (module: string): void => {
     if (!studio) return
     lastModule.current = module
+    // One-off lines belong to the module they were about (design note 6), as they go with the slide in Edit.
+    setStatus(null)
     setStudio(stateFor(module, sourceFor(deck, module, studio.from.slide), false, studio.from))
   }
 
@@ -100,6 +104,30 @@ export function useStudio(c: Ctx) {
     }
   }
 
+  /**
+   * An edit of the open module (spec A4c part 2, 9): one updateDef, one undo step per gesture (`key`), and every use
+   * written again. The status line names what changed (T1) and a knob nothing reads any more (T6).
+   */
+  const editModule = (e: Edit, label: string, key: string | null = null): boolean => {
+    const def = studio ? (deck.moduleDefs ?? []).find((m) => m.id === studio.module) : undefined
+    if (!def) return false
+    if ('error' in e) {
+      setStatus({ kind: 'error', text: e.error })
+      return false
+    }
+    const r = execute('modules.updateDef', { id: def.id, patch: e.patch }, { label, key, stored: true })
+    if (!r.ok) return false
+    const after = (r.deck.moduleDefs ?? []).find((m) => m.id === def.id) as ModuleDef | undefined
+    const lines: string[] = []
+    if (['parts', 'slots', 'knobs', 'start'].some((k) => k in e.patch)) {
+      const w = changedWords(deck, r.deck, def.id)
+      if (w) lines.push(w)
+    }
+    for (const k of after ? newlyUnused(def, after) : []) lines.push(`${k} is no longer used. It is hidden on slides.`)
+    if (lines.length > 0) setStatus({ kind: 'info', text: lines.join(' ') })
+    return true
+  }
+
   c.studioOnUse.current = (slideId, useId) => openStudio({ use: { slideId, useId } })
-  return { openStudio, leaveStudio, showModule, copyModule }
+  return { openStudio, leaveStudio, showModule, copyModule, editModule }
 }

@@ -201,6 +201,26 @@ export function partName(def: AnyModule, i: number, lib: Pick<Deck, 'clips' | 'e
   return clipDef(p.clip, lib)?.name ?? p.clip
 }
 
+/**
+ * What a bar says (design note 5): the clip's name, or for a change what it sets: "Opacity to its own", "Opacity to"
+ * with the Dim pill, "Opacity to 50%".
+ */
+export function barWords(def: AnyModule, i: number, lib: Pick<Deck, 'clips' | 'eases'>): { text: string; pill: string | null } {
+  const p = def.parts[i]
+  const entries = Object.entries(p?.set ?? {})
+  if (!p || entries.length !== 1 || clipDef(p.clip, lib)?.kind !== 'change') return { text: partName(def, i, lib), pill: null }
+  const [path, v] = entries[0]!
+  const what = path === 'props.opacity' ? 'Opacity' : path.replace(/^props\./, '').replace(/^./, (x) => x.toUpperCase())
+  const knob = (x: unknown): string | null => (typeof x === 'object' && x !== null && '$knob' in x ? (def.knobs.find((k) => k.name === (x as { $knob: string }).$knob)?.label ?? (x as { $knob: string }).$knob) : null)
+  const k = knob(v)
+  if (k) return { text: `${what} to`, pill: k }
+  if (typeof v === 'object' && v !== null && '$stored' in v) {
+    const pct = knob((v as { percent?: unknown }).percent)
+    return pct ? { text: `${what} to`, pill: pct } : { text: `${what} to its own`, pill: null }
+  }
+  return { text: `${what} to ${path === 'props.opacity' && typeof v === 'number' ? `${Math.round(v * 100)}%` : String(v)}`, pill: null }
+}
+
 /** The knobs a part reads (its length, its clip's params), by label, for the pills on its bar (spec A4c, W1). */
 export function partKnobs(def: AnyModule, i: number): string[] {
   const p = def.parts[i]
