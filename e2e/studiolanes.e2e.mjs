@@ -16,6 +16,24 @@ const until = async (fn, ms = 5000) => {
   }
 }
 const t = checker('studio lanes')
+
+// PR 6 (design items 1-5): sizes and lines, measured.
+const rect = (sel) => win.evaluate((q) => { const r = document.querySelector(q)?.getBoundingClientRect(); return r ? { l: r.left, r: r.right, t: r.top, h: r.height, w: r.width } : null }, sel)
+/** Where the words of an element start and end on screen. */
+const words = (sel) => win.evaluate((q) => {
+  const el = document.querySelector(q)
+  if (!el) return null
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  const rs = []
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (!n.textContent.trim()) continue
+    const rg = document.createRange()
+    rg.selectNodeContents(n)
+    rs.push(...[...rg.getClientRects()].filter((x) => x.width > 0))
+  }
+  return rs.length ? { l: Math.min(...rs.map((x) => x.left)), r: Math.max(...rs.map((x) => x.right)) } : null
+}, sel)
+const near = (a, b) => Math.abs(a - b) <= 1
 const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
 const p = (text) => [{ type: 'p', runs: [{ text }] }]
 const box = (id, name, x) => ({ id, name, type: 'shape', layout: { x, y: 300, w: 300, h: 200 }, props: { shape: 'rect', fill: '#336699', content: p(name), color: '#ffffff' } })
@@ -85,6 +103,17 @@ t.equal('with four lanes for other choices they fold under one row, closed', [aw
 await fold.click()
 t.equal('the row opens in place, the other lanes dimmed', [await fold.getAttribute('aria-expanded'), await otherLanes()], ['true', ['Position X · Right', 'Position X · Far left', 'Position X · Far right', 'Position X · Middle']])
 await shot('lanes-fold-1600')
+{
+  const tag = await rect('.studio-keyrow[data-lane="opacity"] .tl-when')
+  t.ok('item 2: a lane tag can be pressed 24 px tall (its pill is drawn 16 px)', tag.h >= 24 && (await rect('.studio-keyrow[data-lane="opacity"] .tl-when > span')).h === 16, JSON.stringify(tag))
+  const foldWords = await words('.studio-fold-lanes .studio-fold-btn')
+  const name = await words('.studio-keyrow[data-lane="opacity"] .studio-tl-name > span')
+  t.ok('item 3: the "Other choices" words start where the lane names start', near(foldWords.l, name.l), JSON.stringify({ foldWords, name }))
+  const chevron = await rect('.studio-fold-lanes .studio-fold-btn > svg')
+  t.ok('item 3: its chevron sits in the gutter before them', chevron.r <= name.l, JSON.stringify({ chevron, name }))
+  const [rowBg, laneBg] = await win.evaluate(() => [getComputedStyle(document.querySelector('.studio-lane.studio-fold-lanes')).backgroundColor, getComputedStyle(document.querySelector('.studio-keyrow[data-lane="opacity"]')).backgroundColor])
+  t.ok('item 3: the row is a box of its own, not the lanes\' colour', rowBg !== laneBg, `${rowBg} ${laneBg}`)
+}
 await win.locator('.studio-keyrow[data-lane="opacity"] .tl-when').click()
 t.equal('the tag lists when the lane can play', await menuItems(), ['Always', 'Only when Dir is Left', 'Only when Dir is Right', 'Only when Dir is Far left', 'Only when Dir is Far right', 'Only when Dir is Middle'])
 await win.getByRole('menuitem', { name: 'Only when Dir is Left' }).click()
@@ -188,6 +217,21 @@ const starts = knobs.getByLabel('What the knob Height starts as')
 await starts.fill('60')
 await starts.press('Enter')
 t.ok('what it starts as', await savedUntil(() => clip('c-emphasis-hop').params[0].default === 60), JSON.stringify(clip('c-emphasis-hop').params))
+{
+  t.equal('item 1: the clip\'s Name field is 28 px tall', (await rect('.studio-clip-panel .studio-name > .prop-field')).h, 28)
+  const lengthRow = '.studio-clip-panel .prop-row:has([aria-label="Length"])'
+  const lenLabel = await rect(`${lengthRow} .prop-label`)
+  const lenField = await rect(`${lengthRow} .prop-field`)
+  const row = await rect(lengthRow)
+  const startsLabel = await words('.tl-knob[data-knob="amount"] .tl-kp-row:has(.tl-kp-label) .tl-kp-label')
+  const startsField = await rect('.tl-knob[data-knob="amount"] .tl-kp-row:has(.tl-kp-label) .prop-field')
+  const nameField = await rect('.tl-knob[data-knob="amount"] .tl-kp-row:first-child .prop-field')
+  const del = await rect('.tl-knob[data-knob="amount"] .tl-kp-icon')
+  const kind = await words('.tl-knob[data-knob="amount"] .tl-knob-type')
+  t.ok('item 4: a knob\'s words end where Length\'s label ends', near(startsLabel.r, lenLabel.r) && near(kind.r, lenLabel.r), JSON.stringify({ startsLabel, kind, lenLabel }))
+  t.ok('item 4: its fields end where the Length field ends', near(startsField.r, lenField.r) && near(nameField.r, lenField.r), JSON.stringify({ startsField, nameField, lenField }))
+  t.ok('item 4: its delete button is 24 px, in the column at the row\'s end', del.w === 24 && near(del.r, row.r), JSON.stringify({ del, row }))
+}
 await knobs.getByRole('button', { name: 'Choice knob' }).click()
 t.ok('"Choice knob": a knob with two choices, starting as the first', await savedUntil(() => JSON.stringify(clip('c-emphasis-hop').params.find((x) => x.type === 'choice')) === JSON.stringify({ name: 'choice', label: 'Choice', type: 'choice', default: 'a', choices: [{ value: 'a', label: 'First' }, { value: 'b', label: 'Second' }] })), JSON.stringify(clip('c-emphasis-hop').params))
 await knobs.getByRole('button', { name: 'Add a choice to Choice' }).click()
@@ -210,6 +254,11 @@ await back.click()
 t.ok('Back to Show: the module again, with Hop picked', await until(async () => !/Clip:/.test(await bar.innerText()) && (await win.locator('.studio-bar.sel').innerText()).includes('Hop')))
 t.equal('and Hop\'s keys open again', await keysButton.getAttribute('aria-pressed'), 'true')
 t.equal('and the playhead where it was held', await win.locator('.studio-ph-label').innerText(), heldAt)
+{
+  const chip = await rect('.studio-used')
+  const text = await words('.studio-used')
+  t.ok('item 5: the module bar\'s chip has the same room before and after its words', Math.abs((text.l - chip.l) - (chip.r - text.r)) <= 1.5, JSON.stringify({ chip, text }))
+}
 t.equal('nothing of the module changed', saved().moduleDefs[0].parts, show.parts)
 
 // PR 6: a block of Edit's timeline that a module makes opens that module, with its effect picked.
