@@ -125,6 +125,13 @@ await win.keyboard.press('Enter')
 t.ok('and opens them again', await until(async () => (await keyRows.count()) > 0))
 
 // ---- Make my own: this effect gets a copy, every use plays it ----
+// With a key selected, the same key (same lane, same moment) stays selected in the copy, Key shown, its fields on (F-128b).
+await keyRows.first().locator('.tl-key').first().click()
+const pickedKey = await keyRows.first().locator('.tl-key').first().evaluate((k) => `.tl-key[data-prop="${k.dataset.prop}"][data-t="${k.dataset.t}"]`)
+const selectedKey = () => win.locator(`.studio-keyrow:not(.dim) ${pickedKey}`).getAttribute('aria-pressed').catch(() => null)
+const keyFields = () => win.locator('.studio-key-panel').locator('select:not([disabled]), input:not([disabled])').count()
+const keyTab = win.getByRole('tab', { name: 'Key', exact: true })
+t.equal('a key of the built-in clip selected: Key shown, its fields off', [await selectedKey(), await keyTab.getAttribute('aria-selected'), await keyFields()], ['true', 'true', 0])
 await win.locator('[data-testid="clip-reach"]').getByRole('button', { name: 'Make my own' }).click()
 t.ok('Make my own points the effect at a copy of Wipe in', await savedUntil((d) => /^c-enter-/.test(def(d).parts[0].clip) && clips(d).length === 1 && clips(d)[0].from === 'wipe-in'))
 const own = def().parts[0].clip
@@ -132,10 +139,14 @@ t.ok('the slides that use the module play the copy', items(saved(), 1)[0].clip =
 t.equal('the other effects keep their clips', def().parts.slice(1).map((p) => p.clip).join(','), 'fade-in,fade-out')
 t.match('the status line says so', await statusText(), /^Wipe in now plays its own copy, Wipe in \(mine\)\. Its keys change only here\.$/)
 t.match('the line over the lanes: it plays only here', await reach(), /plays only here\./)
+t.ok('the same key is still selected in the copy, Key shown, its fields on', await until(async () => (await selectedKey()) === 'true' && (await keyTab.getAttribute('aria-selected')) === 'true' && (await keyFields()) > 0))
 await win.keyboard.press('Control+z')
 t.ok('one undo takes the copy away again', await savedUntil((d) => def(d).parts[0].clip === 'wipe-in' && clips(d).length === 0 && items(d, 1)[0].clip === 'wipe-in'))
+t.ok('after the undo the key is selected in the built-in again, its fields off', await until(async () => (await selectedKey()) === 'true' && (await keyTab.getAttribute('aria-selected')) === 'true' && (await keyFields()) === 0))
 await win.keyboard.press('Control+y')
 await savedUntil((d) => def(d).parts[0].clip === own)
+t.ok('Redo: the copy again, the key selected, its fields on', await until(async () => (await selectedKey()) === 'true' && (await keyFields()) > 0))
+await win.keyboard.press('Escape')
 
 // ---- a key: added, then made a knob of the module ----
 await barOf('Fade out').click()
@@ -171,6 +182,9 @@ await savedUntil((d) => def(d).knobs.length === 3)
 
 // ---- a clip that plays elsewhere: the reach, and a copy for this effect ----
 // With nothing picked, + Effect puts it on the first slot (the card that is clicked), which nothing animates yet.
+// A key is selected: the first Esc lets go of the key, the second of the effect (A4c PR 7).
+await win.keyboard.press('Escape')
+await win.waitForTimeout(100)
 await win.keyboard.press('Escape')
 await win.locator('.studio-tl-add', { hasText: 'Effect' }).click()
 await win.getByRole('menuitem', { name: 'Goes out' }).hover()
@@ -186,6 +200,9 @@ t.ok('Make a copy for this effect: only this effect plays the new copy', await s
 t.match('which plays only here', await reach(), /plays only here\./)
 
 // ---- names in plain words (items 4 and 5) ----
+// Esc lets go of the selected key, then of the effect (A4c PR 7).
+await win.keyboard.press('Escape')
+await win.waitForTimeout(100)
 await win.keyboard.press('Escape')
 const nameField = field('Name')
 await nameField.click()

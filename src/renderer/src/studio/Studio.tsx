@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ChevronDown, Ellipsis, Pause, Play, Plus, Repeat, Search, SkipBack, Waypoints, Shapes } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Diamond, Ellipsis, Pause, Play, Plus, Repeat, Search, SkipBack, Waypoints, Shapes } from 'lucide-react'
 import { clipDef, EASES, type ClipTrack, type EaseId } from '@core/clips'
 import type { ClipUse, ModuleDef, Slide } from '@core/schema'
 import { makeKnob, setPart } from './edit'
@@ -11,6 +11,8 @@ import { changeLanes, findObject, itemLength, objectAt } from '@core/motion'
 import { clipMoment, lanesOf as clipLanes, recordedValue, timesOf, whenForNewLane } from '@core/timeline'
 import type { Box } from '../components/Stage'
 import { Dock } from '../properties/Dock'
+import { KeyPanel } from '../components/KeyPanel'
+import { sameLane, type KeyAt } from '../components/KeyLane'
 import { CURVE_PATHS, type MyCurves } from '../properties/widgets'
 import { VersionsPanel } from '../components/Versions'
 import { Button, ContextMenu, Icon, Tooltip, type MenuItem } from '../ui'
@@ -128,7 +130,35 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
     setSpeed
   }
 
-  // ---- keys of the Studio: Space plays, Esc lets go of the part (and never leaves the Studio)
+  // ---- the selected key (A4c PR 7): its panel is in the dock, as Key under Selected. Another module, clip or effect,
+  // or the keys shut, and no key is selected.
+  const [keySel, setKeySelState] = useState<KeyAt | null>(null)
+  // A clip view opened from an animation is scoped by that animation, not by the clip it plays: Make my own and its
+  // undo swap the clip, and the same key (same lane, same moment) stays selected (audit F-128b).
+  const keyScope = `${st.module}:${st.clip ? (st.clip.item ? `${st.clip.item.slideId}/${st.clip.item.itemId}` : st.clip.id) : ''}:${st.part}:${openPart}`
+  const lastKeyScope = useRef(keyScope)
+  if (lastKeyScope.current !== keyScope) {
+    lastKeyScope.current = keyScope
+    if (keySel) setKeySelState(null)
+  }
+  /** A key picked shows Key in the dock (when it shows Properties); no key, and Key gives way to Effect. */
+  const pickKey = (k: KeyAt | null): void => {
+    setKeySelState(k)
+    setStudio((s) => (s ? { ...s, rail: k ? 'key' : s.rail === 'key' ? 'effect' : s.rail } : s))
+  }
+  // Enter on a focused key: the dock opens on Key and its first field takes the keyboard.
+  const toKeyPanel = useRef(false)
+  useEffect(() => {
+    if (!toKeyPanel.current) return
+    const panel = document.querySelector<HTMLElement>('.studio-key-panel')
+    if (!panel) return
+    toKeyPanel.current = false
+    const first = panel.querySelector<HTMLElement>('select:not(:disabled), input:not(:disabled), button:not(:disabled)')
+    ;(first ?? panel).focus({ preventScroll: true })
+  })
+  const keyLive = useRef<{ on: boolean; clear: () => void }>({ on: false, clear: () => undefined })
+
+  // ---- keys of the Studio: Space plays, Esc lets go of the key, then the part (and never leaves the Studio)
   const live = useRef({ play, st, setStudio, setStatus })
   live.current = { play, st, setStudio, setStatus }
   useEffect(() => {
@@ -142,7 +172,8 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
       } else if (e.key === 'Escape') {
         if (isTextField(document.activeElement)) return
         e.preventDefault()
-        if (s.clip) live.current.setStatus({ kind: 'info', text: `Back to slide ${s.from.slide + 1} leaves the Studio. A module in the list shows that module.` })
+        if (keyLive.current.on) keyLive.current.clear()
+        else if (s.clip) live.current.setStatus({ kind: 'info', text: `Back to slide ${s.from.slide + 1} leaves the Studio. A module in the list shows that module.` })
         else if (s.part !== null) live.current.setStudio((x) => (x ? { ...x, part: null, rail: 'module' } : x))
         else live.current.setStatus({ kind: 'info', text: `Esc clears the selection. Back to slide ${s.from.slide + 1} leaves the Studio.` })
       }
@@ -166,6 +197,37 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
   const clipHandlers = cv ? clipViewClip(c, st) : isBuiltIn(def) ? null : partClip(c, def as ModuleDef, itemOf, (p) => ({ keys: openPart === p, ms: msRef.current }))
   // The timeline reports its open part after it draws: right after another module or the clip view is shown, the
   // reported part can belong to the one before, so it counts only while it is the picked part of this module.
+  // The selected key, when it is still there (an undo can take it away: then the dock shows Effect).
+  const keyAt = (() => {
+    if (!keySel || !clipHandlers || openPart === null || openPart !== st.part) return null
+    const item = partItem(def, openPart, preview, values)
+    const cdef = clipDef(item.clip, deck)
+    const track = cdef && cdef.tracks !== 'auto' ? cdef.tracks.find((t) => sameLane(t, keySel)) : undefined
+    const index = track ? track.keys.findIndex((k) => k.t === keySel.t) : -1
+    return cdef && track && index >= 0 ? { part: openPart, item, cdef, track, index } : null
+  })()
+  keyLive.current = { on: keyAt !== null, clear: () => pickKey(null) }
+  const keyPanel = keyAt && clipHandlers ? (() => {
+    const reach = keyAt.cdef.custom ? null : clipHandlers.reach(keyAt.part)
+    return (
+      <KeyPanel
+        item={keyAt.item}
+        def={keyAt.cdef}
+        track={keyAt.track}
+        index={keyAt.index}
+        lib={deck}
+        disabled={!keyAt.cdef.custom}
+        curves={clipHandlers.curves}
+        makeKnob
+        docked
+        {...(reach ? { note: { text: reach.text, action: reach.action, onAction: () => clipHandlers.onOwn(keyAt.part) } } : {})}
+        onEdit={(edits, label) => clipHandlers.onEdit(keyAt.part, edits, label)}
+      />
+    )
+  })() : null
+  // What the dock shows always has its rail entry lit: Key without a key is Effect, Effect without an effect is Module.
+  const railWant = st.rail === 'key' && !keyPanel ? 'effect' : st.rail
+  const rail = railWant === 'effect' && st.part === null && !st.clip ? 'module' : railWant
   const rec = clipHandlers && openPart !== null && openPart === st.part && def.parts[openPart] && !playing ? recording(c, def, openPart, preview, values, ms, clipHandlers, sourceNumber) : null
   const caption = (shown || viewFrom) && sourceNumber !== null ? `Slide ${sourceNumber} · ${def.name}${target?.name ? ` on “${target.name}”` : ''}` : cv ? 'Stand-in: one box for the object' : 'Stand-ins: one labelled box per slot'
 
@@ -211,9 +273,18 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
             clip={clipHandlers}
             keysFirst={cv !== null || backTo.current?.keys === true}
             onOpenPart={setOpenPart}
+            keySel={keySel}
+            onKeySel={pickKey}
+            onKeyEnter={() => {
+              c.setDockOpen(true)
+              c.setDockTab('properties')
+              c.setDockDot(false)
+              toKeyPanel.current = true
+              setStudio((s) => (s ? { ...s, rail: 'key' } : s))
+            }}
           />
         </main>
-        <StudioDock c={c} st={st} values={values} sourceNumber={shown ? sourceNumber : null} onShowOthers={() => set({ unfold: true })} />
+        <StudioDock c={c} st={st} rail={rail} keyPanel={keyPanel} values={values} sourceNumber={shown ? sourceNumber : null} onShowOthers={() => set({ unfold: true })} />
       </div>
       <footer className="status">
         <span>{cv ? (clipDef(st.clip!.id, deck)?.tracks === 'auto' ? clipViewName(c, st).title : `Clip ${def.name}`) : st.part !== null && def.parts[st.part] ? `${partLabel(c, st)}` : `Module ${def.name}${usedOn.length > 0 ? ` · used on ${usedOn.length === 1 ? 'slide' : 'slides'} ${usedOn.join(', ')}` : ''}`}</span>
@@ -733,17 +804,17 @@ function ModuleList({ c, st }: { c: AppCtx; st: StudioState }): React.JSX.Elemen
 }
 
 /** The dock (spec A4c, 1): the rail says Selected: Effect and This module: Module; Versions stays as in Edit. */
-function StudioDock({ c, st, values, sourceNumber, onShowOthers }: { c: AppCtx; st: StudioState; values: Record<string, unknown>; sourceNumber: number | null; onShowOthers: () => void }): React.JSX.Element {
+function StudioDock({ c, st, rail: shownRail, keyPanel, values, sourceNumber, onShowOthers }: { c: AppCtx; st: StudioState; rail: StudioState['rail']; keyPanel: React.ReactNode; values: Record<string, unknown>; sourceNumber: number | null; onShowOthers: () => void }): React.JSX.Element {
   const { deck, dockOpen, dockTab, dockWidth, setDockOpen, setDockTab, setDockWidth, setDockDot, setStudio, saveState, latest, preview, pres, previewVersion, restoreVersion, saveVersionAsNew, backToCurrent } = c
   const def = moduleDef(st.module, deck)!
   const showing = dockOpen && dockTab === 'properties'
-  const rail = (which: 'effect' | 'module', label: string, name: string, icon: React.ReactNode, off: boolean): React.JSX.Element => (
-    <Tooltip text={off ? 'Select an effect on the timeline' : label} side="left">
+  const rail = (which: StudioState['rail'], label: string, name: string, icon: React.ReactNode, off: boolean): React.JSX.Element => (
+    <Tooltip text={off ? (which === 'key' ? 'Select a key in the timeline' : 'Select an effect on the timeline') : label} side="left">
       <button
         type="button"
         role="tab"
         aria-label={label}
-        aria-selected={showing && st.rail === which}
+        aria-selected={showing && shownRail === which}
         disabled={off}
         onClick={() => {
           setDockOpen(true)
@@ -769,6 +840,7 @@ function StudioDock({ c, st, values, sourceNumber, onShowOthers }: { c: AppCtx; 
                 Selected
               </div>
               {rail('effect', 'Clip', 'Clip', <Icon of={Waypoints} size={18} />, false)}
+              {rail('key', 'Key', 'Key', <Icon of={Diamond} size={18} />, !keyPanel)}
             </div>
           ) : (
             <>
@@ -777,6 +849,7 @@ function StudioDock({ c, st, values, sourceNumber, onShowOthers }: { c: AppCtx; 
                   Selected
                 </div>
                 {rail('effect', 'Effect', 'Effect', <Icon of={Waypoints} size={18} />, st.part === null)}
+                {rail('key', 'Key', 'Key', <Icon of={Diamond} size={18} />, !keyPanel)}
               </div>
               <div className="props-rail-group" role="group" aria-label="This module">
                 <div className="props-rail-title" aria-hidden="true">
@@ -807,6 +880,33 @@ function StudioDock({ c, st, values, sourceNumber, onShowOthers }: { c: AppCtx; 
             onSaveAsNew={saveVersionAsNew}
             onBack={backToCurrent}
           />
+        ) : shownRail === 'key' && keyPanel ? (
+          <div
+            className="studio-panel studio-key-panel"
+            tabIndex={-1}
+            onKeyDownCapture={(e) => {
+              // Esc in the key's panel (A4c PR 7): the field does what it does with Esc first, then the keyboard goes
+              // back to the key, which stays selected. When something is open in the panel (the curve editor, a
+              // curve's new name), Esc only closes it and the keyboard stays in the panel, on "Edit curve..."
+              // (design on PR 128). A select's own list closes in the browser and sends no key to the page.
+              if (e.key !== 'Escape') return
+              const panel = e.currentTarget
+              const edit = (): HTMLElement | null => panel.querySelector<HTMLElement>('.prop-curve-edit')
+              const inside = e.target instanceof Element && e.target.closest('.curve-editor, .curve-actions') !== null
+              if (inside) return void setTimeout(() => edit()?.focus({ preventScroll: true }), 0)
+              const open = panel.querySelector<HTMLElement>('.prop-curve-edit[aria-expanded="true"]')
+              if (open) {
+                e.preventDefault()
+                e.stopPropagation()
+                open.click()
+                return void setTimeout(() => edit()?.focus({ preventScroll: true }), 0)
+              }
+              const back = (): void => document.querySelector<HTMLElement>('.studio-timeline .tl-key[aria-pressed="true"]')?.focus({ preventScroll: true })
+              setTimeout(() => setTimeout(back, 0), 0)
+            }}
+          >
+            {keyPanel}
+          </div>
         ) : st.clip ? (
           <ClipPanel
             deck={deck}
@@ -823,7 +923,7 @@ function StudioDock({ c, st, values, sourceNumber, onShowOthers }: { c: AppCtx; 
               return r.ok
             }}
           />
-        ) : st.rail === 'effect' && st.part !== null ? (
+        ) : shownRail !== 'module' && st.part !== null ? (
           <EffectPanel deck={deck} def={def} part={st.part} values={values} onShowOthers={onShowOthers} onEdit={isBuiltIn(def) ? null : c.editModule} />
         ) : (
           <ModulePanel deck={deck} def={def} values={values} slideNumber={sourceNumber} onEdit={isBuiltIn(def) ? null : c.editModule} part={st.part} />

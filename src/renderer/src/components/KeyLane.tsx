@@ -1,4 +1,4 @@
-import { useState, type MutableRefObject } from 'react'
+import { useEffect, useState, type MutableRefObject } from 'react'
 import type { ClipDef, ClipTrack, TrackProp, Value } from '@core/clips'
 import { isLockedKey } from '@core/clipEdit'
 import { keyRoom, LANE_NAMES, valueBetween, valueWords } from '@core/timeline'
@@ -34,11 +34,27 @@ export function KeyLane(props: {
   copied: MutableRefObject<CopiedKey>
   /** Where a pasted key goes: the playhead's moment inside the clip, or null (then halfway to the next key). */
   pasteAt: number | null
+  /** Enter on a focused key: the Studio takes the keyboard to its panel in the dock (A4c PR 7). */
+  onEnter?: () => void
 }): React.JSX.Element {
   const { def, track, span, disabled, sel, copied } = props
   const [keyDrag, setKeyDrag] = useState<(KeyAt & { x: number; span: number; to: number; moved: boolean }) | null>(null)
   const lane: KeyAt = { prop: track.prop, ...(track.when ? { when: track.when } : {}), t: 0 }
   const edit = props.onEdit
+  // Esc while a key is dragged cancels the drag only (A4c PR 7, N-127b): the key goes back, nothing is written, and
+  // nothing else hears the Esc (the Studio would deselect the effect).
+  const dragging = keyDrag !== null
+  useEffect(() => {
+    if (!dragging) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      setKeyDrag(null)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [dragging])
   const moveKey = (index: number, to: number): void => {
     const k = track.keys[index]!
     const room = keyRoom(track, index)
@@ -124,6 +140,12 @@ export function KeyLane(props: {
                   if (disabled || end) return
                   edit([{ op: 'remove', prop: track.prop, t: k.t, ...(track.when ? { when: track.when } : {}) }], 'Delete key')
                   props.onSelect(null)
+                } else if (e.key === 'Enter' && props.onEnter) {
+                  // A key reached by Tab is not selected yet: Enter selects it too (audit F-128a).
+                  e.preventDefault()
+                  e.stopPropagation()
+                  if (!on) props.onSelect({ ...lane, t: k.t })
+                  props.onEnter()
                 } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
                   e.preventDefault()
                   e.stopPropagation()

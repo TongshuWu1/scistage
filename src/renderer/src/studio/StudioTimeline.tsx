@@ -9,8 +9,7 @@ import { addPart, removePart, setPart } from './edit'
 import type { OnEdit } from './StudioPanels'
 import { allLanes, choiceLanesToAdd, clipMoment, firstKeyOf, inSeconds, LANE_NAMES, lanesToAdd, tickLabel, tickStep, timesOf, whenLabel, whenOptions } from '@core/timeline'
 import { barWords, emptyLaneWords, foldedLine, lanesOf, partItem, partKnobs, partName, partSpan, slotColour, timelineWords, type Preview } from './model'
-import { KeyLane, sameLane, type CopiedKey, type KeyAt } from '../components/KeyLane'
-import { KeyPanel } from '../components/KeyPanel'
+import { KeyLane, type CopiedKey, type KeyAt } from '../components/KeyLane'
 import type { ClipEdit } from '../components/Timeline'
 import type { MyCurves } from '../properties/widgets'
 import type { ClipUse } from '@core/schema'
@@ -63,6 +62,11 @@ export function StudioTimeline(props: {
   keysFirst?: boolean
   /** The part whose keys are open, or null: the Studio records into its clip (A4c PR 4). */
   onOpenPart?: (part: number | null) => void
+  /** The selected key (A4c PR 7: the Studio keeps it, and shows its panel in the dock). */
+  keySel: KeyAt | null
+  onKeySel: (k: KeyAt | null) => void
+  /** Enter on a focused key: its panel in the dock takes the keyboard. */
+  onKeyEnter: () => void
 }): React.JSX.Element {
   const own = props.onEdit ? (props.def as ModuleDef) : null
   const edit: OnEdit = props.onEdit ?? (() => false)
@@ -79,16 +83,11 @@ export function StudioTimeline(props: {
   const { lanes, folded } = lanesOf(def, values, props.unfold)
   /** Keys shown: the clip of the selected part is open below its bar (it follows the selection), with the selected key. */
   const [keysOn, setKeysOn] = useState(props.keysFirst === true)
-  const [keySel, setKeySel] = useState<KeyAt | null>(null)
+  const { keySel, onKeySel: setKeySel } = props
   const copied = useRef<CopiedKey>(null)
   const openPart = props.clip && keysOn && part !== null && def.parts[part] ? part : null
   const onOpenPart = props.onOpenPart
   useEffect(() => onOpenPart?.(openPart), [openPart, onOpenPart])
-  const lastPart = useRef(part)
-  if (lastPart.current !== part) {
-    lastPart.current = part
-    if (keySel) setKeySel(null)
-  }
   const toggleOpen = (p: number, on = !(keysOn && part === p)): void => {
     if (!props.clip) return
     setKeySel(null)
@@ -127,10 +126,12 @@ export function StudioTimeline(props: {
     if (next !== undefined) props.onPart(next)
   }
   return (
-    <section className="studio-timeline" aria-label="Timeline" data-keys={props.clip && keysOn ? 'open' : undefined}>
+    <section className="studio-timeline" aria-label="Timeline">
       <div className="studio-tl-head">
         <b>Timeline</b>
-        <span className="studio-muted">{timelineWords(def)}</span>
+        <span className="studio-muted" title={timelineWords(def)}>
+          {timelineWords(def)}
+        </span>
         {own && (
           <button
             type="button"
@@ -326,7 +327,7 @@ export function StudioTimeline(props: {
                 ))}
               </div>
             </div>
-            {openPart === p && props.clip && <ClipLanes deck={deck} part={p} item={partItem(def, p, preview, values)} x={x} scale={scale} ms={ms} keySel={keySel} onKeySel={setKeySel} copied={copied} clip={props.clip} />}
+            {openPart === p && props.clip && <ClipLanes deck={deck} part={p} item={partItem(def, p, preview, values)} x={x} scale={scale} ms={ms} keySel={keySel} onKeySel={setKeySel} onKeyEnter={props.onKeyEnter} copied={copied} clip={props.clip} />}
             </Fragment>
           )
         })}
@@ -343,15 +344,6 @@ export function StudioTimeline(props: {
         )}
         <div className="studio-ph" style={{ left: x(ms) }} aria-hidden="true" />
       </div>
-      {openPart !== null && props.clip && keySel && (() => {
-        const item = partItem(def, openPart, preview, values)
-        const cdef = clipDef(item.clip, deck)
-        const track = cdef && cdef.tracks !== 'auto' ? cdef.tracks.find((t) => sameLane(t, keySel)) : undefined
-        const index = track ? track.keys.findIndex((k) => k.t === keySel.t) : -1
-        if (!cdef || !track || index < 0) return null
-        const c = props.clip
-        return <KeyPanel item={item} def={cdef} track={track} index={index} lib={deck} disabled={!cdef.custom} curves={c.curves} makeKnob onEdit={(edits, label) => c.onEdit(openPart, edits, label)} />
-      })()}
       </div>
     </section>
   )
@@ -370,6 +362,7 @@ function ClipLanes(props: {
   ms: number
   keySel: KeyAt | null
   onKeySel: (k: KeyAt | null) => void
+  onKeyEnter: () => void
   copied: React.MutableRefObject<CopiedKey>
   clip: ClipHandlers
 }): React.JSX.Element | null {
@@ -466,6 +459,7 @@ function ClipLanes(props: {
               disabled={!mine}
               sel={props.keySel}
               onSelect={props.onKeySel}
+              onEnter={props.onKeyEnter}
               onEdit={(edits, label) => props.clip.onEdit(part, edits, label)}
               copied={props.copied}
               pasteAt={clipMoment(props.ms, item.at, len)}

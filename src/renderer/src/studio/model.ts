@@ -339,8 +339,8 @@ export interface StudioState {
   standIns: boolean
   /** The selected part (its index in the module's parts), or null. */
   part: number | null
-  /** What the dock shows: the selected effect, or the module. */
-  rail: 'effect' | 'module'
+  /** What the dock shows: the selected effect, the module, or the selected key of the open keys (A4c PR 7). */
+  rail: 'effect' | 'module' | 'key'
   /** Parts whose "plays when" does not match are shown, dashed, instead of folded into one line. */
   unfold: boolean
   /**
