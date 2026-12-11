@@ -145,7 +145,7 @@ export interface Locked {
  * The Properties side of the right dock: a rail of tabs, the selected object's name, a search
  * box, and the panels of the current tab. Which panels exist is decided by registry.ts.
  */
-export function Properties({ ctx, locked, panels = PANELS, initialTab, show, rail }: {
+export function Properties({ ctx, locked, panels = PANELS, initialTab, show, rail, keep }: {
   ctx: PropsCtx
   locked?: Locked | null
   panels?: PanelDef[]
@@ -157,17 +157,24 @@ export function Properties({ ctx, locked, panels = PANELS, initialTab, show, rai
    * (`folded`: only the rail is drawn). `onPress` says a tab was pressed: the panel opens on it (X folds it).
    */
   rail?: { host: HTMLElement | null; open: boolean; folded: boolean; onPress: (t: TabId) => void }
+  /** Kept outside while the panel is away (the Animation Studio, A4c PR 6): the tabs come back as they were. */
+  keep?: React.MutableRefObject<{ objectTab: TabId | null; pageTab: TabId } | null>
 }): React.JSX.Element {
   const [query, setQuery] = useState('')
   /** The tab the user chose for objects, and a look at Slide or Presentation while something is selected. */
-  const [objectTab, setObjectTab] = useState<TabId | null>(initialTab && !isPageTab(initialTab) ? initialTab : null)
-  const [pageTab, setPageTab] = useState<TabId>(initialTab && isPageTab(initialTab) ? initialTab : 'slide')
+  const [objectTab, setObjectTab] = useState<TabId | null>(keep?.current ? keep.current.objectTab : initialTab && !isPageTab(initialTab) ? initialTab : null)
+  const [pageTab, setPageTab] = useState<TabId>(keep?.current ? keep.current.pageTab : initialTab && isPageTab(initialTab) ? initialTab : 'slide')
+  useEffect(() => {
+    if (keep) keep.current = { objectTab, pageTab }
+  }, [keep, objectTab, pageTab])
   const [peek, setPeek] = useState<TabId | null>(null)
   const ids = ctx.items.map((c) => c.id).join(',')
   // A new selection ends the look at Slide or Presentation: the panel is about the object again.
   useEffect(() => setPeek(null), [ids])
+  // A request already answered before the panel went away (the Studio) is not answered again over the kept tabs.
+  const answered = useRef(keep?.current ? show?.token : undefined)
   useEffect(() => {
-    if (!show || show.token === 0) return
+    if (!show || show.token === 0 || show.token === answered.current) return
     if (isPageTab(show.tab)) setPageTab(show.tab)
     else setObjectTab(show.tab)
     setPeek(null)

@@ -179,6 +179,22 @@ await back.click()
 t.ok('Back to Show: the module again, with Hop picked', await until(async () => !/Clip:/.test(await bar.innerText()) && (await win.locator('.studio-bar.sel').innerText()).includes('Hop')))
 t.equal('nothing of the module changed', saved().moduleDefs[0].parts, show.parts)
 
+// PR 6: a block of Edit's timeline that a module makes opens that module, with its effect picked.
+await win.getByRole('button', { name: /^Back to slide/ }).click()
+await until(async () => (await win.locator('.studio-modulebar').count()) === 0)
+await win.locator('.step-chip[data-click="1"]').click()
+if ((await win.locator('.timeline').count()) === 0) await win.locator('.step-timeline').click()
+await win.waitForTimeout(300)
+await win.locator(`.tl-block[data-item="${u}-1-a"]`).dblclick()
+t.ok('double-click a module\'s block: the Studio opens on the module, not the clip alone', await until(async () => (await bar.count()) === 1 && /^Show\b/.test((await bar.innerText()).trim())), await bar.innerText().catch(() => ''))
+t.ok('with that effect picked: Hop', await until(async () => (await win.locator('.studio-bar.sel').innerText()).includes('Hop')))
+await win.getByRole('button', { name: /^Back to slide/ }).click()
+t.ok('Back: the block is selected and has the keyboard again', await until(() => win.evaluate((id) => document.activeElement?.dataset?.item === id, `${u}-1-a`)))
+// A block with no time has nothing to open: Appear.
+await win.locator(`.tl-block[data-item="${u}-1-a"]`).click({ button: 'right' })
+t.equal('its menu offers Open in Studio for a module\'s block', await win.getByRole('menuitem', { name: 'Open in Studio' }).isDisabled(), false)
+await win.keyboard.press('Escape')
+
 t.equal('no errors in the window', s.errors, [])
 await s.close()
 t.finish()

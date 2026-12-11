@@ -229,8 +229,11 @@ t.equal('Start: picking another chip stops it', await win.evaluate(() => documen
 {
   const summary = () => win.getByTestId('timeline-summary').innerText()
   const blocks = () => win.locator('.tl-block').evaluateAll((els) => els.map((e) => `${e.dataset.item} ${e.querySelector('.tl-label').textContent}`))
-  const laneNames = () => win.locator('.tl-name.lane').allInnerTexts()
-  const onLane = async (prop, share) => { const r = await win.locator(`.tl-lane.keylane[data-lane="${prop}"] .tl-keyspan`).boundingBox(); return [r.x + r.width * share, r.y + r.height / 2] }
+  // A block opens in the Animation Studio (A4c PR 6): its lanes there, and Back to slide returns to the drawer.
+  const studioBar = win.locator('.studio-modulebar')
+  const laneNames = () => win.locator('.studio-keyrow:not(.dim):not(.studio-fold-lanes) > .studio-tl-name > span:first-child').allInnerTexts()
+  const onLane = async (prop, share) => { const r = await win.locator(`.studio-keyrow:not(.dim)[data-lane="${prop}"] .tl-keyspan`).boundingBox(); return [r.x + r.width * share, r.y + r.height / 2] }
+  const backToSlide = async () => { await win.getByRole('button', { name: /^Back to slide/ }).click(); await until(async () => (await win.locator('.timeline').count()) === 1); await win.waitForTimeout(200) }
   await win.locator('.step-timeline').click(); await win.waitForTimeout(200)
   t.equal('timeline, Start selected: nothing to show', await summary(), 'Start')
   await win.locator('.step-chip.opens').click(); await win.waitForTimeout(200)
@@ -248,24 +251,29 @@ t.equal('Start: picking another chip stops it', await win.evaluate(() => documen
   await win.locator('.timeline').getByRole('button', { name: 'Play', exact: true }).click(); await win.waitForTimeout(100)
   t.ok('Play in the drawer plays the trigger on the slide', await win.evaluate(() => document.getAnimations().some((a) => a.effect.target.closest('[data-id]')?.dataset.id === 'spinner')))
   // A block opens into its lanes. The spinner's plain Change moves it up: a key in its lane makes an own animation.
-  await win.locator('.tl-block[data-item="o1"]').dblclick(); await win.waitForTimeout(200)
-  t.equal('open the block: the lane of what the change changes', await laneNames(), ['Position Y'])
+  await win.locator('.tl-block[data-item="o1"]').dblclick()
+  await until(() => studioBar.isVisible()); await win.waitForTimeout(300)
+  t.match('open the block: the Studio names the plain Change after its object', (await studioBar.innerText()).replace(/\s+/g, ' '), /^Change: Rounded rectangle “Loop” Built in/)
+  t.equal('and shows the lane of what the change changes', await laneNames(), ['Position Y'])
+  await win.locator('[data-testid="clip-reach"]').getByRole('button', { name: 'Make my own' }).click()
+  await until(() => trigOf('open').items[0].clip === 'c-change-1')
   await win.mouse.dblclick(...(await onLane('y', 0.5))); await win.waitForTimeout(200)
-  await win.getByRole('dialog').getByRole('button', { name: 'Make my own' }).click()
-  t.ok('Make my own: the trigger\'s animation plays an own copy with that lane and the new key', await until(() => trigOf('open').items[0].clip === 'c-change-1' && JSON.stringify(read().clips[0].tracks) === JSON.stringify([{ prop: 'y', keys: [{ t: 0, v: '$from' }, { t: 0.5, v: { $mix: 0.5 } }, { t: 1, v: '$to' }] }])), JSON.stringify([trigOf('open').items[0], read().clips]))
-  await win.waitForTimeout(150)
-  t.equal('the drawer still shows the trigger, with the clip open as one\'s own', [await summary(), (await win.getByTestId('timeline-clip').innerText()).replace(/\s+/g, ' ').trim()], ['When the slide opens · 1 animation · 0.60 s', '› Change (mine) Used once · on slide 1 Knobs Lane Open in Studio'])
-  await win.keyboard.press('Escape'); await win.waitForTimeout(100)
+  t.ok('Make my own: the trigger\'s animation plays an own copy with that lane, and the new key', await until(() => trigOf('open').items[0].clip === 'c-change-1' && JSON.stringify(read().clips[0].tracks) === JSON.stringify([{ prop: 'y', keys: [{ t: 0, v: '$from' }, { t: 0.5, v: { $mix: 0.5 } }, { t: 1, v: '$to' }] }])), JSON.stringify([trigOf('open').items[0], read().clips]))
+  t.ok('the Studio shows the clip as one\'s own', /^Clip: Change \(mine\) Used once · on slide 1/.test((await studioBar.innerText()).replace(/\s+/g, ' ')))
+  await backToSlide()
+  t.equal('Back: the drawer still shows the trigger, its block now plays the own copy', [await summary(), await blocks(), await win.locator('.tl-block[data-item="o1"]').getAttribute('aria-pressed')], ['When the slide opens · 1 animation · 0.60 s', ['o1 Change (mine)'], 'true'])
   // An object's "If clicked" trigger.
   await win.locator('.step-chip[data-click="0"]').click(); await win.waitForTimeout(100)
   await win.mouse.click(...(await at(400, 150))); await win.waitForTimeout(200)
   t.equal('timeline, the card selected: it shows what plays when the card is clicked', [await summary(), await blocks(), await win.locator('.tl-loops').count()], ['When Q-table card is clicked · 3 animations · 0.50 s', ['c1 Fade in', 'c2 Change', `${trigOf('card').items[2].id} Pulse`], 0])
   t.equal('with the drawer on the card\'s trigger, the slide is framed and labelled as that trigger', [await win.locator('.canvas-stage.at-trigger').count(), await win.locator('.mode-banner .mode-name').innerText()], [1, 'When Q-table card is clicked'])
-  await win.locator('.tl-block[data-item="c1"]').dblclick(); await win.waitForTimeout(200)
-  t.equal('a block of it opens into its lanes, and the drawer stays on the trigger', [await laneNames(), await summary()], [['Opacity'], 'When Q-table card is clicked · 3 animations · 0.50 s'])
+  await win.locator('.tl-block[data-item="c1"]').dblclick()
+  await until(() => studioBar.isVisible()); await win.waitForTimeout(300)
+  t.equal('a block of it opens its lanes in the Studio', await laneNames(), ['Opacity'])
   await shot('timeline-clicked-lanes')
+  await backToSlide()
+  t.equal('and Back returns to the drawer on the trigger', await summary(), 'When Q-table card is clicked · 3 animations · 0.50 s')
   // A trigger with nothing in it yet.
-  await win.locator('.tl-block[data-item="c1"]').dblclick(); await win.waitForTimeout(150)
   await win.mouse.click(...(await at(1200, 800))); await win.waitForTimeout(200)
   // Opens and closes starts with nothing in it. (Removing a trigger's last animation removes the trigger: cleanup C1.2.)
   await field('When clicked in the show').selectOption('toggle'); await win.waitForTimeout(250)

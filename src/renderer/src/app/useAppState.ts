@@ -96,6 +96,8 @@ export function useAppState() {
   const studioOnUse = useRef<((slideId: string, useId: string) => void) | null>(null)
   /** Back from a Studio opened from a timeline block: that block is selected and focused again, once. */
   const blockBack = useRef<string | null>(null)
+  /** The Properties tabs of Edit, kept while the Studio is open so that Back finds them as they were (A4c PR 6). */
+  const propsTabs = useRef<{ objectTab: TabId | null; pageTab: TabId } | null>(null)
   const pickLeftTab = (t: LeftTab): void => {
     setLeftTab(t)
     try {
@@ -275,7 +277,7 @@ export function useAppState() {
   const live = useRef<LiveNow>(null!)
   return {
     view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, failNote, setFailNote, exportNote, setExportNote, setExportNoteHeld, saveDetail, setSaveDetail, saveStuck, setSaveStuck, opening, setOpening, homeError, damaged, setDamaged,
-    setHomeError, renaming, setRenaming, toast, setToast, undoNote, setUndoNote, leftTab, setLeftTab, pickLeftTab, drop, setDrop, studio, setStudio, lastModule, studioOnUse, blockBack, starting, setStarting, latest, setLatest,
+    setHomeError, renaming, setRenaming, toast, setToast, undoNote, setUndoNote, leftTab, setLeftTab, pickLeftTab, drop, setDrop, studio, setStudio, lastModule, studioOnUse, blockBack, propsTabs, starting, setStarting, latest, setLatest,
     versionDeck, setVersionDeck, dockOpen, setDockOpen, dockTab, setDockTab, dockWidth, setDockWidth, dockDot, setDockDot, versionsOpen,
     toggleVersions, justSaved, setJustSaved, preview, setPreview, previewRef, ask, setAsk, slideIndex, setSlideIndex, missing, setMissing, unreadable, unreadableSet, setUnreadable,
     missingSet, reportMissing, missingBar, setMissingBar, sheet, setSheet, importing, setImporting, importHtml, selectedIds, setSelectedIds,
