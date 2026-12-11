@@ -1,6 +1,9 @@
 import { useEffect } from 'react'
 import { moduleDef, usesOf } from '@core/modules'
 import { clipDef } from '@core/clips'
+import { commandTrial } from '@core/commands'
+import { moduleClash } from '@core/rules'
+import { partName } from './model'
 import type { AppState } from '../app/useAppState'
 import type { useDocument } from '../app/useDocument'
 import { STUDIO_IN_EDITOR } from '../features'
@@ -27,7 +30,12 @@ export function useStudio(c: Ctx) {
 
   // Another presentation, or Home: the Studio closes.
   const folder = pres?.folder ?? null
-  useEffect(() => setStudio(null), [folder, setStudio])
+  useEffect(() => {
+    setStudio(null)
+    // Edit's Properties tabs are kept only for a trip to the Studio and back, not into another presentation.
+    c.propsTabs.current = null
+    c.blockBack.current = null
+  }, [folder, setStudio, c.propsTabs, c.blockBack])
   // The module is gone (undone, deleted by Claude): the Studio shows another one.
   const gone = studio !== null && moduleDef(studio.module, deck) === null
   useEffect(() => {
@@ -140,7 +148,14 @@ export function useStudio(c: Ctx) {
       return false
     }
     const r = execute('modules.updateDef', { id: def.id, patch: e.patch }, { label, key, stored: true })
-    if (!r.ok) return false
+    if (!r.ok) {
+      // Two of this module's own effects on one property (M1): said with the effects and the slot (design, PR 6).
+      const trial = commandTrial(deck, 'modules.updateDef', { id: def.id, patch: e.patch })
+      const clash = trial ? moduleClash(deck, trial, def.id) : null
+      const now = trial ? ((trial.moduleDefs ?? []).find((m) => m.id === def.id) as ModuleDef | undefined) : undefined
+      if (clash && now) setStatus({ kind: 'error', text: clashWords(now, clash, trial!) })
+      return false
+    }
     const after = (r.deck.moduleDefs ?? []).find((m) => m.id === def.id) as ModuleDef | undefined
     const lines: string[] = []
     if (['parts', 'slots', 'knobs', 'start'].some((k) => k in e.patch)) {
@@ -154,4 +169,18 @@ export function useStudio(c: Ctx) {
 
   c.studioOnUse.current = (slideId, useId) => openStudio({ use: { slideId, useId } })
   return { openStudio, leaveStudio, showModule, copyModule, editModule }
+}
+
+/**
+ * "Hop and Lift on Object would both change its position on its click. One effect on its click can change that: give
+ * one effect keys for all of it, or pick an effect that changes something else." M1 counts the whole click, so moving
+ * or shortening one would not help (A4c PR 6).
+ */
+function clashWords(def: ModuleDef, clash: { parts: [number, number]; props: string }, deck: Parameters<typeof partName>[2]): string {
+  const [a, b] = clash.parts.map((p) => partName(def, p, deck))
+  const slotName = def.parts[clash.parts[0]]?.slot
+  const slot = slotName === undefined ? 'the object' : (def.slots.find((s) => s.name === slotName)?.label ?? 'the other objects')
+  const when = def.start.kind === 'step' ? 'on its click' : def.start.kind === 'open' ? 'when the slide opens' : 'when it is clicked'
+  const who = a === b ? `Two ${a} effects` : `${a} and ${b}`
+  return `${who} on ${slot} would both change its ${clash.props} ${when}. One effect ${when} can change that: give one effect keys for all of it, or pick an effect that changes something else.`
 }

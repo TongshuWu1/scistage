@@ -61,9 +61,13 @@
 .tl-lane.keylane { background: var(--bg-sunken); }
 /* Lanes that play for another choice of a knob than this animation's: shown, editable, dimmed. */
 .tl-lane.keylane.dim { opacity: .45; }
-.studio-timeline .tl-when { flex: none; max-width: 110px; height: 16px; min-width: 0; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text-muted); font: 500 11px var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; cursor: pointer; }
-.studio-timeline .tl-when.choice { border-color: color-mix(in srgb, var(--trigger-border) 55%, var(--border)); color: var(--trigger-text); background: var(--trigger-bg); }
-.studio-timeline .tl-when:hover:not(:disabled) { border-color: var(--accent-text); }
+.studio-timeline .tl-when { flex: none; display: flex; align-items: center; max-width: 110px; height: 24px; min-width: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+/* PR 6: the pill is drawn 16 px tall inside a 24 px press area. */
+.studio-timeline .tl-when > span { display: block; min-width: 0; height: 16px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box; color: var(--text-muted); font: 500 11px/14px var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-timeline .tl-when.choice > span { border-color: color-mix(in srgb, var(--trigger-border) 55%, var(--border)); color: var(--trigger-text); background: var(--trigger-bg); }
+.studio-timeline .tl-when:hover:not(:disabled) > span { border-color: var(--accent-text); }
+.studio-timeline .tl-when:focus-visible { outline: none; }
+.studio-timeline .tl-when:focus-visible > span { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .tl-when-note { display: block; max-width: 240px; padding: 4px 10px 6px; font-size: 11px; color: var(--text-muted); }
 .tl-keyspan { position: absolute; top: 0; bottom: 0; }
 .tl-keyspan::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--border-control); }
@@ -113,3 +117,13 @@
 .tl-knob-type { flex: none; font-size: 11px; color: var(--text-muted); }
 .tl-knob-add { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 .tl-tools[hidden] { display: none; }
+/* A4c PR 6 (design): the knob list in the Studio's Clip panel sits on the dock's grid. Words in the 68 px label
+   column (the knob's kind on its name row), fields ending where Length ends, and the delete or x button in the
+   column of the … buttons (24 px, 6 px from the field). */
+.tl-keypanel.tl-knobs.embedded .tl-kp-row { gap: 6px; }
+.tl-keypanel.tl-knobs.embedded .tl-kp-label, .tl-keypanel.tl-knobs.embedded .tl-knob-type { order: -1; flex: none; width: 68px; margin-right: 2px; text-align: right; font-size: 12px; font-weight: 500; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-keypanel.tl-knobs.embedded .tl-kp-row > .tl-kp-icon { width: 24px; height: 24px; }
+.tl-keypanel.tl-knobs.embedded .tl-kp-row:not(:has(> .tl-kp-icon)) { padding-right: 30px; }
+.tl-keypanel.tl-knobs.embedded .tl-kp-row > .tl-kp-label + .tl-kp-delete { flex: none; }
+.tl-keypanel.tl-knobs.embedded .tl-knob > .tl-kp-note { padding-left: 76px; }
+.tl-keypanel.tl-knobs.embedded .tl-knob-add { padding-left: 76px; }

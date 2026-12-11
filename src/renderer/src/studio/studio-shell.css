@@ -35,7 +35,9 @@
 .studio-picker { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: none; color: var(--text); font: 600 13px var(--font-ui); cursor: pointer; }
 .studio-picker:hover { background: var(--bg-hover); }
 .studio-picker-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
-.studio-used { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px 0 10px; border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); border-radius: var(--r-md); background: color-mix(in srgb, var(--warning) 10%, transparent); color: var(--warning); font-size: 12px; }
+.studio-used { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); border-radius: var(--r-md); background: color-mix(in srgb, var(--warning) 10%, transparent); color: var(--warning); font-size: 12px; }
+/* PR 6: the same room on both sides; the link's own 2 px padding is taken back at the end. */
+.studio-used > .studio-link:last-child { margin-right: -2px; }
 .studio-used.read-only { border-color: var(--border); background: var(--bg-sunken); color: var(--text-muted); }
 .studio-modulebar .spacer { flex: 1; }
 
@@ -189,7 +191,7 @@
 .studio-clip-panel .prop-row .prop-controls { padding-right: 30px; }
 /* A4c PR 3: a typed name that is empty or at its limit says so under the field. */
 .studio-name { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
-.studio-name > .prop-field { width: 100%; }
+.studio-name > .prop-field { flex: none; width: 100%; height: var(--h-control); box-sizing: border-box; }
 .studio-field-note { display: block; font-size: 11px; line-height: 1.35; color: var(--warning); overflow-wrap: anywhere; }
 /* A4c PR 3: the keys of the selected effect's clip, under its bar. */
 .studio-lane.studio-reach, .studio-lane.studio-keyrow, .studio-lane.studio-keylane-none { background: var(--bg-sunken); }
@@ -223,3 +225,8 @@
 .studio-fold-btn { border: 0; background: transparent; color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
 .studio-fold-btn:hover { color: var(--text); }
 .studio-tl-lane { margin-left: 0; }
+/* PR 6 (design): the "Other choices" row is a box of its own, a little lighter than the lanes; its words line up with
+   the lane names and its chevron sits in the gutter before them. */
+.studio-lane.studio-fold-lanes { background: color-mix(in srgb, var(--text) 5%, var(--bg-sunken)); }
+.studio-keyrow.studio-fold-lanes > .studio-fold-btn { right: 0; width: auto; justify-content: flex-start; padding-left: 26px; background: transparent; border-right: 0; }
+.studio-fold-btn > svg { position: absolute; left: 9px; top: 50%; translate: 0 -50%; }

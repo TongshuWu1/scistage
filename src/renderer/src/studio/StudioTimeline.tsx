@@ -448,7 +448,7 @@ function ClipLanes(props: {
                     setWhenMenu({ x: r.left, y: r.bottom + 4, track })
                   }}
                 >
-                  {whenLabel(cdef, track.when)}
+                  <span>{whenLabel(cdef, track.when)}</span>
                 </button>
               )}
             </span>

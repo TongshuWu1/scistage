@@ -1482,6 +1482,22 @@ function settled(before: Deck, after: Deck, lists = true): Deck {
 type RunOpts = { lists?: boolean }
 
 /**
+ * The deck a command would make before the rules judge it (A4c PR 6: the Studio words a refusal from it), or null
+ * when the command cannot run at all. Never saved.
+ */
+export function commandTrial(deck: Deck, id: string, params: unknown): Deck | null {
+  if (!isCommandId(id)) return null
+  const def = commands[id] as CommandDef<z.ZodType, unknown>
+  const parsed = def.params.safeParse(params)
+  if (!parsed.success) return null
+  try {
+    return settled(deck, def.run(deck, parsed.data).deck)
+  } catch {
+    return null
+  }
+}
+
+/**
  * Run a command on a deck. Nothing is changed in place: the answer carries the new deck, or the
  * reason nothing was done. `id` and `params` may come from anywhere, so both are checked.
  */

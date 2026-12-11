@@ -195,6 +195,27 @@ await win.locator(`.tl-block[data-item="${u}-1-a"]`).click({ button: 'right' })
 t.equal('its menu offers Open in Studio for a module\'s block', await win.getByRole('menuitem', { name: 'Open in Studio' }).isDisabled(), false)
 await win.keyboard.press('Escape')
 
+// PR 6 (design item 6): a "+ Effect" that M1 refuses says so in plain words, naming the effects and the slot, no ids.
+await win.locator(`.tl-block[data-item="${u}-1-a"]`).dblclick()
+await until(async () => (await bar.count()) === 1)
+const status = win.locator('footer.status')
+let refusal = ''
+for (let i = 0; i < 3 && !refusal; i++) {
+  const before = JSON.stringify(saved().moduleDefs[0].parts)
+  await win.locator('.studio-tl-add').first().click()
+  await win.getByRole('menuitem', { name: 'Attention' }).hover()
+  await win.getByRole('menuitem', { name: 'Hop', exact: true }).click()
+  await win.waitForTimeout(400)
+  const words = await status.innerText()
+  if (/would both change/.test(words)) {
+    refusal = words
+    t.equal('the refused effect is not added', JSON.stringify(saved().moduleDefs[0].parts), before)
+  }
+}
+t.ok('"+ Effect" Hop on a Hop already there: refused in plain words naming both effects, the slot and what they change', /Two Hop effects on Object would both change its position on its click\. One effect on its click can change that: give one effect keys for all of it, or pick an effect that changes something else\./.test(refusal), refusal)
+t.ok('the words carry no item ids and no "Unlink"', !/u-m-show|Unlink/.test(refusal), refusal)
+await win.getByRole('button', { name: /^Back to slide/ }).click()
+
 t.equal('no errors in the window', s.errors, [])
 await s.close()
 t.finish()

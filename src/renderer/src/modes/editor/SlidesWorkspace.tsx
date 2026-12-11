@@ -441,7 +441,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
         )}
         <Properties
           ctx={propsCtx}
-          keep={c.propsTabs}
+          {...(STUDIO_IN_EDITOR ? { keep: c.propsTabs } : {})}
           show={showPage}
           locked={preview ? { reason: `Viewing ${preview.entry.kind === 'manual' ? `V${preview.entry.n}` : 'an automatic version'}. Restore it to edit.` } : null}
           rail={{
