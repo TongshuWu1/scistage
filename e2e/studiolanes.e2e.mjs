@@ -1,0 +1,184 @@
+// Spec A4c PR 5, behind the Studio switch: what the Edit drawer offered inside a clip, now in the Studio, with the
+// drawer's assertions (clipkeys.e2e). "+ Lane" beside Keys; lane tags with their menu, lanes of other choices
+// dimmed and folded past three; "Open clip" from a module's effect, with Back to the module; the clip view's
+// Name refuses a name another clip has; the clip view's Knobs list (add, name, start value, choices, delete).
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { checker, FORMAT, launchApp, outputDir } from './helpers.mjs'
+
+const until = async (fn, ms = 5000) => {
+  const end = Date.now() + ms
+  for (;;) {
+    try { if (await fn()) return true } catch { /* not yet */ }
+    if (Date.now() > end) return false
+    await new Promise((r) => setTimeout(r, 50))
+  }
+}
+const t = checker('studio lanes')
+const library = mkdtempSync(join(tmpdir(), 'scistage-lib-'))
+const p = (text) => [{ type: 'p', runs: [{ text }] }]
+const box = (id, name, x) => ({ id, name, type: 'shape', layout: { x, y: 300, w: 300, h: 200 }, props: { shape: 'rect', fill: '#336699', content: p(name), color: '#ffffff' } })
+// Glide comes in from a direction (a choice knob with five choices, an X lane for each) and fades in always.
+const dirs = [['a', 'Left'], ['b', 'Right'], ['c', 'Far left'], ['d', 'Far right'], ['e', 'Middle']]
+const glide = {
+  id: 'c-enter-glide', name: 'Glide', kind: 'enter', ms: 600, ease: 'smooth', custom: true,
+  params: [{ name: 'dir', label: 'Dir', type: 'choice', default: 'a', choices: dirs.map(([value, label]) => ({ value, label })) }],
+  tracks: [{ prop: 'opacity', keys: [{ t: 0, v: 0 }, { t: 1, v: '$to' }] }, ...dirs.map(([is], n) => ({ prop: 'x', when: { param: 'dir', is }, keys: [{ t: 0, v: { $to: true, add: (n + 1) * -100 } }, { t: 1, v: '$to' }] }))]
+}
+const hop = { id: 'c-emphasis-hop', name: 'Hop', kind: 'emphasis', ms: 600, ease: 'smooth', params: [], custom: true, tracks: [{ prop: 'y', keys: [{ t: 0, v: '$from' }, { t: 0.5, v: { $from: true, add: -40 } }, { t: 1, v: '$from' }] }] }
+const show = {
+  id: 'm-show', name: 'Show', description: '', category: 'enter', custom: true,
+  slots: [{ name: 'object', label: 'Object', many: false, optional: false }],
+  knobs: [], start: { kind: 'step' },
+  parts: [{ slot: 'object', clip: 'c-enter-glide', at: 0, ms: 600, params: { dir: 'a' } }, { slot: 'object', clip: 'c-emphasis-hop', at: 600, ms: 600 }]
+}
+const u = 'u-m-show-1'
+const deck = {
+  schemaVersion: FORMAT, title: 'Lanes', clips: [glide, hop], moduleDefs: [show],
+  slides: [{
+    id: 's1', components: [box('a', 'Box', 300), box('b', 'Other', 1100)],
+    beats: [{ id: 'k1', items: [{ id: `${u}-0-a`, target: 'a', clip: 'c-enter-glide', at: 0, ms: 600, params: { dir: 'a' }, use: u }, { id: `${u}-1-a`, target: 'a', clip: 'c-emphasis-hop', at: 600, ms: 600, use: u }] }],
+    uses: [{ id: u, module: 'm-show', slots: { object: ['a'] }, knobs: {}, at: { beat: 'k1' } }]
+  }]
+}
+const dir = join(library, 'Lanes')
+mkdirSync(dir, { recursive: true })
+const file = join(dir, 'Lanes.scistage')
+writeFileSync(file, JSON.stringify(deck))
+const saved = () => JSON.parse(readFileSync(file, 'utf8'))
+const savedUntil = (fn) => until(async () => fn(saved()), 4000)
+const clip = (id) => saved().clips.find((c) => c.id === id)
+
+const s = await launchApp({ SCISTAGE_STUDIO_IN_EDITOR: '1' }, { library, home: true, args: [file] })
+const { win } = s
+await win.waitForSelector('.thumb')
+await win.setViewportSize({ width: 1600, height: 900 })
+await win.waitForTimeout(400)
+const shots = join(outputDir, 'studio-a4c-lanes')
+mkdirSync(shots, { recursive: true })
+const shot = (name) => win.screenshot({ path: join(shots, `${name}.png`) })
+const bar = win.locator('.studio-modulebar')
+const keysButton = win.locator('.studio-tl-keys')
+const laneButton = win.locator('.studio-tl-lane')
+const menuItems = () => win.locator('.context-menu [role="menuitem"]').allInnerTexts()
+// As clipkeys reads the drawer: the lanes this effect plays, their tags, and the others (dimmed).
+const laneNames = () => win.locator('.studio-keyrow[data-lane]:not(.dim) .studio-tl-name > span').allInnerTexts()
+const tags = () => win.locator('.studio-keyrow[data-lane]:not(.dim) .tl-when').allInnerTexts()
+const otherLanes = () => win.locator('.studio-keyrow[data-lane].dim .studio-tl-name > span').allInnerTexts()
+const fold = win.locator('.studio-fold-btn')
+const statusText = () => win.locator('footer.status > :nth-child(2)').innerText()
+const undo = async () => { await win.keyboard.press('Control+z'); await win.waitForTimeout(300) }
+
+await win.locator('main.canvas .comp[data-id="a"]').click()
+await win.getByRole('tab', { name: 'Animation', exact: true }).click().catch(() => undefined)
+await win.locator('.use-section', { hasText: 'Show' }).getByRole('button', { name: 'Edit in Studio' }).click()
+t.ok('the Studio opens on Show', await until(() => bar.isVisible()))
+
+// ---- lane tags, and lanes of other choices ----
+await win.locator('.studio-bar').nth(0).click()
+t.equal('no "+ Lane" until the keys of an effect are open', await laneButton.count(), 0)
+await keysButton.click()
+t.ok('Keys open Glide\'s lanes', await until(async () => (await laneNames()).length > 0))
+t.equal('a clip with a choice knob: the lanes this effect plays, each with a tag that says when it plays', [await laneNames(), await tags()], [['Opacity', 'Position X'], ['Always', 'Left']])
+t.equal('with four lanes for other choices they fold under one row, closed', [await fold.innerText(), await fold.getAttribute('aria-expanded'), await otherLanes()], ['Other choices (4)', 'false', []])
+await fold.click()
+t.equal('the row opens in place, the other lanes dimmed', [await fold.getAttribute('aria-expanded'), await otherLanes()], ['true', ['Position X · Right', 'Position X · Far left', 'Position X · Far right', 'Position X · Middle']])
+await shot('lanes-fold-1600')
+await win.locator('.studio-keyrow[data-lane="opacity"] .tl-when').click()
+t.equal('the tag lists when the lane can play', await menuItems(), ['Always', 'Only when Dir is Left', 'Only when Dir is Right', 'Only when Dir is Far left', 'Only when Dir is Far right', 'Only when Dir is Middle'])
+await win.getByRole('menuitem', { name: 'Only when Dir is Left' }).click()
+t.ok('pick a choice: the lane plays only for it', await savedUntil(() => JSON.stringify(clip('c-enter-glide').tracks.find((x) => x.prop === 'opacity').when) === '{"param":"dir","is":"a"}'))
+t.equal('now Opacity is tagged Left', await tags(), ['Left', 'Left'])
+await win.locator('.studio-keyrow[data-lane="x"]:not(.dim) .tl-when').click()
+t.equal('a property with lanes for other choices cannot also play always: the list leaves that out and says why', await win.locator('.context-menu .tl-when-note').innerText(), 'Position X has lanes for other choices, so it cannot play always.')
+await win.keyboard.press('Escape')
+await undo()
+t.ok('the tag change is one undo step', await savedUntil(() => clip('c-enter-glide').tracks.find((x) => x.prop === 'opacity').when === undefined))
+
+// ---- + Lane ----
+t.ok('"+ Lane" is beside Keys', await until(() => laneButton.isVisible()))
+await laneButton.click()
+const offered = await menuItems()
+t.ok('"Lane" lists what the clip does not animate yet, and leaves out what it does', offered.includes('Position Y') && offered.includes('Turn') && !offered.includes('Opacity') && !offered.includes('Position X'), JSON.stringify(offered))
+await win.getByRole('menuitem', { name: 'Turn', exact: true }).click()
+t.ok('pick Turn: the clip has a Turn lane whose two ends are the object as it ends', await savedUntil(() => JSON.stringify(clip('c-enter-glide').tracks.find((k) => k.prop === 'rotate')?.keys) === JSON.stringify([{ t: 0, v: '$to' }, { t: 1, v: '$to' }])), JSON.stringify(clip('c-enter-glide').tracks))
+t.ok('the Studio shows it', (await laneNames()).includes('Turn'))
+await laneButton.click()
+t.ok('Turn is no longer offered', !(await menuItems()).includes('Turn'))
+await win.keyboard.press('Escape')
+await shot('lane-added-1600')
+await win.setViewportSize({ width: 1280, height: 720 })
+await win.waitForTimeout(400)
+await shot('lanes-1280')
+await win.setViewportSize({ width: 1600, height: 900 })
+await win.waitForTimeout(300)
+
+// ---- Open clip from a module, and Back ----
+await win.locator('.studio-bar').nth(1).click()
+t.ok('Hop\'s keys: the line over them offers Open clip', await until(() => win.locator('[data-testid="clip-reach"]').getByRole('button', { name: 'Open clip' }).isVisible()))
+await win.locator('[data-testid="clip-reach"]').getByRole('button', { name: 'Open clip' }).click()
+t.ok('Open clip shows the clip view of Hop', await until(async () => /Clip: Hop/.test(await bar.innerText())))
+const back = bar.getByRole('button', { name: 'Back to Show' })
+t.ok('its Back returns to the module', await back.isVisible())
+t.ok('the line over its keys offers no copy for the module\'s animation (the module would refuse it)', await until(async () => /^Hop plays once, on slide 1, and in 1 module\. Changes apply to all\.$/.test((await win.locator('[data-testid="clip-reach"] .studio-reach-note').innerText()).trim())))
+t.match('the clip view shows the slide the module was previewed on', await win.locator('.studio-foot').innerText(), /Slide 1 · Hop/)
+
+// ---- the clip view's Name: a name another clip has is refused ----
+const name = win.locator('.studio-clip-panel').getByRole('textbox', { name: 'Name', exact: true })
+await name.click()
+await name.fill('Glide')
+t.equal('a name another clip has is refused, and says so', [await name.getAttribute('aria-invalid'), await win.locator('.studio-clip-panel .studio-field-note').innerText()], ['true', 'Another animation is already called that.'])
+await win.waitForTimeout(300)
+t.equal('it is not saved', clip('c-emphasis-hop').name, 'Hop')
+await name.fill('Fly in')
+t.equal('the name of a built-in animation is refused too', await name.getAttribute('aria-invalid'), 'true')
+await name.press('Escape')
+t.equal('leaving the field shows the name as it was', [clip('c-emphasis-hop').name, await name.inputValue()], ['Hop', 'Hop'])
+await name.click()
+await name.fill('  Big hop  ')
+await name.press('Enter')
+t.ok('a new name is taken without the spaces around it', await savedUntil(() => clip('c-emphasis-hop').name === 'Big hop'), clip('c-emphasis-hop').name)
+t.ok('the bar shows it', /Clip: Big hop/.test(await bar.innerText()))
+await win.locator('.studio-tl-rows').focus()
+await undo()
+t.ok('renaming is one undo step', await savedUntil(() => clip('c-emphasis-hop').name === 'Hop'))
+
+// ---- the clip view's Knobs ----
+const knobs = win.locator('.studio-clip-panel .tl-knobs')
+t.match('the Knobs section says what a knob is while there is none', await win.locator('.studio-clip-panel').innerText(), /No knobs yet\. Select a key and choose Make it a knob\./)
+await knobs.getByRole('button', { name: 'Number knob' }).click()
+t.ok('add a number knob', await savedUntil(() => JSON.stringify(clip('c-emphasis-hop').params) === JSON.stringify([{ name: 'amount', label: 'Amount', type: 'number', default: 40 }])), JSON.stringify(clip('c-emphasis-hop').params))
+const knobName = knobs.getByLabel('Name of the knob Amount')
+await knobName.fill('Height')
+await knobs.getByLabel('Name of the knob Height').press('Enter')
+t.ok('name it: the name people see changes, the one keys use stays', await savedUntil(() => clip('c-emphasis-hop').params[0].label === 'Height' && clip('c-emphasis-hop').params[0].name === 'amount'), JSON.stringify(clip('c-emphasis-hop').params))
+const starts = knobs.getByLabel('What the knob Height starts as')
+await starts.fill('60')
+await starts.press('Enter')
+t.ok('what it starts as', await savedUntil(() => clip('c-emphasis-hop').params[0].default === 60), JSON.stringify(clip('c-emphasis-hop').params))
+await knobs.getByRole('button', { name: 'Choice knob' }).click()
+t.ok('"Choice knob": a knob with two choices, starting as the first', await savedUntil(() => JSON.stringify(clip('c-emphasis-hop').params.find((x) => x.type === 'choice')) === JSON.stringify({ name: 'choice', label: 'Choice', type: 'choice', default: 'a', choices: [{ value: 'a', label: 'First' }, { value: 'b', label: 'Second' }] })), JSON.stringify(clip('c-emphasis-hop').params))
+await knobs.getByRole('button', { name: 'Add a choice to Choice' }).click()
+t.ok('"+ Choice": a third choice', await savedUntil(() => clip('c-emphasis-hop').params.find((x) => x.name === 'choice').choices.length === 3))
+const del = (label) => knobs.getByRole('button', { name: `Delete the choice ${label}` })
+t.equal('the choice the knob starts as cannot be deleted, and says why; one nothing needs can', [await del('First').isDisabled(), await del('Choice 3').isDisabled()], [true, false])
+await del('Choice 3').click()
+t.ok('and is gone', await savedUntil(() => clip('c-emphasis-hop').params.find((x) => x.name === 'choice').choices.length === 2))
+await knobs.getByRole('button', { name: 'Delete the knob Height' }).click()
+t.ok('a knob nothing uses can be deleted', await savedUntil(() => !clip('c-emphasis-hop').params.some((x) => x.name === 'amount')))
+await shot('clip-knobs-1600')
+await win.setViewportSize({ width: 1280, height: 720 })
+await win.waitForTimeout(400)
+t.ok('1280 x 720: the knob list does not make the dock scroll sideways', await win.evaluate(() => { const p = document.querySelector('.studio-panel'); return p.scrollWidth <= p.clientWidth + 0.5 }))
+await shot('clip-knobs-1280')
+await win.setViewportSize({ width: 1600, height: 900 })
+await win.waitForTimeout(300)
+
+await back.click()
+t.ok('Back to Show: the module again, with Hop picked', await until(async () => !/Clip:/.test(await bar.innerText()) && (await win.locator('.studio-bar.sel').innerText()).includes('Hop')))
+t.equal('nothing of the module changed', saved().moduleDefs[0].parts, show.parts)
+
+t.equal('no errors in the window', s.errors, [])
+await s.close()
+t.finish()

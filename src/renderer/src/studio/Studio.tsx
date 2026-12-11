@@ -155,7 +155,9 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
     return shown && it && it.id.startsWith(`${shown.use.id}-`) ? { slideId: shown.slide.id, itemId: it.id } : null
   }
   const clipHandlers = cv ? clipViewClip(c, st) : isBuiltIn(def) ? null : partClip(c, def as ModuleDef, itemOf)
-  const rec = clipHandlers && openPart !== null && !playing ? recording(c, def, openPart, preview, values, ms, clipHandlers, sourceNumber) : null
+  // The timeline reports its open part after it draws: right after another module or the clip view is shown, the
+  // reported part can belong to the one before, so it counts only while it is the picked part of this module.
+  const rec = clipHandlers && openPart !== null && openPart === st.part && def.parts[openPart] && !playing ? recording(c, def, openPart, preview, values, ms, clipHandlers, sourceNumber) : null
   const caption = (shown || viewFrom) && sourceNumber !== null ? `Slide ${sourceNumber} · ${def.name}${target?.name ? ` on “${target.name}”` : ''}` : cv ? 'Stand-in: one box for the object' : 'Stand-ins: one labelled box per slot'
 
   return (
@@ -346,12 +348,17 @@ function clipViewClip(c: AppCtx, st: StudioState): ClipHandlers {
   const { execute, setStatus, setStudio } = c
   const v = st.clip!
   const plays = (): number => clipPlays(c.histRef.current.present, v.id)
+  /** Opened from a module's effect (Open clip): that animation is the module's, so it gets no copy of its own here. */
+  const made = (): boolean => {
+    const slide = v.item ? c.deck.slides.find((x) => x.id === v.item!.slideId) : undefined
+    return !!slide && [...slide.beats.flatMap((b) => b.items), ...(slide.triggers ?? []).flatMap((t) => t.items)].some((i) => i.id === v.item!.itemId && i.use !== undefined)
+  }
   return {
     reach: () => {
       const clip = clipDef(v.id, c.deck)
       if (!clip) return { text: '', action: null }
       const n = plays()
-      return n > 1 ? { text: `${clip.name} plays ${playsWords(c.deck, v.id)}. Changes apply to all.`, action: v.item ? 'Make a copy for this animation' : null } : { text: `${clip.name} plays only here.`, action: null }
+      return n > 1 ? { text: `${clip.name} plays ${playsWords(c.deck, v.id)}. Changes apply to all.`, action: v.item && !made() ? 'Make a copy for this animation' : null } : { text: `${clip.name} plays only here.`, action: null }
     },
     onEdit: (_part, edits, label) => {
       const key = `clip:${v.id}:${Date.now()}`
