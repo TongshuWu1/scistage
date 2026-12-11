@@ -606,6 +606,8 @@ export function Timeline(props: {
                         data-item={item.id}
                         data-at={Math.round(at)}
                         data-length={Math.round(len)}
+                        // Switch off, the block keeps the attribute it had before PR 6 (it never opened); switch on, it opens the Studio instead of growing.
+                        {...(STUDIO_IN_EDITOR ? {} : { 'aria-expanded': false })}
                         onPointerDown={(e) => onBlockDown(e, item, false)}
                         onPointerMove={(e) => onBlockMove(e, item)}
                         onPointerUp={onBlockUp}
