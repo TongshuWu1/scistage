@@ -124,17 +124,17 @@
 @media (max-height: 760px) {
   .studio-timeline { height: 196px; }
 }
-/* PR 6: while Keys are open the timeline is tall enough for a key's panel, curves included. It grows once, on the Keys
-   toggle, never on a key press, so rows never move under the pointer. In windows 760 px high or less it stays at
+/* PR 6: while Keys are on the timeline is tall enough for a key's panel, curves included. It follows the person's Keys
+   choice, never the selected effect or key, so rows never move under the pointer. In windows 760 px high or less it stays at
    196 px and the key panel scrolls. */
-.studio-timeline:has(.studio-tl-keys[aria-pressed="true"]) { height: 306px; }
+.studio-timeline[data-keys="open"] { height: 306px; }
 @media (max-height: 760px) {
-  .studio-timeline:has(.studio-tl-keys[aria-pressed="true"]) { height: 196px; }
+  .studio-timeline[data-keys="open"] { height: 196px; }
 }
 /* A4c PR 3, small windows: the timeline gives way first (header, ruler and two lanes, then it scrolls), so the
    preview keeps at least half the height. The ruler stays at the top while the lanes scroll. */
 @media (max-height: 640px) {
-  .studio-timeline, .studio-timeline:has(.studio-tl-keys[aria-pressed="true"]) { height: clamp(120px, 50%, 196px); }
+  .studio-timeline, .studio-timeline[data-keys="open"] { height: clamp(120px, 50%, 196px); }
 }
 .studio-tl-ruler { position: sticky; top: 0; z-index: 3; }
 /* The folded-parts line wraps instead of cutting "Show them". */

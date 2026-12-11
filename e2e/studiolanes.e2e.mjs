@@ -51,9 +51,11 @@ const show = {
   knobs: [], start: { kind: 'step' },
   parts: [{ slot: 'object', clip: 'c-enter-glide', at: 0, ms: 600, params: { dir: 'a' } }, { slot: 'object', clip: 'c-emphasis-hop', at: 600, ms: 600 }]
 }
+// A second module of one's own, used nowhere: picking it keeps the Keys choice (PR 6 head 3).
+const one = { id: 'm-one', name: 'One', description: '', category: 'attention', custom: true, slots: [{ name: 'object', label: 'Object', many: false, optional: false }], knobs: [], start: { kind: 'step' }, parts: [{ slot: 'object', clip: 'pulse', at: 0, ms: 600 }] }
 const u = 'u-m-show-1'
 const deck = {
-  schemaVersion: FORMAT, title: 'Lanes', clips: [glide, hop], moduleDefs: [show],
+  schemaVersion: FORMAT, title: 'Lanes', clips: [glide, hop], moduleDefs: [show, one],
   slides: [{
     id: 's1', components: [box('a', 'Box', 300), box('b', 'Other', 1100)],
     beats: [{ id: 'k1', items: [{ id: `${u}-0-a`, target: 'a', clip: 'c-enter-glide', at: 0, ms: 600, params: { dir: 'a' }, use: u }, { id: `${u}-1-a`, target: 'a', clip: 'c-emphasis-hop', at: 600, ms: 600, use: u }] }],
@@ -254,6 +256,24 @@ await back.click()
 t.ok('Back to Show: the module again, with Hop picked', await until(async () => !/Clip:/.test(await bar.innerText()) && (await win.locator('.studio-bar.sel').innerText()).includes('Hop')))
 t.equal('and Hop\'s keys open again', await keysButton.getAttribute('aria-pressed'), 'true')
 t.equal('and the playhead where it was held', await win.locator('.studio-ph-label').innerText(), heldAt)
+// Design (PR 6 head 3): the timeline's height follows the Keys choice, never the selected effect.
+{
+  await win.keyboard.press('Escape'); await win.waitForTimeout(200)
+  const barY = async () => (await win.locator('.studio-bar').nth(1).boundingBox()).y
+  const y0 = await barY()
+  const h0 = (await win.locator('.studio-timeline').boundingBox()).height
+  await win.locator('.studio-bar').nth(1).click(); await win.waitForTimeout(200)
+  t.equal('Keys on, Esc, then a press on an effect bar: the bar does not move', [await barY(), (await win.locator('.studio-timeline').boundingBox()).height], [y0, h0])
+  await win.keyboard.press('Escape'); await win.waitForTimeout(200)
+  t.equal('and Esc again leaves it where it is', await barY(), y0)
+  await win.locator('.studio-module', { hasText: 'One' }).click(); await win.waitForTimeout(400)
+  const oneY = (await win.locator('.studio-bar').first().boundingBox()).y
+  const oneH = (await win.locator('.studio-timeline').boundingBox()).height
+  await win.locator('.studio-bar').first().click(); await win.waitForTimeout(200)
+  t.equal('another module, then a press on its first bar: the bar does not move', [(await win.locator('.studio-bar').first().boundingBox()).y, (await win.locator('.studio-timeline').boundingBox()).height], [oneY, oneH])
+  await win.locator('.studio-module', { hasText: 'Show' }).click(); await win.waitForTimeout(400)
+  await win.locator('.studio-bar').nth(1).click(); await win.waitForTimeout(200)
+}
 {
   const chip = await rect('.studio-used')
   const text = await words('.studio-used')

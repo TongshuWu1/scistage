@@ -127,7 +127,7 @@ export function StudioTimeline(props: {
     if (next !== undefined) props.onPart(next)
   }
   return (
-    <section className="studio-timeline" aria-label="Timeline">
+    <section className="studio-timeline" aria-label="Timeline" data-keys={props.clip && keysOn ? 'open' : undefined}>
       <div className="studio-tl-head">
         <b>Timeline</b>
         <span className="studio-muted">{timelineWords(def)}</span>
