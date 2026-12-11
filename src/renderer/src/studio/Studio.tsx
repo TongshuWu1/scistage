@@ -77,9 +77,18 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
   }
   // A new module, or another preview: the playhead goes to the end (what the module leaves), playing stops.
   const previewKey = cv ? `clip:${st.clip!.id}:${viewFrom ? viewFrom.slide.id : 'standins'}` : `${st.module}:${shown ? `${shown.slide.id}/${shown.use.id}` : 'standins'}`
+  // Back to the module from "Open clip" (PR 6): its keys open as they were, the playhead where it was.
+  const backTo = useRef<{ keys: boolean; ms: number } | null>(null)
+  const backToModule = (): void => {
+    const b = st.clip?.back
+    if (!b) return
+    backTo.current = { keys: b.keys, ms: b.ms }
+    setStudio((s) => (s ? { ...s, clip: null, part: b.part, rail: 'effect' } : s))
+  }
   useEffect(() => {
     setPlaying(false)
-    setMsState(length)
+    setMsState(backTo.current ? Math.min(backTo.current.ms, length) : length)
+    backTo.current = null
     // Only when what is previewed changes, not when the module's length does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewKey])
@@ -154,7 +163,7 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
     const it = shown ? partItem(def, p, preview, values) : null
     return shown && it && it.id.startsWith(`${shown.use.id}-`) ? { slideId: shown.slide.id, itemId: it.id } : null
   }
-  const clipHandlers = cv ? clipViewClip(c, st) : isBuiltIn(def) ? null : partClip(c, def as ModuleDef, itemOf)
+  const clipHandlers = cv ? clipViewClip(c, st) : isBuiltIn(def) ? null : partClip(c, def as ModuleDef, itemOf, (p) => ({ keys: openPart === p, ms: msRef.current }))
   // The timeline reports its open part after it draws: right after another module or the clip view is shown, the
   // reported part can belong to the one before, so it counts only while it is the picked part of this module.
   const rec = clipHandlers && openPart !== null && openPart === st.part && def.parts[openPart] && !playing ? recording(c, def, openPart, preview, values, ms, clipHandlers, sourceNumber) : null
@@ -162,7 +171,7 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
 
   return (
     <>
-      {cv ? <ClipBar c={c} st={st} play={play} length={length} sourceNumber={cv.slideNumber} /> : <ModuleBar c={c} st={st} play={play} length={length} useCount={useCount} sourceNumber={sourceNumber} />}
+      {cv ? <ClipBar c={c} st={st} play={play} length={length} sourceNumber={cv.slideNumber} onBack={backToModule} /> : <ModuleBar c={c} st={st} play={play} length={length} useCount={useCount} sourceNumber={sourceNumber} />}
       {banners}
       <div className="workspace studio-workspace">
         <ModuleList c={c} st={st} />
@@ -200,7 +209,7 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
             onEdit={cv || isBuiltIn(def) ? null : c.editModule}
             onStatus={(text) => setStatus({ kind: 'info', text })}
             clip={clipHandlers}
-            keysFirst={cv !== null}
+            keysFirst={cv !== null || backTo.current?.keys === true}
             onOpenPart={setOpenPart}
           />
         </main>
@@ -257,14 +266,14 @@ function recording(c: AppCtx, def: AnyModule, part: number, preview: Preview, va
  * of the clip becomes a knob of the module too, passed on by the effect, in the same undo step (design answer 4),
  * so each slide can set it. After a change that reaches further than this effect, the status line names where.
  */
-function partClip(c: AppCtx, def: ModuleDef, itemOf: (part: number) => { slideId: string; itemId: string } | null): ClipHandlers {
+function partClip(c: AppCtx, def: ModuleDef, itemOf: (part: number) => { slideId: string; itemId: string } | null, now: (part: number) => { keys: boolean; ms: number }): ClipHandlers {
   const { execute, setStatus } = c
   return {
     // "Open clip" (PR 5): the clip view of this effect's own clip, over this module; Back returns to the effect.
     openClip: (part) => {
       const id = def.parts[part]?.clip
       if (!id || !customClip(c.deck, id)) return
-      c.setStudio((s) => (s ? { ...s, clip: { id, item: itemOf(part), back: { part } }, part: 0, rail: 'effect' } : s))
+      c.setStudio((s) => (s ? { ...s, clip: { id, item: itemOf(part), back: { part, ...now(part) } }, part: 0, rail: 'effect' } : s))
     },
     reach: (part) => {
       const clip = clipDef(def.parts[part]?.clip ?? '', c.deck)
@@ -416,7 +425,7 @@ function clipViewName(c: AppCtx, st: StudioState): { title: string; name: string
 }
 
 /** The clip view's row in place of the module bar: the clip, where it plays, Preview with, Play, Back. */
-function ClipBar({ c, st, play, length, sourceNumber }: { c: AppCtx; st: StudioState; play: Play; length: number; sourceNumber: number | null }): React.JSX.Element {
+function ClipBar({ c, st, play, length, sourceNumber, onBack }: { c: AppCtx; st: StudioState; play: Play; length: number; sourceNumber: number | null; onBack: () => void }): React.JSX.Element {
   const { deck, setStudio } = c
   const clip = clipDef(st.clip!.id, deck)
   // As the module bar does (design note 9, PR 5): narrower, the chip keeps "Used 2×" (the rest in its tooltip), then
@@ -470,7 +479,7 @@ function ClipBar({ c, st, play, length, sourceNumber }: { c: AppCtx; st: StudioS
       </Button>
       <span className="sep" />
       {st.clip?.back ? (
-        <Button icon={<Icon of={ArrowLeft} size={16} />} onClick={() => setStudio((s) => (s ? { ...s, clip: null, part: st.clip!.back!.part, rail: 'effect' } : s))}>
+        <Button icon={<Icon of={ArrowLeft} size={16} />} onClick={onBack}>
           Back to {moduleDef(st.module, deck)?.name ?? 'the module'}
         </Button>
       ) : (

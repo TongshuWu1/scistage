@@ -347,7 +347,7 @@ export interface StudioState {
    * The clip view (A4c PR 3, design answer 3): one clip of the presentation's own, opened from an animation in
    * the Edit drawer (`item`) or on its own. Nothing is written to the modules; picking a module leaves it.
    */
-  clip?: { id: string; item: { slideId: string; itemId: string } | null; /** Opened with "Open clip" from this module's effect (PR 5): Back returns there. */ back?: { part: number } } | null
+  clip?: { id: string; item: { slideId: string; itemId: string } | null; /** Opened with "Open clip" from this module's effect (PR 5): Back returns there, with its keys open or shut and the playhead where they were (PR 6). */ back?: { part: number; keys: boolean; ms: number } } | null
 }
 
 /**

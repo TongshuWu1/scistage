@@ -117,6 +117,15 @@ await win.waitForTimeout(300)
 // ---- Open clip from a module, and Back ----
 await win.locator('.studio-bar').nth(1).click()
 t.ok('Hop\'s keys: the line over them offers Open clip', await until(() => win.locator('[data-testid="clip-reach"]').getByRole('button', { name: 'Open clip' }).isVisible()))
+// PR 6 (design item 7): Back to the module gives the effect, its keys and the playhead back as they were.
+{
+  const b = await win.locator('.studio-bar').nth(1).boundingBox()
+  const r = await win.locator('.studio-tl-ruler').boundingBox()
+  await win.mouse.click(b.x + b.width * 0.5, r.y + r.height / 2)
+  await win.waitForTimeout(300)
+}
+const heldAt = await win.locator('.studio-ph-label').innerText()
+t.ok('the playhead is held inside Hop before Open clip', heldAt !== '1.20 s' && heldAt !== '0.00 s', heldAt)
 await win.locator('[data-testid="clip-reach"]').getByRole('button', { name: 'Open clip' }).click()
 t.ok('Open clip shows the clip view of Hop', await until(async () => /Clip: Hop/.test(await bar.innerText())))
 const back = bar.getByRole('button', { name: 'Back to Show' })
@@ -177,6 +186,8 @@ await win.waitForTimeout(300)
 
 await back.click()
 t.ok('Back to Show: the module again, with Hop picked', await until(async () => !/Clip:/.test(await bar.innerText()) && (await win.locator('.studio-bar.sel').innerText()).includes('Hop')))
+t.equal('and Hop\'s keys open again', await keysButton.getAttribute('aria-pressed'), 'true')
+t.equal('and the playhead where it was held', await win.locator('.studio-ph-label').innerText(), heldAt)
 t.equal('nothing of the module changed', saved().moduleDefs[0].parts, show.parts)
 
 // PR 6: a block of Edit's timeline that a module makes opens that module, with its effect picked.
