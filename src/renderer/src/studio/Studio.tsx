@@ -216,7 +216,7 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
         <StudioDock c={c} st={st} values={values} sourceNumber={shown ? sourceNumber : null} onShowOthers={() => set({ unfold: true })} />
       </div>
       <footer className="status">
-        <span>{cv ? `Clip ${def.name}` : st.part !== null && def.parts[st.part] ? `${partLabel(c, st)}` : `Module ${def.name}${usedOn.length > 0 ? ` · used on ${usedOn.length === 1 ? 'slide' : 'slides'} ${usedOn.join(', ')}` : ''}`}</span>
+        <span>{cv ? (clipDef(st.clip!.id, deck)?.tracks === 'auto' ? clipViewName(c, st).title : `Clip ${def.name}`) : st.part !== null && def.parts[st.part] ? `${partLabel(c, st)}` : `Module ${def.name}${usedOn.length > 0 ? ` · used on ${usedOn.length === 1 ? 'slide' : 'slides'} ${usedOn.join(', ')}` : ''}`}</span>
         <span className={c.status?.kind ?? ''}>{c.status?.text ?? ''}</span>
         <span className="spacer" />
         <span>Space plays{cv ? ' · edits save into the clip' : isBuiltIn(def) ? '' : ' · edits save into the module'}</span>

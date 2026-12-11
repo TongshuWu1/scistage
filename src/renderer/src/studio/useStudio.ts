@@ -172,15 +172,17 @@ export function useStudio(c: Ctx) {
 }
 
 /**
- * "Hop and Lift on Object would both change its position on its click. One effect on its click can change that: give
- * one effect keys for all of it, or pick an effect that changes something else." M1 counts the whole click, so moving
- * or shortening one would not help (A4c PR 6).
+ * "Two Hop effects would both change the position of Object on its click. Only one effect can change that on one click.
+ * Give one of them keys for the whole move, or pick an effect that changes something else." M1 counts the whole click,
+ * so moving or shortening one would not help (A4c PR 6, words by design).
  */
 function clashWords(def: ModuleDef, clash: { parts: [number, number]; props: string }, deck: Parameters<typeof partName>[2]): string {
   const [a, b] = clash.parts.map((p) => partName(def, p, deck))
   const slotName = def.parts[clash.parts[0]]?.slot
   const slot = slotName === undefined ? 'the object' : (def.slots.find((s) => s.name === slotName)?.label ?? 'the other objects')
-  const when = def.start.kind === 'step' ? 'on its click' : def.start.kind === 'open' ? 'when the slide opens' : 'when it is clicked'
+  const [when, once] =
+    def.start.kind === 'step' ? ['on its click', 'on one click'] : def.start.kind === 'open' ? ['when the slide opens', 'when the slide opens'] : ['when it is clicked', 'on one click']
   const who = a === b ? `Two ${a} effects` : `${a} and ${b}`
-  return `${who} on ${slot} would both change its ${clash.props} ${when}. One effect ${when} can change that: give one effect keys for all of it, or pick an effect that changes something else.`
+  const whole = clash.props === 'position' ? 'move' : 'change'
+  return `${who} would both change the ${clash.props} of ${slot} ${when}. Only one effect can change that ${once}. Give one of them keys for the whole ${whole}, or pick an effect that changes something else.`
 }

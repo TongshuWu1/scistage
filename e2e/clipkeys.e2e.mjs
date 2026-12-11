@@ -105,12 +105,20 @@ t.ok('a fixed key says why', (await key('x', 1).getAttribute('title')).includes(
   const [b, lane] = [await win.locator('.studio-bar').first().boundingBox(), await win.locator('.studio-keyrow:not(.dim)[data-lane="x"] .tl-keyspan').boundingBox()]
   t.ok('the lanes are drawn on the clip\'s own time, inside the effect bar\'s span', Math.abs(b.x - lane.x) < 2 && Math.abs(b.x + b.width - lane.x - lane.width) < 2, JSON.stringify([b, lane]))
 }
+// Design (PR 6 head 2): the timeline grows on the Keys toggle, never on a key press, so nothing moves under the pointer.
+const keyY = async () => (await key('x', 1).boundingBox()).y
+const yBefore = await keyY()
 await key('x', 0).click(); await wait(100)
+t.equal('pressing a key moves no row: a key\'s y is the same before and after', await keyY(), yBefore)
 t.equal('a key is selected with a click', [await key('x', 0).getAttribute('aria-pressed'), await key('x', 0).getAttribute('aria-label')], ['true', 'Position X key at 0%: End − knob Distance'])
 await win.screenshot({ path: join(shots, 'builtin-clip-view-1600.png') })
 await win.setViewportSize({ width: 1280, height: 720 }); await wait(400)
 await win.screenshot({ path: join(shots, 'builtin-clip-view-1280.png') })
+t.equal('720 high: the timeline stays 196 px with Keys open', Math.round((await win.locator('.studio-timeline').boundingBox()).height), 196)
+t.ok('and the key panel scrolls instead', await win.locator('.studio-timeline .tl-keypanel').evaluate((e) => getComputedStyle(e).overflowY === 'auto' && e.scrollHeight > e.clientHeight))
 await win.setViewportSize({ width: 1600, height: 900 }); await wait(300)
+await win.keyboard.press('Escape'); await wait(150)
+t.equal('and after Esc', await keyY(), yBefore)
 
 // ============================================================ a built-in clip is never changed
 t.equal('the line over the lanes says the clip is built in, with Make my own (Edit asked in a dialog)', await reach(), 'Fly in is built in: its keys can\'t change here. Make my own')
@@ -232,6 +240,12 @@ await win.screenshot({ path: join(outputDir, 'a2c-open-clip.png') })
 // A built-in clip's panel changes nothing: the World's Fly in.
 await backToSlide()
 t.equal('Back to slide 1: Edit as it was left, the drawer open on click 1, the block selected and with the keyboard', [await chip(1).getAttribute('aria-selected'), await win.locator('.timeline').count(), await block('i1').getAttribute('aria-pressed'), await win.evaluate(() => document.activeElement?.dataset?.item ?? null)], ['true', 1, 'true', 'i1'])
+// Back is used once: another pick survives closing and opening the drawer.
+await block('i2').click(); await wait(150)
+await win.locator('.step-timeline').click(); await until(async () => (await win.locator('.timeline').count()) === 0)
+await win.locator('.step-timeline').click(); await until(async () => (await win.locator('.timeline').count()) === 1); await wait(200)
+const after = [await block('i1').getAttribute('aria-pressed'), await block('i2').getAttribute('aria-pressed'), await win.evaluate(() => document.activeElement?.dataset?.item ?? null)]
+t.ok('Back, another pick, the drawer closed and opened: the block Back gave is not picked or focused again', after[0] === 'false' && after[2] !== 'i1', JSON.stringify(after))
 await block('i2').focus(); await win.keyboard.press('Enter')
 await until(() => bar.isVisible()); await wait(300)
 t.equal('Enter on a block opens it too', (await barText()).startsWith('Clip: Fly in Built in'), true)
@@ -258,6 +272,7 @@ t.ok('Make a copy: this animation gets a clip of its own, the other keeps the fi
 t.ok('the copy is used once, so the button is gone', await until(async () => (await reach()) === 'Hop copy plays only here.' && (await barText()).startsWith('Clip: Hop copy Used once · on slide 1')), await reach())
 await backToSlide()
 await openBlock('j3')
+t.equal('the status line names the view as the bar does', await win.locator('footer.status > span').first().innerText(), 'Change: World')
 t.equal('a plain Change shows a lane for what it changes on this object (the World moves right), with both ends fixed', [await laneNames(), await keys('x'), (await barText()).split(' Slide 1 ')[0]], [['Position X'], ['0 fixed', '1 fixed'], 'Change: World Built in'])
 await win.screenshot({ path: join(shots, 'change-view-1600.png') })
 await win.setViewportSize({ width: 1280, height: 720 }); await wait(400)

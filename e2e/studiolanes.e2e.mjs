@@ -288,13 +288,13 @@ for (let i = 0; i < 3 && !refusal; i++) {
   await win.getByRole('menuitem', { name: 'Attention' }).hover()
   await win.getByRole('menuitem', { name: 'Hop', exact: true }).click()
   await win.waitForTimeout(400)
-  const words = await status.innerText()
+  const words = (await status.locator('span.error').innerText().catch(() => '')).trim()
   if (/would both change/.test(words)) {
     refusal = words
     t.equal('the refused effect is not added', JSON.stringify(saved().moduleDefs[0].parts), before)
   }
 }
-t.ok('"+ Effect" Hop on a Hop already there: refused in plain words naming both effects, the slot and what they change', /Two Hop effects on Object would both change its position on its click\. One effect on its click can change that: give one effect keys for all of it, or pick an effect that changes something else\./.test(refusal), refusal)
+t.ok('"+ Effect" Hop on a Hop already there: refused in plain words naming both effects, the slot and what they change', /^Two Hop effects would both change the position of Object on its click\. Only one effect can change that on one click\. Give one of them keys for the whole move, or pick an effect that changes something else\.$/.test(refusal), refusal)
 t.ok('the words carry no item ids and no "Unlink"', !/u-m-show|Unlink/.test(refusal), refusal)
 await win.getByRole('button', { name: /^Back to slide/ }).click()
 

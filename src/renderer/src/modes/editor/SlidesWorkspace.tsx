@@ -376,7 +376,10 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
                     if (use !== undefined) c.openStudio({ use: { slideId: realSlide.id, useId: use }, part: Number(itemId.slice(use.length + 1).split('-')[0]), block: itemId })
                     else c.openStudio({ clip: clipId, item: { slideId: realSlide.id, itemId }, block: itemId })
                   },
-                  focusItem: c.blockBack.current
+                  focusItem: c.blockBack.current,
+                  onFocusUsed: () => {
+                    c.blockBack.current = null
+                  }
                 }
               : {})}
             onClose={toggleTimeline}

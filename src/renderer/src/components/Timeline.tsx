@@ -123,6 +123,8 @@ export function Timeline(props: {
   onOpenStudio?: (itemId: string, clipId: string) => void
   /** Back from the Studio: this block is selected again and has the keyboard, once. */
   focusItem?: string | null
+  /** The block was given back: what Back asked for is used up, so a later opening of the drawer keeps the person's pick. */
+  onFocusUsed?: () => void
   onClose: () => void
 }): React.JSX.Element {
   const { deck, slide, click, disabled = false } = props
@@ -166,6 +168,7 @@ export function Timeline(props: {
   // Back from the Studio: the block it was opened from is selected and focused again.
   useLayoutEffect(() => {
     const id = props.focusItem
+    if (id) props.onFocusUsed?.()
     if (!id || !items.some((i) => i.id === id)) return
     setPicked([id])
     section.current?.querySelector<HTMLElement>(`.tl-block[data-item="${CSS.escape(id)}"]`)?.focus({ preventScroll: false })
