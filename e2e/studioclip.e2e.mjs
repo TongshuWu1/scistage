@@ -171,6 +171,9 @@ await savedUntil((d) => def(d).knobs.length === 3)
 
 // ---- a clip that plays elsewhere: the reach, and a copy for this effect ----
 // With nothing picked, + Effect puts it on the first slot (the card that is clicked), which nothing animates yet.
+// A key is selected: the first Esc lets go of the key, the second of the effect (A4c PR 7).
+await win.keyboard.press('Escape')
+await win.waitForTimeout(100)
 await win.keyboard.press('Escape')
 await win.locator('.studio-tl-add', { hasText: 'Effect' }).click()
 await win.getByRole('menuitem', { name: 'Goes out' }).hover()
@@ -186,6 +189,9 @@ t.ok('Make a copy for this effect: only this effect plays the new copy', await s
 t.match('which plays only here', await reach(), /plays only here\./)
 
 // ---- names in plain words (items 4 and 5) ----
+// Esc lets go of the selected key, then of the effect (A4c PR 7).
+await win.keyboard.press('Escape')
+await win.waitForTimeout(100)
 await win.keyboard.press('Escape')
 const nameField = field('Name')
 await nameField.click()

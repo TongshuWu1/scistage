@@ -105,20 +105,75 @@ t.ok('a fixed key says why', (await key('x', 1).getAttribute('title')).includes(
   const [b, lane] = [await win.locator('.studio-bar').first().boundingBox(), await win.locator('.studio-keyrow:not(.dim)[data-lane="x"] .tl-keyspan').boundingBox()]
   t.ok('the lanes are drawn on the clip\'s own time, inside the effect bar\'s span', Math.abs(b.x - lane.x) < 2 && Math.abs(b.x + b.width - lane.x - lane.width) < 2, JSON.stringify([b, lane]))
 }
-// Design (PR 6 head 2): the timeline grows on the Keys toggle, never on a key press, so nothing moves under the pointer.
-const keyY = async () => (await key('x', 1).boundingBox()).y
-const yBefore = await keyY()
+// A4c PR 7 (design, audit K-127a): the key's panel is in the dock, so a key press moves nothing in the timeline: the
+// keys, the effect bar, the ruler's scale and the reach line stay where they are, at 1600 x 900 and 1280 x 720.
+const tlPlace = () => win.evaluate(() => {
+  const r = (q) => { const b = document.querySelector(q)?.getBoundingClientRect(); return b ? [Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10] : null }
+  return {
+    key0: r('.studio-keyrow:not(.dim)[data-lane="x"] .tl-key[data-t="0"]'),
+    key1: r('.studio-keyrow:not(.dim)[data-lane="x"] .tl-key[data-t="1"]'),
+    bar: r('.studio-bar'),
+    ticks: [...document.querySelectorAll('.studio-tick')].map((e) => Math.round(e.getBoundingClientRect().x * 10) / 10).join(),
+    reach: Math.round(document.querySelector('[data-testid="clip-reach"]')?.getBoundingClientRect().height ?? 0),
+    timeline: Math.round(document.querySelector('.studio-timeline').getBoundingClientRect().height),
+    dock: Math.round(document.querySelector('.studio-panel')?.getBoundingClientRect().width ?? 0)
+  }
+})
+const railKey = win.getByRole('tab', { name: 'Key', exact: true })
+t.equal('no key selected: the rail\'s Key entry is there, off', await railKey.isDisabled(), true)
+for (const [w, h] of [[1600, 900], [1280, 720]]) {
+  await win.setViewportSize({ width: w, height: h }); await wait(400)
+  const before = await tlPlace()
+  const k = await key('x', 0).boundingBox()
+  await win.mouse.move(k.x + k.width / 2, k.y + k.height / 2); await win.mouse.down(); await wait(150)
+  t.equal(`${w} x ${h}: while a key press is held, nothing in the timeline moves (keys, bar, ruler, reach line, height)`, await tlPlace(), before)
+  await win.mouse.up(); await wait(150)
+  t.equal(`${w} x ${h}: after the press, the same`, await tlPlace(), before)
+  t.equal(`${w} x ${h}: the key's panel is in the dock, not in the timeline`, [await win.locator('.studio-timeline .tl-keypanel').count(), await win.locator('.studio-key-panel .tl-keypanel').count()], [0, 1])
+  t.equal(`${w} x ${h}: the rail shows Key, picked`, [await railKey.isDisabled(), await railKey.getAttribute('aria-selected')], [false, 'true'])
+  await win.screenshot({ path: join(shots, `builtin-key-dock-${w}.png`) })
+  await win.keyboard.press('Escape'); await wait(150)
+  t.equal(`${w} x ${h}: Esc lets go of the key, and nothing moves`, [await key('x', 0).getAttribute('aria-pressed'), await tlPlace()], ['false', before])
+  t.equal(`${w} x ${h}: the dock shows Clip again`, await win.getByRole('tab', { name: 'Clip', exact: true }).getAttribute('aria-selected'), 'true')
+}
+t.equal('720 high: the timeline is 196 px', Math.round((await win.locator('.studio-timeline').boundingBox()).height), 196)
+await win.setViewportSize({ width: 1600, height: 900 }); await wait(300)
 await key('x', 0).click(); await wait(100)
-t.equal('pressing a key moves no row: a key\'s y is the same before and after', await keyY(), yBefore)
 t.equal('a key is selected with a click', [await key('x', 0).getAttribute('aria-pressed'), await key('x', 0).getAttribute('aria-label')], ['true', 'Position X key at 0%: End − knob Distance'])
+t.equal('the Key panel says which key, in words', (await win.locator('.studio-key-panel .tl-kp-title').innerText()).replace(/\s+/g, ' '), 'Position X 0% of the clip')
+t.equal('a key of a built-in clip: its fields are off, with one line that says why and offers Make my own', [await win.locator('.studio-key-panel').locator('select:not([disabled]), input:not([disabled])').count(), (await win.getByTestId('key-why').innerText()).trim()], [0, 'Fly in is built in: its keys can\'t change here. Make my own'])
 await win.screenshot({ path: join(shots, 'builtin-clip-view-1600.png') })
 await win.setViewportSize({ width: 1280, height: 720 }); await wait(400)
 await win.screenshot({ path: join(shots, 'builtin-clip-view-1280.png') })
-t.equal('720 high: the timeline stays 196 px with Keys open', Math.round((await win.locator('.studio-timeline').boundingBox()).height), 196)
-t.ok('and the key panel scrolls instead', await win.locator('.studio-timeline .tl-keypanel').evaluate((e) => getComputedStyle(e).overflowY === 'auto' && e.scrollHeight > e.clientHeight))
 await win.setViewportSize({ width: 1600, height: 900 }); await wait(300)
+// Effect (here Clip) in the rail still works with a key selected; a press on that key again shows Key again.
+await win.getByRole('tab', { name: 'Clip', exact: true }).click(); await wait(150)
+t.equal('the rail\'s Clip entry works with a key selected', [await win.locator('.studio-key-panel').count(), await key('x', 0).getAttribute('aria-pressed')], [0, 'true'])
+await key('x', 0).click(); await wait(150)
+t.equal('a press on the selected key shows Key again', await win.locator('.studio-key-panel').count(), 1)
+// Versions: a key press does not switch the dock; Key shows on the way back to Properties.
+await win.getByRole('tab', { name: 'Versions' }).click(); await wait(200)
+await key('opacity', 0).click(); await wait(150)
+t.equal('with Versions shown, a key press leaves the dock on Versions', await win.locator('.studio-key-panel').count(), 0)
+await win.getByRole('tab', { name: 'Properties' }).click(); await wait(200)
+t.equal('back on Properties: Key, for the key pressed', (await win.locator('.studio-key-panel .tl-kp-title').innerText()).replace(/\s+/g, ' '), 'Opacity 0% of the clip')
+// Keyboard: Enter on a focused key takes the keyboard into its panel; Esc there goes back to the key, still selected; Esc again lets go.
+await key('x', 0).click(); await wait(100)
+await key('x', 0).focus(); await win.keyboard.press('Enter'); await wait(200)
+t.ok('Enter on a key: the keyboard is in its panel', await win.evaluate(() => !!document.activeElement?.closest('.studio-key-panel')))
+await win.keyboard.press('Escape'); await wait(200)
+t.equal('Esc in the panel: back on the key, still selected', [await win.evaluate(() => document.activeElement?.dataset?.t ?? null), await key('x', 0).getAttribute('aria-pressed')], ['0', 'true'])
 await win.keyboard.press('Escape'); await wait(150)
-t.equal('and after Esc', await keyY(), yBefore)
+t.equal('Esc again lets go of it', await key('x', 0).getAttribute('aria-pressed'), 'false')
+// Dock folded: a press opens nothing, Enter (an explicit ask) opens the dock on Key.
+await win.getByRole('button', { name: 'Close the panel' }).click(); await wait(250)
+const folded = !(await win.locator('.studio-panel').first().isVisible())
+await key('x', 0).click(); await wait(150)
+t.equal('dock folded: a key press opens nothing, the rail offers Key', [folded, await win.locator('.studio-key-panel').isVisible().catch(() => false), await railKey.isDisabled()], [true, false, false])
+await key('x', 0).focus(); await win.keyboard.press('Enter'); await wait(250)
+t.equal('Enter on the key opens the dock on Key, with the keyboard in it', [await win.locator('.studio-key-panel').isVisible(), await win.evaluate(() => !!document.activeElement?.closest('.studio-key-panel'))], [true, true])
+await win.keyboard.press('Escape'); await wait(150)
+await win.keyboard.press('Escape'); await wait(150)
 
 // ============================================================ a built-in clip is never changed
 t.equal('the line over the lanes says the clip is built in, with Make my own (Edit asked in a dialog)', await reach(), 'Fly in is built in: its keys can\'t change here. Make my own')
@@ -155,6 +210,31 @@ t.ok('and the key comes back with Redo', await until(() => xLane(clip('c-enter-1
 t.equal('no error page on the way', [await win.locator('.error-boundary, [data-testid="error-page"]').count(), s.errors], [0, []])
 
 // ============================================================ keys of one's own clip
+// A4c PR 7: a key held and dragged moves only itself; Esc mid-drag cancels the drag only (N-127b): the key goes back,
+// nothing is written, the key and the effect stay selected.
+{
+  const before = await tlPlace()
+  const saved = JSON.stringify(xLane(clip('c-enter-1')).keys)
+  const from = await key('x', 0.5).boundingBox()
+  const to = await onLane('x', 0.7)
+  await win.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await win.mouse.down(); await wait(100)
+  t.equal('a held key of one\'s own clip: nothing in the timeline moves', await tlPlace(), before)
+  await win.mouse.move(to[0], to[1], { steps: 4 }); await wait(100)
+  t.equal('mid-drag: the other keys, the bar, the ruler and the reach line stay', await tlPlace(), before)
+  await win.keyboard.press('Escape'); await wait(100)
+  await win.mouse.up(); await wait(200)
+  t.equal('Esc mid-drag cancels the drag: nothing is written', JSON.stringify(xLane(clip('c-enter-1')).keys), saved)
+  t.equal('the key is back where it was, still selected, and the effect is still selected', [Math.round((await key('x', 0.5).boundingBox()).x), await key('x', 0.5).getAttribute('aria-pressed'), await win.locator('.studio-bar.sel').count(), await win.locator('.studio-key-panel').count()], [Math.round(from.x), 'true', 1, 1])
+  t.equal('after Esc, nothing moved', await tlPlace(), before)
+  // Keys one after another: the dock and the timeline keep their size.
+  const sizes = []
+  for (const [prop, at] of [['x', 0], ['x', 0.5], ['opacity', 0], ['x', 1]]) {
+    await key(prop, at).click(); await wait(120)
+    sizes.push(JSON.stringify([Math.round((await win.locator('.studio-timeline').boundingBox()).height), Math.round((await win.locator('.studio-panel').first().boundingBox()).width)]))
+  }
+  t.equal('keys picked one after another: the timeline\'s height and the dock\'s width never change', new Set(sizes).size, 1)
+  await key('x', 0.5).click(); await wait(120)
+}
 {
   const from = await key('x', 0.5).boundingBox()
   const to = await onLane('x', 0.8)
@@ -162,10 +242,23 @@ t.equal('no error page on the way', [await win.locator('.error-boundary, [data-t
   await win.mouse.move(to[0] - 20, to[1], { steps: 3 }); await win.mouse.move(to[0], to[1], { steps: 3 }); await win.mouse.up()
   t.ok('drag a key in time: it is at 80% of the clip now, with its value', await until(() => xLane(clip('c-enter-1')).keys.map((k) => k.t).join() === '0,0.8,1'), JSON.stringify(xLane(clip('c-enter-1')).keys))
   t.equal('no question: the clip is one\'s own', await win.getByRole('dialog').count(), 0)
+  t.equal('the moved key is selected, with its panel in the dock', [await key('x', 0.8).getAttribute('aria-pressed'), (await win.locator('.studio-key-panel .tl-kp-title').innerText()).replace(/\s+/g, ' ')], ['true', 'Position X 80% of the clip'])
   await undo()
   t.ok('the drag is one undo step', await until(() => xLane(clip('c-enter-1')).keys.map((k) => k.t).join() === '0,0.5,1'))
+  // The key at 80% is gone with the undo: the dock shows the clip's panel (no stop), not a stale key.
+  t.equal('undo takes the selected key away: the dock shows Clip, without a stop', [await win.locator('.studio-key-panel').count(), await win.getByRole('tab', { name: 'Clip', exact: true }).getAttribute('aria-selected'), s.errors], [0, 'true', []])
   await win.keyboard.press('Control+y')
   await until(() => xLane(clip('c-enter-1')).keys.map((k) => k.t).join() === '0,0.8,1')
+  // A change to a key that stays: undo and redo keep it selected, with Key shown.
+  await key('x', 0.8).click(); await wait(120)
+  const plus8 = win.locator('.studio-key-panel').getByLabel('Times the knob, for the Position X key')
+  const was8 = await plus8.inputValue()
+  await plus8.fill('-2'); await plus8.press('Enter'); await wait(200)
+  await undo(); await wait(150)
+  t.equal('undo of a change to the selected key: the same key stays selected, Key shown', [await key('x', 0.8).getAttribute('aria-pressed'), await win.locator('.studio-key-panel').count(), await plus8.inputValue()], ['true', 1, was8])
+  await win.keyboard.press('Control+y'); await wait(200)
+  t.equal('and with redo', [await key('x', 0.8).getAttribute('aria-pressed'), await win.locator('.studio-key-panel').count(), await win.locator('.studio-key-panel').getByLabel('Times the knob, for the Position X key').inputValue()], ['true', 1, '-2'])
+  await undo(); await wait(150)
 }
 {
   const end = await key('x', 1).boundingBox()
@@ -400,11 +493,16 @@ await chip(2).click(); await wait(200)
   t.equal('the key says so', await key('y', top.t).getAttribute('aria-label'), `Position Y key at ${Math.round(top.t * 100)}%: Start − knob Height`)
   await wait(200)
   t.equal('the panel says in one short line what the key follows', await panel.locator('.tl-kp-note').first().innerText(), 'Start − Height (set per use in the Animation tab)')
-  {
-    const [whole, row] = [await panel.boundingBox(), await panel.getByRole('radiogroup', { name: 'Curve from the Position Y key to the next' }).locator('.prop-curve').first().boundingBox()]
-    t.ok('and the curve row is in view without scrolling', row.y + row.height <= whole.y + whole.height, JSON.stringify([whole, row]))
+  for (const [w, h] of [[1600, 900], [1280, 720]]) {
+    await win.setViewportSize({ width: w, height: h }); await wait(300)
+    const [whole, row, edit] = [await win.locator('.studio-key-panel').boundingBox(), await panel.getByRole('radiogroup', { name: 'Curve from the Position Y key to the next' }).locator('.prop-curve').first().boundingBox(), await panel.getByRole('button', { name: /Edit curve/ }).boundingBox()]
+    t.ok(`${w} x ${h}: the curve row and Edit curve are in view in the dock without scrolling`, row.y + row.height <= whole.y + whole.height && edit.y + edit.height <= whole.y + whole.height && (await win.locator('.studio-key-panel').evaluate((e) => e.scrollTop)) === 0, JSON.stringify([whole, row, edit]))
+    if (w === 1280) await win.screenshot({ path: join(shots, 'key-dock-own-1280.png') })
+    else await win.screenshot({ path: join(shots, 'key-dock-own-1600.png') })
   }
+  await win.setViewportSize({ width: 1600, height: 900 }); await wait(300)
   await win.screenshot({ path: join(outputDir, 'a2c-knob-key.png') })
+  await win.getByRole('tab', { name: 'Clip', exact: true }).click(); await wait(200)
   const del = knobs.getByRole('button', { name: 'Delete the knob Height' })
   t.equal('a knob that a key follows cannot be deleted, and says why', [await del.isDisabled(), await knobs.locator('.tl-knob .tl-kp-note').innerText()], [true, 'Used by 1 key.'])
   await win.screenshot({ path: join(outputDir, 'a2c-knobs.png') })
@@ -446,6 +544,8 @@ await chip(2).click(); await wait(200)
 // ============================================================ a new name
 // Hop copy is renamed in the clip's panel; the name must be one no other animation has.
 {
+  // A key is still selected, so the dock shows Key: the rail's Clip entry shows the clip's panel (A4c PR 7).
+  await win.getByRole('tab', { name: 'Clip', exact: true }).click(); await wait(150)
   const box = dock.getByRole('textbox', { name: 'Name', exact: true })
   await box.click()
   t.equal('the panel\'s Name field has the clip\'s name', await box.inputValue(), 'Hop copy')

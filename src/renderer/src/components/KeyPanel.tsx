@@ -28,6 +28,10 @@ export function KeyPanel(props: {
    * the key's value and makes the key follow it, in one step. The Studio makes it a knob of the module too.
    */
   makeKnob?: boolean
+  /** In the Studio's dock (A4c PR 7): on the dock's grid, as the knob list is. */
+  docked?: boolean
+  /** A built-in clip in the dock: why its fields are off, with the reach line's own action. */
+  note?: { text: string; action: string | null; onAction: () => void }
 }): React.JSX.Element {
   const { item, def, track, index, lib, disabled } = props
   const k = track.keys[index]!
@@ -46,11 +50,24 @@ export function KeyPanel(props: {
   const hasAmount = !knob && (form === 'fromAdd' || form === 'toAdd' || form === 'mix' || form === 'scale' || form === 'number')
   const unit = form === 'mix' ? '%' : form === 'scale' ? '×' : UNITS[track.prop]
   return (
-    <aside className="tl-keypanel" aria-label="Selected key" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+    <aside className={'tl-keypanel' + (props.docked ? ' docked' : '')} aria-label="Selected key" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       <div className="tl-kp-title">
         <b>{lane}</b>
         <span>{Math.round(k.t * 100)}% of the clip</span>
       </div>
+      {props.note && (
+        <p className="tl-kp-why" data-testid="key-why">
+          {props.note.text}
+          {props.note.action && (
+            <>
+              {' '}
+              <button type="button" className="studio-link" onClick={props.note.onAction}>
+                {props.note.action}
+              </button>
+            </>
+          )}
+        </p>
+      )}
       {locked ? (
         <p className="tl-kp-note" data-testid="key-fixed">
           {valueWords(k.v, def)}. This key is fixed: {def.kind === 'enter' ? 'an object that comes in ends as it is on the slide' : def.kind === 'exit' ? 'an object that leaves starts as it is on the slide' : def.kind === 'change' ? 'a change starts as the object was and ends as it is after the click' : 'an emphasis starts and ends as the object is'}. Add a key next to it to shape the way there.

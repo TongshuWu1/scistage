@@ -297,6 +297,34 @@ await win.locator(`.tl-block[data-item="${u}-1-a"]`).click({ button: 'right' })
 t.equal('its menu offers Open in Studio for a module\'s block', await win.getByRole('menuitem', { name: 'Open in Studio' }).isDisabled(), false)
 await win.keyboard.press('Escape')
 
+// A4c PR 7: Enter on an effect bar still turns Keys on and off; at 900 x 600 a key press leaves the lanes as wide as
+// they were, and the rail has room for Effect, Key and Module.
+{
+  await win.locator(`.tl-block[data-item="${u}-1-a"]`).dblclick()
+  await until(async () => (await bar.count()) === 1)
+  await win.locator('.studio-bar').nth(1).click(); await win.waitForTimeout(150)
+  const keysOn = await keysButton.getAttribute('aria-pressed')
+  await win.locator('.studio-tl-rows').focus(); await win.keyboard.press('Enter'); await win.waitForTimeout(150)
+  t.equal('Enter on the selected effect bar turns its keys the other way', await keysButton.getAttribute('aria-pressed'), keysOn === 'true' ? 'false' : 'true')
+  if ((await keysButton.getAttribute('aria-pressed')) !== 'true') { await win.keyboard.press('Enter'); await win.waitForTimeout(150) }
+  await win.setViewportSize({ width: 900, height: 600 }); await win.waitForTimeout(400)
+  // The dock starts folded on a narrow page; open it, as the person would, to measure with it open.
+  if (!(await win.locator('.studio-panel').first().isVisible())) { await win.getByRole('tab', { name: 'Effect', exact: true }).click(); await win.waitForTimeout(300) }
+  const lanesWidth = () => win.locator('.studio-tl-rows').evaluate((e) => Math.round(e.getBoundingClientRect().width))
+  const w0 = await lanesWidth()
+  await win.locator('.studio-keyrow:not(.dim) .tl-key').first().click(); await win.waitForTimeout(200)
+  const w1 = await lanesWidth()
+  t.equal(`900 x 600: a key press leaves the lanes as wide as they were (${w0} px)`, w1, w0)
+  console.log(`MEASURE 900x600 lanes area ${w0} px (names column 210 px included), dock open: ${await win.locator('.studio-panel').first().isVisible()}`)
+  const rail = await win.evaluate(() => { const r = document.querySelector('.studio-rail').getBoundingClientRect(); const last = [...document.querySelectorAll('.studio-rail [role="tab"]')].at(-1).getBoundingClientRect(); return { rail: Math.round(r.bottom), last: Math.round(last.bottom), tabs: document.querySelectorAll('.studio-rail [role="tab"]').length } })
+  t.ok('900 x 600: the rail has room for Effect, Key and Module', rail.tabs === 3 && rail.last <= rail.rail, JSON.stringify(rail))
+  await win.screenshot({ path: join(shots, 'key-dock-900x600.png') })
+  await win.keyboard.press('Escape')
+  await win.setViewportSize({ width: 1600, height: 900 }); await win.waitForTimeout(300)
+  await win.getByRole('button', { name: /^Back to slide/ }).click()
+  await until(async () => (await win.locator('.studio-modulebar').count()) === 0)
+}
+
 // PR 6 (design item 6): a "+ Effect" that M1 refuses says so in plain words, naming the effects and the slot, no ids.
 await win.locator(`.tl-block[data-item="${u}-1-a"]`).dblclick()
 await until(async () => (await bar.count()) === 1)

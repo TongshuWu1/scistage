@@ -124,17 +124,10 @@
 @media (max-height: 760px) {
   .studio-timeline { height: 196px; }
 }
-/* PR 6: while Keys are on the timeline is tall enough for a key's panel, curves included. It follows the person's Keys
-   choice, never the selected effect or key, so rows never move under the pointer. In windows 760 px high or less it stays at
-   196 px and the key panel scrolls. */
-.studio-timeline[data-keys="open"] { height: 306px; }
-@media (max-height: 760px) {
-  .studio-timeline[data-keys="open"] { height: 196px; }
-}
 /* A4c PR 3, small windows: the timeline gives way first (header, ruler and two lanes, then it scrolls), so the
    preview keeps at least half the height. The ruler stays at the top while the lanes scroll. */
 @media (max-height: 640px) {
-  .studio-timeline, .studio-timeline[data-keys="open"] { height: clamp(120px, 50%, 196px); }
+  .studio-timeline { height: clamp(120px, 50%, 196px); }
 }
 .studio-tl-ruler { position: sticky; top: 0; z-index: 3; }
 /* The folded-parts line wraps instead of cutting "Show them". */
@@ -235,3 +228,23 @@
 .studio-lane.studio-fold-lanes { background: color-mix(in srgb, var(--text) 5%, var(--bg-sunken)); }
 .studio-keyrow.studio-fold-lanes > .studio-fold-btn { right: 0; width: auto; justify-content: flex-start; padding-left: 26px; background: transparent; border-right: 0; }
 .studio-fold-btn > svg { position: absolute; left: 9px; top: 50%; translate: 0 -50%; }
+/* A4c PR 7 (design): the selected key's panel is in the dock, under Selected: Key, on the dock's grid as the knob
+   list is (words in the 68 px label column, fields ending where the Clip panel's fields end, 30 px kept at the end).
+   The lanes keep their full width, so a key press moves nothing. */
+.studio-key-panel { outline: none; }
+.tl-keypanel.docked { flex: none; width: auto; padding: 0 0 14px; border-left: 0; background: transparent; overflow: visible; gap: var(--sp-2); }
+.tl-keypanel.docked .tl-kp-title { padding: 12px 12px 6px; font-size: 13px; }
+.tl-keypanel.docked .tl-kp-title span { font-size: 12px; }
+.tl-keypanel.docked > :not(.tl-kp-title) { margin-left: var(--sp-3); margin-right: 6px; }
+.tl-keypanel.docked .tl-kp-row { gap: var(--sp-2); padding-right: 30px; }
+.tl-keypanel.docked .tl-kp-label { width: 68px; text-align: right; font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.tl-keypanel.docked > .tl-kp-note, .tl-keypanel.docked > .tl-kp-link, .tl-keypanel.docked > .tl-kp-delete { margin-left: calc(var(--sp-3) + 68px + var(--sp-2)); }
+.tl-keypanel.docked .tl-kp-stack { display: grid; grid-template-columns: 68px minmax(0, 1fr); column-gap: var(--sp-2); row-gap: 4px; padding-right: 30px; }
+.tl-keypanel.docked .tl-kp-stack > .tl-kp-label { grid-row: 1 / span 3; align-self: start; padding-top: 6px; white-space: normal; line-height: 1.25; }
+.tl-keypanel.docked .tl-kp-stack > :not(.tl-kp-label) { grid-column: 2; }
+.tl-keypanel.docked .tl-kp-link { flex: none; align-self: flex-start; height: 22px; padding: 0 6px; margin-left: -6px; border: 0; background: transparent; color: var(--accent-text); font: 500 11px var(--font-ui); cursor: pointer; }
+.tl-keypanel.docked > .tl-kp-link { margin-left: calc(var(--sp-3) + 68px + var(--sp-2) - 6px); }
+.tl-keypanel.docked .tl-kp-delete { flex: none; display: inline-flex; align-items: center; align-self: flex-start; height: 24px; padding: 0 8px; gap: 6px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: transparent; color: var(--text); font: 500 11.5px var(--font-ui); cursor: pointer; }
+.tl-keypanel.docked .tl-kp-delete:disabled, .tl-keypanel.docked .tl-kp-link:disabled { opacity: .4; cursor: default; }
+.tl-keypanel.docked .tl-kp-why { margin: 0 30px 0 var(--sp-3); font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.tl-keypanel.docked > .tl-kp-note, .tl-keypanel.docked .tl-kp-stack > .tl-kp-note { margin-right: 30px; }
