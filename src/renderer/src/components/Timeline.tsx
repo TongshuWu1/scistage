@@ -1,18 +1,16 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Link2, Pause, Play, Plus, Repeat, Shapes, X, type LucideIcon } from 'lucide-react'
-import { bezierOf, clipDef, EASES, type ClipParam, type ClipTrack, type EaseId, type MotionLib, type TrackProp, type Value } from '@core/clips'
-import { clipNameTaken, usesInWords, usesOfClip } from '@core/clipEdit'
-import { beatLength, changeLanes, itemLength, objectAt, type StaggerOrder } from '@core/motion'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Link2, Pause, Play, Repeat, Shapes, X, type LucideIcon } from 'lucide-react'
+import { bezierOf, clipDef, EASES, type ClipParam, type EaseId, type MotionLib, type TrackProp, type Value } from '@core/clips'
+import { usesOfClip } from '@core/clipEdit'
+import { beatLength, itemLength, objectAt, type StaggerOrder } from '@core/motion'
 import { madeBy } from '@core/modules'
 import { moduleSetsThis, staysWords } from '@core/rules'
 import type { ClipUse, Component, Deck, Slide } from '@core/schema'
-import { allLanes, choiceLanesToAdd, whenLabel, whenOptions, type LaneWhen, clipMoment, clipTitle, firstKeyOf, fitHeight, fitScale, inSeconds, isTimed, LANE_NAMES, lanesOf, lanesToAdd, ROW_PX as ROW, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf } from '@core/timeline'
+import { type LaneWhen, clipTitle, fitHeight, fitScale, inSeconds, isTimed, ROW_PX as ROW, SNAP_MS, snapEdge, snapMove, tickLabel, tickStep, timesOf } from '@core/timeline'
 import { Button, ContextMenu, Field, IconButton, Select, type MenuItem } from '../ui'
-import { CURVE_PATHS, type MyCurves } from '../properties/widgets'
+import { CURVE_PATHS } from '../properties/widgets'
 import { rowLabel } from '../properties/panels/animation'
 import { STUDIO_IN_EDITOR } from '../features'
-import { KeyPanel, KnobsPanel } from './KeyPanel'
-import { KeyLane, sameLane, type CopiedKey, type KeyAt } from './KeyLane'
 import './timeline.css'
 
 const HEIGHT_KEY = 'scistage.timelineHeight'
@@ -27,8 +25,6 @@ const MAX_SCALE = 2
 /** A block is never drawn narrower than this, so that Appear (no time at all) can still be seen and taken. */
 const MIN_BLOCK = 10
 /** The room the key panel needs: its title, two rows, the curves and a line under them. */
-const KEY_PANEL_H = 272
-
 /** The moment the canvas shows instead of the click's end: held there, or running on from there. */
 export interface Moment {
   ms: number
@@ -117,23 +113,16 @@ export function Timeline(props: {
   /** Several animations changed at once, as one undo step. */
   onChange: (changes: TimelineChange[], label: string) => void
   onStagger: (itemIds: string[], gap: number, order: StaggerOrder) => void
-  /** Keys of the clip an animation plays changed. For a built-in clip the app first asks to make one's own version. */
-  onClipEdit: (itemId: string, edits: ClipEdit[], label: string) => void
-  /** The animation whose clip is open (its row has grown into lanes), or null. Kept by the app: recording needs it, and Esc closes it. */
-  openId: string | null
-  onOpen: (itemId: string | null) => void
-  /** Give this animation a copy of its clip that only it uses. */
-  onSeparate: (itemId: string) => void
   /** Delete or Backspace on a block: remove these animations, as one undo step. Never the object (design, Dec 10). */
   onRemove: (itemIds: string[]) => void
   /** A line for the status bar: a module's animation that stayed where the others moved (design, Dec 10). */
   onStatus: (text: string, kind: 'info' | 'error') => void
   /** New module "From the selected animations" (A4c PR 3, behind the Studio switch): absent where it is off. */
   onMakeModule?: (itemIds: string[]) => void
-  /** "Open in Studio" beside an own clip's lanes (A4c PR 3): the clip view. */
+  /** Double-click or Enter on a block, or "Open in Studio" in its menu (A4c PR 6, behind the Studio switch): the clip view of its clip. */
   onOpenStudio?: (itemId: string, clipId: string) => void
-  /** Saving, renaming and deleting the presentation's own curves, for the curve of a key. */
-  curves: MyCurves
+  /** Back from the Studio: this block is selected again and has the keyboard, once. */
+  focusItem?: string | null
   onClose: () => void
 }): React.JSX.Element {
   const { deck, slide, click, disabled = false } = props
@@ -159,45 +148,7 @@ export function Timeline(props: {
     ro.observe(parent)
     return () => ro.disconnect()
   }, [])
-  // The animation whose clip is open: its row has grown into lanes, one per property the clip animates.
-  const { openId, onOpen: setOpenId } = props
-  const [keySel, setKeySel] = useState<KeyAt | null>(null)
-  /** The list of the open clip's knobs is shown where the selected key's panel goes. */
-  const [knobsOpen, setKnobsOpen] = useState(false)
-  /** The list of lanes that can be added to the open clip, under its button. */
-  const [laneMenu, setLaneMenu] = useState<{ x: number; y: number } | null>(null)
-  /** The new name being typed for the open clip, or null. */
-  const [naming, setNaming] = useState<string | null>(null)
-  /** Enter or Esc already ended the typing, so the input's leaving must not end it again. */
-  const nameEnded = useRef(false)
-  /** The key that was copied (Ctrl+C on a key): pasted into a lane of the same property. */
-  const copied = useRef<CopiedKey>(null)
-  const open = items.find((i) => i.id === openId) ?? null
-  const ownDef = open ? clipDef(open.clip, deck) : undefined
-  // A plain Change has no lanes of its own. The drawer shows what it changes on this object, from before the
-  // click to after it: the lanes its own version starts with. The first edit makes that version.
-  const openDef = useMemo(
-    () => {
-      if (!open || !ownDef || ownDef.tracks !== 'auto') return ownDef
-      const ends = trig ? trig.ends(open) : { from: objectAt(slide, open.target, click - 1), to: objectAt(slide, open.target, click) }
-      return { ...ownDef, tracks: changeLanes(ends.from, ends.to) }
-    },
-    [open, ownDef, slide, click, trig]
-  )
-  // Every lane of the open clip. Those this animation does not play (they belong to another choice of a knob)
-  // are listed after the others, dimmed; more than three of them fold under one row.
-  const lanesAll = useMemo(() => (open && openDef ? allLanes(openDef, open) : null), [open, openDef])
-  const openLanes = useMemo(() => lanesAll?.map((l) => l.track) ?? null, [lanesAll])
-  const [otherOpen, setOtherOpen] = useState(false)
-  const laneRows = useMemo((): ({ track: ClipTrack; plays: boolean } | { fold: number })[] => {
-    const [playing, other] = [(lanesAll ?? []).filter((l) => l.plays), (lanesAll ?? []).filter((l) => !l.plays)]
-    return other.length > 3 ? [...playing, { fold: other.length }, ...(otherOpen ? other : [])] : [...playing, ...other]
-  }, [lanesAll, otherOpen])
-  /** The tag of a lane was pressed: the list of when it can play. */
-  const [whenMenu, setWhenMenu] = useState<{ x: number; y: number; prop: TrackProp; when: LaneWhen } | null>(null)
-  const tagged = !!openDef && openDef.params.some((p) => p.type === 'choice')
-  // With a key selected the drawer is at least high enough for the key's panel (value, curve to the next key).
-  const height = dragged ?? Math.max(fitHeight(items.length + (open ? Math.max(1, laneRows.length) : 0), room), open && (keySel || knobsOpen) ? KEY_PANEL_H : 0)
+  const height = dragged ?? fitHeight(items.length, room)
   const setHeight = setDragged
   const resize = useRef<{ y: number; h: number } | null>(null)
   const [picked, setPicked] = useState<string[]>([])
@@ -211,6 +162,15 @@ export function Timeline(props: {
   // The scrolling part is another element when the drawer has nothing to show, so it is kept as state: the effects follow it.
   const [scroll, setScroll] = useState<HTMLDivElement | null>(null)
   const lanes = useRef<HTMLDivElement>(null)
+
+  // Back from the Studio: the block it was opened from is selected and focused again.
+  useLayoutEffect(() => {
+    const id = props.focusItem
+    if (!id || !items.some((i) => i.id === id)) return
+    setPicked([id])
+    section.current?.querySelector<HTMLElement>(`.tl-block[data-item="${CSS.escape(id)}"]`)?.focus({ preventScroll: false })
+    // Once only: later renders keep what the person does.
+  }, [])
 
   // Only animations that are still there stay selected (after an undo, or on another click).
   const selected = picked.filter((id) => items.some((i) => i.id === id))
@@ -340,10 +300,25 @@ export function Timeline(props: {
   }
   const several = selected.length >= 2 && !disabled
   const timedPicked = items.filter((i) => selected.includes(i.id) && isTimed(i, deck)).length
+  /** Why an animation has nothing to open in the Studio: no time, so no keys (Appear, Disappear). A module's opens the module. */
+  const noKeys = (item: ClipUse): string | null => (item.use !== undefined || isTimed(item, deck) ? null : `${clipTitle(item, deck)} has no time, so it has no keys to shape.`)
+  /** Double-click or Enter: the animation's clip in the Animation Studio (hidden for now, see features.ts). */
+  const openInStudio = (item: ClipUse): void => {
+    if (!STUDIO_IN_EDITOR || !props.onOpenStudio || noKeys(item)) return
+    pick([item.id])
+    props.onOpenStudio(item.id, item.clip)
+  }
   const menuItems: MenuItem[] = [
     { label: 'Space out starts…', disabled: !several, onClick: () => setStagger({ gap: '100', order: 'build' }) },
     { label: 'Align starts', disabled: !several, onClick: alignStarts },
     { label: 'Same length', disabled: disabled || timedPicked < 2, onClick: sameLength },
+    ...(STUDIO_IN_EDITOR && props.onOpenStudio
+      ? (() => {
+          const one = selected.length === 1 ? byId(selected[0]!) : undefined
+          const why = one ? noKeys(one) : 'Select one animation to open it.'
+          return [{ label: 'Open in Studio', separatorBefore: true, disabled: why !== null, ...(why ? { title: why } : {}), onClick: () => one && openInStudio(one) }]
+        })()
+      : []),
     ...(props.onMakeModule ? [{ label: 'Make a module from these', separatorBefore: true, disabled: disabled || selected.length === 0, onClick: () => props.onMakeModule!(selected) }] : [])
   ]
 
@@ -398,13 +373,6 @@ export function Timeline(props: {
     setDrag(null)
   }
   /** The arrow keys move a block by one grid step; with Shift they change its length. */
-  const toggleOpen = (item: ClipUse): void => {
-    // Opening an animation into its lanes is the Animation Studio's (hidden for now, see features.ts).
-    if (!STUDIO_IN_EDITOR) return
-    setKeySel(null)
-    setOpenId(openId === item.id ? null : item.id)
-    if (openId !== item.id) pick([item.id])
-  }
   const onBlockKey = (e: React.KeyboardEvent, item: ClipUse): void => {
     // Delete and Backspace remove the selected animations, never the object: the key stops here.
     if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -413,10 +381,10 @@ export function Timeline(props: {
       if (!disabled) props.onRemove(selected.includes(item.id) ? selected : [item.id])
       return
     }
-    if (e.key === 'Enter' && STUDIO_IN_EDITOR) {
+    if (e.key === 'Enter' && STUDIO_IN_EDITOR && props.onOpenStudio) {
       e.preventDefault()
       e.stopPropagation()
-      return toggleOpen(item)
+      return openInStudio(item)
     }
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
     e.preventDefault()
@@ -461,10 +429,7 @@ export function Timeline(props: {
       const [l, r, t, b] = [Math.min(drag.x0, drag.x1), Math.max(drag.x0, drag.x1), Math.min(drag.y0, drag.y1), Math.max(drag.y0, drag.y1)]
       pick(
         items
-          .filter((i, n) => {
-            // The lanes of an open clip push the rows under it down.
-            const openAt = open ? items.indexOf(open) : -1
-            const row = n + (openAt >= 0 && n > openAt ? Math.max(1, laneRows.length) : 0)
+          .filter((i, row) => {
             const [bl, br] = [PAD + i.at * scale, PAD + i.at * scale + Math.max(MIN_BLOCK, length(i) * scale)]
             const [bt, bb] = [row * ROW + 4, row * ROW + ROW - 2]
             return bl <= r && br >= l && bt <= b && bb >= t
@@ -489,25 +454,6 @@ export function Timeline(props: {
   const step = tickStep(scale)
   const ticks: number[] = []
   for (let t = 0; t * scale <= trackWidth; t += step) ticks.push(t)
-  /** One lane of the open clip: its keys as diamonds on the clip's own time, inside the block's span. */
-  const keyLane = (item: ClipUse, def: NonNullable<ReturnType<typeof clipDef>>, track: ClipTrack, n: number, at: number, len: number, plays = true): React.JSX.Element => (
-    <KeyLane
-      key={`${item.id}:${n}`}
-      def={def}
-      track={track}
-      left={PAD + at * scale}
-      span={Math.max(MIN_BLOCK, len * scale)}
-      plays={plays}
-      disabled={disabled}
-      sel={keySel}
-      onSelect={setKeySel}
-      onEdit={(edits, label) => props.onClipEdit(item.id, edits, label)}
-      copied={copied}
-      pasteAt={trig ? null : clipMoment(head, at, len)}
-    />
-  )
-  const selTrack = keySel && openLanes ? (openLanes.find((x) => sameLane(x, keySel)) ?? null) : null
-  const selIndex = selTrack && keySel ? selTrack.keys.findIndex((k) => k.t === keySel.t) : -1
   const guide = drag && (drag.kind === 'move' || drag.kind === 'length') && drag.moved ? drag.guide : null
   const summary = `${trig ? trig.title : click === 0 ? 'Start' : `Click ${click}`}${shows ? ` · ${items.length} animation${items.length === 1 ? '' : 's'} · ${inSeconds(total)}` : ''}`
   const playable = shows && items.length > 0 && (trig !== null || total > 0)
@@ -539,87 +485,7 @@ export function Timeline(props: {
           {summary}
         </span>
         {trig?.loops && <span className="tl-loops">{trig.loops}</span>}
-        {open && openDef && (
-          <span className="tl-crumb" data-testid="timeline-clip">
-            <button type="button" className="tl-back" title="Close the clip (Enter)" aria-label="Back to the click" onClick={() => toggleOpen(open)}>
-              <ChevronLeft size={13} aria-hidden />
-            </button>
-            {naming !== null && openDef.custom ? (
-              (() => {
-                const name = naming.trim()
-                const taken = clipNameTaken(deck, name, openDef.id)
-                const done = (): void => {
-                  if (name !== '' && !taken && name !== openDef.name) props.onClipEdit(open.id, [{ op: 'name', name }], 'Rename animation')
-                  if (!taken) (nameEnded.current = true), setNaming(null)
-                }
-                return (
-                  <>
-                    <input
-                      className={'tl-crumb-input' + (taken ? ' invalid' : '')}
-                      aria-label="Name of the animation"
-                      aria-invalid={taken}
-                      autoFocus
-                      maxLength={80}
-                      value={naming}
-                      onFocus={(e) => e.currentTarget.select()}
-                      onChange={(e) => setNaming(e.target.value)}
-                      onBlur={() => (nameEnded.current ? undefined : taken ? setNaming(null) : done())}
-                      onKeyDown={(e) => {
-                        e.stopPropagation()
-                        if (e.key === 'Enter') done()
-                        else if (e.key === 'Escape') (nameEnded.current = true), setNaming(null)
-                      }}
-                    />
-                    {taken && (
-                      <span className="tl-crumb-problem" role="status">
-                        Another animation is already called that.
-                      </span>
-                    )}
-                  </>
-                )
-              })()
-            ) : openDef.custom && !disabled ? (
-              <button type="button" className="tl-crumb-name rename" title="Rename" aria-label={`Rename the animation ${openDef.name}`} onClick={() => ((nameEnded.current = false), setNaming(openDef.name))}>
-                › {clipTitle(open, deck)}
-              </button>
-            ) : (
-              <span className="tl-crumb-name">› {clipTitle(open, deck)}</span>
-            )}
-            {openDef.custom ? <span className="tl-crumb-uses">{usesInWords(usesOfClip(deck, open.clip))}</span> : <span className="tl-crumb-uses">Built in</span>}
-            {openDef.tracks !== 'auto' && !openDef.importOnly && (
-              <Button className="tl-btn" selected={knobsOpen && !keySel} aria-expanded={knobsOpen && !keySel} tooltip="Knobs: values of this animation that can be set for each use, such as a height or a color" onClick={() => (keySel ? (setKeySel(null), setKnobsOpen(true)) : setKnobsOpen(!knobsOpen))}>
-                Knobs{openDef.params.length > 0 ? ` · ${openDef.params.length}` : ''}
-              </Button>
-            )}
-            {!disabled && !openDef.importOnly && lanesToAdd(openDef).length + choiceLanesToAdd(openDef).length > 0 && (
-              <Button
-                className="tl-btn"
-                icon={<Plus size={12} />}
-                aria-haspopup="menu"
-                aria-expanded={laneMenu !== null}
-                tooltip="Animate one more thing: a lane for its place, size, turn, see-through or a color"
-                onClick={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect()
-                  setLaneMenu(laneMenu ? null : { x: r.left, y: r.bottom + 4 })
-                }}
-              >
-                Lane
-              </Button>
-            )}
-            {openDef.custom && usesOfClip(deck, open.clip).length > 1 && !disabled && (
-              <Button className="tl-btn" tooltip="Give this animation its own copy, so that changes here leave the others as they are" onClick={() => props.onSeparate(open.id)}>
-                Make separate copy
-              </Button>
-            )}
-            {openDef.custom && props.onOpenStudio && (
-              <Button className="tl-btn" tooltip="Open this animation's clip in the Animation Studio" onClick={() => props.onOpenStudio!(open.id, open.clip)}>
-                Open in Studio
-              </Button>
-            )}
-          </span>
-        )}
-        {/* The tools for several blocks make room for the open clip's own (its uses, Knobs, Make separate copy). */}
-        <span className="tl-tools" hidden={open !== null && open !== undefined}>
+        <span className="tl-tools">
           {/* Staggering a trigger's animations comes with its playhead. */}
           {!trig && (
             <Button className="tl-btn" disabled={!several} tooltip="Start the selected animations one after the other" aria-expanded={stagger !== null} onClick={() => setStagger(stagger ? null : { gap: '100', order: 'build' })}>
@@ -699,47 +565,10 @@ export function Timeline(props: {
                   const KindIcon = kind?.icon
                   const name = rowLabel(c, item.target, (x) => props.kindOf(x).label)
                   return (
-                    <Fragment key={item.id}>
-                      <button type="button" className={'tl-name' + (props.selectedIds.includes(item.target) ? ' selrow' : '')} title={`Select ${name}`} onClick={() => pick([item.id])}>
+                    <button key={item.id} type="button" className={'tl-name' + (props.selectedIds.includes(item.target) ? ' selrow' : '')} title={`Select ${name}`} onClick={() => pick([item.id])}>
                         {KindIcon && <KindIcon size={14} strokeWidth={1.75} aria-hidden />}
                         <span>{name}</span>
                       </button>
-                      {open?.id === item.id &&
-                        (laneRows.length > 0 && openDef ? (
-                          laneRows.map((row, n) =>
-                            'fold' in row ? (
-                              <button key={n} type="button" className="tl-name lane fold" aria-expanded={otherOpen} title="The lanes that play for the other choices of a knob" onClick={() => setOtherOpen(!otherOpen)}>
-                                {otherOpen ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
-                                <span>Other choices ({row.fold})</span>
-                              </button>
-                            ) : (
-                              <div key={n} className={'tl-name lane' + (row.plays ? '' : ' dim')} data-lane-name={row.track.prop}>
-                                <span>{LANE_NAMES[row.track.prop]}</span>
-                                {tagged && (
-                                  <button
-                                    type="button"
-                                    className={'tl-when' + (row.track.when ? ' choice' : '')}
-                                    disabled={disabled}
-                                    aria-haspopup="menu"
-                                    aria-label={`${LANE_NAMES[row.track.prop]} plays: ${whenLabel(openDef, row.track.when)}`}
-                                    title="When this lane plays"
-                                    onClick={(e) => {
-                                      const r = e.currentTarget.getBoundingClientRect()
-                                      setWhenMenu({ x: r.left, y: r.bottom + 4, prop: row.track.prop, when: row.track.when ?? null })
-                                    }}
-                                  >
-                                    {whenLabel(openDef, row.track.when)}
-                                  </button>
-                                )}
-                              </div>
-                            )
-                          )
-                        ) : (
-                          <div className="tl-name lane none">
-                            <span>No lanes</span>
-                          </div>
-                        ))}
-                    </Fragment>
                   )
                 })}
               </div>
@@ -763,11 +592,9 @@ export function Timeline(props: {
                   const on = selected.includes(item.id)
                   const timed = isTimed(item, deck)
                   const uses = def?.custom ? usesOfClip(deck, item.clip).length : 0
-                  const isOpen = open?.id === item.id
                   const made = madeBy(slide, item, deck)
                   return (
-                    <Fragment key={item.id}>
-                    <div className={'tl-lane' + (isOpen ? ' open' : '')}>
+                    <div key={item.id} className="tl-lane">
                       <div
                         className={'tl-block' + (on ? ' sel' : '') + (timed ? '' : ' instant') + (made ? ' made' : '')}
                         title={made ? `Set by the module ${made.name}` : undefined}
@@ -783,8 +610,7 @@ export function Timeline(props: {
                         onPointerMove={(e) => onBlockMove(e, item)}
                         onPointerUp={onBlockUp}
                         onKeyDown={(e) => onBlockKey(e, item)}
-                        onDoubleClick={() => toggleOpen(item)}
-                        aria-expanded={isOpen}
+                        onDoubleClick={() => openInStudio(item)}
                         onContextMenu={(e) => {
                           e.preventDefault()
                           e.stopPropagation()
@@ -803,14 +629,6 @@ export function Timeline(props: {
                         {timed && !disabled && !made && <span className="tl-edge" data-edge={item.id} onPointerDown={(e) => onBlockDown(e, item, true)} />}
                       </div>
                     </div>
-                    {isOpen && def && (laneRows.length > 0 ? laneRows.map((row, n) => ('fold' in row ? <div key={`${item.id}:fold`} className="tl-lane keylane fold" onPointerDown={(e) => e.stopPropagation()} /> : keyLane(item, openDef ?? def, row.track, n, at, len / timesOf(item, deck), row.plays))) : (
-                      <div className="tl-lane keylane none" onPointerDown={(e) => e.stopPropagation()}>
-                        <span className="tl-nolanes" style={{ left: PAD + at * scale }}>
-                          {def.kind === 'change' ? 'Nothing is changed on this click yet that keys can shape. Move, resize or recolor the object, or add a lane.' : 'This animation has no time, so there is nothing to shape.'}
-                        </span>
-                      </div>
-                    ))}
-                    </Fragment>
                   )
                 })}
                 {drag?.kind === 'box' && drag.moved && <div className="tl-box" style={{ left: Math.min(drag.x0, drag.x1), top: Math.min(drag.y0, drag.y1), width: Math.abs(drag.x1 - drag.x0), height: Math.abs(drag.y1 - drag.y0) }} />}
@@ -824,53 +642,9 @@ export function Timeline(props: {
             )}
           </div>
         </div>
-        {!(selTrack && selIndex >= 0) && knobsOpen && open && openDef && openDef.tracks !== 'auto' && (
-          <KnobsPanel def={openDef} disabled={disabled} choiceUses={(knob, value) => deck.slides.flatMap((sl) => [...sl.beats.flatMap((b) => b.items), ...(sl.triggers ?? []).flatMap((t) => t.items)]).filter((i) => i.clip === openDef.id && i.params?.[knob] === value).length} onEdit={(edits, label) => props.onClipEdit(open.id, edits, label)} onClose={() => setKnobsOpen(false)} />
-        )}
-        {selTrack && selIndex >= 0 && open && openDef && (
-          <KeyPanel item={open} def={openDef} track={selTrack} index={selIndex} lib={deck} disabled={disabled} curves={props.curves} onEdit={(edits, label) => props.onClipEdit(open.id, edits, label)} />
-        )}
         </div>
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />}
-      {whenMenu &&
-        open &&
-        openDef &&
-        (() => {
-          const track = openLanes?.find((t) => t.prop === whenMenu.prop && (t.when?.param ?? null) === (whenMenu.when?.param ?? null) && (t.when?.is ?? null) === (whenMenu.when?.is ?? null))
-          if (!track) return null
-          const { options, hidden } = whenOptions(openDef, track)
-          return (
-            <ContextMenu
-              x={whenMenu.x}
-              y={whenMenu.y}
-              items={options.map((o, n) => ({
-                label: o.group ? `${o.group} ${o.label}` : o.label,
-                icon: o.on ? <Check size={13} aria-hidden /> : <span style={{ width: 13 }} />,
-                separatorBefore: o.group !== null && options[n - 1]?.group !== o.group,
-                onClick: () => {
-                  if (o.on) return
-                  props.onClipEdit(open.id, [{ op: 'when', prop: track.prop, from: track.when ?? null, to: o.when }], 'Change when a lane plays')
-                  setKeySel(null)
-                }
-              }))}
-              footer={hidden ? <span className="tl-when-note">{hidden}.</span> : undefined}
-              onClose={() => setWhenMenu(null)}
-            />
-          )
-        })()}
-      {laneMenu && open && openDef && (
-        <ContextMenu
-          x={laneMenu.x}
-          y={laneMenu.y}
-          items={[
-            ...lanesToAdd(openDef).map((prop) => ({ label: LANE_NAMES[prop], onClick: () => props.onClipEdit(open.id, [{ op: 'set' as const, prop, ...firstKeyOf(openDef.kind) }], 'Add lane') })),
-            // For a property that already has lanes for some choices of a knob: one for a choice that has none yet.
-            ...choiceLanesToAdd(openDef).map((l, n) => ({ label: l.label, separatorBefore: n === 0, onClick: () => props.onClipEdit(open.id, [{ op: 'set' as const, prop: l.prop, when: l.when, ...firstKeyOf(openDef.kind) }], 'Add lane') }))
-          ]}
-          onClose={() => setLaneMenu(null)}
-        />
-      )}
     </section>
   )
 }

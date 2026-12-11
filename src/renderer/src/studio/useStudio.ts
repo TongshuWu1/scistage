@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { moduleDef, usesOf } from '@core/modules'
+import { clipDef } from '@core/clips'
 import type { AppState } from '../app/useAppState'
 import type { useDocument } from '../app/useDocument'
 import { STUDIO_IN_EDITOR } from '../features'
@@ -11,18 +12,18 @@ type Ctx = AppState & ReturnType<typeof useDocument> & { commitText: () => void 
 
 /** How the Studio is opened (spec A4c, 2). */
 export type OpenHow =
-  /** "Edit in Studio" on a use: its slide's objects and its knob values. */
-  | { use: { slideId: string; useId: string } }
+  /** "Edit in Studio" on a use: its slide's objects and its knob values. From a timeline block (PR 6): that effect picked. */
+  | { use: { slideId: string; useId: string }; part?: number; block?: string }
   /** A module of the list: the slide the person came from when it uses the module, else its first use, else stand-ins (T7). */
   | { module: string }
   /** The workspace switch: the module open last, else the first own module, else Reveal. */
   | 'switch'
-  /** "Open in Studio" beside an own clip's lanes in the Edit drawer: the clip view (A4c PR 3, design answer 3). */
-  | { clip: string; item?: { slideId: string; itemId: string } }
+  /** A timeline block's clip (double-click, Enter, or "Open in Studio" in its menu): the clip view (A4c PR 3 and 6). */
+  | { clip: string; item?: { slideId: string; itemId: string }; block?: string }
 
 /** Opening and leaving the Animation Studio, and its Make a copy (spec A4c). */
 export function useStudio(c: Ctx) {
-  const { deck, index, editStep, selectedIds, setSelectedIds, setSlideIndex, setEdit, studio, setStudio, lastModule, setStatus, editingId, commitText, setDrop, setMoment, setOpenClip, pres, execute } = c
+  const { deck, index, editStep, selectedIds, setSelectedIds, setSlideIndex, setEdit, studio, setStudio, lastModule, setStatus, editingId, commitText, setDrop, setMoment, pres, execute } = c
 
   // Another presentation, or Home: the Studio closes.
   const folder = pres?.folder ?? null
@@ -35,8 +36,14 @@ export function useStudio(c: Ctx) {
     setStatus({ kind: 'info', text: 'That module is gone, so the Studio shows another one.' })
   }, [gone, deck, setStudio, setStatus])
 
+  // Opened from an animation: the view follows the clip that animation plays now, at once (Make my own, its undo
+  // and redo swap it), so nothing renders with an id that is gone (the kind of stale id behind 0.24.5's stop).
+  const opened = studio?.clip?.item ? deck.slides.find((x) => x.id === studio.clip!.item!.slideId) : undefined
+  const follow = opened ? [...opened.beats.flatMap((b) => b.items), ...(opened.triggers ?? []).flatMap((t) => t.items)].find((i) => i.id === studio!.clip!.item!.itemId)?.clip : undefined
+  if (studio?.clip && follow && follow !== studio.clip.id) setStudio({ ...studio, clip: { ...studio.clip, id: follow } })
+
   // The clip of the clip view is gone (undone, deleted by Claude): the Studio shows the modules again.
-  const clipGone = studio?.clip ? !deck.clips.some((x) => x.id === studio.clip!.id) : false
+  const clipGone = studio?.clip && follow === undefined ? !clipDef(studio.clip.id, deck) : false
   useEffect(() => {
     if (!clipGone) return
     setStudio((s) => (s ? { ...s, clip: null, part: null, rail: 'module' } : s))
@@ -51,9 +58,9 @@ export function useStudio(c: Ctx) {
     if (editingId !== null) commitText()
     setDrop(null)
     setMoment(null)
-    setOpenClip(null)
     const here = deck.slides[index]
-    const from = studio?.from ?? { slide: index, slideId: here?.id ?? '', click: editStep, selected: selectedIds }
+    const block = typeof how === 'object' && 'block' in how ? how.block : undefined
+    const from = studio?.from ?? { slide: index, slideId: here?.id ?? '', click: editStep, selected: selectedIds, ...(block ? { block } : {}) }
     let next: StudioState
     if (how === 'switch') {
       const id = moduleToOpen(deck, lastModule.current)
@@ -63,6 +70,8 @@ export function useStudio(c: Ctx) {
       const use = slide && usesOf(slide).find((u) => u.id === how.use.useId)
       if (!use) return
       next = stateFor(use.module, how.use, true, from)
+      const def = moduleDef(use.module, deck)
+      if (how.part !== undefined && def && how.part < def.parts.length) next = { ...next, part: how.part, rail: 'effect' }
     } else if ('clip' in how) {
       // The modules stay as they are: the clip view lies over the module open last, which picking any module shows.
       const id = moduleToOpen(deck, lastModule.current)
@@ -79,6 +88,7 @@ export function useStudio(c: Ctx) {
     const s = studio
     if (!s) return
     setStudio(null)
+    c.blockBack.current = s.from.block ?? null
     const at = deck.slides.findIndex((x) => x.id === s.from.slideId)
     const i = at >= 0 ? at : Math.min(s.from.slide, deck.slides.length - 1)
     setSlideIndex(i)

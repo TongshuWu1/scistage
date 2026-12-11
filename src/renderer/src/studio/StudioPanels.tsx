@@ -554,9 +554,33 @@ const CLIP_KINDS: Record<string, string> = { enter: 'Comes in', exit: 'Goes out'
  * The clip view's panel (A4c PR 3, design answer 3): the clip's name, kind, length and its values (the knobs each
  * animation that plays it sets), and where it plays. Its keys are on the timeline.
  */
-export function ClipPanel({ deck, clipId, where, onRename, onLength, onKnobs }: { deck: Deck; clipId: string; where: string; onRename: (name: string) => boolean; onLength: (ms: number) => boolean; onKnobs: (edits: ClipEdit[], label: string) => void }): React.JSX.Element | null {
+export function ClipPanel({ deck, clipId, title, where, onRename, onLength, onKnobs }: { deck: Deck; clipId: string; title: string; where: string; onRename: (name: string) => boolean; onLength: (ms: number) => boolean; onKnobs: (edits: ClipEdit[], label: string) => void }): React.JSX.Element | null {
   const clip = deck.clips.find((x) => x.id === clipId)
-  if (!clip) return null
+  if (!clip) {
+    // A built-in clip (PR 6): nothing of it changes here. No Name field until a copy exists (design).
+    const builtIn = clipDef(clipId, deck)
+    if (!builtIn) return null
+    return (
+      <div className="studio-panel studio-clip-panel">
+        <div className="studio-who">
+          <span className="studio-who-icon" aria-hidden="true">
+            <Waypoints size={16} />
+          </span>
+          <span>
+            <b>{title}</b>
+            <span className="studio-muted">Built in · {CLIP_KINDS[builtIn.kind]}</span>
+          </span>
+        </div>
+        <PropsUi.Provider value={{ query: '', disabled: true }}>
+          <PropPanel id="studio.clip" title="Clip">
+            <div className="prop-free" data-row="Built in">
+              <Hint>{builtIn.tracks === 'auto' ? 'A plain Change works out what changes from the object before and after. Make my own, beside its keys, to shape it with keys.' : `${builtIn.name} is the same in every presentation. Make my own, beside its keys, to change its keys, its name and its knobs.`}</Hint>
+            </div>
+          </PropPanel>
+        </PropsUi.Provider>
+      </div>
+    )
+  }
   return (
     <div className="studio-panel studio-clip-panel">
       <div className="studio-who">

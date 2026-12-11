@@ -26,6 +26,8 @@ export interface ClipHandlers {
   curves: MyCurves
   /** From a module: show this part's own clip in the clip view (PR 5). Left out in the clip view itself. */
   openClip?: (part: number) => void
+  /** A plain Change has no lanes of its own: the lanes it would start with, from the object before and after (clip view, PR 6). Read only. */
+  autoLanes?: (part: number) => ClipTrack[] | null
 }
 
 /** The names column. */
@@ -372,9 +374,12 @@ function ClipLanes(props: {
   const [otherOpen, setOtherOpen] = useState(false)
   /** The tag of a lane was pressed: the list of when it can play. */
   const [whenMenu, setWhenMenu] = useState<{ x: number; y: number; track: ClipTrack } | null>(null)
-  const cdef = clipDef(item.clip, deck)
+  const found = clipDef(item.clip, deck)
+  const auto = found?.tracks === 'auto' ? (props.clip.autoLanes?.(part) ?? null) : null
+  // A plain Change shows the lanes its own version would start with, read only (as Edit's drawer did).
+  const cdef = found && auto ? { ...found, tracks: auto } : found
   if (!cdef) return null
-  const mine = cdef.custom === true
+  const mine = cdef.custom === true && !auto
   const len = itemLength(item, deck) / timesOf(item, deck)
   const lanes = allLanes(cdef, item)
   const reach = props.clip.reach(part)
@@ -401,7 +406,14 @@ function ClipLanes(props: {
           )}
         </span>
       </div>
-      {lanes === null ? (
+      {auto && auto.length === 0 ? (
+        <div className="studio-lane studio-keylane-none">
+          <span className="studio-tl-name" />
+          <span className="studio-lane-note" style={{ left: x(0) }}>
+            Nothing changes on this object yet that keys can shape. Move, resize or recolor it on its slide.
+          </span>
+        </div>
+      ) : lanes === null ? (
         <div className="studio-lane studio-keylane-none">
           <span className="studio-tl-name" />
           <span className="studio-lane-note" style={{ left: x(0) }}>

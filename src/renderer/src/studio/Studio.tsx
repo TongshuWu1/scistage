@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ChevronDown, Ellipsis, Pause, Play, Plus, Repeat, Search, SkipBack, Waypoints, Shapes } from 'lucide-react'
-import { clipDef, EASES, type EaseId } from '@core/clips'
-import type { ModuleDef } from '@core/schema'
+import { clipDef, EASES, type ClipTrack, type EaseId } from '@core/clips'
+import type { ClipUse, ModuleDef, Slide } from '@core/schema'
 import { makeKnob, setPart } from './edit'
 import { customClip, usesInWords, usesOfClip, usesOfEase } from '@core/clipEdit'
 import type { ClipEdit } from '../components/Timeline'
 import { moduleDef, usesOfModule, type AnyModule } from '@core/modules'
 import { newModuleName } from '@core/moduleFrom'
-import { findObject, itemLength, objectAt } from '@core/motion'
+import { changeLanes, findObject, itemLength, objectAt } from '@core/motion'
 import { clipMoment, lanesOf as clipLanes, recordedValue, timesOf, whenForNewLane } from '@core/timeline'
 import type { Box } from '../components/Stage'
 import { Dock } from '../properties/Dock'
@@ -16,7 +16,7 @@ import { VersionsPanel } from '../components/Versions'
 import { Button, ContextMenu, Icon, Tooltip, type MenuItem } from '../ui'
 import { isTextField } from '../app/shared'
 import type { AppCtx } from '../app/useApp'
-import { clipReach, clipView, isBuiltIn, knobValues, lanesOf, modulesList, moduleLine, partItem, partName, previewOf, reachList, slidesUsing, useAt, type Preview, type StudioState } from './model'
+import { clipReach, clipView, isBuiltIn, itemEnds, knobValues, lanesOf, modulesList, moduleLine, partItem, partName, previewOf, reachList, slidesUsing, useAt, type Preview, type StudioState } from './model'
 import { ClipPanel, EffectPanel, ModulePanel, moduleIcon } from './StudioPanels'
 import { StudioPreview } from './StudioPreview'
 import { StudioTimeline, type ClipHandlers } from './StudioTimeline'
@@ -353,10 +353,26 @@ function clipViewClip(c: AppCtx, st: StudioState): ClipHandlers {
     const slide = v.item ? c.deck.slides.find((x) => x.id === v.item!.slideId) : undefined
     return !!slide && [...slide.beats.flatMap((b) => b.items), ...(slide.triggers ?? []).flatMap((t) => t.items)].some((i) => i.id === v.item!.itemId && i.use !== undefined)
   }
+  /** The slide and the animation the view was opened from, as they are now. */
+  const opened = (): { slide: Slide; item: ClipUse } | null => {
+    const slide = v.item ? c.histRef.current.present.slides.find((x) => x.id === v.item!.slideId) : undefined
+    const item = slide && [...slide.beats.flatMap((b) => b.items), ...(slide.triggers ?? []).flatMap((t) => t.items)].find((i) => i.id === v.item!.itemId)
+    return slide && item ? { slide, item } : null
+  }
+  /** A plain Change's lanes, from its object before and after (as Edit's drawer showed them). */
+  const autoLanes = (): ClipTrack[] | null => {
+    const o = opened()
+    if (!o) return null
+    const ends = itemEnds(o.slide, o.item, st.from.slideId === o.slide.id ? st.from.click : 0)
+    return changeLanes(ends.from, ends.to)
+  }
   return {
+    autoLanes,
     reach: () => {
       const clip = clipDef(v.id, c.deck)
       if (!clip) return { text: '', action: null }
+      // A built-in clip is never changed: Make my own gives this animation a copy (PR 6; Edit asked in a dialog).
+      if (!clip.custom) return { text: `${clip.name} is built in: its keys can't change here.`, action: v.item && !made() ? 'Make my own' : null }
       const n = plays()
       return n > 1 ? { text: `${clip.name} plays ${playsWords(c.deck, v.id)}. Changes apply to all.`, action: v.item && !made() ? 'Make a copy for this animation' : null } : { text: `${clip.name} plays only here.`, action: null }
     },
@@ -372,13 +388,31 @@ function clipViewClip(c: AppCtx, st: StudioState): ClipHandlers {
     },
     onOwn: () => {
       if (!v.item) return
-      const r = execute('clips.separate', { slideId: v.item.slideId, itemId: v.item.itemId }, { label: 'Make separate copy', stored: true })
+      const builtIn = !clipDef(v.id, c.deck)?.custom
+      const key = `own:${v.item.itemId}:${Date.now()}`
+      // A plain Change's copy starts with the lanes it showed, in the same undo step.
+      const lanes = clipDef(v.id, c.deck)?.tracks === 'auto' ? autoLanes() : null
+      const r = execute('clips.separate', { slideId: v.item.slideId, itemId: v.item.itemId }, { key, label: builtIn ? 'Make my own' : 'Make separate copy', stored: true })
       if (!r.ok) return
+      if (lanes && !execute('clips.update', { clipId: r.result.clipId, patch: { tracks: lanes } }, { key, label: 'Make my own', stored: true }).ok) return
       setStudio((s) => (s && s.clip ? { ...s, clip: { ...s.clip, id: r.result.clipId } } : s))
       setStatus({ kind: 'info', text: `This animation now plays its own copy, ${clipDef(r.result.clipId, r.deck)?.name ?? 'a copy'}. Its keys change only here.` })
     },
     curves: studioCurves(c)
   }
+}
+
+/**
+ * What the clip view is called: "Clip: Hop", or for a plain Change, which has no name of its own until a copy
+ * exists, "Change: Agent", named after its object as Edit names it (design, PR 6).
+ */
+function clipViewName(c: AppCtx, st: StudioState): { title: string; name: string } {
+  const clip = clipDef(st.clip!.id, c.deck)
+  const cv = clipView(c.deck, st.clip!)
+  const slide = cv?.from?.slide
+  const obj = slide && cv?.item ? findObject(slide.components, cv.item.target) : null
+  if (clip?.tracks === 'auto' && obj) return { title: `Change: ${c.objectName(obj)}`, name: `Change: ${c.objectName(obj)}` }
+  return { title: `Clip: ${clip?.name ?? ''}`, name: clip?.name ?? '' }
 }
 
 /** The clip view's row in place of the module bar: the clip, where it plays, Preview with, Play, Back. */
@@ -408,14 +442,15 @@ function ClipBar({ c, st, play, length, sourceNumber }: { c: AppCtx; st: StudioS
   const uses = usesOfClip(deck, st.clip!.id).length
   return (
     <header ref={bar} className="toolbar studio-modulebar" aria-label="Clip">
-      <span className="studio-picker studio-picker-static" title={clip?.name}>
+      <span className="studio-picker studio-picker-static" title={clipViewName(c, st).name}>
         <span className="studio-swatch" aria-hidden="true">
           <Icon of={Waypoints} size={11} />
         </span>
-        <span className="studio-picker-name" style={fold >= 3 ? { maxWidth: 120 } : undefined}>Clip: {clip?.name}</span>
+        <span className="studio-picker-name" style={fold >= 3 ? { maxWidth: 120 } : undefined}>{clipViewName(c, st).title}</span>
       </span>
-      <span className="studio-used" role="note">
-        <span title={fold >= 1 ? `${where} · changes apply to all` : undefined}>{fold >= 1 ? `Used ${uses}×` : `${where} · changes apply to all`}</span>
+      <span className={'studio-used' + (clip?.custom ? '' : ' read-only')} role="note">
+        {/* A built-in clip is the same for everyone: nothing here changes it, so no count of uses (PR 6). */}
+        {clip?.custom ? <span title={fold >= 1 ? `${where} · changes apply to all` : undefined}>{fold >= 1 ? `Used ${uses}×` : `${where} · changes apply to all`}</span> : <span>Built in</span>}
       </span>
       <span className="sep" />
       <div className="studio-seg" role="radiogroup" aria-label="Preview with">
@@ -767,6 +802,7 @@ function StudioDock({ c, st, values, sourceNumber, onShowOthers }: { c: AppCtx; 
           <ClipPanel
             deck={deck}
             clipId={st.clip.id}
+            title={clipViewName(c, st).name}
             where={clipWhere(deck, st.clip.id)}
             onKnobs={(edits, label) => clipViewClip(c, st).onEdit(0, edits, label)}
             onRename={(name) => c.execute('clips.update', { clipId: st.clip!.id, patch: { name } }, { key: `clip-name:${st.clip!.id}`, label: 'Rename animation' }).ok}
