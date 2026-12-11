@@ -2,9 +2,10 @@
 // and never changes it. The preview slide made here never enters the deck, its undo history or autosave.
 import { clipDef } from '@core/clips'
 import { BUILTIN_MODULES, expandUse, FOCUSED, knobOf, knobUsed, moduleDef, OTHERS, usesOf, usesOfModule, type AnyModule } from '@core/modules'
-import { itemLength } from '@core/motion'
+import { changedBy, itemLength, objectAt } from '@core/motion'
+import { triggerEnds } from '@core/triggers'
 import { LANE_NAMES, SET_LANES } from '@core/timeline'
-import { Slide, type ClipUse, type Deck, type ModuleDef, type ModulePart, type ModuleUse } from '@core/schema'
+import { Slide, type ClipUse, type Component, type Deck, type ModuleDef, type ModulePart, type ModuleUse } from '@core/schema'
 import { themeRef } from '@core/theme'
 
 /** The beat the preview plays: the module's items, and nothing else of the slide. */
@@ -328,8 +329,8 @@ export function moduleToOpen(deck: Deck, last: string | null): string {
 export interface StudioState {
   /** The module shown. */
   module: string
-  /** Where "Back to slide N" goes: the slide, click and selection the Studio was opened from. */
-  from: { slide: number; slideId: string; click: number; selected: string[] }
+  /** Where "Back to slide N" goes: the slide, click and selection the Studio was opened from, and the timeline block if it was opened from one. */
+  from: { slide: number; slideId: string; click: number; selected: string[]; block?: string }
   /** The use previewed, if any. */
   source: Source
   /** Opened with "Edit in Studio" on that use: "Make a copy" then switches that one use to the copy (T3). */
@@ -346,7 +347,7 @@ export interface StudioState {
    * The clip view (A4c PR 3, design answer 3): one clip of the presentation's own, opened from an animation in
    * the Edit drawer (`item`) or on its own. Nothing is written to the modules; picking a module leaves it.
    */
-  clip?: { id: string; item: { slideId: string; itemId: string } | null; /** Opened with "Open clip" from this module's effect (PR 5): Back returns there. */ back?: { part: number } } | null
+  clip?: { id: string; item: { slideId: string; itemId: string } | null; /** Opened with "Open clip" from this module's effect (PR 5): Back returns there, with its keys open or shut and the playhead where they were (PR 6). */ back?: { part: number; keys: boolean; ms: number } } | null
 }
 
 /**
@@ -389,6 +390,14 @@ const KIND_CATEGORY = { enter: 'enter', exit: 'exit', emphasis: 'attention', cha
  * object: the animation's object on its slide when opened from one, else a stand-in "Object". It plays as that
  * animation does (its length, curve and knob values).
  */
+/** An object before and after one animation of a slide: across its click, or in its trigger seen from click `step` (as Edit's drawer showed). */
+export function itemEnds(slide: Slide, item: ClipUse, step: number): { from: Component | null; to: Component | null } {
+  const k = slide.beats.findIndex((b) => b.items.some((i) => i.id === item.id))
+  if (k < 0) return triggerEnds(slide, step, item)
+  const from = objectAt(slide, item.target, k)
+  return { from, to: (from && changedBy(from, item)) ?? objectAt(slide, item.target, k + 1) }
+}
+
 export function clipView(deck: Deck, v: NonNullable<StudioState['clip']>): { def: AnyModule; from: { slide: Slide; use: ModuleUse } | null; item: ClipUse | null; slideNumber: number | null } | null {
   const clip = clipDef(v.id, deck)
   if (!clip) return null

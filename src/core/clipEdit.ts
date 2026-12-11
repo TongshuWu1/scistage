@@ -67,15 +67,24 @@ export function freeClipId(deck: Deck, kind: ClipKind): string {
 }
 
 /** A name the deck's clips do not have yet: "Fly in (mine)", "Fly in (mine) 2"… */
-function freeName(deck: Deck, wanted: string): string {
-  const taken = new Set([...deck.clips.map((c) => c.name), ...CLIPS.map((c) => c.name)])
-  if (!taken.has(wanted)) return wanted
-  for (let n = 2; ; n++) if (!taken.has(`${wanted} ${n}`)) return `${wanted} ${n}`
+/**
+ * A clip name as names are compared (A4c PR 6): trimmed, case ignored, so "Glide" and " glide" are the same name.
+ * Only new names and renames are compared; names already in a file are never refused.
+ */
+export function clipNameKey(name: string): string {
+  return name.trim().toLowerCase()
 }
 
-/** Whether another animation, built in or of one's own, already has this name. */
+function freeName(deck: Deck, wanted: string): string {
+  const taken = new Set([...deck.clips.map((c) => c.name), ...CLIPS.map((c) => c.name)].map(clipNameKey))
+  if (!taken.has(clipNameKey(wanted))) return wanted
+  for (let n = 2; ; n++) if (!taken.has(clipNameKey(`${wanted} ${n}`))) return `${wanted} ${n}`
+}
+
+/** Whether another animation, built in or of one's own, already has this name, trimmed and with case ignored. */
 export function clipNameTaken(deck: Deck, name: string, exceptId?: string): boolean {
-  return CLIPS.some((c) => c.name === name) || deck.clips.some((c) => c.id !== exceptId && c.name === name)
+  const key = clipNameKey(name)
+  return CLIPS.some((c) => clipNameKey(c.name) === key) || deck.clips.some((c) => c.id !== exceptId && clipNameKey(c.name) === key)
 }
 
 /** A new clip of one's own: a copy of a built-in clip or of another clip, or an empty one of a kind. */

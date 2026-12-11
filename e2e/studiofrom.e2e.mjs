@@ -1,6 +1,6 @@
 // Spec A4c PR 3, behind the Studio switch: New module "From the selected animations" in the Edit drawer (its
-// menu), which keeps the slide looking and playing the same, and the clip view: "Open in Studio" beside an own
-// clip's lanes shows that clip in the Animation Studio as one effect on its object, with its keys, its panel and
+// menu), which keeps the slide looking and playing the same, and the clip view: a double-click on an own
+// clip's block shows that clip in the Animation Studio as one effect on its object, with its keys, its panel and
 // where it plays; nothing is written to the modules.
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -86,10 +86,8 @@ await win.locator('.step-chip[data-click="1"]').click()
 await win.waitForTimeout(200)
 
 // ---- the clip view ----
+// Since PR 6 a double-click on the block opens its clip in the Studio (Edit's drawer has no lanes of its own).
 await block('i2').dblclick()
-const open = win.getByRole('button', { name: 'Open in Studio' })
-t.ok('an own clip\'s lanes offer Open in Studio', await until(() => open.isVisible()))
-await open.click()
 const bar = win.locator('.studio-modulebar')
 t.ok('the Studio opens on the clip', await until(async () => /Clip: Hop in/.test(await bar.innerText())))
 t.match('the bar says where it plays', (await bar.innerText()).replace(/\s+/g, ' '), /Used 2 times · on slides 1, 2 · changes apply to all/)

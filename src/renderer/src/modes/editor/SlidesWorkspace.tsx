@@ -1,10 +1,7 @@
 import { useEffect, useState } from 'react'
 import { appearsOn, badgeOf, clickCount, leavesOn } from '@core/motion'
-import { clipTitle } from '@core/timeline'
 import { StepStrip } from '../../components/StepStrip'
 import { Timeline } from '../../components/Timeline'
-import { clipDef } from '@core/clips'
-import { usesOfEase } from '@core/clipEdit'
 import { sectionAt, sectionLabel } from '@core/controls'
 import { NotesPane } from '../../components/Notes'
 import { Stage, type EditMode, type StageEditing } from '../../components/Stage'
@@ -15,7 +12,7 @@ import { isOpen, openTrigger } from '@core/triggers'
 import { FormatBar } from '../../components/FormatBar'
 import { ChevronDown } from 'lucide-react'
 import { VersionsPanel } from '../../components/Versions'
-import { Button, Dialog, Thumbnail } from '../../ui'
+import { Thumbnail } from '../../ui'
 import type { AppCtx } from '../../app/useApp'
 import { MODULES_ON, STUDIO_IN_EDITOR } from '../../features'
 import { AnimationsTab } from '../../studio/AnimationsTab'
@@ -27,13 +24,13 @@ import { usesOf } from '@core/modules'
 /** The Slides workspace: the slide list, the slide with its click strip, timeline and notes, and the Properties dock. */
 export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditing }): React.JSX.Element {
   const {
-    backToCurrent, changeItems, clipEdits, closedInDrawer, closedTrigger, commitText, deck, deleteSelected, dockDot, dockOpen, dockTab,
-    dockWidth, drawerEnds, drawerItems, drawerTrigger, drawerView, dropping, editClip, editStep, editingId, entered, execute, folded, objectName,
-    goToSlide, held, heldRev, hiddenHere, hideGhosts, index, insertFrom, latest, leftTab, openItem, ownClip, pickClick, pickLeftTab,
-    pickOpens, playClickNow, playTriggerNow, playingNow, pres, preview, previewVersion, propsCtx, realSlide, recordAt, recordChange,
+    backToCurrent, changeItems, closedInDrawer, closedTrigger, commitText, deck, deleteSelected, dockDot, dockOpen, dockTab,
+    dockWidth, drawerEnds, drawerItems, drawerTrigger, drawerView, dropping, editStep, editingId, entered, execute, folded, objectName,
+    goToSlide, held, heldRev, hiddenHere, hideGhosts, index, insertFrom, latest, leftTab, pickClick, pickLeftTab,
+    pickOpens, playClickNow, playTriggerNow, playingNow, pres, preview, previewVersion, propsCtx, realSlide,
     restoreVersion, saveState, saveVersionAsNew, selectedIds, selectedItems, setCroppingId, setDockDot, setDockOpen, setDockTab,
-    setDockWidth, setDropping, setEnteredGroupId, setFlag, setFolded, setHideGhosts, setHoverClick, setMenu, setMoment, setOpenClip,
-    setOwnClip, setPlayingClick, setSelectedIds, setStatus, setTrig, showAll, showPage, showTrigger, shownOpen, slide, slideDelete, timelineOpen,
+    setDockWidth, setDropping, setEnteredGroupId, setFlag, setFolded, setHideGhosts, setHoverClick, setMenu, setMoment,
+    setPlayingClick, setSelectedIds, setStatus, setTrig, showAll, showPage, showTrigger, shownOpen, slide, slideDelete, timelineOpen,
     toggleTimeline, trigView, triggerName, drop, setDrop
   } = c
   /** The rail's column, where Properties draws its tabs (W6). */
@@ -244,18 +241,11 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
               fromStep={editStep - 1}
               moment={held}
               stillVideos
-              record={recordAt !== null && openItem ? { id: openItem.target, onChange: recordChange } : undefined}
               // While the playhead holds a moment the slide is a picture of that moment: it says so, and how to get back.
               mode={{
                 kind: 'held',
-                lead: recordAt !== null && openItem ? (
-                  <>
-                    <i className="rec-dot" aria-hidden="true" />
-                    <span data-testid="recording">Recording into {clipTitle(openItem, deck)}</span>
-                  </>
-                ) : undefined,
                 name: `Click ${editStep} at ${(Math.round(held.ms) / 1000).toFixed(2)} s`,
-                says: recordAt !== null && openItem ? 'drag the dashed frame to write a key here' : 'a picture of this moment · can’t be edited',
+                says: 'a picture of this moment · can’t be edited',
                 backLabel: `Back to the end of click ${editStep}`,
                 backTip: 'Show the end of the click again, where objects can be edited',
                 back: () => setMoment(null)
@@ -374,51 +364,26 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
               }
             }}
             onStagger={(itemIds, gap, order) => execute('motion.stagger', { slideId: realSlide.id, itemIds, gap, order }, { label: 'Stagger animations' })}
-            openId={openItem?.id ?? null}
-            onOpen={setOpenClip}
-            onClipEdit={clipEdits}
-            onSeparate={(itemId) => execute('clips.separate', { slideId: realSlide.id, itemId }, { label: 'Make separate copy' })}
             onRemove={(itemIds) => removeAnimations(c, realSlide.id, drawerTrigger?.id ?? null, itemIds)}
             onStatus={(text, kind) => setStatus({ kind, text })}
             {...(STUDIO_IN_EDITOR && MODULES_ON ? { onMakeModule: (itemIds: string[]) => makeModule(c, realSlide.id, itemIds) } : {})}
-            {...(STUDIO_IN_EDITOR ? { onOpenStudio: (itemId: string, clipId: string) => c.openStudio({ clip: clipId, item: { slideId: realSlide.id, itemId } }) } : {})}
-            curves={{
-              save: (name, bezier) => {
-                const r = execute('eases.save', { name, bezier }, { label: 'Save curve' })
-                return r.ok ? r.result.easeId : null
-              },
-              rename: (easeId, name) => execute('eases.rename', { easeId, name }).ok,
-              remove: (easeId) => void execute('eases.remove', { easeId }),
-              uses: (easeId) => usesOfEase(deck, easeId)
-            }}
+            {...(STUDIO_IN_EDITOR
+              ? {
+                  // A module's animation opens its module with that effect picked; any other its clip (A4c PR 6).
+                  onOpenStudio: (itemId: string, clipId: string) => {
+                    const item = drawerItems.find((i) => i.id === itemId)
+                    const use = item?.use
+                    if (use !== undefined) c.openStudio({ use: { slideId: realSlide.id, useId: use }, part: Number(itemId.slice(use.length + 1).split('-')[0]), block: itemId })
+                    else c.openStudio({ clip: clipId, item: { slideId: realSlide.id, itemId }, block: itemId })
+                  },
+                  focusItem: c.blockBack.current,
+                  onFocusUsed: () => {
+                    c.blockBack.current = null
+                  }
+                }
+              : {})}
             onClose={toggleTimeline}
           />
-        )}
-        {ownClip && (
-          <Dialog
-            title={`Make your own version of ${clipDef(drawerItems.find((i) => i.id === ownClip.itemId)?.clip ?? '', deck)?.name ?? 'this animation'}?`}
-            onClose={() => setOwnClip(null)}
-            actions={
-              <>
-                <Button onClick={() => setOwnClip(null)}>Cancel</Button>
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    const { itemId, edits, label } = ownClip
-                    setOwnClip(null)
-                    // The copy and the change that asked for it are one undo step.
-                    const key = `clip:${Date.now()}`
-                    const made = execute('clips.separate', { slideId: realSlide.id, itemId }, { key, label })
-                    if (made.ok) editClip(made.result.clipId, edits, label, key)
-                  }}
-                >
-                  Make my own
-                </Button>
-              </>
-            }
-          >
-            <p>It is saved in this presentation, and this animation plays it from now on. The built-in one stays as it is for every other animation.</p>
-          </Dialog>
         )}
         {MODULES_ON && drop && drop.slideId === realSlide.id && (
           <DropCard
@@ -479,6 +444,7 @@ export function SlidesWorkspace({ c, editing }: { c: AppCtx; editing: StageEditi
         )}
         <Properties
           ctx={propsCtx}
+          {...(STUDIO_IN_EDITOR ? { keep: c.propsTabs } : {})}
           show={showPage}
           locked={preview ? { reason: `Viewing ${preview.entry.kind === 'manual' ? `V${preview.entry.n}` : 'an automatic version'}. Restore it to edit.` } : null}
           rail={{

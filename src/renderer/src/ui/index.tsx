@@ -305,6 +305,8 @@ export interface MenuItem {
   disabled?: boolean
   danger?: boolean
   separatorBefore?: boolean
+  /** A tooltip: for a disabled row, why it is off. */
+  title?: string
   /** Left out for a row that only opens a submenu. */
   onClick?: () => void
   /** More commands that open beside this row, on hover or with the Right arrow. */
@@ -449,6 +451,7 @@ export function Menu({ items, quick, footer, onClose, onBack, className, style, 
             aria-expanded={it.submenu ? open?.i === i : undefined}
             className={cx(it.danger && 'danger', (i === active || open?.i === i) && 'active')}
             disabled={it.disabled}
+            title={it.title}
             onPointerMove={() => {
               if (it.disabled) return
               if (active !== i) setActive(i)

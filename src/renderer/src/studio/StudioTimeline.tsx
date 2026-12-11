@@ -26,6 +26,8 @@ export interface ClipHandlers {
   curves: MyCurves
   /** From a module: show this part's own clip in the clip view (PR 5). Left out in the clip view itself. */
   openClip?: (part: number) => void
+  /** A plain Change has no lanes of its own: the lanes it would start with, from the object before and after (clip view, PR 6). Read only. */
+  autoLanes?: (part: number) => ClipTrack[] | null
 }
 
 /** The names column. */
@@ -67,6 +69,8 @@ export function StudioTimeline(props: {
   const [adding, setAdding] = useState<{ x: number; y: number } | null>(null)
   /** "+ Lane": the lanes the open clip can get, under its button (as the Edit drawer's Lane). */
   const [laneMenu, setLaneMenu] = useState<{ x: number; y: number } | null>(null)
+  /** After a pick in "+ Lane"'s menu the keyboard goes back to it, or to Keys when no lane is left to add (PR 6). */
+  const refocus = useRefocus()
   /** The keyboard moved in the timeline last (the ring shows), not the mouse (design note 3). */
   const [kb, setKb] = useState(false)
   /** The bar being dragged: what moves, from where. */
@@ -123,7 +127,7 @@ export function StudioTimeline(props: {
     if (next !== undefined) props.onPart(next)
   }
   return (
-    <section className="studio-timeline" aria-label="Timeline">
+    <section className="studio-timeline" aria-label="Timeline" data-keys={props.clip && keysOn ? 'open' : undefined}>
       <div className="studio-tl-head">
         <b>Timeline</b>
         <span className="studio-muted">{timelineWords(def)}</span>
@@ -169,6 +173,7 @@ export function StudioTimeline(props: {
         })()}
       </div>
       {laneMenu && openPart !== null && props.clip && (() => {
+        const backToLane = (): void => refocus(() => document.querySelector<HTMLElement>('.studio-timeline .studio-tl-lane') ?? document.querySelector<HTMLElement>('.studio-timeline .studio-tl-keys'))
         const cdef = clipDef(partItem(def, openPart, preview, values).clip, deck)
         if (!cdef) return null
         const c = props.clip
@@ -177,9 +182,9 @@ export function StudioTimeline(props: {
             x={laneMenu.x}
             y={laneMenu.y}
             items={[
-              ...lanesToAdd(cdef).map((prop) => ({ label: LANE_NAMES[prop], onClick: () => c.onEdit(openPart, [{ op: 'set' as const, prop, ...firstKeyOf(cdef.kind) }], 'Add lane') })),
+              ...lanesToAdd(cdef).map((prop) => ({ label: LANE_NAMES[prop], onClick: () => (backToLane(), c.onEdit(openPart, [{ op: 'set' as const, prop, ...firstKeyOf(cdef.kind) }], 'Add lane')) })),
               // For a property that already has lanes for some choices of a knob: one for a choice that has none yet.
-              ...choiceLanesToAdd(cdef).map((l, n) => ({ label: l.label, separatorBefore: n === 0, onClick: () => c.onEdit(openPart, [{ op: 'set' as const, prop: l.prop, when: l.when, ...firstKeyOf(cdef.kind) }], 'Add lane') }))
+              ...choiceLanesToAdd(cdef).map((l, n) => ({ label: l.label, separatorBefore: n === 0, onClick: () => (backToLane(), c.onEdit(openPart, [{ op: 'set' as const, prop: l.prop, when: l.when, ...firstKeyOf(cdef.kind) }], 'Add lane')) }))
             ]}
             onClose={() => setLaneMenu(null)}
           />
@@ -372,9 +377,14 @@ function ClipLanes(props: {
   const [otherOpen, setOtherOpen] = useState(false)
   /** The tag of a lane was pressed: the list of when it can play. */
   const [whenMenu, setWhenMenu] = useState<{ x: number; y: number; track: ClipTrack } | null>(null)
-  const cdef = clipDef(item.clip, deck)
+  /** After a pick in a tag's menu the keyboard goes back to that lane's tag, drawn again for its new choice (PR 6). */
+  const refocus = useRefocus()
+  const found = clipDef(item.clip, deck)
+  const auto = found?.tracks === 'auto' ? (props.clip.autoLanes?.(part) ?? null) : null
+  // A plain Change shows the lanes its own version would start with, read only (as Edit's drawer did).
+  const cdef = found && auto ? { ...found, tracks: auto } : found
   if (!cdef) return null
-  const mine = cdef.custom === true
+  const mine = cdef.custom === true && !auto
   const len = itemLength(item, deck) / timesOf(item, deck)
   const lanes = allLanes(cdef, item)
   const reach = props.clip.reach(part)
@@ -401,7 +411,14 @@ function ClipLanes(props: {
           )}
         </span>
       </div>
-      {lanes === null ? (
+      {auto && auto.length === 0 ? (
+        <div className="studio-lane studio-keylane-none">
+          <span className="studio-tl-name" />
+          <span className="studio-lane-note" style={{ left: x(0) }}>
+            Nothing changes on this object yet that keys can shape. Move, resize or recolor it on its slide.
+          </span>
+        </div>
+      ) : lanes === null ? (
         <div className="studio-lane studio-keylane-none">
           <span className="studio-tl-name" />
           <span className="studio-lane-note" style={{ left: x(0) }}>
@@ -436,7 +453,7 @@ function ClipLanes(props: {
                     setWhenMenu({ x: r.left, y: r.bottom + 4, track })
                   }}
                 >
-                  {whenLabel(cdef, track.when)}
+                  <span>{whenLabel(cdef, track.when)}</span>
                 </button>
               )}
             </span>
@@ -470,6 +487,8 @@ function ClipLanes(props: {
               separatorBefore: o.group !== null && options[n - 1]?.group !== o.group,
               onClick: () => {
                 if (o.on) return
+                const label = `${LANE_NAMES[whenMenu.track.prop]} plays: ${whenLabel(cdef, o.when ?? undefined)}`
+                refocus(() => [...(document.querySelectorAll<HTMLElement>('.studio-timeline .tl-when'))].find((b) => b.getAttribute('aria-label') === label))
                 props.clip.onEdit(part, [{ op: 'when', prop: whenMenu.track.prop, from: whenMenu.track.when ?? null, to: o.when }], 'Change when a lane plays')
                 props.onKeySel(null)
               }
@@ -502,4 +521,21 @@ function clipMenu(deck: Deck, pick: (clip: string) => void): MenuItem[] {
 /** The label of the knob a value reads. */
 function knobLabel(def: AnyModule, v: { $knob: string }): string {
   return def.knobs.find((k) => k.name === v.$knob)?.label ?? v.$knob
+}
+
+/**
+ * Give the keyboard to an element found after the next draw (PR 6, design item 9): a menu gives it back to what
+ * opened it, but a pick can draw that button again, or take it away.
+ */
+function useRefocus(): (find: () => HTMLElement | null | undefined) => void {
+  const next = useRef<(() => HTMLElement | null | undefined) | null>(null)
+  useLayoutEffect(() => {
+    const find = next.current
+    if (!find) return
+    next.current = null
+    find()?.focus({ preventScroll: true })
+  })
+  return (find) => {
+    next.current = find
+  }
 }

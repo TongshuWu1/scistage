@@ -4,7 +4,7 @@ import { blankDeck } from '@core/sample'
 import { type DamagedInfo, type PresInfo } from '@core/library'
 import { type MotionCopy } from '@core/motion'
 import { type Position } from '@core/steps'
-import { type ClipEdit, type Moment } from '../components/Timeline'
+import { type Moment } from '../components/Timeline'
 import { initHistory, type History } from '@core/history'
 import type { PresentBroadcast, UpdateStatus } from '../env'
 import { type Tool } from '../components/Stage'
@@ -94,6 +94,10 @@ export function useAppState() {
   const lastModule = useRef<string | null>(null)
   /** Opens the Studio on a use ("Edit in Studio" in the Animation tab): set by useStudio, which comes later. */
   const studioOnUse = useRef<((slideId: string, useId: string) => void) | null>(null)
+  /** Back from a Studio opened from a timeline block: that block is selected and focused again, once. */
+  const blockBack = useRef<string | null>(null)
+  /** The Properties tabs of Edit, kept while the Studio is open so that Back finds them as they were (A4c PR 6). */
+  const propsTabs = useRef<{ objectTab: TabId | null; pageTab: TabId } | null>(null)
   const pickLeftTab = (t: LeftTab): void => {
     setLeftTab(t)
     try {
@@ -256,8 +260,6 @@ export function useAppState() {
   const [timelineOpen, setTimelineOpen] = useState(() => localStorage.getItem(TIMELINE_KEY) === '1')
   /** A change to a built-in animation's keys that waits for the answer to "Make your own version?". */
   /** The animation whose clip is open in the timeline (spec A2, section 3). */
-  const [openClip, setOpenClip] = useState<string | null>(null)
-  const [ownClip, setOwnClip] = useState<{ itemId: string; edits: ClipEdit[]; label: string } | null>(null)
   /** The moment of the click that the timeline's playhead shows on the slide. null = the click's end state, which can be edited. */
   const [moment, setMoment] = useState<Moment | null>(null)
   /** The click whose chip the pointer is over: its objects are outlined. */
@@ -275,7 +277,7 @@ export function useAppState() {
   const live = useRef<LiveNow>(null!)
   return {
     view, setView, pres, setPres, hist, setHist, saveState, setSaveState, saveError, setSaveError, failNote, setFailNote, exportNote, setExportNote, setExportNoteHeld, saveDetail, setSaveDetail, saveStuck, setSaveStuck, opening, setOpening, homeError, damaged, setDamaged,
-    setHomeError, renaming, setRenaming, toast, setToast, undoNote, setUndoNote, leftTab, setLeftTab, pickLeftTab, drop, setDrop, studio, setStudio, lastModule, studioOnUse, starting, setStarting, latest, setLatest,
+    setHomeError, renaming, setRenaming, toast, setToast, undoNote, setUndoNote, leftTab, setLeftTab, pickLeftTab, drop, setDrop, studio, setStudio, lastModule, studioOnUse, blockBack, propsTabs, starting, setStarting, latest, setLatest,
     versionDeck, setVersionDeck, dockOpen, setDockOpen, dockTab, setDockTab, dockWidth, setDockWidth, dockDot, setDockDot, versionsOpen,
     toggleVersions, justSaved, setJustSaved, preview, setPreview, previewRef, ask, setAsk, slideIndex, setSlideIndex, missing, setMissing, unreadable, unreadableSet, setUnreadable,
     missingSet, reportMissing, missingBar, setMissingBar, sheet, setSheet, importing, setImporting, importHtml, selectedIds, setSelectedIds,
@@ -283,8 +285,8 @@ export function useAppState() {
     setFocusToken, showPage, setShowPage, stageBusy, setStageBusy, wheel, setWheel, closeWheel, holdRing, setHoldRing, wheelUsed, miniOn,
     setMiniOn, croppingId, setCroppingId, previewId, setPreviewId, dropping, setDropping, show, setShow, presenting, status, setStatus,
     version, setVersion, update, setUpdate, menu, setMenu, folded, setFolded, sectionAsk, setSectionAsk, skinOpen, setSkinOpen, edit,
-    setEdit, hideGhosts, setHideGhosts, playingClick, setPlayingClick, timelineOpen, setTimelineOpen, openClip, setOpenClip, ownClip,
-    setOwnClip, moment, setMoment, hoverClick, setHoverClick, trig, setTrig, hoverHand, setHoverHand, trigRun, clipboard, live
+    setEdit, hideGhosts, setHideGhosts, playingClick, setPlayingClick, timelineOpen, setTimelineOpen,
+    moment, setMoment, hoverClick, setHoverClick, trig, setTrig, hoverHand, setHoverHand, trigRun, clipboard, live
   }
 }
 

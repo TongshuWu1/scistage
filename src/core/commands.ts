@@ -1216,7 +1216,7 @@ export const commands = {
       const from = p.from === undefined ? null : (clipDef(p.from, deck) ?? fail(`There is no clip called "${p.from}".`))
       // The importer's own clip (classes of an imported element) has knobs a clip of one's own cannot have.
       if (from?.importOnly) fail("This change comes from the imported deck's own styles and can't be saved as your own animation.")
-      const clip = newClip(deck, from, p.kind ?? 'emphasis', p.name)
+      const clip = newClip(deck, from, p.kind ?? 'emphasis', p.name?.trim() || undefined)
       return { deck: { ...deck, clips: [...deck.clips, clip] }, result: { clipId: clip.id } }
     }
   }),
@@ -1480,6 +1480,22 @@ function settled(before: Deck, after: Deck, lists = true): Deck {
 
 /** Inside runCommandAt: `lists: false` leaves X1 (dropListClicks) to the run on the real slide. */
 type RunOpts = { lists?: boolean }
+
+/**
+ * The deck a command would make before the rules judge it (A4c PR 6: the Studio words a refusal from it), or null
+ * when the command cannot run at all. Never saved.
+ */
+export function commandTrial(deck: Deck, id: string, params: unknown): Deck | null {
+  if (!isCommandId(id)) return null
+  const def = commands[id] as CommandDef<z.ZodType, unknown>
+  const parsed = def.params.safeParse(params)
+  if (!parsed.success) return null
+  try {
+    return settled(deck, def.run(deck, parsed.data).deck)
+  } catch {
+    return null
+  }
+}
 
 /**
  * Run a command on a deck. Nothing is changed in place: the answer carries the new deck, or the

@@ -2,15 +2,12 @@ import { useCallback, useEffect, useRef } from 'react'
 import { type Component, type Deck } from '@core/schema'
 import { type PresInfo } from '@core/library'
 import { type Position } from '@core/steps'
-import { changeLanes, itemLength, objectAt } from '@core/motion'
-import { clipMoment, lanesOf, recordedValue, timesOf, whenForNewLane, withLaneWhen } from '@core/timeline'
-import { STUDIO_IN_EDITOR } from '../features'
+import { withLaneWhen } from '@core/timeline'
 import { type ClipEdit } from '../components/Timeline'
-import { clipDef, type ClipTrack } from '@core/clips'
+import { type ClipTrack } from '@core/clips'
 import { customClip } from '@core/clipEdit'
 import { scopeItems } from '@core/edit'
 import type { MenuAction, PresentBroadcast } from '../env'
-import { type Box } from '../components/Stage'
 import { activeEditor, commitActiveEditor } from '../components/RichEditor'
 import { matchShortcut } from '@core/shortcuts'
 import { isTextField, keysActOnObjects, keysReachSelection, MINI_KEY, showFullscreen, TIMELINE_KEY } from './shared'
@@ -65,11 +62,11 @@ export interface LiveNow {
 export function useMenus(c: EditCtx) {
   const {
     alignSelected, changeItems, commitText, copySelected, deck, deleteSelected, distributeSelected, doRedo, doUndo, dockOpen, dockTab,
-    drawerEnds, drawerItems, editStep, editingId, entered, execute, exportHtml, exportPrint, flush, goHome, goToSlide, groupSelected, held,
-    hist, histRef, importHtml, index, insert, insertFrom, insertSlide, items, live, newPresentation, nudge, open, openClip, paste, duplicateSelected, pasteAny,
-    pasteFromEvent, pickTool, pres, present, presenting, preview, realSlide, reorder, saveCopy, saveVersion, scopePath, selectAll, selected,
+    editStep, editingId, entered, execute, exportHtml, exportPrint, flush, goHome, goToSlide, groupSelected, held,
+    hist, histRef, importHtml, index, insert, insertFrom, insertSlide, items, live, newPresentation, nudge, open, paste, duplicateSelected, pasteAny,
+    pasteFromEvent, pickTool, pres, present, presenting, realSlide, reorder, saveCopy, saveVersion, scopePath, selectAll, selected,
     selectedIds, selectedItems, setAiDialog, setCroppingId, setDockDot, setDockOpen, setDockTab, setEdit, setEnteredGroupId, setMenu,
-    setMiniOn, setMoment, setOpenClip, setOwnClip, setSelectedId, setSelectedIds, setSheet, setStatus, setTimelineOpen, setTool, setTrig,
+    setMiniOn, setMoment, setSelectedId, setSelectedIds, setSheet, setStatus, setTimelineOpen, setTool, setTrig,
     show, shownOpen, slide, slideDelete, slideDuplicate, slideMove, startEdit, stopPresenting, timelineOpen, toSlide, toggleLock,
     studio, toggleText, toggleVersions, tool, trigView, ungroupSelected, view
   } = c
@@ -211,40 +208,6 @@ export function useMenus(c: EditCtx) {
       if (!r.ok) break
     }
   }
-  /** Changes to the keys of the clip an animation of this click plays. A built-in animation is never changed: the first change asks to make one's own version of it. */
-  const clipEdits = (itemId: string, edits: ClipEdit[], label: string): void => {
-    const item = drawerItems.find((i) => i.id === itemId)
-    if (!item) return
-    const own = customClip(deck, item.clip)
-    if (!own) return setOwnClip({ itemId, edits, label })
-    const key = `clip:${Date.now()}`
-    // An own copy of a plain Change that has no lanes yet gets the lanes the drawer shows for it, in the same undo step.
-    if (own.tracks === 'auto' && !execute('clips.update', { clipId: own.id, patch: { tracks: changeLanes(drawerEnds(item).from, drawerEnds(item).to) } }, { key, label }).ok) return
-    editClip(item.clip, edits, label, key)
-  }
-  // The open clip, while it is still there: on this click or in this trigger, with the timeline open (in-editor Studio only, C1.1).
-  const openItem = STUDIO_IN_EDITOR && timelineOpen ? (drawerItems.find((i) => i.id === openClip) ?? null) : null
-  const openDef = openItem ? clipDef(openItem.clip, deck) : undefined
-  /** The moment of the open clip that the playhead holds: there, moving the object writes keys. */
-  const recordAt = openItem && openDef && openDef.tracks !== 'auto' && held && !held.run && preview === null ? clipMoment(held.ms, openItem.at, itemLength(openItem, deck) / timesOf(openItem, deck)) : null
-  /** The object was moved or resized at the playhead: keys for where and how big it is now, written relative to the object (the recording rule). */
-  const recordChange = (offset: Box, by: Box): void => {
-    if (!openItem || !openDef || recordAt === null) return
-    const lanes = lanesOf(openDef, openItem) ?? []
-    const [before, after] = [objectAt(realSlide, openItem.target, editStep - 1), objectAt(realSlide, openItem.target, editStep)]
-    const edits: ClipEdit[] = []
-    for (const prop of ['x', 'y', 'w', 'h'] as const) {
-      const lane = lanes.find((l) => l.prop === prop)
-      // What was not changed gets a key only where the clip already animates it, so that the pose is whole.
-      if (by[prop] === 0 && !lane) continue
-      const travel = before && after && before.type !== 'line' && after.type !== 'line' ? after.layout[prop] - before.layout[prop] : 0
-      // A new lane beside lanes for other choices of a knob is the lane for this animation's choice.
-      const when = lane ? (lane.when ?? null) : whenForNewLane(openDef, openItem, prop)
-      edits.push({ op: 'set', prop, t: recordAt, value: recordedValue(openDef.kind, lane, recordAt, offset[prop] + by[prop], travel), ...(when ? { when } : {}) })
-    }
-    if (edits.length > 0) clipEdits(openItem.id, edits, 'Record key')
-  }
-
   const toggleTimeline = (): void => {
     const open = !timelineOpen
     setTimelineOpen(open)
@@ -256,8 +219,6 @@ export function useMenus(c: EditCtx) {
   }
   const escape = (): void => {
     // Esc first lets go of the timeline's playhead: the slide shows the click's end state again.
-    // Esc closes the open clip (and with it recording) before it lets go of the held moment.
-    if (openItem) return setOpenClip(null)
     if (held) return setMoment(null)
     if (tool) {
       setTool(null)
@@ -403,7 +364,7 @@ export function useMenus(c: EditCtx) {
   const closeMenu = useCallback(() => setMenu(null), [])
 
   return {
-    textOr, actions, TEXT_COMMANDS, actionsRef, leaveTo, editClip, clipEdits, openItem, openDef, recordAt, recordChange, toggleTimeline,
+    textOr, actions, TEXT_COMMANDS, actionsRef, leaveTo, editClip, toggleTimeline,
     escape, liveNow, closeMenu
   }
 }

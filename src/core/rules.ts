@@ -73,6 +73,35 @@ const keys = (k: MotionClash): string[] => k.properties.map((p) => `${k.where}|$
 /** The properties of a clash that the slide did not have before. */
 const newProperties = (k: MotionClash, had: Set<string>): string[] => k.properties.filter((_p, i) => !had.has(keys(k)[i]!))
 
+/**
+ * A4c PR 6: the M1 clash that a change to a module adds between two of its own effects, for the Studio to say in
+ * plain words (design: the two effects and the slot, never item ids; Claude keeps addedProblem's sentence with ids).
+ * `parts` are indexes into the module's parts, `props` the plain words of what both change. Null when the refusal is
+ * anything else (then the command's own sentence stands).
+ */
+export function moduleClash(before: Deck, after: Deck, moduleId: string): { parts: [number, number]; props: string } | null {
+  const old = new Map(before.slides.map((s) => [s.id, s]))
+  for (const slide of after.slides) {
+    const was = old.get(slide.id)
+    if (was === slide) continue
+    const items = itemsById(slide)
+    // An item a use makes is `${use.id}-${part}-${object}` (modules.ts expandUse).
+    const partOf = (id: string): number | null => {
+      const use = (slide.uses ?? []).find((u) => u.id === items.get(id)?.use)
+      if (!use || use.module !== moduleId) return null
+      const n = Number(id.slice(use.id.length + 1).split('-')[0])
+      return Number.isInteger(n) ? n : null
+    }
+    const had = new Set(was ? motionClashes(was, before).flatMap(keys) : [])
+    for (const k of motionClashes(slide, after)) {
+      const props = newProperties(k, had)
+      const [a, b] = [partOf(k.items[0]), partOf(k.items[1])]
+      if (props.length > 0 && a !== null && b !== null) return { parts: a < b ? [a, b] : [b, a], props: plainList(props) }
+    }
+  }
+  return null
+}
+
 /** S3: an object a trigger brings in that a click step also brings in, or that one trigger brings in twice. Pairs of item ids. */
 function doubleEnters(slide: Slide): { target: string; items: [string, string]; where: string }[] {
   const out: { target: string; items: [string, string]; where: string }[] = []
