@@ -133,7 +133,9 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
   // ---- the selected key (A4c PR 7): its panel is in the dock, as Key under Selected. Another module, clip or effect,
   // or the keys shut, and no key is selected.
   const [keySel, setKeySelState] = useState<KeyAt | null>(null)
-  const keyScope = `${st.module}:${st.clip?.id ?? ''}:${st.part}:${openPart}`
+  // A clip view opened from an animation is scoped by that animation, not by the clip it plays: Make my own and its
+  // undo swap the clip, and the same key (same lane, same moment) stays selected (audit F-128b).
+  const keyScope = `${st.module}:${st.clip ? (st.clip.item ? `${st.clip.item.slideId}/${st.clip.item.itemId}` : st.clip.id) : ''}:${st.part}:${openPart}`
   const lastKeyScope = useRef(keyScope)
   if (lastKeyScope.current !== keyScope) {
     lastKeyScope.current = keyScope
@@ -223,7 +225,9 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
       />
     )
   })() : null
-  const rail = st.rail === 'key' && !keyPanel ? 'effect' : st.rail
+  // What the dock shows always has its rail entry lit: Key without a key is Effect, Effect without an effect is Module.
+  const railWant = st.rail === 'key' && !keyPanel ? 'effect' : st.rail
+  const rail = railWant === 'effect' && st.part === null && !st.clip ? 'module' : railWant
   const rec = clipHandlers && openPart !== null && openPart === st.part && def.parts[openPart] && !playing ? recording(c, def, openPart, preview, values, ms, clipHandlers, sourceNumber) : null
   const caption = (shown || viewFrom) && sourceNumber !== null ? `Slide ${sourceNumber} · ${def.name}${target?.name ? ` on “${target.name}”` : ''}` : cv ? 'Stand-in: one box for the object' : 'Stand-ins: one labelled box per slot'
 
@@ -882,8 +886,21 @@ function StudioDock({ c, st, rail: shownRail, keyPanel, values, sourceNumber, on
             tabIndex={-1}
             onKeyDownCapture={(e) => {
               // Esc in the key's panel (A4c PR 7): the field does what it does with Esc first, then the keyboard goes
-              // back to the key, which stays selected.
+              // back to the key, which stays selected. When something is open in the panel (the curve editor, a
+              // curve's new name), Esc only closes it and the keyboard stays in the panel, on "Edit curve..."
+              // (design on PR 128). A select's own list closes in the browser and sends no key to the page.
               if (e.key !== 'Escape') return
+              const panel = e.currentTarget
+              const edit = (): HTMLElement | null => panel.querySelector<HTMLElement>('.prop-curve-edit')
+              const inside = e.target instanceof Element && e.target.closest('.curve-editor, .curve-actions') !== null
+              if (inside) return void setTimeout(() => edit()?.focus({ preventScroll: true }), 0)
+              const open = panel.querySelector<HTMLElement>('.prop-curve-edit[aria-expanded="true"]')
+              if (open) {
+                e.preventDefault()
+                e.stopPropagation()
+                open.click()
+                return void setTimeout(() => edit()?.focus({ preventScroll: true }), 0)
+              }
               const back = (): void => document.querySelector<HTMLElement>('.studio-timeline .tl-key[aria-pressed="true"]')?.focus({ preventScroll: true })
               setTimeout(() => setTimeout(back, 0), 0)
             }}

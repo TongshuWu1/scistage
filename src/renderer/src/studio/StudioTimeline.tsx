@@ -129,7 +129,9 @@ export function StudioTimeline(props: {
     <section className="studio-timeline" aria-label="Timeline">
       <div className="studio-tl-head">
         <b>Timeline</b>
-        <span className="studio-muted">{timelineWords(def)}</span>
+        <span className="studio-muted" title={timelineWords(def)}>
+          {timelineWords(def)}
+        </span>
         {own && (
           <button
             type="button"

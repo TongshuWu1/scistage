@@ -157,6 +157,24 @@ await key('opacity', 0).click(); await wait(150)
 t.equal('with Versions shown, a key press leaves the dock on Versions', await win.locator('.studio-key-panel').count(), 0)
 await win.getByRole('tab', { name: 'Properties' }).click(); await wait(200)
 t.equal('back on Properties: Key, for the key pressed', (await win.locator('.studio-key-panel .tl-kp-title').innerText()).replace(/\s+/g, ' '), 'Opacity 0% of the clip')
+// Keyboard alone (F-128a): a key reached by Tab, never pressed, is selected by Enter, which goes to its panel.
+await win.keyboard.press('Escape'); await wait(150)
+{
+  const sel = () => win.evaluate(() => [...document.querySelectorAll('.studio-timeline .tl-key[aria-pressed="true"]')].map((k) => `${k.dataset.prop}@${k.dataset.t}`))
+  t.equal('no key selected before the Tab walk', await sel(), [])
+  await win.locator('.studio-tl-rows').focus()
+  let reached = false
+  for (let n = 0; n < 40 && !reached; n++) {
+    await win.keyboard.press('Tab')
+    reached = await win.evaluate(() => document.activeElement?.classList.contains('tl-key') ?? false)
+  }
+  const at = await win.evaluate(() => `${document.activeElement?.dataset.prop}@${document.activeElement?.dataset.t}`)
+  t.equal('Tab reaches a key, not selected yet', [reached, await sel()], [true, []])
+  await win.keyboard.press('Enter'); await wait(250)
+  t.equal('Enter on it: that key is selected, Key shown, the keyboard on its first field', [await sel(), await railKey.getAttribute('aria-selected'), await win.evaluate(() => !!document.activeElement?.closest('.studio-key-panel') && document.activeElement?.matches('select, input, button'))], [[at], 'true', true])
+  await win.keyboard.press('Escape'); await wait(250)
+  t.equal('Esc: the key has the keyboard, still selected', [await win.evaluate(() => `${document.activeElement?.dataset.prop}@${document.activeElement?.dataset.t}`), await sel()], [at, [at]])
+}
 // Keyboard: Enter on a focused key takes the keyboard into its panel; Esc there goes back to the key, still selected; Esc again lets go.
 await key('x', 0).click(); await wait(100)
 await key('x', 0).focus(); await win.keyboard.press('Enter'); await wait(200)
@@ -185,8 +203,13 @@ t.equal('no Name field', await dock.getByRole('textbox', { name: 'Name', exact: 
   await key('x', 0).focus(); await win.keyboard.press('Delete'); await wait(300)
   t.equal('double-click on a lane of a built-in clip, or Delete on a key: nothing changes', [readFileSync(file, 'utf8') === before, await keys('x')], [true, ['0 free', '1 fixed']])
 }
-await reachButton('Make my own').click()
+// Make my own from the key's own panel: the same key stays selected in the copy, Key stays shown, its fields on (F-128b).
+await key('x', 0).click(); await wait(150)
+const keyFields = () => win.locator('.studio-key-panel').locator('select:not([disabled]), input:not([disabled])').count()
+await win.getByTestId('key-why').getByRole('button', { name: 'Make my own' }).click()
 t.ok('Make my own: a copy is saved in the presentation and this animation plays it', await until(() => item('i1').clip === 'c-enter-1'), String(item('i1').clip))
+await wait(250)
+t.equal('Make my own from the key\'s panel: the same key is selected in the copy, Key shown, its fields on', [await key('x', 0).getAttribute('aria-pressed'), await railKey.getAttribute('aria-selected'), (await keyFields()) > 0, await win.getByTestId('key-why').count()], ['true', 'true', true, 0])
 {
   const mine = clip('c-enter-1')
   t.equal('the copy is called "Fly in (mine)" and knows what it came from', [mine.name, mine.from, mine.kind, mine.custom], ['Fly in (mine)', 'fly-in', 'enter', true])
@@ -194,6 +217,10 @@ t.ok('Make my own: a copy is saved in the presentation and this animation plays 
 }
 t.ok('the view follows the copy: the bar names it as one\'s own', await until(async () => (await barText()).startsWith('Clip: Fly in (mine) Used once · on slide 1 · changes apply to all')), await barText())
 t.equal('the status line says so', await statusText(), 'This animation now plays its own copy, Fly in (mine). Its keys change only here.')
+await undo()
+t.ok('Ctrl+Z: the built-in again, the same key selected, its fields off, no stop', await until(async () => item('i1').clip === 'fly-in' && (await key('x', 0).getAttribute('aria-pressed')) === 'true' && (await railKey.getAttribute('aria-selected')) === 'true' && (await keyFields()) === 0 && (await win.getByTestId('key-why').count()) === 1), JSON.stringify([item('i1').clip, s.errors]))
+await win.keyboard.press('Control+y')
+t.ok('Ctrl+Y: the copy again, the key still selected with its fields on', await until(async () => item('i1').clip === 'c-enter-1' && (await key('x', 0).getAttribute('aria-pressed')) === 'true' && (await keyFields()) > 0))
 await win.mouse.dblclick(...(await onLane('x', 0.5))); await wait(200)
 t.equal('a key at half of the copy, as a copy of the key before it', await until(() => xLane(clip('c-enter-1')).keys.length === 3) && xLane(clip('c-enter-1')).keys.map((k) => [k.t, JSON.stringify(k.v)]), [[0, '{"$to":true,"add":{"$param":"distance"},"times":-1}'], [0.5, '{"$to":true,"add":{"$param":"distance"},"times":-1}'], [1, '"$to"']])
 t.equal('the Studio shows the new key, selected', [await keys('x'), await key('x', 0.5).getAttribute('aria-pressed')], [['0 free', '0.5 free', '1 fixed'], 'true'])
@@ -486,6 +513,7 @@ await chip(2).click(); await wait(200)
   t.equal('the hop\'s top key is a plain offset so far', top.v, { $from: true, add: -40 })
   await key('y', top.t).click(); await wait(150)
   const pick = panel.getByLabel('Knob for the Position Y key')
+  t.equal('"Make it a knob" is as tall as Delete key (24 px)', [(await panel.getByRole('button', { name: 'Make it a knob' }).boundingBox())?.height, (await panel.getByRole('button', { name: 'Delete key' }).boundingBox())?.height], [24, 24])
   t.equal('a key with an offset can follow a number knob', [await pick.inputValue(), await pick.locator('option').allInnerTexts()], ['', ['None', 'Height']])
   await pick.selectOption('amount')
   const topKey = () => hopCopy().tracks.find((k) => k.prop === 'y').keys.find((k) => k.t === top.t)
@@ -496,11 +524,37 @@ await chip(2).click(); await wait(200)
   for (const [w, h] of [[1600, 900], [1280, 720]]) {
     await win.setViewportSize({ width: w, height: h }); await wait(300)
     const [whole, row, edit] = [await win.locator('.studio-key-panel').boundingBox(), await panel.getByRole('radiogroup', { name: 'Curve from the Position Y key to the next' }).locator('.prop-curve').first().boundingBox(), await panel.getByRole('button', { name: /Edit curve/ }).boundingBox()]
+    {
+      // The curve's label above its tiles, the seven tiles in one row, the name and Edit curve under them; notes as wide as the rows.
+      const box = (l) => l.boundingBox()
+      const tiles = await panel.getByRole('radiogroup', { name: 'Curve from the Position Y key to the next' }).locator('.prop-curve').evaluateAll((es) => es.slice(0, 7).map((e) => e.getBoundingClientRect().top))
+      const [label, name, value, field] = [await box(panel.locator('.tl-kp-stack > .tl-kp-label')), await box(panel.locator('.prop-curve-name')), await box(panel.locator('.tl-kp-row .tl-kp-label').first()), await box(pick)]
+      t.ok(`${w} x ${h}: "Curve to next key" is one line above the tiles, the seven tiles are one row, the name and Edit curve are under them`, label.height < 20 && label.y + label.height <= tiles[0] && tiles.every((y) => y === tiles[0]) && name.y >= tiles[0] + 24 && edit.y >= tiles[0] + 24, JSON.stringify([label, tiles, name, edit]))
+      const notes = await panel.locator('.tl-kp-note').evaluateAll((es) => es.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.right] }))
+      t.ok(`${w} x ${h}: the notes run from the labels' left edge to the fields' right edge`, notes.length === 2 && notes.every(([l, r]) => Math.abs(l - value.x) <= 1 && Math.abs(r - (field.x + field.width)) <= 1), JSON.stringify([notes, value, field]))
+    }
     t.ok(`${w} x ${h}: the curve row and Edit curve are in view in the dock without scrolling`, row.y + row.height <= whole.y + whole.height && edit.y + edit.height <= whole.y + whole.height && (await win.locator('.studio-key-panel').evaluate((e) => e.scrollTop)) === 0, JSON.stringify([whole, row, edit]))
     if (w === 1280) await win.screenshot({ path: join(shots, 'key-dock-own-1280.png') })
     else await win.screenshot({ path: join(shots, 'key-dock-own-1600.png') })
   }
   await win.setViewportSize({ width: 1600, height: 900 }); await wait(300)
+  {
+    // Esc in the panel closes what is open there first and keeps the keyboard in the panel; then it goes back to the key.
+    const editBtn = panel.locator('.prop-curve-edit')
+    const focused = () => win.evaluate(() => { const a = document.activeElement; return a?.classList.contains('prop-curve-edit') ? 'edit curve' : a?.classList.contains('tl-key') ? `key ${a.getAttribute('aria-pressed')}` : a?.closest('.curve-editor') ? 'editor' : a?.tagName ?? null })
+    await editBtn.click(); await wait(150)
+    await panel.locator('.curve-editor button').first().focus()
+    t.equal('Edit curve open, the keyboard in the editor', [await panel.locator('.curve-editor').count(), await focused()], [1, 'editor'])
+    await win.keyboard.press('Escape'); await wait(250)
+    t.equal('Esc in the curve editor closes it only: the keyboard is on Edit curve, the key stays selected, Key still shown', [await panel.locator('.curve-editor').count(), await focused(), await win.getByRole('tab', { name: 'Key', exact: true }).getAttribute('aria-selected'), await key('y', top.t).getAttribute('aria-pressed')], [0, 'edit curve', 'true', 'true'])
+    await editBtn.click(); await wait(150)
+    await editBtn.focus()
+    t.equal('open again, then the keyboard back on its Close button', [await panel.locator('.curve-editor').count(), await focused()], [1, 'edit curve'])
+    await win.keyboard.press('Escape'); await wait(250)
+    t.equal('Esc on the button closes the editor only and the keyboard stays', [await panel.locator('.curve-editor').count(), await focused()], [0, 'edit curve'])
+    await win.keyboard.press('Escape'); await wait(250)
+    t.equal('with nothing open, Esc goes back to the key', [await focused(), await win.getByRole('tab', { name: 'Key', exact: true }).getAttribute('aria-selected')], ['key true', 'true'])
+  }
   await win.screenshot({ path: join(outputDir, 'a2c-knob-key.png') })
   await win.getByRole('tab', { name: 'Clip', exact: true }).click(); await wait(200)
   const del = knobs.getByRole('button', { name: 'Delete the knob Height' })

@@ -141,8 +141,10 @@ export function KeyLane(props: {
                   edit([{ op: 'remove', prop: track.prop, t: k.t, ...(track.when ? { when: track.when } : {}) }], 'Delete key')
                   props.onSelect(null)
                 } else if (e.key === 'Enter' && props.onEnter) {
+                  // A key reached by Tab is not selected yet: Enter selects it too (audit F-128a).
                   e.preventDefault()
                   e.stopPropagation()
+                  if (!on) props.onSelect({ ...lane, t: k.t })
                   props.onEnter()
                 } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
                   e.preventDefault()

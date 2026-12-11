@@ -86,12 +86,15 @@
 .studio-timeline { flex: none; display: flex; flex-direction: column; height: 236px; border-top: 1px solid var(--border); background: var(--bg-surface); }
 .studio-tl-head { flex: none; display: flex; align-items: center; gap: var(--sp-2); height: 34px; padding: 0 12px; border-bottom: 1px solid var(--border); font-size: 13px; white-space: nowrap; }
 .studio-tl-head .studio-muted { font-size: 12px; }
+/* When the timeline is narrow the grey words give way first, so the buttons stay inside (design on PR 128). */
+.studio-tl-head > * { flex: none; }
+.studio-tl-head > .studio-muted { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .studio-tl-rows { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
 .studio-tl-rows:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 .studio-tl-ruler { position: relative; height: 24px; border-bottom: 1px solid var(--border); background: var(--bg-sunken); cursor: ew-resize; touch-action: none; }
 .studio-tl-name { position: absolute; left: 0; top: 0; bottom: 0; width: 210px; display: flex; align-items: center; gap: 7px; padding: 0 10px; border-right: 1px solid var(--border); font-size: 12px; white-space: nowrap; overflow: hidden; }
 .studio-tick { position: absolute; top: 4px; font: 11px var(--font-code); color: var(--text-muted); }
-.studio-ph-label { position: absolute; top: 3px; translate: -50% 0; padding: 1px 5px; border-radius: 3px; background: var(--accent); color: var(--on-accent); font: 600 11px var(--font-code); }
+.studio-ph-label { position: absolute; top: 3px; translate: -50% 0; padding: 1px 5px; border-radius: 3px; background: var(--accent); color: var(--on-accent); font: 600 11px var(--font-code); white-space: nowrap; }
 .studio-lane { position: relative; height: 30px; border-bottom: 1px solid var(--border); }
 .studio-lane-note { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
 .studio-cond { padding: 0 5px; border-radius: 3px; background: var(--trigger-bg); color: var(--trigger-text); font-size: 11px; line-height: 16px; }
@@ -238,13 +241,17 @@
 .tl-keypanel.docked > :not(.tl-kp-title) { margin-left: var(--sp-3); margin-right: 6px; }
 .tl-keypanel.docked .tl-kp-row { gap: var(--sp-2); padding-right: 30px; }
 .tl-keypanel.docked .tl-kp-label { width: 68px; text-align: right; font-size: 12px; font-weight: 500; color: var(--text-muted); }
-.tl-keypanel.docked > .tl-kp-note, .tl-keypanel.docked > .tl-kp-link, .tl-keypanel.docked > .tl-kp-delete { margin-left: calc(var(--sp-3) + 68px + var(--sp-2)); }
-.tl-keypanel.docked .tl-kp-stack { display: grid; grid-template-columns: 68px minmax(0, 1fr); column-gap: var(--sp-2); row-gap: 4px; padding-right: 30px; }
-.tl-keypanel.docked .tl-kp-stack > .tl-kp-label { grid-row: 1 / span 3; align-self: start; padding-top: 6px; white-space: normal; line-height: 1.25; }
-.tl-keypanel.docked .tl-kp-stack > :not(.tl-kp-label) { grid-column: 2; }
-.tl-keypanel.docked .tl-kp-link { flex: none; align-self: flex-start; height: 22px; padding: 0 6px; margin-left: -6px; border: 0; background: transparent; color: var(--accent-text); font: 500 11px var(--font-ui); cursor: pointer; }
+.tl-keypanel.docked > .tl-kp-link, .tl-keypanel.docked > .tl-kp-delete { margin-left: calc(var(--sp-3) + 68px + var(--sp-2)); }
+/* Notes and the curve take the panel's whole width, from the labels' left edge to the fields' right edge (design on PR 128). */
+.tl-keypanel.docked .tl-kp-stack { display: flex; flex-direction: column; gap: 4px; padding-right: 30px; }
+.tl-keypanel.docked .tl-kp-stack > .tl-kp-label { width: auto; text-align: left; white-space: nowrap; }
+/* The curve's tiles in one row, its name and "Edit curve..." on the line under them. */
+.tl-keypanel.docked .prop-curve-row::before { content: ''; order: 1; flex-basis: 100%; height: 0; }
+.tl-keypanel.docked .prop-curve-row > .prop-curve-name, .tl-keypanel.docked .prop-curve-row > .prop-curve-more, .tl-keypanel.docked .prop-curve-row > .prop-curve-edit { order: 2; }
+.tl-keypanel.docked .prop-curve-row > .prop-curve-name { margin-left: 0; }
+.tl-keypanel.docked .tl-kp-link { flex: none; align-self: flex-start; height: 24px; padding: 0 6px; margin-left: -6px; border: 0; background: transparent; color: var(--accent-text); font: 500 11px var(--font-ui); cursor: pointer; }
 .tl-keypanel.docked > .tl-kp-link { margin-left: calc(var(--sp-3) + 68px + var(--sp-2) - 6px); }
 .tl-keypanel.docked .tl-kp-delete { flex: none; display: inline-flex; align-items: center; align-self: flex-start; height: 24px; padding: 0 8px; gap: 6px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: transparent; color: var(--text); font: 500 11.5px var(--font-ui); cursor: pointer; }
 .tl-keypanel.docked .tl-kp-delete:disabled, .tl-keypanel.docked .tl-kp-link:disabled { opacity: .4; cursor: default; }
-.tl-keypanel.docked .tl-kp-why { margin: 0 30px 0 var(--sp-3); font-size: 12px; line-height: 1.45; color: var(--text-muted); }
-.tl-keypanel.docked > .tl-kp-note, .tl-keypanel.docked .tl-kp-stack > .tl-kp-note { margin-right: 30px; }
+.tl-keypanel.docked .tl-kp-why { margin: 0 36px 0 var(--sp-3); font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.tl-keypanel.docked > .tl-kp-note { margin-right: 36px; }
