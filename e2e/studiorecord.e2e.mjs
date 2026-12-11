@@ -101,7 +101,7 @@ t.equal('with an effect picked but its keys shut, there is no frame', [await fra
 await keysButton.click()
 t.ok('Keys open: the line over the keys says how far a change reaches', await until(async () => /Hop in plays only here\./.test(await win.locator('[data-testid="clip-reach"]').innerText())))
 t.ok('with the keys open and the playhead inside the effect, the line under the preview says it is recording', await until(async () => /^Recording into Hop in · drag the dashed frame to write a key here$/.test((await recLine.innerText()).trim())))
-t.ok('a dashed frame with the four corner handles only', await until(async () => (await frame.count()) === 1 && (await frame.locator('.handle').count()) === 4 && (await frame.locator('.handle.h-e').count()) === 0))
+t.ok('a dashed frame with the eight resize handles, as in Edit', await until(async () => (await frame.count()) === 1 && (await frame.locator('.handle').count()) === 8))
 {
   const [f, obj] = [await frame.boundingBox(), await win.locator('.studio-stage .stage > .comp[data-id="a"]').boundingBox()]
   t.ok('the frame is around Box where it is at that moment', Math.abs(f.x - obj.x) < 2 && Math.abs(f.y - obj.y) < 2 && Math.abs(f.width - obj.width) < 2, JSON.stringify([f, obj]))
@@ -144,6 +144,19 @@ t.ok('a dashed frame with the four corner handles only', await until(async () =>
   t.ok('and one move is one undo step', await savedUntil(() => keyAt('x') === undefined && keyAt('y') === undefined && JSON.stringify(hopNow().tracks) === JSON.stringify(hop.tracks)))
 }
 
+// ---- Esc, or Ctrl+Z, in the middle of a drag cancels it: nothing is written ----
+for (const key of ['Escape', 'Control+z']) {
+  const before = JSON.stringify(hopNow().tracks)
+  const f = await frame.boundingBox()
+  await win.mouse.move(f.x + f.width / 2, f.y + f.height / 2); await win.mouse.down()
+  await win.mouse.move(f.x + f.width / 2 + 40, f.y + f.height / 2 + 30, { steps: 4 })
+  await win.keyboard.press(key)
+  await win.mouse.move(f.x + f.width / 2 + 60, f.y + f.height / 2 + 40, { steps: 2 }); await win.mouse.up()
+  await win.waitForTimeout(500)
+  t.equal(`${key} during a drag: no key is written and nothing is undone`, JSON.stringify(hopNow().tracks), before)
+  t.equal(`${key} during a drag: the Studio stays on Pop with Hop in picked`, [await bar.isVisible(), await frame.count()], [true, 1])
+}
+
 // ---- not while playing, not outside the effect ----
 await win.locator('.studio-tl-rows').focus()
 await win.keyboard.press(' ')
@@ -163,7 +176,7 @@ await win.waitForTimeout(200)
 await holdAt('Slide over', 0.5)
 t.ok('the keys of Slide over are open', await until(async () => /Slide over plays only here\./.test(await win.locator('[data-testid="clip-reach"]').innerText())))
 t.equal('a Change on stand-ins: no frame', await frame.count(), 0)
-t.match('and the line under the preview says why', await win.getByTestId('recording-off').innerText(), /^Recording is off on stand-ins: a Change moves from where an object is to where it goes, and only a real slide has both\. Show a slide to record\.$/)
+t.match('and the line under the preview says why, and what to choose', await win.getByTestId('recording-off').innerText(), /^Recording a Change needs a real slide\. Choose Slide 1 objects\.$/)
 await win.screenshot({ path: join(outputDir, 'a4c-record-standins.png') })
 await bar.getByRole('radio', { name: /Slide 1/ }).click()
 await win.waitForTimeout(300)

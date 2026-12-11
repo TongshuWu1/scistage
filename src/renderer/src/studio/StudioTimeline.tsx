@@ -1,13 +1,13 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Plus } from 'lucide-react'
-import { clipDef, CLIPS } from '@core/clips'
+import { Check, ChevronDown, ChevronRight, Plus } from 'lucide-react'
+import { clipDef, CLIPS, type ClipTrack } from '@core/clips'
 import { itemLength } from '@core/motion'
 import type { AnyModule } from '@core/modules'
 import type { Deck, ModuleDef } from '@core/schema'
 import { ContextMenu, type MenuItem } from '../ui'
 import { addPart, removePart, setPart } from './edit'
 import type { OnEdit } from './StudioPanels'
-import { allLanes, clipMoment, inSeconds, LANE_NAMES, tickLabel, tickStep, timesOf, whenLabel } from '@core/timeline'
+import { allLanes, choiceLanesToAdd, clipMoment, firstKeyOf, inSeconds, LANE_NAMES, lanesToAdd, tickLabel, tickStep, timesOf, whenLabel, whenOptions } from '@core/timeline'
 import { barWords, emptyLaneWords, foldedLine, lanesOf, partItem, partKnobs, partName, partSpan, slotColour, timelineWords, type Preview } from './model'
 import { KeyLane, sameLane, type CopiedKey, type KeyAt } from '../components/KeyLane'
 import { KeyPanel } from '../components/KeyPanel'
@@ -24,6 +24,8 @@ export interface ClipHandlers {
   onOwn: (part: number) => void
   reach: (part: number) => { text: string; action: string | null }
   curves: MyCurves
+  /** From a module: show this part's own clip in the clip view (PR 5). Left out in the clip view itself. */
+  openClip?: (part: number) => void
 }
 
 /** The names column. */
@@ -63,6 +65,8 @@ export function StudioTimeline(props: {
   const own = props.onEdit ? (props.def as ModuleDef) : null
   const edit: OnEdit = props.onEdit ?? (() => false)
   const [adding, setAdding] = useState<{ x: number; y: number } | null>(null)
+  /** "+ Lane": the lanes the open clip can get, under its button (as the Edit drawer's Lane). */
+  const [laneMenu, setLaneMenu] = useState<{ x: number; y: number } | null>(null)
   /** The keyboard moved in the timeline last (the ring shows), not the mouse (design note 3). */
   const [kb, setKb] = useState(false)
   /** The bar being dragged: what moves, from where. */
@@ -142,7 +146,45 @@ export function StudioTimeline(props: {
             Keys
           </button>
         )}
+        {(() => {
+          // "+ Lane" beside Keys (PR 5): for the open clip when it is the presentation's own and has lanes.
+          const cdef = openPart !== null ? clipDef(partItem(def, openPart, preview, values).clip, deck) : undefined
+          if (!cdef || !cdef.custom || cdef.tracks === 'auto' || lanesToAdd(cdef).length + choiceLanesToAdd(cdef).length === 0) return null
+          return (
+            <button
+              type="button"
+              className="studio-tl-add studio-tl-lane"
+              aria-haspopup="menu"
+              aria-expanded={laneMenu !== null}
+              title="Animate one more thing: a lane for its place, size, turn, see-through or a color"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect()
+                setLaneMenu(laneMenu ? null : { x: r.left, y: r.bottom + 4 })
+              }}
+            >
+              <Plus size={14} aria-hidden="true" />
+              Lane
+            </button>
+          )
+        })()}
       </div>
+      {laneMenu && openPart !== null && props.clip && (() => {
+        const cdef = clipDef(partItem(def, openPart, preview, values).clip, deck)
+        if (!cdef) return null
+        const c = props.clip
+        return (
+          <ContextMenu
+            x={laneMenu.x}
+            y={laneMenu.y}
+            items={[
+              ...lanesToAdd(cdef).map((prop) => ({ label: LANE_NAMES[prop], onClick: () => c.onEdit(openPart, [{ op: 'set' as const, prop, ...firstKeyOf(cdef.kind) }], 'Add lane') })),
+              // For a property that already has lanes for some choices of a knob: one for a choice that has none yet.
+              ...choiceLanesToAdd(cdef).map((l, n) => ({ label: l.label, separatorBefore: n === 0, onClick: () => c.onEdit(openPart, [{ op: 'set' as const, prop: l.prop, when: l.when, ...firstKeyOf(cdef.kind) }], 'Add lane') }))
+            ]}
+            onClose={() => setLaneMenu(null)}
+          />
+        )
+      })()}
       {adding && own && (
         <ContextMenu
           x={adding.x}
@@ -327,21 +369,34 @@ function ClipLanes(props: {
   clip: ClipHandlers
 }): React.JSX.Element | null {
   const { deck, part, item, x, scale } = props
+  const [otherOpen, setOtherOpen] = useState(false)
+  /** The tag of a lane was pressed: the list of when it can play. */
+  const [whenMenu, setWhenMenu] = useState<{ x: number; y: number; track: ClipTrack } | null>(null)
   const cdef = clipDef(item.clip, deck)
   if (!cdef) return null
   const mine = cdef.custom === true
   const len = itemLength(item, deck) / timesOf(item, deck)
   const lanes = allLanes(cdef, item)
   const reach = props.clip.reach(part)
+  // As in the Edit drawer: lanes for other choices of a knob come after, dimmed; more than three fold under one row.
+  const playing = (lanes ?? []).filter((l) => l.plays)
+  const other = (lanes ?? []).filter((l) => !l.plays)
+  const rows: ({ track: ClipTrack; plays: boolean } | { fold: number })[] = other.length > 3 ? [...playing, { fold: other.length }, ...(otherOpen ? other : [])] : [...playing, ...other]
+  const tagged = cdef.params.some((p) => p.type === 'choice')
   return (
     <>
       <div className="studio-lane studio-reach" data-testid="clip-reach">
         <span className="studio-tl-name studio-muted">{cdef.name}</span>
-        <span className="studio-lane-note studio-reach-note" style={{ left: x(0) }}>
+        <span className="studio-lane-note studio-reach-note" style={{ marginLeft: x(0) }}>
           {reach.text}
           {reach.action && (
             <button type="button" className="studio-link" onClick={() => props.clip.onOwn(part)}>
               {reach.action}
+            </button>
+          )}
+          {mine && props.clip.openClip && (
+            <button type="button" className="studio-link" title="Show this clip on its own: its name, its knobs and its keys" onClick={() => props.clip.openClip!(part)}>
+              Open clip
             </button>
           )}
         </span>
@@ -354,11 +409,36 @@ function ClipLanes(props: {
           </span>
         </div>
       ) : (
-        lanes.map(({ track, plays }, n) => (
-          <div key={`${track.prop}:${track.when?.is ?? ''}:${n}`} className="studio-lane studio-keyrow">
+        rows.map((row, n) =>
+          'fold' in row ? (
+            <div key="fold" className="studio-lane studio-keyrow studio-fold-lanes">
+              <button type="button" className="studio-tl-name studio-fold-btn" aria-expanded={otherOpen} title="The lanes that play for the other choices of a knob" onClick={() => setOtherOpen(!otherOpen)}>
+                {otherOpen ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
+                <span>Other choices ({row.fold})</span>
+              </button>
+            </div>
+          ) : (() => {
+          const { track, plays } = row
+          return (
+          <div key={`${track.prop}:${track.when?.is ?? ''}:${n}`} className={'studio-lane studio-keyrow' + (plays ? '' : ' dim')} data-lane={track.prop}>
             <span className="studio-tl-name">
-              <span>{LANE_NAMES[track.prop]}</span>
-              {track.when && <span className="studio-cond">{whenLabel(cdef, track.when)}</span>}
+              <span>{LANE_NAMES[track.prop]}{plays ? '' : track.when ? ` · ${whenLabel(cdef, track.when)}` : ''}</span>
+              {tagged && plays && (
+                <button
+                  type="button"
+                  className={'tl-when' + (track.when ? ' choice' : '')}
+                  disabled={!mine}
+                  aria-haspopup="menu"
+                  aria-label={`${LANE_NAMES[track.prop]} plays: ${whenLabel(cdef, track.when)}`}
+                  title="When this lane plays"
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect()
+                    setWhenMenu({ x: r.left, y: r.bottom + 4, track })
+                  }}
+                >
+                  {whenLabel(cdef, track.when)}
+                </button>
+              )}
             </span>
             <KeyLane
               def={cdef}
@@ -374,8 +454,31 @@ function ClipLanes(props: {
               pasteAt={clipMoment(props.ms, item.at, len)}
             />
           </div>
-        ))
+          )
+          })()
+        )
       )}
+      {whenMenu && (() => {
+        const { options, hidden } = whenOptions(cdef, whenMenu.track)
+        return (
+          <ContextMenu
+            x={whenMenu.x}
+            y={whenMenu.y}
+            items={options.map((o, n) => ({
+              label: o.group ? `${o.group} ${o.label}` : o.label,
+              icon: o.on ? <Check size={13} aria-hidden /> : <span style={{ width: 13 }} />,
+              separatorBefore: o.group !== null && options[n - 1]?.group !== o.group,
+              onClick: () => {
+                if (o.on) return
+                props.clip.onEdit(part, [{ op: 'when', prop: whenMenu.track.prop, from: whenMenu.track.when ?? null, to: o.when }], 'Change when a lane plays')
+                props.onKeySel(null)
+              }
+            }))}
+            footer={hidden ? <span className="tl-when-note">{hidden}.</span> : undefined}
+            onClose={() => setWhenMenu(null)}
+          />
+        )
+      })()}
     </>
   )
 }

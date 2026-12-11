@@ -150,6 +150,12 @@ describe('bars say what a change sets (design note 5)', () => {
     expect(barWords(focus, 0, lib)).toEqual({ text: 'Opacity to its own', pill: null })
     expect(barWords(focus, 1, lib)).toEqual({ text: 'Opacity to', pill: 'Dim others to (%)' })
   })
+  it('a place or size is named as its lane is: "Position X to 800" (PR 5)', () => {
+    const def = { ...moduleDef('focus', { moduleDefs: [] })!, parts: [{ slot: 'this', clip: 'change', at: 0, set: { 'layout.x': 800 } }, { slot: 'this', clip: 'change', at: 0, set: { 'layout.h': 120 } }] }
+    const lib = { clips: [], eases: [] }
+    expect(barWords(def, 0, lib).text).toBe('Position X to 800')
+    expect(barWords(def, 1, lib).text).toBe('Height to 120')
+  })
 })
 
 describe('refusals in plain words (A4c PR 3, item 4)', () => {

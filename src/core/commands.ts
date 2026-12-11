@@ -6,6 +6,7 @@ import { boundsOf, moveBy, rotationOf } from './geometry'
 import { getPath, pathProblem, setPath } from './paths'
 import { allIds, ClipUse, Component, CustomClip, Deck, ModuleDef, normalizeRotation, SLIDE_LAYOUTS, type ClickTrigger, type ModuleUse, type OpenTrigger, type Slide, type Trigger } from './schema'
 import { bezierOf, clipDef, clipKind, type MotionLib, type TrackProp, type Value } from './clips'
+import { SET_LANES } from './timeline'
 import { clipNameTaken, clipProblem, customClip, newClip, usesInWords, usesOfClip, usesOfEase, withKey, withoutKey } from './clipEdit'
 import { ANIMATABLE, appearsOn, clickCount, changeLanes, copyMotion, dropEmptiedClicks, dropListClicks, type MotionCopy, findObject, freeMotionId, insertBeat, objectAt, oneByOneFromClick, motionProblem, moveItem, newBeatId, pathTurn, recordEdits, removeBeat, setAppears, setLeaves, settleMotion, staggerItems, targetsOf, viewAt, withClicks } from './motion'
 import { ControlsPatch, FooterPatch, mergeControls } from './controls'
@@ -286,7 +287,6 @@ function plainDefIssue(issue: { code: string; path: PropertyKey[]; maximum?: unk
   return null
 }
 /** The lane that shapes each value a change can set (motion.ts ANIMATABLE, all but a line's points). */
-const SET_LANES: Record<string, TrackProp> = { 'layout.x': 'x', 'layout.y': 'y', 'layout.w': 'w', 'layout.h': 'h', rotation: 'rotate', 'props.opacity': 'opacity', 'props.fill': 'fill', 'props.stroke.color': 'stroke', 'props.color': 'color' }
 /** A module of the deck's own, checked against the format and spec A4 2.1. */
 function checkedDef(deck: Deck, raw: unknown, except: string | null): ModuleDef {
   if (typeof (raw as { name?: unknown }).name === 'string' && (raw as { name: string }).name.trim() === '') fail('A module needs a name.')

@@ -3,6 +3,7 @@
 import { clipDef } from '@core/clips'
 import { BUILTIN_MODULES, expandUse, FOCUSED, knobOf, knobUsed, moduleDef, OTHERS, usesOf, usesOfModule, type AnyModule } from '@core/modules'
 import { itemLength } from '@core/motion'
+import { LANE_NAMES, SET_LANES } from '@core/timeline'
 import { Slide, type ClipUse, type Deck, type ModuleDef, type ModulePart, type ModuleUse } from '@core/schema'
 import { themeRef } from '@core/theme'
 
@@ -210,7 +211,9 @@ export function barWords(def: AnyModule, i: number, lib: Pick<Deck, 'clips' | 'e
   const entries = Object.entries(p?.set ?? {})
   if (!p || entries.length !== 1 || clipDef(p.clip, lib)?.kind !== 'change') return { text: partName(def, i, lib), pill: null }
   const [path, v] = entries[0]!
-  const what = path === 'props.opacity' ? 'Opacity' : path.replace(/^props\./, '').replace(/^./, (x) => x.toUpperCase())
+  // The value in the lanes' words ("Position X", "Opacity"), as the clip's lanes name it (PR 5, design).
+  const lane = SET_LANES[path]
+  const what = lane ? LANE_NAMES[lane] : path.replace(/^(props|layout)\./, '').replace(/^./, (x) => x.toUpperCase())
   const knob = (x: unknown): string | null => (typeof x === 'object' && x !== null && '$knob' in x ? (def.knobs.find((k) => k.name === (x as { $knob: string }).$knob)?.label ?? (x as { $knob: string }).$knob) : null)
   const k = knob(v)
   if (k) return { text: `${what} to`, pill: k }
@@ -343,7 +346,7 @@ export interface StudioState {
    * The clip view (A4c PR 3, design answer 3): one clip of the presentation's own, opened from an animation in
    * the Edit drawer (`item`) or on its own. Nothing is written to the modules; picking a module leaves it.
    */
-  clip?: { id: string; item: { slideId: string; itemId: string } | null } | null
+  clip?: { id: string; item: { slideId: string; itemId: string } | null; /** Opened with "Open clip" from this module's effect (PR 5): Back returns there. */ back?: { part: number } } | null
 }
 
 /**

@@ -324,7 +324,7 @@ export function Stage(props: {
    * `onMove` gets how far the object is from where the slide draws it without its animation, and how far
    * it was moved, both in slide pixels.
    */
-  record?: { id: string; onChange: (offset: Box, by: Box) => void; /** Only the four corner handles (the Studio, A4c PR 4). */ corners?: boolean }
+  record?: { id: string; onChange: (offset: Box, by: Box) => void }
   editing?: StageEditing
   /** Show videos as a still picture even in a slide show. Used by the presenter view; only the audience screen plays them. */
   stillVideos?: boolean
@@ -440,6 +440,23 @@ export function Stage(props: {
   // `sized` = it can be resized here (not a line, and not turned at this moment).
   const [recFrame, setRecFrame] = useState<(Box & { offset: Box; k: { x: number; y: number }; sized: boolean }) | null>(null)
   const recDrag = useRef<{ x: number; y: number; handle: Handle | 'move' } | null>(null)
+  const [recDragging, setRecDragging] = useState(false)
+  // Esc during a recording drag cancels it and writes nothing, as a drag on the slide does. Undo and redo are held
+  // back until the drag ends (they cancel it too), so no key is written on top of an undone step.
+  useEffect(() => {
+    if (!recDragging) return
+    const onKey = (e: KeyboardEvent): void => {
+      const undoRedo = (e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)
+      if (e.key !== 'Escape' && !undoRedo) return
+      e.preventDefault()
+      e.stopPropagation()
+      recDrag.current = null
+      setRecBy(null)
+      setRecDragging(false)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [recDragging])
   /** The drag so far, as a change of the frame. */
   const [recBy, setRecBy] = useState<Box | null>(null)
   const recordId = props.record?.id
@@ -1269,6 +1286,7 @@ export function Stage(props: {
               e.currentTarget.setPointerCapture(e.pointerId)
               const handle = e.target instanceof HTMLElement ? (e.target.dataset.handle as Handle | undefined) : undefined
               recDrag.current = { ...slidePoint(e), handle: handle ?? 'move' }
+              setRecDragging(true)
             }}
             onPointerMove={(e) => {
               const from = recDrag.current
@@ -1295,7 +1313,15 @@ export function Stage(props: {
               }
               if (recBy || Math.hypot(dx, dy) * scale >= 3) setRecBy(by)
             }}
+            onPointerCancel={() => {
+              recDrag.current = null
+              setRecBy(null)
+              setRecDragging(false)
+            }}
             onPointerUp={() => {
+              setRecDragging(false)
+              // A drag that Esc cancelled writes nothing.
+              if (!recDrag.current) return setRecBy(null)
               recDrag.current = null
               const by = recBy
               setRecBy(null)
@@ -1305,7 +1331,7 @@ export function Stage(props: {
               props.record!.onChange(recFrame.offset, { x: Math.round(by.x + (by.w - w) / 2), y: Math.round(by.y + (by.h - h) / 2), w: Math.round(w), h: Math.round(h) })
             }}
           >
-            {recFrame.sized && HANDLES.filter((h) => !props.record!.corners || h.length === 2).map((h) => <span key={h} className={`handle h-${h}`} data-handle={h} />)}
+            {recFrame.sized && HANDLES.map((h) => <span key={h} className={`handle h-${h}`} data-handle={h} />)}
           </div>
         )}
         {props.mode && (

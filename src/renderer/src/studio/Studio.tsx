@@ -57,6 +57,9 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
   const viewFrom = cv && !st.standIns ? cv.from : null
   const preview = useMemo(() => (def ? previewOf(deck, def, viewFrom ?? (shown ? { slide: shown.slide, use: shown.use } : null)) : null), [deck, def, shown?.slide, shown?.use, viewFrom?.slide, viewFrom?.use.slots.object?.[0]])
   const values = useMemo(() => (def && !cv ? knobValues(def, shown?.use ?? null) : {}), [def, cv, shown?.use])
+  // The preview's stage is drawn again when the module or a clip changes (an edit, a recorded key), never per frame while playing.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const drawKey = useMemo(() => `${JSON.stringify(def)}:${JSON.stringify(deck.clips)}`, [deck, st.module, st.clip])
   const length = preview?.length ?? 0
 
   // ---- playing: the playhead moves by itself, held frame by frame, so speed and loop are the Studio's own
@@ -146,8 +149,15 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
   const usedOn = slidesUsing(deck, def.id)
   const sourceNumber = cv ? cv.slideNumber : at ? at.index + 1 : null
   const target = at ? findObject(at.slide.components, Object.values(at.use.slots)[0]?.[0] ?? '') : viewFrom ? findObject(viewFrom.slide.components, viewFrom.use.slots.object?.[0] ?? '') : null
-  const clipHandlers = cv ? clipViewClip(c, st) : isBuiltIn(def) ? null : partClip(c, def as ModuleDef)
-  const rec = clipHandlers && openPart !== null && !playing ? recording(c, def, openPart, preview, values, ms, clipHandlers) : null
+  // The animation an effect makes on the previewed slide, so the clip view it opens shows that slide too.
+  const itemOf = (p: number): { slideId: string; itemId: string } | null => {
+    const it = shown ? partItem(def, p, preview, values) : null
+    return shown && it && it.id.startsWith(`${shown.use.id}-`) ? { slideId: shown.slide.id, itemId: it.id } : null
+  }
+  const clipHandlers = cv ? clipViewClip(c, st) : isBuiltIn(def) ? null : partClip(c, def as ModuleDef, itemOf)
+  // The timeline reports its open part after it draws: right after another module or the clip view is shown, the
+  // reported part can belong to the one before, so it counts only while it is the picked part of this module.
+  const rec = clipHandlers && openPart !== null && openPart === st.part && def.parts[openPart] && !playing ? recording(c, def, openPart, preview, values, ms, clipHandlers, sourceNumber) : null
   const caption = (shown || viewFrom) && sourceNumber !== null ? `Slide ${sourceNumber} · ${def.name}${target?.name ? ` on “${target.name}”` : ''}` : cv ? 'Stand-in: one box for the object' : 'Stand-ins: one labelled box per slot'
 
   return (
@@ -163,7 +173,7 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
             preview={preview}
             number={sourceNumber ?? 1}
             ms={ms}
-            stageKey={`${previewKey}:${JSON.stringify(def)}:${JSON.stringify(deck.clips)}`}
+            stageKey={`${previewKey}:${drawKey}`}
             caption={caption}
             onState={(open) => setMs(open ? length : 0)}
             onSlot={(slot) => {
@@ -214,13 +224,17 @@ export function StudioBody({ c, banners }: { c: AppCtx; banners: React.ReactNode
  * own with lanes (the line over the keys offers a copy of a built-in one). On stand-ins a Change has no real before
  * and after to measure from, so recording it is off, and the line under the preview says why.
  */
-function recording(c: AppCtx, def: AnyModule, part: number, preview: Preview, values: Record<string, unknown>, ms: number, clip: ClipHandlers): { record?: { id: string; onChange: (offset: Box, by: Box) => void; corners: true }; line: { on: true; clip: string } | { on: false; why: string } } | null {
+function recording(c: AppCtx, def: AnyModule, part: number, preview: Preview, values: Record<string, unknown>, ms: number, clip: ClipHandlers, slideNumber: number | null): { record?: { id: string; onChange: (offset: Box, by: Box) => void }; line: { on: true; clip: string; all: string | null } | { on: false; why: string } } | null {
   const item = partItem(def, part, preview, values)
   const cdef = clipDef(item.clip, c.deck)
   if (!cdef || !cdef.custom || cdef.tracks === 'auto' || !item.target) return null
   const t = clipMoment(ms, item.at, itemLength(item, c.deck) / timesOf(item, c.deck))
   if (t === null) return null
-  if (preview.standIns && cdef.kind === 'change') return { line: { on: false, why: 'Recording is off on stand-ins: a Change moves from where an object is to where it goes, and only a real slide has both. Show a slide to record.' } }
+  if (preview.standIns && cdef.kind === 'change') return { line: { on: false, why: `Recording a Change needs a real slide.${slideNumber !== null ? ` Choose Slide ${slideNumber} objects.` : ''}` } }
+  // A slot with several objects: the key shapes the clip, so all of them (design, PR 5).
+  const slot = def.parts[part]?.slot ?? ''
+  const many = (preview.slots[slot] ?? []).length
+  const all = many > 1 ? `for all ${many} objects in ${def.slots.find((x) => x.name === slot)?.label ?? slot}` : null
   const onChange = (offset: Box, by: Box): void => {
     const lanes = clipLanes(cdef, item) ?? []
     const [before, after] = [objectAt(preview.slide, item.target, 0), objectAt(preview.slide, item.target, 1)]
@@ -235,7 +249,7 @@ function recording(c: AppCtx, def: AnyModule, part: number, preview: Preview, va
     }
     if (edits.length > 0) clip.onEdit(part, edits, 'Record key')
   }
-  return { record: { id: item.target, onChange, corners: true }, line: { on: true, clip: cdef.name } }
+  return { record: { id: item.target, onChange }, line: { on: true, clip: cdef.name, all } }
 }
 
 /**
@@ -243,9 +257,15 @@ function recording(c: AppCtx, def: AnyModule, part: number, preview: Preview, va
  * of the clip becomes a knob of the module too, passed on by the effect, in the same undo step (design answer 4),
  * so each slide can set it. After a change that reaches further than this effect, the status line names where.
  */
-function partClip(c: AppCtx, def: ModuleDef): ClipHandlers {
+function partClip(c: AppCtx, def: ModuleDef, itemOf: (part: number) => { slideId: string; itemId: string } | null): ClipHandlers {
   const { execute, setStatus } = c
   return {
+    // "Open clip" (PR 5): the clip view of this effect's own clip, over this module; Back returns to the effect.
+    openClip: (part) => {
+      const id = def.parts[part]?.clip
+      if (!id || !customClip(c.deck, id)) return
+      c.setStudio((s) => (s ? { ...s, clip: { id, item: itemOf(part), back: { part } }, part: 0, rail: 'effect' } : s))
+    },
     reach: (part) => {
       const clip = clipDef(def.parts[part]?.clip ?? '', c.deck)
       if (!clip) return { text: '', action: null }
@@ -274,7 +294,7 @@ function partClip(c: AppCtx, def: ModuleDef): ClipHandlers {
         now = r.deck
       }
       const reach = reachList(clipReach(now, clip.id, def.id, part))
-      if (reach) setStatus({ kind: 'info', text: `Changed ${clip.name}: ${reach}.` })
+      if (reach) setStatus({ kind: 'info', text: `Changed ${clip.name}. It also plays in ${reach}.` })
     },
     onOwn: (part) => {
       const name = partName(def, part, c.deck)
@@ -328,12 +348,17 @@ function clipViewClip(c: AppCtx, st: StudioState): ClipHandlers {
   const { execute, setStatus, setStudio } = c
   const v = st.clip!
   const plays = (): number => clipPlays(c.histRef.current.present, v.id)
+  /** Opened from a module's effect (Open clip): that animation is the module's, so it gets no copy of its own here. */
+  const made = (): boolean => {
+    const slide = v.item ? c.deck.slides.find((x) => x.id === v.item!.slideId) : undefined
+    return !!slide && [...slide.beats.flatMap((b) => b.items), ...(slide.triggers ?? []).flatMap((t) => t.items)].some((i) => i.id === v.item!.itemId && i.use !== undefined)
+  }
   return {
     reach: () => {
       const clip = clipDef(v.id, c.deck)
       if (!clip) return { text: '', action: null }
       const n = plays()
-      return n > 1 ? { text: `${clip.name} plays ${playsWords(c.deck, v.id)}. Changes apply to all.`, action: v.item ? 'Make a copy for this animation' : null } : { text: `${clip.name} plays only here.`, action: null }
+      return n > 1 ? { text: `${clip.name} plays ${playsWords(c.deck, v.id)}. Changes apply to all.`, action: v.item && !made() ? 'Make a copy for this animation' : null } : { text: `${clip.name} plays only here.`, action: null }
     },
     onEdit: (_part, edits, label) => {
       const key = `clip:${v.id}:${Date.now()}`
@@ -343,7 +368,7 @@ function clipViewClip(c: AppCtx, st: StudioState): ClipHandlers {
         } else c.editClip(v.id, [e], label, key)
       }
       const clip = clipDef(v.id, c.histRef.current.present)
-      if (clip && plays() > 1) setStatus({ kind: 'info', text: `Changed ${clip.name}: ${clipWhere(c.histRef.current.present, v.id).toLowerCase()}.` })
+      if (clip && plays() > 1) setStatus({ kind: 'info', text: `Changed ${clip.name}. It plays ${playsWords(c.histRef.current.present, v.id)}.` })
     },
     onOwn: () => {
       if (!v.item) return
@@ -360,16 +385,37 @@ function clipViewClip(c: AppCtx, st: StudioState): ClipHandlers {
 function ClipBar({ c, st, play, length, sourceNumber }: { c: AppCtx; st: StudioState; play: Play; length: number; sourceNumber: number | null }): React.JSX.Element {
   const { deck, setStudio } = c
   const clip = clipDef(st.clip!.id, deck)
+  // As the module bar does (design note 9, PR 5): narrower, the chip keeps "Used 2×" (the rest in its tooltip), then
+  // Loop shows its icon only, then a long clip name is cut. Play and Back to slide N always show whole.
+  const bar = useRef<HTMLElement>(null)
+  const [fold, setFold] = useState(0)
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const el = bar.current
+    if (!el) return
+    const ro = new ResizeObserver(() => {
+      setWidth(el.clientWidth)
+      setFold(0)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const where = clipWhere(deck, st.clip!.id)
+  useLayoutEffect(() => {
+    const el = bar.current
+    if (el && fold < 3 && el.scrollWidth > el.clientWidth + 1) setFold(fold + 1)
+  }, [fold, width, clip?.name, where, sourceNumber])
+  const uses = usesOfClip(deck, st.clip!.id).length
   return (
-    <header className="toolbar studio-modulebar" aria-label="Clip">
+    <header ref={bar} className="toolbar studio-modulebar" aria-label="Clip">
       <span className="studio-picker studio-picker-static" title={clip?.name}>
         <span className="studio-swatch" aria-hidden="true">
           <Icon of={Waypoints} size={11} />
         </span>
-        <span className="studio-picker-name">Clip: {clip?.name}</span>
+        <span className="studio-picker-name" style={fold >= 3 ? { maxWidth: 120 } : undefined}>Clip: {clip?.name}</span>
       </span>
       <span className="studio-used" role="note">
-        <span>{clipWhere(deck, st.clip!.id)} · changes apply to all</span>
+        <span title={fold >= 1 ? `${where} · changes apply to all` : undefined}>{fold >= 1 ? `Used ${uses}×` : `${where} · changes apply to all`}</span>
       </span>
       <span className="sep" />
       <div className="studio-seg" role="radiogroup" aria-label="Preview with">
@@ -384,13 +430,19 @@ function ClipBar({ c, st, play, length, sourceNumber }: { c: AppCtx; st: StudioS
       <Button icon={<Icon of={play.playing ? Pause : Play} size={16} />} tooltip={play.playing ? 'Pause' : 'Play'} shortcut="Space" onClick={() => play.setPlaying(!play.playing)} disabled={length === 0}>
         {play.playing ? 'Pause' : 'Play'}
       </Button>
-      <Button icon={<Icon of={Repeat} size={16} />} selected={play.loop} tooltip="Play again from the start each time it ends" onClick={() => play.setLoop(!play.loop)}>
-        Loop
+      <Button icon={<Icon of={Repeat} size={16} />} selected={play.loop} tooltip="Play again from the start each time it ends" aria-label="Loop" className={fold >= 2 ? 'icon-only' : undefined} onClick={() => play.setLoop(!play.loop)}>
+        {fold >= 2 ? null : 'Loop'}
       </Button>
       <span className="sep" />
-      <Button icon={<Icon of={ArrowLeft} size={16} />} onClick={c.leaveStudio}>
-        Back to slide {st.from.slide + 1}
-      </Button>
+      {st.clip?.back ? (
+        <Button icon={<Icon of={ArrowLeft} size={16} />} onClick={() => setStudio((s) => (s ? { ...s, clip: null, part: st.clip!.back!.part, rail: 'effect' } : s))}>
+          Back to {moduleDef(st.module, deck)?.name ?? 'the module'}
+        </Button>
+      ) : (
+        <Button icon={<Icon of={ArrowLeft} size={16} />} onClick={c.leaveStudio}>
+          Back to slide {st.from.slide + 1}
+        </Button>
+      )}
     </header>
   )
 }
@@ -716,12 +768,13 @@ function StudioDock({ c, st, values, sourceNumber, onShowOthers }: { c: AppCtx; 
             deck={deck}
             clipId={st.clip.id}
             where={clipWhere(deck, st.clip.id)}
+            onKnobs={(edits, label) => clipViewClip(c, st).onEdit(0, edits, label)}
             onRename={(name) => c.execute('clips.update', { clipId: st.clip!.id, patch: { name } }, { key: `clip-name:${st.clip!.id}`, label: 'Rename animation' }).ok}
             onLength={(ms) => {
               const r = c.execute('clips.update', { clipId: st.clip!.id, patch: { ms } }, { key: `clip-ms:${st.clip!.id}`, label: 'Change animation length' })
               // Like a key changed in the clip view: when it plays elsewhere too, the status line says where.
               const name = clipDef(st.clip!.id, r.ok ? r.deck : deck)?.name
-              if (r.ok && name && clipPlays(r.deck, st.clip!.id) > 1) c.setStatus({ kind: 'info', text: `Changed ${name}: ${clipWhere(r.deck, st.clip!.id).toLowerCase()}.` })
+              if (r.ok && name && clipPlays(r.deck, st.clip!.id) > 1) c.setStatus({ kind: 'info', text: `Changed ${name}. It plays ${playsWords(r.deck, st.clip!.id)}.` })
               return r.ok
             }}
           />

@@ -152,7 +152,7 @@ const KNOB_TYPES: Record<ClipParam['type'], string> = { number: 'Number', color:
  * panel. A choice knob decides which lanes play: a lane's tag in the drawer says for which choice.
  * `choiceUses`: how many animations picked a choice of a knob, so that such a choice is not deleted.
  */
-export function KnobsPanel(props: { def: ClipDef; disabled: boolean; choiceUses: (knob: string, value: string) => number; onEdit: (edits: ClipEdit[], label: string) => void; onClose: () => void }): React.JSX.Element {
+export function KnobsPanel(props: { def: ClipDef; disabled: boolean; choiceUses: (knob: string, value: string) => number; onEdit: (edits: ClipEdit[], label: string) => void; onClose: () => void; /** Inside the Studio's clip panel, which has its own heading (PR 5): no title, no close, the panel's width. */ embedded?: boolean }): React.JSX.Element {
   const { def, disabled } = props
   const save = (params: ClipParam[], label: string): void => props.onEdit([{ op: 'params', params }], label)
   const change = (name: string, patch: Partial<ClipParam>): void => save(def.params.map((p) => (p.name === name ? { ...p, ...patch } : p)), 'Change knob')
@@ -165,14 +165,16 @@ export function KnobsPanel(props: { def: ClipDef; disabled: boolean; choiceUses:
     return null
   }
   return (
-    <aside className="tl-keypanel tl-knobs" aria-label="Knobs" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-      <div className="tl-kp-title">
-        <b>Knobs</b>
-        <span>of {def.name}</span>
-        <button type="button" className="tl-kp-close" aria-label="Close the knobs" onClick={props.onClose}>
-          <X size={13} aria-hidden />
-        </button>
-      </div>
+    <aside className={'tl-keypanel tl-knobs' + (props.embedded ? ' embedded' : '')} aria-label="Knobs" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      {!props.embedded && (
+        <div className="tl-kp-title">
+          <b>Knobs</b>
+          <span>of {def.name}</span>
+          <button type="button" className="tl-kp-close" aria-label="Close the knobs" onClick={props.onClose}>
+            <X size={13} aria-hidden />
+          </button>
+        </div>
+      )}
       {def.params.length === 0 && <p className="tl-kp-note">A knob is a value that each use of this animation sets for itself, such as how high a hop goes. Add one, then pick it under “Knob” for a key.</p>}
       {def.params.map((p) => {
         const needed = neededBy(p)

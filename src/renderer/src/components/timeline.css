@@ -74,9 +74,9 @@
 .timeline .tl-name.lane.dim > span, .tl-lane.keylane.dim { opacity: .45; }
 .timeline .tl-name.lane { justify-content: space-between; gap: 6px; }
 .timeline .tl-name.lane.fold { justify-content: flex-start; width: 100%; height: auto; border: 0; border-radius: 0; font-weight: 400; cursor: pointer; }
-.timeline .tl-when { flex: none; max-width: 110px; height: 16px; min-width: 0; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text-muted); font: 500 11px var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; cursor: pointer; }
-.timeline .tl-when.choice { border-color: color-mix(in srgb, var(--trigger-border) 55%, var(--border)); color: var(--trigger-text); background: var(--trigger-bg); }
-.timeline .tl-when:hover:not(:disabled) { border-color: var(--accent-text); }
+.timeline .tl-when, .studio-timeline .tl-when { flex: none; max-width: 110px; height: 16px; min-width: 0; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text-muted); font: 500 11px var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; cursor: pointer; }
+.timeline .tl-when.choice, .studio-timeline .tl-when.choice { border-color: color-mix(in srgb, var(--trigger-border) 55%, var(--border)); color: var(--trigger-text); background: var(--trigger-bg); }
+.timeline .tl-when:hover:not(:disabled), .studio-timeline .tl-when:hover:not(:disabled) { border-color: var(--accent-text); }
 .tl-when-note { display: block; max-width: 240px; padding: 4px 10px 6px; font-size: 11px; color: var(--text-muted); }
 .tl-keyspan { position: absolute; top: 0; bottom: 0; }
 .tl-keyspan::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--border-control); }
@@ -120,6 +120,8 @@
 .tl-knob .tl-kp-row > :last-child { flex: none; }
 .tl-knob .tl-kp-row > .tl-kp-label + * { flex: 1; min-width: 0; }
 .tl-knobs { overflow-x: hidden; }
+/* The Studio's clip panel holds the same list (PR 5). */
+.tl-keypanel.tl-knobs.embedded { width: auto; padding: 0; border-left: 0; background: transparent; overflow: visible; }
 .tl-knob .tl-kp-row > .tl-kp-label { width: 52px; }
 .tl-knob-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-knob-type { flex: none; font-size: 11px; color: var(--text-muted); }

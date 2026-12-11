@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { ArrowRight, Ellipsis, Focus, MousePointerClick, Plus, Shapes, Trash2, Waypoints, X, type LucideIcon } from 'lucide-react'
 import { CLIPS, clipDef, EASES, type EaseId } from '@core/clips'
+import { clipNameTaken } from '@core/clipEdit'
+import { KnobsPanel } from '../components/KeyPanel'
+import type { ClipEdit } from '../components/Timeline'
 import { knobUsed, moduleDef, OTHERS, FOCUSED, type AnyModule } from '@core/modules'
 import type { Deck, ModuleDef, ModuleKnob } from '@core/schema'
 import { PropPanel } from '../properties/Panel'
@@ -65,12 +68,15 @@ function MenuButton({ label, items, disabled }: { label: string; items: MenuItem
  * one undo step per field. An empty name is not saved: the field says what it needs and shows the stored name
  * again when it is left. At the limit the field stops and says so (A4c PR 3, items 4 and 5).
  */
-export function NameText({ label, value, max, needs, onSave }: { label: string; value: string; max?: { n: number; words: string }; needs: string; onSave: (v: string) => boolean }): React.JSX.Element {
+export function NameText({ label, value, max, needs, onSave, problem }: { label: string; value: string; max?: { n: number; words: string }; needs: string; onSave: (v: string) => boolean; /** Why this name cannot be taken (a name another clip has), or null. */ problem?: (v: string) => string | null }): React.JSX.Element {
   const [draft, setDraft] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
+  const [invalid, setInvalid] = useState(false)
   const change = (v: string): void => {
     setDraft(v)
-    if (v.trim() === '') return setNote(needs)
+    const why = v.trim() === '' ? needs : (problem?.(v.trim()) ?? null)
+    setInvalid(why !== null)
+    if (why) return setNote(why)
     onSave(v)
     // A refused name is explained in the status line; the field keeps what was typed until it is left.
     setNote(max && v.length >= max.n ? `${max.words} can have ${max.n} characters.` : null)
@@ -81,12 +87,13 @@ export function NameText({ label, value, max, needs, onSave }: { label: string; 
         <input
           type="text"
           aria-label={label}
+          aria-invalid={invalid || undefined}
           title={value}
           maxLength={max?.n}
           value={draft ?? value}
           onChange={(e) => change(e.target.value)}
           onFocus={() => setDraft(value)}
-          onBlur={() => (setDraft(null), setNote(null))}
+          onBlur={() => (setDraft(null), setNote(null), setInvalid(false))}
           onKeyDown={(e) => {
             e.stopPropagation()
             if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
@@ -542,13 +549,12 @@ function valueWords(def: AnyModule, v: unknown): React.ReactNode {
 }
 
 const CLIP_KINDS: Record<string, string> = { enter: 'Comes in', exit: 'Goes out', emphasis: 'Attention', change: 'Change' }
-const PARAM_TYPES: Record<string, string> = { number: 'Number', choice: 'Choice', color: 'Colour', text: 'Text' }
 
 /**
  * The clip view's panel (A4c PR 3, design answer 3): the clip's name, kind, length and its values (the knobs each
  * animation that plays it sets), and where it plays. Its keys are on the timeline.
  */
-export function ClipPanel({ deck, clipId, where, onRename, onLength }: { deck: Deck; clipId: string; where: string; onRename: (name: string) => boolean; onLength: (ms: number) => boolean }): React.JSX.Element | null {
+export function ClipPanel({ deck, clipId, where, onRename, onLength, onKnobs }: { deck: Deck; clipId: string; where: string; onRename: (name: string) => boolean; onLength: (ms: number) => boolean; onKnobs: (edits: ClipEdit[], label: string) => void }): React.JSX.Element | null {
   const clip = deck.clips.find((x) => x.id === clipId)
   if (!clip) return null
   return (
@@ -565,7 +571,7 @@ export function ClipPanel({ deck, clipId, where, onRename, onLength }: { deck: D
       <PropsUi.Provider value={{ query: '', disabled: false }}>
         <PropPanel id="studio.clip" title="Clip">
           <Row label="Name">
-            <NameText label="Name" value={clip.name} max={{ n: 80, words: 'A name' }} needs="A clip needs a name." onSave={onRename} />
+            <NameText label="Name" value={clip.name} max={{ n: 80, words: 'A name' }} needs="A clip needs a name." onSave={(v) => onRename(v.trim())} problem={(v) => (v !== clip.name && clipNameTaken(deck, v, clip.id) ? 'Another animation is already called that.' : null)} />
           </Row>
           <Row label="Kind">
             <span className="studio-plain">{CLIP_KINDS[clip.kind]}</span>
@@ -576,20 +582,16 @@ export function ClipPanel({ deck, clipId, where, onRename, onLength }: { deck: D
         </PropPanel>
         <PropPanel id="studio.clipvalues" title="Knobs">
           <div className="prop-free" data-row="Knobs">
-          {clip.params.length === 0 ? (
-            <Hint>No knobs yet. Select a key and choose Make it a knob. Each animation that plays this clip can then set it.</Hint>
-          ) : (
-            <ul className="studio-rows" aria-label="Knobs">
-              {clip.params.map((p) => (
-                <li key={p.name} className="studio-row">
-                  <span>{p.label}</span>
-                  <span className="studio-row-end">
-                    {PARAM_TYPES[p.type]} · starts as {p.type === 'choice' ? (p.choices?.find((c) => c.value === p.default)?.label ?? String(p.default)) : String(p.default)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+          {/* The Edit drawer's knob list (PR 5): add, name, start value, choices; a delete that is refused says why. */}
+          {clip.params.length === 0 && <Hint>No knobs yet. Select a key and choose Make it a knob. Each animation that plays this clip can then set it.</Hint>}
+          <KnobsPanel
+            def={clip}
+            disabled={false}
+            embedded
+            choiceUses={(knob, value) => deck.slides.flatMap((sl) => [...sl.beats.flatMap((b) => b.items), ...(sl.triggers ?? []).flatMap((t) => t.items)]).filter((i) => i.clip === clip.id && i.params?.[knob] === value).length}
+            onEdit={onKnobs}
+            onClose={() => undefined}
+          />
           </div>
         </PropPanel>
       </PropsUi.Provider>
